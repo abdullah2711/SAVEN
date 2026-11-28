@@ -73,7 +73,7 @@ function balancesPage() {
 }
 function movementsPage() {
   const rows = rowsForMovements().slice(0, 120);
-  return filterBar('Reference, item, source', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label><label>Direction<select name="type"><option value="">In and out</option><option value="receipt" ${F.type === 'receipt' ? 'selected' : ''}>In</option><option value="issue" ${F.type === 'issue' ? 'selected' : ''}>Out</option></select></label>`) + `<section class="panel"><div class="panel-head"><h2>Stock movements</h2><div class="related"><span class="badge">${rowsForMovements().length} movements</span>${exportBtn}</div></div>
+  return filterBar('Reference, item, source', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label><label>Direction<select name="type"><option value="">In and out</option><option value="receipt" ${F.type === 'receipt' ? 'selected' : ''}>In</option><option value="issue" ${F.type === 'issue' ? 'selected' : ''}>Out</option></select></label>`) + `<section class="panel"><div class="panel-head"><h2>Inventory ledger</h2><div class="related"><span class="badge">${rowsForMovements().length} movements</span>${exportBtn}</div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Movement</th><th>Source</th><th>Item</th><th>Warehouse</th><th class="numeric">Qty</th><th class="numeric">Unit cost</th><th class="numeric">Value</th><th>Project</th><th>Reason</th></tr></thead>
     <tbody>${rows.map((m) => `<tr><td>${m.date}</td><td class="mono">${esc(m.id)}</td><td>${esc(m.source)}<small class="secondary">${esc(m.reference)}</small></td><td>${esc(itemName(m.item))}</td><td>${esc(whName(m.warehouse))}</td><td class="numeric">${m.qty}</td><td class="numeric">${money(m.unitCost)}</td><td class="numeric">${money(m.value)}</td><td>${esc(m.project || '—')}</td><td>${esc(m.reason || '—')}</td></tr>`).join('')}</tbody></table></div>
     <div class="table-footer">Every quantity that moves is a movement line with its source document. Balances are derived from these lines only.</div></section>`;
@@ -126,6 +126,7 @@ export const DRAFT = {
   transfer: {date: '2026-11-30', from: 'WH-KHI', to: 'WH-OUT', lines: [{item: 'ITM-PACK', qty: '1'}, {item: '', qty: ''}]},
   adjust: {date: '2026-11-30', warehouse: 'WH-KHI', item: 'ITM-PACK', qty: '0', reason: 'Count difference', notes: ''},
   count: {date: '2026-11-30', warehouse: 'WH-KHI', lines: [{item: 'ITM-PACK', counted: ''}, {item: '', counted: ''}]},
+  ledger: {date: '2026-11-30', warehouse: 'WH-KHI', direction: 'receipt', reference: '', lines: [{item: 'ITM-PACK', qty: '10', cost: '0.00'}, {item: '', qty: '', cost: ''}]},
 };
 
 export function view(tab) {
@@ -133,12 +134,12 @@ export function view(tab) {
   if (tab === 'groups') return groupsPage();
   if (tab === 'warehouses') return warehousesPage();
   if (tab === 'balances') return balancesPage();
-  if (tab === 'movements') return movementsPage();
-  if (tab === 'receipts') return movementsPage().replace('Stock movements', 'Goods receipts') + newNote('receipts');
-  if (tab === 'delivery') return movementsPage().replace('Stock movements', 'Delivery notes') + newNote('issue');
-  if (tab === 'transfers') return movementsPage().replace('Stock movements', 'Transfers') + newNote('transfer');
-  if (tab === 'counts') return movementsPage().replace('Stock movements', 'Stock counts') + newNote('count');
-  if (tab === 'adjustments') return movementsPage().replace('Stock movements', 'Adjustments') + newNote('adjust');
+  if (tab === 'movements') return movementsPage() + newNote('inventory-entry');
+  if (tab === 'receipts') return movementsPage().replace('Inventory ledger', 'Goods receipts') + newNote('receipts');
+  if (tab === 'delivery') return movementsPage().replace('Inventory ledger', 'Delivery notes') + newNote('issue');
+  if (tab === 'transfers') return movementsPage().replace('Inventory ledger', 'Transfers') + newNote('transfer');
+  if (tab === 'counts') return movementsPage().replace('Inventory ledger', 'Stock counts') + newNote('count');
+  if (tab === 'adjustments') return movementsPage().replace('Inventory ledger', 'Adjustments') + newNote('adjust');
   if (tab === 'valuation') return valuationPage();
   if (tab === 'reorder') return reorderPage();
   if (tab === 'reports') return reportsPage();
@@ -147,11 +148,64 @@ export function view(tab) {
 }
 
 function newNote(form) {
-  const label = {receipts: 'New goods receipt', issue: 'New delivery note', transfer: 'New transfer', count: 'New stock count', adjust: 'New adjustment'}[form];
+  const label = {receipts: 'New goods receipt', issue: 'New delivery note', transfer: 'New transfer', count: 'New stock count', adjust: 'New adjustment', 'inventory-entry': 'New inventory entry', ledger: 'New inventory entry'}[form];
   return `<div class="panel-body"><div class="related"><button class="button primary" data-inv-new="${form}">${label}</button></div></div>`;
 }
 
-export function editor(form, code) {
+function invoiceStockEditor(form, code, invoiceRows) {
+  const kind = form.endsWith('-sales') ? 'sales' : 'purchase';
+  const inv = invoiceRows ? invoiceRows(kind).find((r) => r.id === code) : null;
+  if (!inv) return `<section class="panel"><div class="panel-head"><h2>Inventory ledger</h2><span class="badge warn">Document not found</span></div><div class="panel-body"><p>The invoice or bill is not in the register.</p><div class="related"><button class="button" data-ops-cancel>Back to inventory</button></div></div></section>`;
+  const tracked = (inv.lines || []).filter((l) => { const item = ITEMS.find((i) => i.code === l.item); return item && item.tracked; });
+  const moves = STOCK_MOVES.filter((m) => m.invoice === inv.id);
+  const expected = kind === 'sales' ? 'issue' : 'receipt';
+  const reverse = kind === 'sales' ? 'receipt' : 'issue';
+  const movedOf = (item) => {
+    let moved = 0;
+    moves.filter((m) => m.item === item).forEach((m) => {
+      if (m.type === expected) moved += Math.abs(Number(m.qty) || 0);
+      else if (m.type === reverse) moved -= Math.abs(Number(m.qty) || 0);
+    });
+    return round2(Math.max(0, moved));
+  };
+  const lines = tracked.map((l, i) => {
+    const item = ITEMS.find((x) => x.code === l.item) || {};
+    const ordered = round2(Number(l.qty) || 0);
+    const moved = movedOf(l.item);
+    const remaining = round2(Math.max(0, ordered - moved));
+    const unitCost = kind === 'sales' ? (Number(item.purchasePrice) || Number(l.price) || 0) : (ordered ? round2(invLineNetForInventory(l) / ordered) : 0);
+    return `<tr data-invoice-stock-line="${i}" data-item="${esc(l.item)}" data-remaining="${remaining}" data-cost="${unitCost}" data-project="${esc(l.project || '')}">
+      <td class="mono">${esc(l.item)}</td><td>${esc(item.name || '')}</td><td class="numeric">${ordered}</td><td class="numeric">${moved}</td><td class="numeric">${remaining}</td>
+      <td><input class="numeric" data-invoice-stock-qty value="${remaining}" inputmode="decimal" aria-label="Move quantity for ${esc(l.item)}"></td>
+      <td class="numeric">${money(unitCost)}</td>
+    </tr>`;
+  }).join('');
+  return `<section class="panel">
+    <div class="panel-head"><h2>Inventory ledger · ${esc(inv.id)}</h2><span class="badge">${kind === 'sales' ? 'Goods issue' : 'Goods receipt'} · partial allowed</span></div>
+    <form data-invoice-stock-form="${kind}">
+      <input type="hidden" name="invoice" value="${esc(inv.id)}">
+      <div class="panel-body form-grid">
+        <label>Party<input readonly value="${esc(inv.party)}"></label>
+        <label>Date<input name="date" type="date" value="2026-11-30" required></label>
+        <label>Warehouse<select name="warehouse" class="inline-input">${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${w.code === (inv.location || 'HQ') ? 'selected' : ''}>${esc(w.code)} · ${esc(w.name)}</option>`).join('')}</select></label>
+        <label>Invoice quantity<input readonly value="${tracked.reduce((n, l) => n + Number(l.qty || 0), 0)}"></label>
+      </div>
+      <div class="panel-body"><div class="section-title">Tracked items</div>
+        <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th>Name</th><th class="numeric">Ordered</th><th class="numeric">Already moved</th><th class="numeric">Remaining</th><th class="numeric">Move now</th><th class="numeric">Unit cost</th></tr></thead><tbody>${lines || '<tr><td colspan="7">This document has no tracked inventory items. Inventory status is N/A.</td></tr>'}</tbody></table></div>
+        <p class="form-note">Record less than the ordered quantity when goods arrive in parts. The invoice/bill inventory status becomes Partial until the remaining quantity is moved. Services and non-tracked items are N/A and never appear here.</p>
+      </div>
+      <div class="panel-body"><div class="related"><button class="button primary" ${tracked.length ? '' : 'disabled'}>Record inventory movement</button><button type="button" class="button" data-ops-cancel>Cancel</button></div></div>
+    </form>
+  </section>`;
+}
+function invLineNetForInventory(l) {
+  const qty = Number(l.qty) || 0;
+  const price = Number(l.price) || 0;
+  const discount = l.discountType === 'customAmt' ? Number(l.discountValue) || 0 : l.discountType ? price * (Number(l.discountType) || 0) / 100 : 0;
+  return round2(qty * Math.max(price - discount, 0));
+}
+export function editor(form, code, invoiceRows) {
+  if (form && form.startsWith('invoice-stock-')) return invoiceStockEditor(form, code, invoiceRows);
   if (form === 'warehouse') {
     const w = code ? (WAREHOUSES.find((x) => x.code === code) || {}) : DRAFT.warehouse;
     return `<section class="panel"><div class="panel-head"><h2>${w.code ? esc(w.name) : 'New warehouse'}</h2><span class="badge">${w.code ? 'Editing' : 'Store'}</span></div>
@@ -165,6 +219,18 @@ export function editor(form, code) {
         <label>Bins<input name="bins" value="${esc(w.bins || '')}"></label>
         <label>State<select name="active" class="inline-input"><option value="yes" ${w.active !== false ? 'selected' : ''}>Active</option><option value="no" ${w.active === false ? 'selected' : ''}>Closed</option></select></label>
         <div class="related"><button class="button primary">Save</button><button type="button" class="button" data-ops-cancel>Cancel</button></div>
+      </form></section>`;
+  }
+  if (form === 'ledger' || form === 'inventory-entry') {
+    const d = DRAFT.ledger;
+    return `<section class="panel"><div class="panel-head"><h2>New inventory entry</h2><span class="badge">Inventory ledger</span></div>
+      <form data-ops-form="ledger" class="panel-body form-grid">
+        <label>Date<input name="date" type="date" value="${d.date}" required></label>
+        <label>Warehouse<select name="warehouse" class="inline-input">${WAREHOUSES.map((w) => `<option value="${w.code}" ${w.code === d.warehouse ? 'selected' : ''}>${w.code} · ${esc(w.name)}</option>`).join('')}</select></label>
+        <label>Direction<select name="direction" class="inline-input"><option value="receipt" ${d.direction === 'receipt' ? 'selected' : ''}>Receive stock</option><option value="issue" ${d.direction === 'issue' ? 'selected' : ''}>Issue stock</option></select></label>
+        <label>Reference<input name="reference" value="" placeholder="GRN, delivery note or invoice"></label>
+        <div class="wide"><div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th class="numeric">Quantity</th><th class="numeric">Unit cost</th></tr></thead><tbody>${d.lines.map((l, i) => `<tr data-ops-line="${i}"><td><select class="inline-input" data-ops-field="item"><option value="">Choose item</option>${tracked().map((it) => `<option value="${it.code}" ${it.code === l.item ? 'selected' : ''}>${it.code} · ${esc(it.name)}</option>`).join('')}</select></td><td><input class="numeric" data-ops-field="qty" value="${esc(l.qty)}" inputmode="decimal"></td><td><input class="numeric" data-ops-field="cost" value="${esc(l.cost)}" inputmode="decimal"></td></tr>`).join('')}</tbody></table></div></div>
+        <div class="related"><button class="button primary">Save inventory entry</button><button type="button" class="button" data-ops-cancel>Cancel</button></div>
       </form></section>`;
   }
   const map = {
@@ -189,7 +255,7 @@ export function editor(form, code) {
 }
 
 /* --------------------------------------------------------------- binds */
-export function bind(render, notify, navigate) {
+export function bind(render, notify, navigate, invoiceRows) {
   document.querySelectorAll('[data-inv-filter]').forEach((form) => {
     form.querySelector('[name="q"]')?.addEventListener('input', (ev) => {
       F.q = ev.target.value; const pos = ev.target.selectionStart; render();
@@ -203,6 +269,23 @@ export function bind(render, notify, navigate) {
   document.querySelectorAll('[data-inv-edit]').forEach((tr) => tr.addEventListener('click', () => { const [form, code] = tr.dataset.invEdit.split(':'); navigate({module: 'inventory', tab: form === 'warehouse' ? 'warehouses' : 'dashboard', mode: 'editor', form, code}); }));
   document.querySelector('[data-ops-cancel]')?.addEventListener('click', () => navigate({module: 'inventory', tab: 'movements'}));
   document.querySelector('[data-inv-back]')?.addEventListener('click', () => navigate({module: 'inventory', tab: 'movements'}));
+  document.querySelectorAll('[data-invoice-stock-form]').forEach((form) => form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (!form.reportValidity()) return;
+    const invId = form.querySelector('[name="invoice"]').value;
+    const kind = form.dataset.invoiceStockForm;
+    const rows = [...form.querySelectorAll('[data-invoice-stock-line]')].map((tr) => ({item: tr.dataset.item, project: tr.dataset.project || '', remaining: Number(tr.dataset.remaining) || 0, cost: Number(tr.dataset.cost) || 0, qty: Number(tr.querySelector('[data-invoice-stock-qty]').value) || 0}));
+    const moving = rows.filter((r) => r.qty > 0);
+    if (!moving.length) { notify('Enter a quantity to move.'); return; }
+    const over = moving.find((r) => r.qty > r.remaining + 0.005);
+    if (over) { notify(`The quantity for ${over.item} is more than the remaining ${over.remaining}.`); return; }
+    const v = Object.fromEntries(new FormData(form));
+    const date = v.date;
+    const warehouse = v.warehouse;
+    moving.forEach((r, i) => STOCK_MOVES.push({id: 'MV-' + String(5001 + STOCK_MOVES.length + i), date, type: kind === 'sales' ? 'issue' : 'receipt', item: r.item, warehouse, qty: kind === 'sales' ? -r.qty : r.qty, unitCost: r.cost, value: round2(r.cost * r.qty), source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', reference: invId, invoice: invId, project: r.project, location: warehouse, reason: ''}));
+    notify(`Inventory movement recorded for ${invId}. ${kind === 'sales' ? 'Issued' : 'Received'} ${moving.length} item line${moving.length > 1 ? 's' : ''}; partial quantities are allowed.`);
+    navigate({module: 'inventory', tab: 'movements'});
+  }));
   document.querySelectorAll('[data-ops-form]').forEach((form) => form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     if (!form.reportValidity()) return;
@@ -224,6 +307,7 @@ export function bind(render, notify, navigate) {
     })).filter((l) => l.item && Number(l.qty || l.counted || 0) > 0);
     if (!lines.length) { notify('Add at least one line with a quantity.'); return; }
     const date = v.date;
+    if (kind === 'ledger') { const direction = v.direction; lines.forEach((l, i) => STOCK_MOVES.push({id: 'MV-' + (6001 + STOCK_MOVES.length + i), date, type: direction, item: l.item, warehouse: v.warehouse, qty: direction === 'issue' ? -Number(l.qty) : Number(l.qty), unitCost: Number(l.cost) || averageCost(l.item), value: round2((Number(l.cost) || averageCost(l.item)) * Number(l.qty) * (direction === 'issue' ? -1 : 1)), source: direction === 'issue' ? 'Delivery note' : 'Goods receipt', reference: v.reference || '—', project: '', location: v.warehouse, reason: ''})); notify('Inventory ledger entry saved. Balances are updated from the movement lines.'); navigate({module: 'inventory', tab: 'movements'}); return; }
     if (kind === 'receipt') lines.forEach((l, i) => STOCK_MOVES.push({id: 'MV-' + (2000 + STOCK_MOVES.length + i), date, type: 'receipt', item: l.item, warehouse: v.warehouse, qty: Number(l.qty), unitCost: Number(l.cost) || averageCost(l.item), value: round2((Number(l.cost) || averageCost(l.item)) * Number(l.qty)), source: 'Manual receipt', reference: v.reference || '—', project: '', location: '', reason: ''}));
     if (kind === 'issue') lines.forEach((l, i) => STOCK_MOVES.push({id: 'MV-' + (2000 + STOCK_MOVES.length + i), date, type: 'issue', item: l.item, warehouse: v.warehouse, qty: -Number(l.qty), unitCost: averageCost(l.item), value: round2(-averageCost(l.item) * Number(l.qty)), source: 'Delivery note', reference: v.reference || '—', project: '', location: '', reason: ''}));
     if (kind === 'transfer') lines.forEach((l, i) => { STOCK_MOVES.push({id: 'MV-' + (2000 + STOCK_MOVES.length + i * 2), date, type: 'transfer', item: l.item, warehouse: v.from, qty: -Number(l.qty), unitCost: averageCost(l.item), value: round2(-averageCost(l.item) * Number(l.qty)), source: 'Transfer', reference: 'TR-' + (5000 + i), project: '', location: '', reason: ''}); STOCK_MOVES.push({id: 'MV-' + (2001 + STOCK_MOVES.length + i * 2), date, type: 'transfer', item: l.item, warehouse: v.to, qty: Number(l.qty), unitCost: averageCost(l.item), value: round2(averageCost(l.item) * Number(l.qty)), source: 'Transfer', reference: 'TR-' + (5000 + i), project: '', location: '', reason: ''}); });
@@ -234,5 +318,5 @@ export function bind(render, notify, navigate) {
   }));
 }
 
-function routeTab(form) { return {receipt: 'receipts', issue: 'delivery', transfer: 'transfers', adjust: 'adjustments', count: 'counts', warehouse: 'warehouses'}[form] || 'movements'; }
+function routeTab(form) { return {receipt: 'receipts', issue: 'delivery', transfer: 'transfers', adjust: 'adjustments', count: 'counts', warehouse: 'warehouses', 'inventory-entry': 'movements', ledger: 'movements'}[form] || 'movements'; }
 function round2(n) { return Math.round(n * 100) / 100; }

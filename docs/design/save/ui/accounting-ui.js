@@ -450,5 +450,5 @@ break;case 'open-group':navigate({module:'accounting',tab:'coa',mode:'editor',fo
  function itemDefaults(){return screens.itemDefaults();}
  function taxPage(tab){return screens.taxPage(tab);}
  function reportPage(tab){return screens.reportPage(tab);}
- return {view,editor,itemDefaults,taxPage,reportPage,newLabel,formMeta,prepareNew,bind,settings:page=>screens.settings(page),settingsEditor:(form,code)=>screens.settingsEditor(form,code)};
+ return {view,editor,itemDefaults,taxPage,reportPage,newLabel,formMeta,prepareNew,invoiceRows:screens.invoiceRows,bind,settings:page=>screens.settings(page),settingsEditor:(form,code)=>screens.settingsEditor(form,code)};
 }
