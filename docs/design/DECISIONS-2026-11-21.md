@@ -1,6 +1,6 @@
 # Decision log — 21 November 2026 review
 
-> **Current state is the last round (67).** Earlier sections are the chronological record
+> **Current state is the last round (68).** Earlier sections are the chronological record
 > and some are superseded: chart groups §258, accounting heads §257, tax six natures
 > §251–255, tax-exclusive prices, authority defaults, party balances, rule conflicts and
 > the closing proposal, Tax entry page and Unallocated party §269–294, the three entry
@@ -4248,3 +4248,43 @@ The demo chart migration is complete; a production chart/data migration remains 
 controlled gate with backup, reconciliation and explicit authorization.
 
 Full details and the resume order are in `CHECKPOINT-2026-11-28.md`.
+
+---
+
+# Round 68 — every tax ledger row opens
+
+## 307. Tax ledger row behaviour
+
+The Tax ledger now opens something for every row:
+
+- **Sales invoice / purchase bill** — opens the source document form.
+- **Sales return / purchase return** — opens the return register.
+- **Adjustment / closing / legacy settlement** — opens a read-only tax-entry
+  detail page with the tax lines, voucher entry and any settled allocations.
+- **Opening sample entry** — opens the read-only tax-entry detail page. There is no
+  source document, so the page says so explicitly. Previously this row did nothing.
+
+## 308. Tax entry register row behaviour
+
+The Tax entry register rows (`ADJ-…`, `CLS-…`) now open the same read-only voucher
+detail page. The old inline expand/collapse was removed so a row click has one clear
+result. The detail page shows:
+
+- document, date, period, nature, authority, party and total tax movement;
+- one row per tax entry, including party, authority, period, base, rate and amount;
+- the voucher GL entry;
+- settled party/period allocations for a closing;
+- **Back to Tax ledger** or **Back to Tax entry**.
+
+The page is read-only because tax vouchers are immutable after recording.
+
+## 309. Verification
+
+- A seeded opening row navigates to the tax-entry detail and shows
+  “Synthetic opening balance”.
+- `ADJ-2026-0006` opens the adjustment detail with the voucher entry
+  (Dr 202002 Sales tax withheld, Cr 403001 Tax adjustment income).
+- A newly created sales closing opens the closing detail with the final sales
+  payable line and all settled allocations.
+- No page returns `undefined`; the detail has no console errors.
+- The register row click and its back navigation work.

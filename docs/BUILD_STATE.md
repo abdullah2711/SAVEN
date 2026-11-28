@@ -8,7 +8,7 @@ returns the fixtures; no real ledger posting is claimed.
 Read `docs/design/CONTEXT_HANDOFF.md` and
 `docs/design/CHECKPOINT-2026-11-28.md` before continuing this branch.
 
-- Latest application commits: `c8d5bcd` (today default), `2ab7f5b` (group/code alignment), `eca93d2` (six-digit
+- Latest application commits: `b16a4ab` (tax rows open detail), `c8d5bcd` (today default), `2ab7f5b` (group/code alignment), `eca93d2` (six-digit
   chart, filing-date guard, richer sample data and rules), `77c5cd1` (remove stale combined-entry subtitle), `bf4a9ea`
   (adjustment supports all six tax natures; authority/offset follow the nature),
   `08ab592` (three entry types, final sales closing, final sales payable control,
@@ -28,6 +28,10 @@ Read `docs/design/CONTEXT_HANDOFF.md` and
 - The demo chart has 40 six-digit accounts with no four-digit aliases; the account form
   requires six digits. Tax sample data has 193 ledger entries across six natures, three
   authorities and January–November 2026, plus six seeded adjustments and eight rules.
+- Every tax ledger row now opens: invoice/bill rows open the source form, return rows
+  open the return register, and opening/adjustment/closing rows open a read-only
+  tax-entry detail with lines, voucher entry and allocations. Tax entry register rows
+  open the same detail.
 - Checks: all UI JavaScript parses; `make-page-docs.mjs` reports 21 modules, 154 pages,
   68 built; `build_design_library.py` and `build_feature_catalog.py` report 269
   requirements/25 modules/282 screen mappings; `validate_plan.py` passes.

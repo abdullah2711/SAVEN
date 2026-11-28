@@ -29,7 +29,7 @@ Read **`CHECKPOINT-2026-11-28.md`** for the complete technical record of the tax
 workflow: owner requirements, implemented behaviour, code map, probe evidence and
 known gaps.
 
-- Branch `opencode/design-theme-v1`; application commits `c8d5bcd`, `2ab7f5b`, `eca93d2`, `77c5cd1`,
+- Branch `opencode/design-theme-v1`; application commits `b16a4ab`, `c8d5bcd`, `2ab7f5b`, `eca93d2`, `77c5cd1`,
   `bf4a9ea`, `08ab592`. This worktree is a fixture UI, not `main`, the live native app,
   the database or a client record.
 - Tax entry has exactly three types: **Adjustment**, **Withholding payment**,
@@ -203,7 +203,8 @@ demo codes are fully remapped; the chart register and account form use six digit
 - **Taxes** (top-level module; Accounting no longer carries it): **Rules** (system
   number `TAX-0001`, name, nature, rate, several item groups or several items;
   **tax-exclusive** prices, no inclusive mode), **Authorities** (seven tabs: the six tax natures plus final sales tax payable),
-  **Tax ledger** (all entries, filterable; a row opens its document or voucher),
+  **Tax ledger** (all entries, filterable; a row opens its source document, voucher or
+  read-only tax-entry detail),
   **Parties** (six tax-nature party tabs plus final sales payable with as-at balances and Verified/Unverified),
   **Tax entry** (adjustment, withholding payment and closing) and **Default accounts**
   (six control accounts, six default authorities, closing accounts and the sales-tax
