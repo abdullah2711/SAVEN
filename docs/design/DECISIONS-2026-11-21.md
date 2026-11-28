@@ -1,6 +1,6 @@
 # Decision log — 21 November 2026 review
 
-> **Current state is the last round (68).** Earlier sections are the chronological record
+> **Current state is the last round (69).** Earlier sections are the chronological record
 > and some are superseded: chart groups §258, accounting heads §257, tax six natures
 > §251–255, tax-exclusive prices, authority defaults, party balances, rule conflicts and
 > the closing proposal, Tax entry page and Unallocated party §269–294, the three entry
@@ -4253,6 +4253,9 @@ Full details and the resume order are in `CHECKPOINT-2026-11-28.md`.
 
 # Round 68 — recorded tax entries open in the full form
 
+*The always-visible action bar in this round is superseded by the status workflow and
+header menu in round 69.*
+
 ## 307. Tax ledger row behaviour
 
 The Tax ledger now opens something for every row:
@@ -4297,3 +4300,70 @@ in the production contract; this session editor is a design review facility.
 - Opening entry detail shows Print, Back and Delete opening entry; delete removes it
   from the session ledger.
 - No console errors; all UI JavaScript parses.
+
+---
+
+# Round 69 — tax voucher workflow, statuses and audit
+
+## 310. Status model
+
+Tax entry now follows the journal-style workflow:
+
+| Status | Tax effect | Editable | Available actions |
+|---|---|---|---|
+| New | none | yes | Save draft, Submit, Submit for approval |
+| Draft | none | yes | Save draft, Submit, Submit for approval, Cancel entry |
+| Pending approval | none | no | Approve & post, Cancel entry |
+| Posted | applied to tax controls, party and authority balances | no | Cancel entry |
+| Cancelled | none; retained in the register | no | Delete |
+
+- **Save draft** stores the voucher and shows it in the Tax entry register with a
+  **Draft** badge. It does not appear in the Tax ledger and does not change any tax
+  balance.
+- **Submit** validates and posts the voucher. It appears in the Tax ledger and changes
+  the control, authority and party balances.
+- **Submit for approval** stores the voucher as **Pending approval**. It has no tax
+  effect until approved.
+- **Approve & post** changes a pending voucher to posted and applies its effect.
+- **Cancel entry** changes any non-cancelled voucher to **Cancelled**. The tax effect is
+  removed, but the row stays in the register.
+- **Delete** is available only after cancellation. It removes the voucher from the
+  register and the tax ledger. The audit log keeps the record.
+
+## 311. Form actions and print
+
+The recorded tax-entry form now uses the same header pattern as the journal:
+
+- status badge;
+- print icon;
+- three-dot menu containing only the actions valid for the current status.
+
+The old large action bar is gone. A posted voucher shows the read-only callout and
+only **Cancel entry** in the menu. A cancelled voucher shows only **Delete**. A draft
+shows Save draft, Submit, Submit for approval and Cancel entry. A pending voucher shows
+Approve & post and Cancel entry.
+
+## 312. Audit trail
+
+Every action writes to `TAX_AUDIT` with timestamp, action, voucher ID, detail and actor.
+The Tax entry register shows the latest eight audit rows, including rows for vouchers
+that have been deleted. The audit record is not removed by delete.
+
+## 313. Draft, pending and cancelled effects
+
+`taxEntries()` includes only vouchers whose status is `posted` (legacy records without a
+status are treated as posted). Draft and pending vouchers therefore do not appear in the
+Tax ledger, party balances or authority balances. Cancelled vouchers also disappear from
+those balances while remaining visible in the Tax entry register.
+
+## 314. Verification
+
+- Save draft: register row appears with **Draft**; Tax ledger stays at 193 entries.
+- Submit draft: status becomes **Posted**; Tax ledger increases to 194.
+- Submit for approval: status **Pending approval**; Tax ledger stays at 194.
+- Approve: status **Posted**; Tax ledger increases to 195.
+- Cancel: status **Cancelled**; Tax ledger returns to 193 and the row remains.
+- Delete after cancel: row is removed; the audit trail still contains save, submit,
+  approval, cancel and delete actions.
+- Print icon increments the print action; the three-dot menu shows only valid actions.
+- New form still shows Save draft, Submit and Submit for approval.

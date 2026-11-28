@@ -13,6 +13,7 @@ evidence and the remaining gaps so a compacted session can continue without gues
 
 - Branch: `opencode/design-theme-v1`.
 - Latest application commits before this documentation checkpoint:
+  - `fc1aba6` — draft/submit/approval/cancel/delete workflow, status badges, print icon, three-dot menu and audit trail.
   - `c566434` — recorded-voucher action is labelled Submit changes.
   - `3cf88a7` — recorded vouchers open in the full prefilled tax-entry form with Submit/Delete/Print/Cancel.
   - `b16a4ab` — every tax ledger and voucher row opens (opening entries use a read-only record).
@@ -215,27 +216,35 @@ Key accounts:
 No four-digit demo account code remains. The chart register, account form, journal
 defaults, bank controls, tax defaults and fixture ledger all use six digits.
 
-### 3.7 Opening a tax entry
+### 3.7 Tax voucher workflow
 
-- Tax ledger invoice/bill rows open the source document form.
-- Return rows open the return register.
-- Adjustment, withholding-payment and closing rows open the **same Tax entry form**,
-  prefilled from the recorded voucher.
-- Opening entries open a read-only record with Print, Back and a session-only Delete;
-  they previously did nothing.
-- The recorded form shows **Submit changes**, **Delete**, **Print** and **Cancel**.
-  Entry type and closing kind are locked; the remaining fields are editable. Saving
-  replaces the same voucher ID and recalculates its tax entries; a failed save restores
-  the original record.
-- Tax entry register rows open the same prefilled form.
-- Production tax vouchers are immutable; this session editor is a design-review
-  facility, not a real posting/correction command.
+Tax entry follows the journal-style lifecycle:
+
+| Status | Tax effect | Actions |
+|---|---|---|
+| New | none | Save draft, Submit, Submit for approval |
+| Draft | none | Save draft, Submit, Submit for approval, Cancel entry |
+| Pending approval | none | Approve & post, Cancel entry |
+| Posted | applied to tax controls and balances | Cancel entry |
+| Cancelled | none; retained in the register | Delete |
+
+- Save draft shows the row with a Draft badge; it does not appear in the Tax ledger.
+- Submit posts it; it appears in the Tax ledger and changes the control, authority and
+  party balances.
+- Submit for approval waits with no effect; Approve & post applies it.
+- Cancel removes the tax effect but keeps the register row; Delete is available only
+  after cancellation and removes the row. The audit log keeps the record.
+- The form header uses the journal pattern: status badge, print icon, three-dot menu
+  with only valid actions. Posted/cancelled/pending fields are read-only.
+- The Tax entry register shows a Status column and the latest eight audit actions.
+- Tax ledger invoice/bill rows open the source; adjustment/closing rows open the
+  prefilled form; opening entries open a read-only record with Print/Delete.
 
 ## 4. Code map
 
 | File | What matters |
 |---|---|
-| `docs/design/save/ui/screens.js` | `TAX_KINDS`, `TAX_AUTHORITY_KINDS`, `TAX_CLOSING_ACCOUNTS`, `TAX_NATURE_META`, `TAX_DEFAULTS`, `TAX_DEFAULT_AUTHORITIES`, `TAX_OPENING_ENTRIES`, `TAX_ADJUSTMENTS`, `TAX_CLOSINGS`, `TAX_ADJUSTMENT_OPEN`; `taxAdjustmentEntry`, `taxControlAccount`, `suggestedOffsetAccount`, `netTaxBalance`, `openTaxEntries`, `allocateOpen`; `buildSalesClosing`, `buildWithholdingClosing`, `buildFinalSalesPayment`, `buildIncomeTaxClosing`; `taxEntryEditor` (new and prefilled recorded form), `taxEntryDetail` (opening record), `syncAdjustmentAuthority`; `taxEntryPanel`, `taxAuthoritiesPanel`, `taxPartyBalancesPanel`, `taxDefaultsPanel`; `taxEntries()` composes invoices, fixture documents, opening entries, returns, adjustments, legacy settlements and closings |
+| `docs/design/save/ui/screens.js` | `TAX_KINDS`, `TAX_AUTHORITY_KINDS`, `TAX_CLOSING_ACCOUNTS`, `TAX_NATURE_META`, `TAX_DEFAULTS`, `TAX_DEFAULT_AUTHORITIES`, `TAX_OPENING_ENTRIES`, `TAX_ADJUSTMENTS`, `TAX_CLOSINGS`, `TAX_ADJUSTMENT_OPEN`; `taxAdjustmentEntry`, `taxControlAccount`, `suggestedOffsetAccount`, `netTaxBalance`, `openTaxEntries`, `allocateOpen`; `buildSalesClosing`, `buildWithholdingClosing`, `buildFinalSalesPayment`, `buildIncomeTaxClosing`; `taxEntryEditor` (new and status-aware recorded form), `taxEntryDetail` (opening record), `TAX_AUDIT`, `syncAdjustmentAuthority`; `taxEntryPanel`, `taxAuthoritiesPanel`, `taxPartyBalancesPanel`, `taxDefaultsPanel`; `taxEntries()` composes invoices, fixture documents, opening entries, returns, adjustments, legacy settlements and closings |
 | `docs/design/save/ui/accounting-model.js` | 40-account six-digit chart, including tax, final sales, income tax, fixed assets and WIP; fixture ledger |
 | `docs/design/save/ui/accounting-ui.js` | editor route metadata for `taxes` / `entry`; six-digit account-code pattern; journal guard that blocks tax control lines and points to Tax → Tax entry |
 | `docs/design/save/ui/pages-map.js` | Tax page labels and descriptions |
@@ -303,10 +312,12 @@ Behaviour probes (temporary pages under `docs/design/save/`, deleted after the r
   Tax entry register has the six seeded adjustments. Trial balance and statements remain
   balanced with the six-digit chart.
 - Tax pages render with no `undefined`; Authorities has 7 tabs and Parties has 7 tabs.
-- An opening tax ledger row opens the read-only record with Print/Delete; `ADJ-2026-0006`
-  opens prefilled in the full form; saving an amount/reason keeps six rows and updates
-  the record; deleting removes it; a closing edit saves without duplication and an
-  invalid date restores the original; a new entry still gets the next ID.
+- Status workflow: draft stays out of the Tax ledger; submit posts; approval stays out
+  until approved; cancel removes the effect and keeps the row; delete after cancel
+  removes the row. Audit rows remain after delete.
+- `ADJ-2026-0006` opens posted and read-only; the menu shows Cancel entry only. A new
+  entry shows Save draft, Submit and Submit for approval. A draft row shows Draft in the
+  register and no effect in the ledger.
 
 These are fixture/session checks, not posted ledger entries.
 
@@ -331,6 +342,9 @@ These are fixture/session checks, not posted ledger entries.
 - Multi-currency, FX, penalties/interest, tax authority statement import and actual
   filing integration remain out of scope.
 - `TAX_SETTLEMENTS` is legacy/unused by the current form.
+- The status workflow is session-only: no server permission/approval identity, no real
+  GL posting and no independent approver enforcement. Approve & post is a demonstration
+  action, not a production approval control.
 - The demo chart is fully six-digit; a real production chart/data migration is still a
   separate controlled gate with backup, reconciliation and explicit authorization.
 

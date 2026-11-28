@@ -186,10 +186,12 @@ Annual close does not merge the six natures and does not zero a balance that sti
 Built in the fixture UI:
 
 - **Parties** — as-at balances by nature, Unallocated row, Verified/Unverified.
-- **Tax ledger** — every tax entry, including the negative entries created by closings.
-- **Tax entry** — adjustment, withholding payment and closing; the register shows all
-  vouchers, and a recorded voucher opens in the same form with Submit changes, Delete,
-  Print and Cancel.
+- **Tax ledger** — every posted tax entry, including the negative entries created by
+  closings. Draft, pending and cancelled vouchers are not tax entries.
+- **Tax entry** — adjustment, withholding payment and closing with the workflow
+  New → Draft → Pending approval → Posted → Cancelled → Deleted. The register shows all
+  statuses; the header has the print icon and a three-dot action menu; audit rows remain
+  after delete.
 - **Default accounts** — control accounts, default authorities and closing accounts.
 
 Not built:
