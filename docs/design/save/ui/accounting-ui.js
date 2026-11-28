@@ -419,6 +419,7 @@ break;case 'open-group':navigate({module:'accounting',tab:'coa',mode:'editor',fo
    if((tab==='sales-invoices'||tab==='purchase-invoices')&&form==='return')return {title:tab==='sales-invoices'?'New sales return':'New purchase return',description:'Returns reduce the original document. Partial returns are allowed and the balance updates immediately.'};
    if(tab==='taxes'&&form==='authority')return {title:code?'Edit tax authority':'New tax authority',description:'An authority can serve one or several tax natures and is a sub-account of the tax-nature control.'};
    if(tab==='taxes'&&form==='entry')return {title:'New tax entry',description:'Three entry types: adjustment, withholding payment and closing. Choose the nature, date and offset or target.'};
+   if(tab==='taxes'&&form==='entry-detail')return {title:'Tax entry',description:'The tax ledger record, its voucher entry and any settled allocations, read-only.'};
    if(tab==='taxes')return {title:code?'Edit tax rule':'New tax rule',description:'The rule number is system generated. Prices are tax-exclusive and the authority comes from Default accounts.'};
    if(tab==='coa'&&form==='group')return {title:code?'Edit accounting group':'New accounting group',description:'Groups sit inside an accounting head and take the next number in sequence. The account code uses the group number.'};
    if(tab==='advances'&&code)return {title:'Advance record',description:'The advance voucher and every application against a document, read-only.'};
@@ -436,7 +437,7 @@ break;case 'open-group':navigate({module:'accounting',tab:'coa',mode:'editor',fo
    if(tab==='cash')return form==='recon'?screens.cashReconEditor(code||''):screens.cashEditor(code||'');
    if(tab==='parties')return form==='recon'?screens.partyReconEditor(code||''):screens.partyEditor(code||'');
    if(tab==='items')return screens.itemEditor(code||'');
-   if(tab==='taxes')return form==='authority'?screens.taxAuthorityEditor(code||''):form==='entry'?screens.taxEntryEditor(code||''):screens.taxEditor(code||'');
+   if(tab==='taxes')return form==='authority'?screens.taxAuthorityEditor(code||''):form==='entry'?screens.taxEntryEditor(code||''):form==='entry-detail'?screens.taxEntryDetail(code||''):screens.taxEditor(code||'');
    if(tab==='payments')return screens.paymentEditor(code);
    if(tab==='advances')return form==='apply'?screens.applyAdvanceEditor():(code?screens.advanceRecord(code):screens.advanceEditor());
    if(tab==='sales-invoices')return form==='stock'?screens.stockEditor('sales',code||''):form==='return'?screens.returnEditor('sales',code||''):screens.invoiceEditor('sales',code||'');

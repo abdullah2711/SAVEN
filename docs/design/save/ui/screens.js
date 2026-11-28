@@ -238,7 +238,6 @@ const TAX_SETTLEMENTS = [];
 let TAX_SETTLEMENT_SEQ = 1;
 const TAX_CLOSINGS = [];
 let TAX_CLOSING_SEQ = 1;
-const TAX_ADJUSTMENT_OPEN = new Set();
 let TAX_AUTH_FILTER = {q: '', asof: '', cf: {}, sort: {key: 'name', dir: 'asc'}};
 let TAX_PARTY_FILTER = {q: '', asof: '', cf: {}, sort: {key: 'party', dir: 'asc'}};
 const TAX_PARTY_STATUS = new Map();
@@ -4833,6 +4832,40 @@ const ITEM_ACCOUNT_RULES = [
         <tfoot><tr><td>Total</td><td class="numeric">${rows.reduce((n, r) => n + r.count, 0)}</td><td class="numeric">${money(totalTax)}</td><td></td></tr></tfoot></table></div>
       <div class="table-footer">${e(taxKindLabel(kind))} control account: <strong>${e(control)} · ${e(controlName)}</strong>. A party balance is the net of that party's entries for this nature; the authority balance is the same entries grouped by authority; the control is the total of both. Mark a row verified or unverified. Use the Adjustments page to adjust a party and its authority when a claim is invalid or a filing changes.</div></section>`;
   }
+  function taxEntryDetail(documentId) {
+    const rows = taxEntries().filter((e) => e.document === documentId || e.id === documentId);
+    if (!rows.length) {
+      return `<section class="panel"><div class="panel-head"><h2>Tax entry not found</h2></div><div class="panel-body"><p>No tax entry matches <strong>${e(documentId)}</strong>.</p><div class="related"><button class="button" data-tax-detail-back="entries">Back to Tax ledger</button></div></div></section>`;
+    }
+    const first = rows[0];
+    const adjustment = TAX_ADJUSTMENTS.find((r) => r.id === documentId);
+    const closing = TAX_CLOSINGS.find((r) => r.id === documentId);
+    const voucher = adjustment || closing;
+    const entry = adjustment ? (adjustment.entry || taxAdjustmentEntry(adjustment.kind, adjustment.party, adjustment.direction, adjustment.amount, adjustment.offsetAccount, adjustment.authority, adjustment.offsetSub)) : (closing && closing.entry ? closing.entry : []);
+    const sourceLabel = first.docKind === 'opening' ? 'Synthetic opening balance' : first.docKind === 'adjustment' ? 'Adjustment voucher' : first.docKind === 'closing' ? 'Closing voucher' : first.docKind === 'sales' ? 'Sales invoice' : first.docKind === 'purchase' ? 'Purchase bill' : first.docKind === 'sales-return' ? 'Sales return' : first.docKind === 'purchase-return' ? 'Purchase return' : first.docKind === 'settlement' ? 'Legacy settlement' : 'Tax entry';
+    const parties = [...new Set(rows.map((r) => r.party).filter(Boolean))];
+    const authorities = [...new Set(rows.map((r) => r.authorityName || r.authority).filter(Boolean))];
+    const natures = [...new Set(rows.map((r) => taxKindLabel(r.kind)))];
+    const total = round2(rows.reduce((n, r) => n + Number(r.amount || 0), 0));
+    const backTab = first.docKind === 'adjustment' || first.docKind === 'closing' || first.docKind === 'settlement' ? 'adjustments' : 'entries';
+    return `<section class="panel">
+      <div class="panel-head"><h2>${e(documentId)}</h2><span class="badge">${e(sourceLabel)} · ${rows.length} tax ${rows.length === 1 ? 'entry' : 'entries'}</span></div>
+      <div class="panel-body">
+        <div class="form-grid">
+          <label>Date<input value="${e(first.date)}" readonly></label>
+          <label>Period<input value="${e(first.period || first.date.slice(0, 7))}" readonly></label>
+          <label>Tax nature<input value="${e(natures.join(', '))}" readonly></label>
+          <label>Authority<input value="${e(authorities.join(', ') || '—')}" readonly></label>
+          <label>Party<input value="${e(parties.join(', ') || '—')}" readonly></label>
+          <label>Total tax movement<input value="${e(money(total))}" readonly></label>
+        </div>
+        <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Nature</th><th>Party</th><th>Authority</th><th>Period</th><th class="numeric">Base</th><th>Rate</th><th class="numeric">Tax</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${e(taxKindLabel(r.kind))}</td><td>${e(r.party || '—')}</td><td>${e(r.authorityName || r.authority || '—')}</td><td>${e(r.period || '—')}</td><td class="numeric">${r.base ? money(r.base) : '—'}</td><td class="numeric">${r.rate === 'custom' ? 'Custom' : r.rate === 'adjustment' || r.rate === 'closing' ? '—' : e(r.rate) + '%'}</td><td class="numeric">${money(r.amount)}</td></tr>`).join('')}</tbody></table></div>
+        ${entry.length ? ledgerIllustration('Voucher entry', entry, 'The voucher posts to the tax control and the selected offset/target. The tax entries above retain party, authority and period detail.') : `<p class="form-note">Opening/synthetic tax entry. No source document or posted voucher exists in this session.</p>`}
+        ${closing && closing.allocations && closing.allocations.length ? `<div class="section-title">Settled tax entries</div><div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Party</th><th>Nature</th><th>Period</th><th class="numeric">Amount</th></tr></thead><tbody>${closing.allocations.map((a) => `<tr><td>${e(a.party)}</td><td>${e(taxKindLabel(a.kind))}</td><td>${e(a.period)}</td><td class="numeric">${money(a.amount)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      </div>
+      <div class="related"><button class="button" data-tax-detail-back="${backTab}">Back to ${backTab === 'adjustments' ? 'Tax entry' : 'Tax ledger'}</button>${first.docKind === 'sales' || first.docKind === 'purchase' ? `<button class="button" data-tax-detail-source="${e(first.docKind)}:${e(first.document)}">Open source document</button>` : ''}</div>
+    </section>`;
+  }
   function taxEntryPanel() {
     const f = TAX_ADJUSTMENT_FILTER;
     const authorityName = (id) => (TAX_AUTHORITIES.find((a) => a.id === id) || {}).name || '—';
@@ -4902,12 +4935,7 @@ const ITEM_ACCOUNT_RULES = [
       <section class="panel"><div class="panel-head"><h2>Tax entry vouchers</h2><div class="related"><span class="badge">${rows.length} of ${all.length} entries</span><button class="button" data-export-table>Export CSV</button></div></div>
       <div class="table-scroll"><table class="adj-register tax-register">
         ${taxTableHead('taxadj', f, cols, all)}
-        <tbody>${rows.map((r) => {
-          const open = TAX_ADJUSTMENT_OPEN.has(r.id);
-          const allocationRows = r.kind === 'closing' && r.allocations.length ? `<div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Settled party</th><th>Nature</th><th>Period</th><th class="numeric">Amount</th></tr></thead><tbody>${r.allocations.map((a) => `<tr><td>${e(a.party)}</td><td>${e(taxKindLabel(a.kind))}</td><td>${e(a.period)}</td><td class="numeric">${money(a.amount)}</td></tr>`).join('')}</tbody></table></div>` : '';
-          const detail = open ? `<tr class="entry-detail"><td colspan="10">${ledgerIllustration((r.kind === 'closing' ? 'Closing ' : 'Adjustment ') + r.id, r.entry, r.kind === 'closing' ? 'The closing entry moves the selected tax entries into the closing. Party/authority detail remains in the tax entries; the control lines are authority-level.' : 'A separate voucher: the tax control line carries authority ' + r.authorityLabel + '; both lines carry party ' + r.party + '. The original document and its tax entry are unchanged.')}${allocationRows}</td></tr>` : '';
-          return `<tr class="row-link" data-tax-adj-toggle="${e(r.id)}" aria-expanded="${open}"><td>${r.date}</td><td class="mono">${e(r.id)}</td><td>${e(r.typeLabel)}</td><td>${e(r.natureLabel)}</td><td>${e(r.party)}</td><td>${e(r.authorityLabel)}</td><td>${e(r.periodLabel)}</td><td class="numeric">${r.amount < 0 ? '−' : ''}${money(Math.abs(r.amount))}${r.adjustmentAmount ? `<small class="secondary">adj ${r.adjustmentDirection === 'decrease' ? '−' : '+'}${money(r.adjustmentAmount)}</small>` : ''}</td><td>${e(r.offsetLabel)}</td><td>${e(r.reason)}</td></tr>${detail}`;
-        }).join('') || '<tr><td colspan="10">No tax entry vouchers yet. Use New tax entry.</td></tr>'}</tbody></table></div>
+        <tbody>${rows.map((r) => `<tr class="row-link" data-tax-adj-toggle="${e(r.id)}"><td>${r.date}</td><td class="mono">${e(r.id)}</td><td>${e(r.typeLabel)}</td><td>${e(r.natureLabel)}</td><td>${e(r.party)}</td><td>${e(r.authorityLabel)}</td><td>${e(r.periodLabel)}</td><td class="numeric">${r.amount < 0 ? '−' : ''}${money(Math.abs(r.amount))}${r.adjustmentAmount ? `<small class="secondary">adj ${r.adjustmentDirection === 'decrease' ? '−' : '+'}${money(r.adjustmentAmount)}</small>` : ''}</td><td>${e(r.offsetLabel)}</td><td>${e(r.reason)}</td></tr>`).join('') || '<tr><td colspan="10">No tax entry vouchers yet. Use New tax entry.</td></tr>'}</tbody></table></div>
       <div class="table-footer">Adjustments change one tax balance by the amount you choose; the remainder carries forward. Withholding payment pays open withholding to bank/cash. Closing works at the effective date, closes all open balances for the authority, creates negative tax entries per party/period, and moves the net to Final sales tax payable or pays it.</div></section>`;
   }
   function taxEntryEditor(code) {
@@ -5072,12 +5100,10 @@ const ITEM_ACCOUNT_RULES = [
         navigate({module: 'accounting', tab: kind.startsWith('sales') ? 'sales-invoices' : 'purchase-invoices'});
         return;
       }
-      if (kind === 'adjustment' || kind === 'settlement' || kind === 'closing') {
-        TAX_ADJUSTMENT_OPEN.add(id);
-        navigate({module: 'tax', tab: 'adjustments'});
+      if (kind === 'adjustment' || kind === 'settlement' || kind === 'closing' || kind === 'opening') {
+        navigate({module: 'tax', tab: 'entries', mode: 'editor', form: 'entry-detail', code: id});
         return;
       }
-      if (kind === 'opening') return;
       navigate({module: 'accounting', tab: kind === 'sales' ? 'sales-invoices' : 'purchase-invoices', mode: 'editor', form: 'invoice', code: id});
     }));
     bindTaxColumnMenus('taxentry', TAX_ENTRY_FILTER, rerender);
@@ -5123,9 +5149,12 @@ const ITEM_ACCOUNT_RULES = [
     bindTaxColumnMenus('taxadj', TAX_ADJUSTMENT_FILTER, rerender);
     document.querySelectorAll('[data-tax-adj-toggle]').forEach((tr) => tr.addEventListener('click', (ev) => {
       if (ev.target.closest('button, a, input, select')) return;
-      const id = tr.dataset.taxAdjToggle;
-      if (TAX_ADJUSTMENT_OPEN.has(id)) TAX_ADJUSTMENT_OPEN.delete(id); else TAX_ADJUSTMENT_OPEN.add(id);
-      rerender();
+      navigate({module: 'tax', tab: 'adjustments', mode: 'editor', form: 'entry-detail', code: tr.dataset.taxAdjToggle});
+    }));
+    document.querySelectorAll('[data-tax-detail-back]').forEach((b) => b.addEventListener('click', () => navigate({module: 'tax', tab: b.dataset.taxDetailBack})));
+    document.querySelectorAll('[data-tax-detail-source]').forEach((b) => b.addEventListener('click', () => {
+      const [kind, id] = b.dataset.taxDetailSource.split(':');
+      navigate({module: 'accounting', tab: kind === 'sales' ? 'sales-invoices' : 'purchase-invoices', mode: 'editor', form: 'invoice', code: id});
     }));
     document.querySelectorAll('[data-tax-party]').forEach((b) => b.addEventListener('click', () => {
       const key = b.dataset.taxParty;
@@ -5296,7 +5325,6 @@ const ITEM_ACCOUNT_RULES = [
           const id = 'ADJ-2026-' + String(TAX_ADJUSTMENT_SEQ++).padStart(4, '0');
           const entry = taxAdjustmentEntry(adjustment.kind, adjustment.party, adjustment.direction, adjustment.amount, adjustment.offsetAccount, adjustment.authority, adjustment.offsetSub);
           TAX_ADJUSTMENTS.push({...adjustment, id, entry});
-          TAX_ADJUSTMENT_OPEN.add(id);
           notify('Tax adjustment recorded. The remaining balance carries forward.');
           goAdjustments();
           return;
@@ -5306,7 +5334,6 @@ const ITEM_ACCOUNT_RULES = [
           if (built.error) { notify(built.error); return; }
           const id = 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
           TAX_CLOSINGS.push({id, kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: built.amount, bankAccount: v.whtBank, allocations: built.allocations, entry: built.entry, reason: v.reason});
-          TAX_ADJUSTMENT_OPEN.add(id);
           notify('Withholding payment recorded. The selected open withholding is paid; any remainder stays open.');
           goAdjustments();
           return;
@@ -5320,7 +5347,6 @@ const ITEM_ACCOUNT_RULES = [
           if (built.error) { notify(built.error); return; }
           const id = 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
           TAX_CLOSINGS.push({id, kind: 'sales-return', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: Math.abs(built.net), net: built.net, amounts: built.amounts, allocations: built.allocations, entry: built.entry, finalEntry: built.finalEntry, settleNow: settleNow.checked, bankAccount: v.closeBank, reason: v.reason});
-          TAX_ADJUSTMENT_OPEN.add(id);
           notify(settleNow.checked ? 'Sales tax closing recorded and final balance paid.' : 'Sales tax closing recorded; the net is in Final sales tax payable.');
           goAdjustments();
           return;
@@ -5330,7 +5356,6 @@ const ITEM_ACCOUNT_RULES = [
           if (built.error) { notify(built.error); return; }
           const id = 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
           TAX_CLOSINGS.push({id, kind: 'final-payment', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.periodEnd, amount: built.amount, bankAccount: v.closeBank, allocations: built.allocations, entry: built.entry, reason: v.reason});
-          TAX_ADJUSTMENT_OPEN.add(id);
           notify('Final sales tax payment recorded; the authority payable is reduced.');
           goAdjustments();
           return;
@@ -5340,7 +5365,6 @@ const ITEM_ACCOUNT_RULES = [
         if (built.error) { notify(built.error); return; }
         const id = 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
         TAX_CLOSINGS.push({id, kind: 'income-tax', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: built.amount, targetAccount: v.closeTarget, allocations: built.allocations, entry: built.entry, reason: v.reason});
-        TAX_ADJUSTMENT_OPEN.add(id);
         notify('Income tax closing recorded; advance income tax is applied and the remainder carries forward.');
         goAdjustments();
       });
@@ -6299,6 +6323,6 @@ const ITEM_ACCOUNT_RULES = [
   }
 
   const overview = dashboard;
-  return {overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  return {overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }
