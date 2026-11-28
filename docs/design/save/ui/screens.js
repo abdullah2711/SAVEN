@@ -5025,7 +5025,7 @@ const ITEM_ACCOUNT_RULES = [
         </div>
 
         <div class="wide" data-tax-entry-preview></div>
-        <div class="related"><button class="button primary">${edit ? 'Save changes' : 'Record tax entry'}</button>${edit ? '<button type="button" class="button" data-tax-entry-delete>Delete</button>' : ''}<button type="button" class="button" data-tax-entry-print>Print</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
+        <div class="related"><button class="button primary">${edit ? 'Submit changes' : 'Record tax entry'}</button>${edit ? '<button type="button" class="button" data-tax-entry-delete>Delete</button>' : ''}<button type="button" class="button" data-tax-entry-print>Print</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
       </form>
       <div class="panel-body"><p class="form-note">Adjustment works for any of the six tax natures: choose the nature, then the authority and offset follow it. It changes one tax balance by the amount you choose and leaves the rest to carry forward. Withholding payment pays open withholding to bank/cash. Closing works at the period-end date: it closes all open balances for that authority up to that date, creates negative tax entries per party/period, and moves the net to the final sales tax payable control or pays it.</p></div>
     </section>`;
@@ -5297,7 +5297,7 @@ const ITEM_ACCOUNT_RULES = [
           }
         }
         if (type === 'withholding') {
-          if (recordedClosing && recordedClosing.kind === 'withholding') chunks.push(ledgerIllustration('Recorded withholding payment', recordedClosing.entry || [], 'Recorded voucher. Save changes recalculates the payment from the open withholding.'));
+          if (recordedClosing && recordedClosing.kind === 'withholding') chunks.push(ledgerIllustration('Recorded withholding payment', recordedClosing.entry || [], 'Recorded voucher. Submit changes recalculates the payment from the open withholding.'));
           else {
             const v = Object.fromEntries(new FormData(entryForm));
             const built = buildWithholdingClosing(v.whtKind, v.whtAuthority, v.date, v.whtAmount, v.whtBank, v.reason);
@@ -5307,7 +5307,7 @@ const ITEM_ACCOUNT_RULES = [
         }
         if (type === 'closing') {
           if (recordedClosing) {
-            chunks.push(ledgerIllustration('Recorded tax closing', recordedClosing.entry || [], 'Recorded voucher. Save changes recalculates the closing from the current open balances.'));
+            chunks.push(ledgerIllustration('Recorded tax closing', recordedClosing.entry || [], 'Recorded voucher. Submit changes recalculates the closing from the current open balances.'));
           } else {
           const v = Object.fromEntries(new FormData(entryForm));
           const ck = v.closeKind || closeKind.value;
