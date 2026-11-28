@@ -64,9 +64,9 @@ Taxes is a top-level module. Accounting no longer carries a tax page.
 |---|---|---|
 | Rules | complete | system-numbered rule register/form: nature, several item groups or several items, tax-exclusive rate, effective dates; conflicting specific scopes are blocked; no account or authority field |
 | Authorities | complete | multi-nature authority register/form; name, registration, frequency, status and natures; six tax tabs plus final sales tax payable; search, balances as at a date, sorting |
-| Tax ledger | complete | all entries from invoices, bills, returns, adjustments and closings; filters, sorting; a row opens the source document, voucher or read-only tax-entry detail |
+| Tax ledger | complete | all entries from invoices, bills, returns, adjustments and closings; filters, sorting; invoice/bill rows open the source, adjustment/closing rows open the prefilled tax-entry form, opening rows open a read-only record |
 | Parties | complete | six tax-nature tabs plus final sales payable, as-at balances, no base column, Verified/Unverified |
-| Tax entry | complete | three types: adjustment (all six natures, partial/date, authority and offset follow the nature), withholding payment and closing (sales return, final sales payment, income tax); effective vs filed date with filed-on >= period end and no future dates; bank/cash sub-account support; a row opens read-only voucher detail |
+| Tax entry | complete | three types: adjustment (all six natures, partial/date, authority and offset follow the nature), withholding payment and closing (sales return, final sales payment, income tax); effective vs filed date with filed-on >= period end and no future dates; bank/cash sub-account support; a row opens the prefilled voucher form with Save changes, Delete, Print and Cancel |
 | Default accounts | complete | six control accounts, six default authorities, closing accounts and the sales-tax calculation basis |
 
 ### Operations
@@ -372,7 +372,7 @@ permissions. See §100 of the decision log.
 | 65 | 295–296 | adjustment supports all six natures; authority and offset follow the nature |
 | 66 | 297–301 | session checkpoint; all-six adjustment evidence, closing/final payable, gaps |
 | 67 | 302–306 | six-digit chart migration, filing-date guard, richer sample data and rules |
-| 68 | 307–309 | tax ledger and voucher rows open read-only detail; opening entries are visible |
+| 68 | 307–309 | recorded vouchers open in the full tax-entry form with Save/Delete/Print/Cancel; opening rows open a read-only record |
 
 ---
 

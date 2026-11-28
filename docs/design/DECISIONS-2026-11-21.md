@@ -4251,7 +4251,7 @@ Full details and the resume order are in `CHECKPOINT-2026-11-28.md`.
 
 ---
 
-# Round 68 — every tax ledger row opens
+# Round 68 — recorded tax entries open in the full form
 
 ## 307. Tax ledger row behaviour
 
@@ -4259,32 +4259,41 @@ The Tax ledger now opens something for every row:
 
 - **Sales invoice / purchase bill** — opens the source document form.
 - **Sales return / purchase return** — opens the return register.
-- **Adjustment / closing / legacy settlement** — opens a read-only tax-entry
-  detail page with the tax lines, voucher entry and any settled allocations.
-- **Opening sample entry** — opens the read-only tax-entry detail page. There is no
-  source document, so the page says so explicitly. Previously this row did nothing.
+- **Adjustment, withholding payment or closing** — opens the **same Tax entry form**,
+  prefilled from the recorded voucher.
+- **Opening sample entry** — opens a read-only detail page. There is no source voucher;
+  the page says so and offers Print, Back and a session-only delete. Previously this
+  row did nothing.
 
-## 308. Tax entry register row behaviour
+## 308. Recorded voucher form
 
-The Tax entry register rows (`ADJ-…`, `CLS-…`) now open the same read-only voucher
-detail page. The old inline expand/collapse was removed so a row click has one clear
-result. The detail page shows:
+The recorded voucher page uses the same sections and fields as New tax entry:
 
-- document, date, period, nature, authority, party and total tax movement;
-- one row per tax entry, including party, authority, period, base, rate and amount;
-- the voucher GL entry;
-- settled party/period allocations for a closing;
-- **Back to Tax ledger** or **Back to Tax entry**.
+- entry type is shown but locked; a recorded voucher cannot change type;
+- closing kind is locked; a recorded closing cannot become a different closing;
+- adjustment nature, authority, party, direction, amount and offset are editable;
+- withholding nature, authority, amount, date, bank and reason are editable;
+- closing authority, dates, reference, amount, target, bank and reason are editable;
+- saving replaces the same voucher ID and recalculates its tax entries; a failed
+  validation restores the original record;
+- **Save changes**, **Delete**, **Print** and **Cancel** are always visible on a
+  recorded voucher. New entries show **Record tax entry**, **Print** and **Cancel**.
 
-The page is read-only because tax vouchers are immutable after recording.
+Delete removes the voucher from the session and removes its tax entries. Print uses the
+browser print view. Cancel returns to the Tax entry register. Tax vouchers are immutable
+in the production contract; this session editor is a design review facility.
 
 ## 309. Verification
 
-- A seeded opening row navigates to the tax-entry detail and shows
-  “Synthetic opening balance”.
-- `ADJ-2026-0006` opens the adjustment detail with the voucher entry
-  (Dr 202002 Sales tax withheld, Cr 403001 Tax adjustment income).
-- A newly created sales closing opens the closing detail with the final sales
-  payable line and all settled allocations.
-- No page returns `undefined`; the detail has no console errors.
-- The register row click and its back navigation work.
+- `ADJ-2026-0006` opens prefilled with date, reason, nature, party, amount, offset and
+  the recorded GL entry.
+- Changing the amount from 80 to 90 and saving keeps six adjustment rows (no duplicate)
+  and updates the register.
+- Deleting the voucher removes its row and tax entries.
+- A sales closing opens prefilled; saving updates the reason without duplicating the
+  closing. An invalid filed-on date restores the original record.
+- A withholding payment opens prefilled; saving updates the reason.
+- A new tax entry still saves and gets the next ID (`ADJ-2026-0007` in the probe).
+- Opening entry detail shows Print, Back and Delete opening entry; delete removes it
+  from the session ledger.
+- No console errors; all UI JavaScript parses.

@@ -13,7 +13,8 @@ evidence and the remaining gaps so a compacted session can continue without gues
 
 - Branch: `opencode/design-theme-v1`.
 - Latest application commits before this documentation checkpoint:
-  - `b16a4ab` — every tax ledger and voucher row opens a read-only detail.
+  - `3cf88a7` — recorded vouchers open in the full prefilled tax-entry form with Save/Delete/Print/Cancel.
+  - `b16a4ab` — every tax ledger and voucher row opens (opening entries use a read-only record).
   - `c8d5bcd` — default the tax-entry date to today after future dates were blocked.
   - `2ab7f5b` — align every account group with its six-digit group segment.
   - `eca93d2` — six-digit demo chart, filing-date guard, richer sample data and rules.
@@ -217,19 +218,23 @@ defaults, bank controls, tax defaults and fixture ledger all use six digits.
 
 - Tax ledger invoice/bill rows open the source document form.
 - Return rows open the return register.
-- Opening, adjustment, closing and legacy settlement rows open a **read-only tax-entry
-  detail page**. Opening entries now open instead of doing nothing.
-- The detail shows date, period, nature, authority, party, total movement, one row per
-  tax entry, the voucher GL entry, closing allocations and a back button.
-- Tax entry register rows open the same detail; the old inline expand/collapse was
-  removed so one click has one result.
-- Tax vouchers remain read-only after recording.
+- Adjustment, withholding-payment and closing rows open the **same Tax entry form**,
+  prefilled from the recorded voucher.
+- Opening entries open a read-only record with Print, Back and a session-only Delete;
+  they previously did nothing.
+- The recorded form shows **Save changes**, **Delete**, **Print** and **Cancel**.
+  Entry type and closing kind are locked; the remaining fields are editable. Saving
+  replaces the same voucher ID and recalculates its tax entries; a failed save restores
+  the original record.
+- Tax entry register rows open the same prefilled form.
+- Production tax vouchers are immutable; this session editor is a design-review
+  facility, not a real posting/correction command.
 
 ## 4. Code map
 
 | File | What matters |
 |---|---|
-| `docs/design/save/ui/screens.js` | `TAX_KINDS`, `TAX_AUTHORITY_KINDS`, `TAX_CLOSING_ACCOUNTS`, `TAX_NATURE_META`, `TAX_DEFAULTS`, `TAX_DEFAULT_AUTHORITIES`, `TAX_OPENING_ENTRIES`, `TAX_ADJUSTMENTS`, `TAX_CLOSINGS`, `TAX_ADJUSTMENT_OPEN`; `taxAdjustmentEntry`, `taxControlAccount`, `suggestedOffsetAccount`, `netTaxBalance`, `openTaxEntries`, `allocateOpen`; `buildSalesClosing`, `buildWithholdingClosing`, `buildFinalSalesPayment`, `buildIncomeTaxClosing`; `taxEntryEditor`, `taxEntryDetail`, `syncAdjustmentAuthority`; `taxEntryPanel`, `taxAuthoritiesPanel`, `taxPartyBalancesPanel`, `taxDefaultsPanel`; `taxEntries()` composes invoices, fixture documents, opening entries, returns, adjustments, legacy settlements and closings |
+| `docs/design/save/ui/screens.js` | `TAX_KINDS`, `TAX_AUTHORITY_KINDS`, `TAX_CLOSING_ACCOUNTS`, `TAX_NATURE_META`, `TAX_DEFAULTS`, `TAX_DEFAULT_AUTHORITIES`, `TAX_OPENING_ENTRIES`, `TAX_ADJUSTMENTS`, `TAX_CLOSINGS`, `TAX_ADJUSTMENT_OPEN`; `taxAdjustmentEntry`, `taxControlAccount`, `suggestedOffsetAccount`, `netTaxBalance`, `openTaxEntries`, `allocateOpen`; `buildSalesClosing`, `buildWithholdingClosing`, `buildFinalSalesPayment`, `buildIncomeTaxClosing`; `taxEntryEditor` (new and prefilled recorded form), `taxEntryDetail` (opening record), `syncAdjustmentAuthority`; `taxEntryPanel`, `taxAuthoritiesPanel`, `taxPartyBalancesPanel`, `taxDefaultsPanel`; `taxEntries()` composes invoices, fixture documents, opening entries, returns, adjustments, legacy settlements and closings |
 | `docs/design/save/ui/accounting-model.js` | 40-account six-digit chart, including tax, final sales, income tax, fixed assets and WIP; fixture ledger |
 | `docs/design/save/ui/accounting-ui.js` | editor route metadata for `taxes` / `entry`; six-digit account-code pattern; journal guard that blocks tax control lines and points to Tax → Tax entry |
 | `docs/design/save/ui/pages-map.js` | Tax page labels and descriptions |
@@ -297,9 +302,10 @@ Behaviour probes (temporary pages under `docs/design/save/`, deleted after the r
   Tax entry register has the six seeded adjustments. Trial balance and statements remain
   balanced with the six-digit chart.
 - Tax pages render with no `undefined`; Authorities has 7 tabs and Parties has 7 tabs.
-- An opening tax ledger row opens the read-only detail; `ADJ-2026-0006` opens the
-  adjustment detail with its voucher entry; a new closing opens the closing detail with
-  allocations. The old inline register expansion is gone.
+- An opening tax ledger row opens the read-only record with Print/Delete; `ADJ-2026-0006`
+  opens prefilled in the full form; saving an amount/reason keeps six rows and updates
+  the record; deleting removes it; a closing edit saves without duplication and an
+  invalid date restores the original; a new entry still gets the next ID.
 
 These are fixture/session checks, not posted ledger entries.
 
