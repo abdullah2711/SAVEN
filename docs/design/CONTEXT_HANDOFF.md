@@ -29,7 +29,7 @@ Read **`CHECKPOINT-2026-11-28.md`** for the complete technical record of the tax
 workflow: owner requirements, implemented behaviour, code map, probe evidence and
 known gaps.
 
-- Branch `opencode/design-theme-v1`; application commits `fc1aba6`, `c566434`, `3cf88a7`, `b16a4ab`, `c8d5bcd`, `2ab7f5b`, `eca93d2`, `77c5cd1`,
+- Branch `opencode/design-theme-v1`; application commits `5f2ab37`, `fc1aba6`, `c566434`, `3cf88a7`, `b16a4ab`, `c8d5bcd`, `2ab7f5b`, `eca93d2`, `77c5cd1`,
   `bf4a9ea`, `08ab592`. This worktree is a fixture UI, not `main`, the live native app,
   the database or a client record.
 - Tax entry has exactly three types: **Adjustment**, **Withholding payment**,
@@ -176,8 +176,12 @@ demo codes are fully remapped; the chart register and account form use six digit
   (type, rate or custom, basis, amount), net due after withholding, optional record
   payment rows with total and difference, evidence, and a balanced illustrative entry.
   With a recorded payment, a second preview shows the separate receipt/payment voucher
-  entry. Session documents are editable; fixture documents open as complete read-only
-  documents with line and withholding detail derived from the posted ledger.
+  entry. Registers show Document status, Payment / receipt and Inventory status; services
+  show N/A for inventory. Session documents have a separate Print icon and a three-dot
+  menu with Cancel document (and Delete only after cancellation). Cancelling checks
+  linked payments, inventory movements, returns and advances and removes them after
+  confirmation. A settled document cannot be paid again. Fixture documents remain
+  read-only reference documents.
 - **Period close**: checklist, sign-off and a session lock shared with Settings →
   Periods.
 - Supplied print and vertical-menu glyphs wired into the journal header.
@@ -246,8 +250,11 @@ demo codes are fully remapped; the chart register and account form use six digit
   registers), Ageing, Trial balance, Profit or loss, Financial position, Cash flow and
   Equity, each a page rather than a tab. Revenue aggregates saved invoice lines by item
   and customer; fixture invoices have no item codes, so item statistics start empty.
-- **Items**: the Inventory module is titled Items and its Items page uses the shared
-  item master/form; the separate Accounting → Items entry is gone.
+- **Items / Inventory ledger**: the Inventory module uses the shared item master/form,
+  shows on-hand quantity and N/A for services, and has an Inventory ledger with a New
+  inventory entry form. Invoice-linked receipts/issues are recorded there; partial
+  quantities are allowed and the invoice stays Partial until fully moved. The separate
+  Accounting inventory-recording route is retired.
 
 **Known gaps**: automatic bank statement matching (the reconciliation is a recording
 tool); posting from invoices, payments and tax entries into the ledger; tax period

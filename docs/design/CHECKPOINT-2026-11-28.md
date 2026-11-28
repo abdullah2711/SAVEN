@@ -13,6 +13,7 @@ evidence and the remaining gaps so a compacted session can continue without gues
 
 - Branch: `opencode/design-theme-v1`.
 - Latest application commits before this documentation checkpoint:
+  - `5f2ab37` — invoice/bill linked cancel/delete, payment guard, status columns and Inventory ledger partial movements.
   - `fc1aba6` — draft/submit/approval/cancel/delete workflow, status badges, print icon, three-dot menu and audit trail.
   - `c566434` — recorded-voucher action is labelled Submit changes.
   - `3cf88a7` — recorded vouchers open in the full prefilled tax-entry form with Submit/Delete/Print/Cancel.
@@ -240,11 +241,35 @@ Tax entry follows the journal-style lifecycle:
 - Tax ledger invoice/bill rows open the source; adjustment/closing rows open the
   prefilled form; opening entries open a read-only record with Print/Delete.
 
+### 3.8 Invoice/bill controls and inventory ledger
+
+- Invoice/bill headers have a separate **Print** icon and a three-dot menu. Session
+  documents show **Cancel document** while posted and **Delete document** only after
+  cancellation; fixture documents stay read-only.
+- Cancel checks linked payments/receipts, inventory movements, returns and advance
+  applications. If links exist, it lists them and, after confirmation, removes those
+  session documents before cancelling. A payment shared with another document stops the
+  action and must be corrected in Payments first.
+- The **Create payment / receipt** action refuses an already-settled document; the
+  payment form only offers outstanding documents, so a full payment cannot be recorded
+  twice. Verified: `DEMO-SI-291` full receipt 32,135.33 left balance 0; the next payment
+  attempt was refused.
+- Invoice/bill registers show **Document status**, **Payment / receipt** and
+  **Inventory status**. Services and untracked items show **N/A** in inventory. A tracked
+  invoice with 4 of 10 units moved showed **Partial**; a fixture service row showed N/A.
+- Inventory recording moved to **Inventory → Inventory ledger → invoice stock**. The
+  form shows ordered, moved and remaining quantities and allows partial receipts/issues;
+  the invoice stays **Partial** until fully moved. The shared `STOCK_MOVES` ledger drives
+  Inventory balances, movements and item on-hand values.
+- The Inventory ledger also has a **New inventory entry** form. The Items page shows
+  on-hand quantity and N/A for services.
+
 ## 4. Code map
 
 | File | What matters |
 |---|---|
-| `docs/design/save/ui/screens.js` | `TAX_KINDS`, `TAX_AUTHORITY_KINDS`, `TAX_CLOSING_ACCOUNTS`, `TAX_NATURE_META`, `TAX_DEFAULTS`, `TAX_DEFAULT_AUTHORITIES`, `TAX_OPENING_ENTRIES`, `TAX_ADJUSTMENTS`, `TAX_CLOSINGS`, `TAX_ADJUSTMENT_OPEN`; `taxAdjustmentEntry`, `taxControlAccount`, `suggestedOffsetAccount`, `netTaxBalance`, `openTaxEntries`, `allocateOpen`; `buildSalesClosing`, `buildWithholdingClosing`, `buildFinalSalesPayment`, `buildIncomeTaxClosing`; `taxEntryEditor` (new and status-aware recorded form), `taxEntryDetail` (opening record), `TAX_AUDIT`, `syncAdjustmentAuthority`; `taxEntryPanel`, `taxAuthoritiesPanel`, `taxPartyBalancesPanel`, `taxDefaultsPanel`; `taxEntries()` composes invoices, fixture documents, opening entries, returns, adjustments, legacy settlements and closings |
+| `docs/design/save/ui/screens.js` | `TAX_KINDS`, `TAX_AUTHORITY_KINDS`, `TAX_CLOSING_ACCOUNTS`, `TAX_NATURE_META`, `TAX_DEFAULTS`, `TAX_DEFAULT_AUTHORITIES`, `TAX_OPENING_ENTRIES`, `TAX_ADJUSTMENTS`, `TAX_CLOSINGS`, `TAX_ADJUSTMENT_OPEN`; `taxAdjustmentEntry`, `taxControlAccount`, `suggestedOffsetAccount`, `netTaxBalance`, `openTaxEntries`, `allocateOpen`; `buildSalesClosing`, `buildWithholdingClosing`, `buildFinalSalesPayment`, `buildIncomeTaxClosing`; `taxEntryEditor` (new and status-aware recorded form), `taxEntryDetail` (opening record), `TAX_AUDIT`, `syncAdjustmentAuthority`, `invoiceLinks`, `clearInvoiceLinks`; `taxEntryPanel`, `taxAuthoritiesPanel`, `taxPartyBalancesPanel`, `taxDefaultsPanel`; `taxEntries()` composes invoices, fixture documents, opening entries, returns, adjustments, legacy settlements and closings |
+| `docs/design/save/ui/ops-model.js` | shared `STOCK_MOVES` ledger and stock balances used by invoices and Inventory |
 | `docs/design/save/ui/accounting-model.js` | 40-account six-digit chart, including tax, final sales, income tax, fixed assets and WIP; fixture ledger |
 | `docs/design/save/ui/accounting-ui.js` | editor route metadata for `taxes` / `entry`; six-digit account-code pattern; journal guard that blocks tax control lines and points to Tax → Tax entry |
 | `docs/design/save/ui/pages-map.js` | Tax page labels and descriptions |
@@ -369,7 +394,7 @@ These are fixture/session checks, not posted ledger entries.
 2. `docs/design/CONTEXT_HANDOFF.md`.
 3. This file.
 4. `docs/design/SYSTEM_LOGIC_MAP.md` (pages and pending).
-5. `docs/design/DECISIONS-2026-11-21.md` rounds 64–68.
+5. `docs/design/DECISIONS-2026-11-21.md` rounds 64–70.
 6. `docs/design/TAX-PERIOD-CLOSING.md` and `docs/design/CHART-OF-ACCOUNTS-DESIGN.md`.
 7. Inspect `git status`, the fresh branch head and the live page before editing.
 

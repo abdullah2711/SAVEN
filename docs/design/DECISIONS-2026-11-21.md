@@ -1,6 +1,6 @@
 # Decision log — 21 November 2026 review
 
-> **Current state is the last round (69).** Earlier sections are the chronological record
+> **Current state is the last round (70).** Earlier sections are the chronological record
 > and some are superseded: chart groups §258, accounting heads §257, tax six natures
 > §251–255, tax-exclusive prices, authority defaults, party balances, rule conflicts and
 > the closing proposal, Tax entry page and Unallocated party §269–294, the three entry
@@ -4367,3 +4367,74 @@ those balances while remaining visible in the Tax entry register.
   approval, cancel and delete actions.
 - Print icon increments the print action; the three-dot menu shows only valid actions.
 - New form still shows Save draft, Submit and Submit for approval.
+
+---
+
+# Round 70 — invoice/bill actions, linked cancellation and inventory ledger
+
+## 315. Invoice and bill header actions
+
+Invoice and bill forms now use the document-header pattern:
+
+- status badge;
+- separate **Print** icon button;
+- three-dot menu for the document actions.
+
+The print action is no longer inside the menu. For session-created documents the menu
+shows **Cancel document** while posted and **Delete document** only after cancellation.
+Fixture documents remain read-only reference documents and do not expose destructive
+actions.
+
+## 316. Linked documents and cancellation
+
+Cancelling a session invoice or bill now checks its links:
+
+- receipts/payments allocated to it;
+- inventory movements recorded against it;
+- returns;
+- advance applications.
+
+If any exist, the confirmation lists them and says they will be deleted before the
+document is cancelled. After confirmation the linked session payment, stock movements,
+returns and advance applications are removed, then the document is marked cancelled.
+If a payment also settles another document, cancellation stops and asks the user to
+remove that allocation in Payments first. A document can be deleted only after
+cancellation and only when no links remain.
+
+## 317. Duplicate payment and status columns
+
+- The **Create payment / receipt** action checks the current balance. If the document is
+  already settled it refuses to open a payment form.
+- The payment form only offers documents with an outstanding balance, so a full receipt
+  cannot be recorded twice.
+- The invoice/bill register now has:
+  - **Document status** — posted, partially returned, returned, cancelled.
+  - **Payment / receipt** — unpaid, partially paid, paid/settled, returned, cancelled.
+  - **Inventory status** — **N/A** for services/untracked items; not recorded, partial,
+    fully received or fully issued for tracked items.
+
+## 318. Inventory ledger in the Inventory module
+
+Inventory recording moved out of Accounting:
+
+- the invoice/bill menu opens **Inventory → Inventory ledger → invoice stock**;
+- the form shows ordered, already moved and remaining quantities per tracked item;
+- a user can receive/issue less than the invoice quantity; the invoice remains
+  **Partial** until the remaining quantity is moved;
+- all movements are written to the shared `STOCK_MOVES` ledger used by Inventory, so
+  balances, movements and item on-hand values update together;
+- the Inventory ledger has a **New inventory entry** form for manual receipt/issue;
+- the Items page shows **On hand** and a stock status per item, with **N/A** for
+  services.
+
+## 319. Verification
+
+- Invoice header shows a separate print icon and three-dot menu.
+- Full payment on `DEMO-SI-291` produced `RCPT-11-2026-0001` for 32,135.33, balance 0;
+  a second payment attempt was refused with “already settled; no balance is open.”
+- A tracked-invoice test recorded 4 then 6 units; inventory status moved from Partial to
+  fully moved.
+- Cancelling an invoice with an inventory movement prompted for the linked movement,
+  removed it, and left the invoice cancelled in the register.
+- Inventory ledger form and invoice-linked partial form both render and save.
+- Register status columns show document/payment/inventory states; services show N/A.

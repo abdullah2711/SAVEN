@@ -51,8 +51,8 @@ Companion documents:
 | Cash & bank | complete | cash and bank sub-accounts, balances at a date |
 | Payment / Receipts | complete | receipts and payments, several methods, oldest-first allocation |
 | Advances | complete | customer advances received, supplier advances paid, balances and application to open documents |
-| Sales invoices | complete | invoice register, returns tab, open/return menu |
-| Purchase bills | complete | bill register, returns tab, open/return menu |
+| Sales invoices | complete | invoice register with document/payment/inventory status, separate print icon, linked cancel/delete and guarded payment action; returns |
+| Purchase bills | complete | bill register with document/payment/inventory status, linked cancel/delete and guarded payment action; returns |
 | Chart of accounts | complete | account register and form; heads, groups, controls, balances |
 | Reports | complete | revenue, ageing, trial balance, P&L, position, cash flow, equity |
 
@@ -73,7 +73,7 @@ Taxes is a top-level module. Accounting no longer carries a tax page.
 
 | Module | State | Covers |
 |---|---|---|
-| Inventory | working | warehouses, balances, movements, receipts, deliveries, transfers, counts, adjustments, valuation, reorder, reports, module settings |
+| Inventory | working | inventory ledger and new entry form, invoice-linked partial receipts/issues, warehouses, balances, receipts, deliveries, transfers, counts, adjustments, valuation, reorder, reports, settings |
 | Manufacturing | working | BOMs, routings, work centres, planning, work orders with release/issue/produce/close, scrap, costing, reports; subcontracting described |
 | Assets | working | categories, register, acquisitions, depreciation run, impairment, transfers, disposals, reports |
 

@@ -19,8 +19,8 @@ States: **built** working screen · **partial** working, covers part of the page
 | 5 | Cash & bank `cash` | built | Register of cash and bank sub-accounts with balances, and a form that records the bank reference and the projects and locations each one may be used on. |
 | 6 | Payment / Receipts `payments` | built | Register of receipts and payments with type, party and method filters; a document may use bank, cash or an existing advance, is allocated oldest-first and keeps the remainder as an advance. |
 | 7 | Advances `advances` | built | Customer advances received and supplier advances paid, with balances, vouchers and adjustment against open documents. |
-| 8 | Sales invoices `sales-invoices` | built | Invoice register with filters and no statistics, a Returns tab, row menu to open or return, and balances that follow partial or complete returns. |
-| 9 | Purchase bills `purchase-invoices` | built | Supplier bills with a Returns tab, row menu open/return, item rows, optional stock receipt and balances updated by returns. |
+| 8 | Sales invoices `sales-invoices` | built | Invoice register with document/payment/inventory status columns, a Returns tab, row menu to open or return, linked cancel/delete and a guarded payment action; balances follow partial or complete returns. |
+| 9 | Purchase bills `purchase-invoices` | built | Supplier bills with document/payment/inventory status columns, a Returns tab, row menu open/return, linked cancel/delete, guarded payment action and partial inventory receipts. |
 | 10 | Chart of accounts `coa` | built | Accounts and accounting groups: 40-account six-digit chart with head, group, control, currency, state and closing balance; six-digit new-account validation; group register and form. |
 
 ## Inventory (inventory)
@@ -33,7 +33,7 @@ States: **built** working screen · **partial** working, covers part of the page
 | 4 | Item groups `groups` | built | Tree for reporting, default accounts and tax defaults. |
 | 5 | Warehouses & locations `warehouses` | built | Stores and bins with their balances, branch mapping and accounts. |
 | 6 | Stock balances `balances` | built | Quantity and value per item and warehouse, last movement, average cost. |
-| 7 | Stock movements `movements` | built | Every in and out line with source document and reason. |
+| 7 | Inventory ledger `movements` | built | Every inventory movement with item, warehouse, quantity, source document and reason. New inventory entry form plus invoice-linked partial receipts/issues; balances derive from these lines. |
 | 8 | Goods receipt `receipts` | built | Receive against a bill or order; posts movement and clearing entry. |
 | 9 | Delivery note `delivery` | built | Issue against an invoice; cost leaves at the item method. |
 | 10 | Transfers `transfers` | built | Move quantity between warehouses at unchanged total value. |
