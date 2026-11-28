@@ -232,6 +232,7 @@ const TAX_SAMPLE_ADJUSTMENTS = [
   {id: 'ADJ-2026-0005', date: '2026-10-08', period: '2026-10', kind: 'withholding_income', authority: 'AUTH-FBR', party: 'Willow Supplies', direction: 'decrease', amount: 100, offsetAccount: '403001', offsetSub: '', reason: 'Withholding certificate correction'},
   {id: 'ADJ-2026-0006', date: '2026-10-18', period: '2026-10', kind: 'withholding_sales', authority: 'AUTH-SRB', party: 'Maple Packaging', direction: 'decrease', amount: 80, offsetAccount: '403001', offsetSub: '', reason: 'Withholding sales difference'},
 ];
+const TAX_OPENING_DELETED = new Set();
 const TAX_ADJUSTMENTS = [...TAX_SAMPLE_ADJUSTMENTS];
 let TAX_ADJUSTMENT_SEQ = TAX_SAMPLE_ADJUSTMENTS.length + 1;
 const TAX_SETTLEMENTS = [];
@@ -4699,7 +4700,7 @@ const ITEM_ACCOUNT_RULES = [
         const whtAuth = TAX_AUTHORITIES.find((a) => a.id === TAX_FIXTURE_AUTHORITIES[map[l.account]]) || defaultAuthorityFor(map[l.account]); entries.push({id: 'TE-' + d.id + '-W' + i, date: d.date, document: d.id, docKind: sale ? 'sales' : 'purchase', party: d.party, kind: map[l.account], authority: whtAuth.id, authorityName: whtAuth.name, base: amt, rate: 'custom', amount: amt, period: d.date.slice(0, 7)});
       });
     });
-    TAX_OPENING_ENTRIES.forEach((e) => {
+    TAX_OPENING_ENTRIES.filter((e) => !TAX_OPENING_DELETED.has(e.id)).forEach((e) => {
       const authority = TAX_AUTHORITIES.find((a) => a.id === e.authority) || {name: '—'};
       entries.push({id: 'TE-' + e.id, date: e.date, document: e.id, docKind: 'opening', party: e.party, kind: e.kind, authority: e.authority, authorityName: authority.name, base: e.base, rate: e.rate, amount: e.amount, period: e.period});
     });
@@ -4863,7 +4864,7 @@ const ITEM_ACCOUNT_RULES = [
         ${entry.length ? ledgerIllustration('Voucher entry', entry, 'The voucher posts to the tax control and the selected offset/target. The tax entries above retain party, authority and period detail.') : `<p class="form-note">Opening/synthetic tax entry. No source document or posted voucher exists in this session.</p>`}
         ${closing && closing.allocations && closing.allocations.length ? `<div class="section-title">Settled tax entries</div><div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Party</th><th>Nature</th><th>Period</th><th class="numeric">Amount</th></tr></thead><tbody>${closing.allocations.map((a) => `<tr><td>${e(a.party)}</td><td>${e(taxKindLabel(a.kind))}</td><td>${e(a.period)}</td><td class="numeric">${money(a.amount)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       </div>
-      <div class="related"><button class="button" data-tax-detail-back="${backTab}">Back to ${backTab === 'adjustments' ? 'Tax entry' : 'Tax ledger'}</button>${first.docKind === 'sales' || first.docKind === 'purchase' ? `<button class="button" data-tax-detail-source="${e(first.docKind)}:${e(first.document)}">Open source document</button>` : ''}</div>
+      <div class="related"><button class="button" data-tax-detail-back="${backTab}">Back to ${backTab === 'adjustments' ? 'Tax entry' : 'Tax ledger'}</button>${first.docKind === 'sales' || first.docKind === 'purchase' ? `<button class="button" data-tax-detail-source="${e(first.docKind)}:${e(first.document)}">Open source document</button>` : ''}<button class="button" data-tax-detail-print>Print</button>${first.docKind === 'opening' ? `<button class="button" data-tax-detail-delete="${e(first.document)}">Delete opening entry</button>` : ''}</div>
     </section>`;
   }
   function taxEntryPanel() {
@@ -4939,62 +4940,92 @@ const ITEM_ACCOUNT_RULES = [
       <div class="table-footer">Adjustments change one tax balance by the amount you choose; the remainder carries forward. Withholding payment pays open withholding to bank/cash. Closing works at the effective date, closes all open balances for the authority, creates negative tax entries per party/period, and moves the net to Final sales tax payable or pays it.</div></section>`;
   }
   function taxEntryEditor(code) {
+    const adj = code ? TAX_ADJUSTMENTS.find((r) => r.id === code) : null;
+    const cl = code ? TAX_CLOSINGS.find((r) => r.id === code) : null;
+    const opening = code ? TAX_OPENING_ENTRIES.find((r) => r.id === code || 'TE-' + r.id === code) : null;
+    if (opening && !adj && !cl) return taxEntryDetail(code);
+    const edit = Boolean(adj || cl);
+    const entryTypeValue = adj ? 'adjustment' : cl ? (cl.kind === 'withholding' ? 'withholding' : 'closing') : 'adjustment';
+    const adjKindValue = adj ? adj.kind : 'input';
+    const adjAuthorityValue = adj ? adj.authority : 'AUTH-FBR';
+    const adjPartyValue = adj ? (adj.party === 'Unallocated' ? '__unallocated__' : adj.party) : '';
+    const adjDirectionValue = adj ? adj.direction : 'decrease';
+    const adjAmountValue = adj ? String(adj.amount) : '';
+    const adjOffsetValue = adj ? adj.offsetAccount : '503002';
+    const adjOffsetSubValue = adj ? (adj.offsetSub || '') : '';
+    const dateValue = adj ? adj.date : cl ? cl.effectiveDate : todayISO();
+    const reasonValue = adj ? (adj.reason || '') : cl ? (cl.reason || '') : '';
+    const closeKindValue = cl ? cl.kind : 'sales-return';
+    const closeAuthorityValue = cl ? cl.authority : 'AUTH-SRB';
+    const periodEndValue = cl ? cl.effectiveDate : '2026-06-30';
+    const filedOnValue = cl ? (cl.filedOn || '') : '2026-07-05';
+    const closeReferenceValue = cl ? (cl.reference || '') : '';
+    const closeAmountValue = cl && (cl.kind === 'final-payment' || cl.kind === 'income-tax') ? String(cl.amount) : '';
+    const closeTargetValue = cl && cl.targetAccount ? cl.targetAccount : TAX_CLOSING_ACCOUNTS.incomeTaxPayable;
+    const closeBankValue = cl ? (cl.bankAccount || '') : '';
+    const settleNowValue = cl && cl.settleNow ? 'checked' : '';
+    const whtKindValue = cl && cl.nature ? cl.nature : 'withholding_income';
+    const whtAuthorityValue = cl ? cl.authority : 'AUTH-FBR';
+    const whtAmountValue = cl && cl.kind === 'withholding' ? String(cl.amount) : '';
+    const whtBankValue = cl ? (cl.bankAccount || '') : '';
     const accountOptions = (selected) => accounts().filter((a) => a.active !== false && a.subtype !== 'tax').map((a) => `<option value="${a.code}" ${a.code === selected ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('');
-    const bankOptions = CASH_BANK.map((c) => `<option value="${e(c.name)}">${e(c.name)} · ${c.control}</option>`).join('');
+    const bankOptions = (selected) => CASH_BANK.map((c) => `<option value="${e(c.name)}" ${c.name === selected ? 'selected' : ''}>${e(c.name)} · ${c.control}</option>`).join('');
     const authorityOptions = (selected) => TAX_AUTHORITIES.map((a) => `<option value="${e(a.id)}" ${a.id === selected ? 'selected' : ''}>${e(a.name)}</option>`).join('');
     const adjAuthorityOptions = (kind, selected) => TAX_AUTHORITIES.filter((a) => a.active !== false && authorityHas(a, kind)).map((a) => `<option value="${e(a.id)}" ${a.id === selected ? 'selected' : ''}>${e(a.name)}</option>`).join('');
+    const selected = (value, current) => value === current ? 'selected' : '';
     return `<section class="panel">
-      <div class="panel-head"><h2>New tax entry</h2><span class="badge">Adjustment · withholding payment · closing</span></div>
+      <div class="panel-head"><h2>${edit ? 'Tax entry ' + e(code) : 'New tax entry'}</h2><span class="badge">${edit ? 'Recorded voucher · editable in this session' : 'Adjustment · withholding payment · closing'}</span></div>
       <form class="panel-body form-grid" data-tax-entry-form>
-        <label>Entry type<select name="entryType" class="inline-input">
-          <option value="adjustment">Adjustment</option>
-          <option value="withholding">Withholding payment</option>
-          <option value="closing">Closing</option>
+        <input type="hidden" name="editingId" value="${e(code || '')}">
+        <label>Entry type<select name="entryType" class="inline-input" ${edit ? 'disabled' : ''}>
+          <option value="adjustment" ${selected('adjustment', entryTypeValue)}>Adjustment</option>
+          <option value="withholding" ${selected('withholding', entryTypeValue)}>Withholding payment</option>
+          <option value="closing" ${selected('closing', entryTypeValue)}>Closing</option>
         </select></label>
-        <label data-entry-date>Entry date<input name="date" type="date" value="${todayISO()}" required></label>
-        <label class="wide">Reason<input name="reason" maxlength="160" required placeholder="Unclaimable input, withholding deposit, monthly filing"></label>
+        <label data-entry-date>Entry date<input name="date" type="date" value="${e(dateValue)}" required></label>
+        <label class="wide">Reason<input name="reason" maxlength="160" required value="${e(reasonValue)}" placeholder="Unclaimable input, withholding deposit, monthly filing"></label>
 
         <div class="wide" data-entry-adjustment>
           <div class="section-title">Adjustment</div>
           <div class="form-grid">
-            <label>Tax nature<select name="adjKind" class="inline-input">${TAX_KINDS.map(([k, l]) => `<option value="${k}" ${k === 'input' ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-            <label>Authority<select name="adjAuthority" class="inline-input">${adjAuthorityOptions('input', 'AUTH-FBR')}</select></label>
-            <label>Party<select name="adjParty" class="inline-input"><option value="">Choose party</option><option value="__unallocated__">Unallocated — authority-level difference</option>${PARTIES.map((p) => `<option value="${e(p.name)}">${e(p.name)} · ${e(p.code)}</option>`).join('')}</select></label>
-            <label>Direction<select name="adjDirection" class="inline-input"><option value="decrease">Decrease the tax balance</option><option value="increase">Increase the tax balance</option></select></label>
-            <label>Amount<input name="adjAmount" inputmode="decimal" placeholder="0.00"></label>
-            <label>Offset account<select name="adjOffset" class="inline-input">${accountOptions('503002')}</select></label>
-            <label class="wide" data-adj-sub-wrap hidden>Bank / cash sub-account<select name="adjOffsetSub" class="inline-input">${bankOptions}</select></label>
+            <label>Tax nature<select name="adjKind" class="inline-input">${TAX_KINDS.map(([k, l]) => `<option value="${k}" ${selected(k, adjKindValue)}>${l}</option>`).join('')}</select></label>
+            <label>Authority<select name="adjAuthority" class="inline-input">${adjAuthorityOptions(adjKindValue, adjAuthorityValue)}</select></label>
+            <label>Party<select name="adjParty" class="inline-input"><option value="">Choose party</option><option value="__unallocated__" ${selected('__unallocated__', adjPartyValue)}>Unallocated — authority-level difference</option>${PARTIES.map((p) => `<option value="${e(p.name)}" ${selected(p.name, adjPartyValue)}>${e(p.name)} · ${e(p.code)}</option>`).join('')}</select></label>
+            <label>Direction<select name="adjDirection" class="inline-input"><option value="decrease" ${selected('decrease', adjDirectionValue)}>Decrease the tax balance</option><option value="increase" ${selected('increase', adjDirectionValue)}>Increase the tax balance</option></select></label>
+            <label>Amount<input name="adjAmount" inputmode="decimal" value="${e(adjAmountValue)}" placeholder="0.00"></label>
+            <label>Offset account<select name="adjOffset" class="inline-input">${accountOptions(adjOffsetValue)}</select></label>
+            <label class="wide" data-adj-sub-wrap hidden>Bank / cash sub-account<select name="adjOffsetSub" class="inline-input">${bankOptions(adjOffsetSubValue)}</select></label>
           </div>
         </div>
 
         <div class="wide" data-entry-withholding>
           <div class="section-title">Withholding payment</div>
           <div class="form-grid">
-            <label>Withholding nature<select name="whtKind" class="inline-input"><option value="withholding_income">Withholding — income tax</option><option value="withholding_sales">Withholding — sales tax</option></select></label>
-            <label>Authority<select name="whtAuthority" class="inline-input">${authorityOptions('AUTH-FBR')}</select></label>
-            <label>Amount<input name="whtAmount" inputmode="decimal" placeholder="Blank = all open"></label>
-            <label>Pay from bank / cash<select name="whtBank" class="inline-input">${bankOptions}</select></label>
+            <label>Withholding nature<select name="whtKind" class="inline-input"><option value="withholding_income" ${selected('withholding_income', whtKindValue)}>Withholding — income tax</option><option value="withholding_sales" ${selected('withholding_sales', whtKindValue)}>Withholding — sales tax</option></select></label>
+            <label>Authority<select name="whtAuthority" class="inline-input">${authorityOptions(whtAuthorityValue)}</select></label>
+            <label>Amount<input name="whtAmount" inputmode="decimal" value="${e(whtAmountValue)}" placeholder="Blank = all open"></label>
+            <label>Pay from bank / cash<select name="whtBank" class="inline-input">${bankOptions(whtBankValue)}</select></label>
           </div>
         </div>
 
         <div class="wide" data-entry-closing>
           <div class="section-title">Closing</div>
           <div class="form-grid">
-            <label>Closing kind<select name="closeKind" class="inline-input"><option value="sales-return">Sales tax return closing</option><option value="final-payment">Final sales tax payment</option><option value="income-tax">Income tax closing</option></select></label>
-            <label>Authority<select name="closeAuthority" class="inline-input">${authorityOptions('AUTH-SRB')}</select></label>
-            <label>Period end / effective date<input name="periodEnd" type="date" value="2026-06-30" max="${todayISO()}" required></label>
-            <label>Filed on<input name="filedOn" type="date" value="2026-07-05" max="${todayISO()}"></label>
-            <label>Reference<input name="closeReference" maxlength="60" placeholder="Return / acknowledgement"></label>
-            <label data-close-amount-wrap hidden>Amount<input name="closeAmount" inputmode="decimal" placeholder="Blank = all open"></label>
-            <label data-close-target-wrap hidden>Income tax account<select name="closeTarget" class="inline-input">${accountOptions(TAX_CLOSING_ACCOUNTS.incomeTaxPayable)}</select></label>
-            <label data-close-bank-wrap>Bank / cash<select name="closeBank" class="inline-input">${bankOptions}</select></label>
-            <div class="wide" data-close-pay-wrap><span class="ms-label">Sales tax return payment</span><label class="checkgrid-row"><input type="checkbox" name="closeSettleNow"> Pay the final balance now from the selected bank / cash</label></div>
+            <label>Closing kind<select name="closeKind" class="inline-input" ${edit ? 'disabled' : ''}><option value="sales-return" ${selected('sales-return', closeKindValue)}>Sales tax return closing</option><option value="final-payment" ${selected('final-payment', closeKindValue)}>Final sales tax payment</option><option value="income-tax" ${selected('income-tax', closeKindValue)}>Income tax closing</option></select></label>
+            <label>Authority<select name="closeAuthority" class="inline-input">${authorityOptions(closeAuthorityValue)}</select></label>
+            <label>Period end / effective date<input name="periodEnd" type="date" value="${e(periodEndValue)}" max="${todayISO()}" required></label>
+            <label>Filed on<input name="filedOn" type="date" value="${e(filedOnValue)}" max="${todayISO()}"></label>
+            <label>Reference<input name="closeReference" maxlength="60" value="${e(closeReferenceValue)}" placeholder="Return / acknowledgement"></label>
+            <label data-close-amount-wrap hidden>Amount<input name="closeAmount" inputmode="decimal" value="${e(closeAmountValue)}" placeholder="Blank = all open"></label>
+            <label data-close-target-wrap hidden>Income tax account<select name="closeTarget" class="inline-input">${accountOptions(closeTargetValue)}</select></label>
+            <label data-close-bank-wrap>Bank / cash<select name="closeBank" class="inline-input">${bankOptions(closeBankValue)}</select></label>
+            <div class="wide" data-close-pay-wrap><span class="ms-label">Sales tax return payment</span><label class="checkgrid-row"><input type="checkbox" name="closeSettleNow" ${settleNowValue}> Pay the final balance now from the selected bank / cash</label></div>
             <p class="wide form-note" data-close-note>Sales tax return closes all open input, output and advance sales up to the period end and transfers the net to Final sales tax payable. Filed-on must be on or after the period end and cannot be in the future.</p>
           </div>
         </div>
 
         <div class="wide" data-tax-entry-preview></div>
-        <div class="related"><button class="button primary">Record tax entry</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
+        <div class="related"><button class="button primary">${edit ? 'Save changes' : 'Record tax entry'}</button>${edit ? '<button type="button" class="button" data-tax-entry-delete>Delete</button>' : ''}<button type="button" class="button" data-tax-entry-print>Print</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
       </form>
       <div class="panel-body"><p class="form-note">Adjustment works for any of the six tax natures: choose the nature, then the authority and offset follow it. It changes one tax balance by the amount you choose and leaves the rest to carry forward. Withholding payment pays open withholding to bank/cash. Closing works at the period-end date: it closes all open balances for that authority up to that date, creates negative tax entries per party/period, and moves the net to the final sales tax payable control or pays it.</p></div>
     </section>`;
@@ -5100,7 +5131,11 @@ const ITEM_ACCOUNT_RULES = [
         navigate({module: 'accounting', tab: kind.startsWith('sales') ? 'sales-invoices' : 'purchase-invoices'});
         return;
       }
-      if (kind === 'adjustment' || kind === 'settlement' || kind === 'closing' || kind === 'opening') {
+      if (kind === 'adjustment' || kind === 'settlement' || kind === 'closing') {
+        navigate({module: 'tax', tab: 'entries', mode: 'editor', form: 'entry', code: id});
+        return;
+      }
+      if (kind === 'opening') {
         navigate({module: 'tax', tab: 'entries', mode: 'editor', form: 'entry-detail', code: id});
         return;
       }
@@ -5149,9 +5184,17 @@ const ITEM_ACCOUNT_RULES = [
     bindTaxColumnMenus('taxadj', TAX_ADJUSTMENT_FILTER, rerender);
     document.querySelectorAll('[data-tax-adj-toggle]').forEach((tr) => tr.addEventListener('click', (ev) => {
       if (ev.target.closest('button, a, input, select')) return;
-      navigate({module: 'tax', tab: 'adjustments', mode: 'editor', form: 'entry-detail', code: tr.dataset.taxAdjToggle});
+      navigate({module: 'tax', tab: 'adjustments', mode: 'editor', form: 'entry', code: tr.dataset.taxAdjToggle});
     }));
     document.querySelectorAll('[data-tax-detail-back]').forEach((b) => b.addEventListener('click', () => navigate({module: 'tax', tab: b.dataset.taxDetailBack})));
+    document.querySelector('[data-tax-detail-print]')?.addEventListener('click', () => window.print());
+    document.querySelectorAll('[data-tax-detail-delete]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.taxDetailDelete;
+      if (!window.confirm('Delete opening entry ' + id + ' from this session?')) return;
+      TAX_OPENING_DELETED.add(id);
+      notify('Opening tax entry deleted from this session.');
+      navigate({module: 'tax', tab: 'entries'});
+    }));
     document.querySelectorAll('[data-tax-detail-source]').forEach((b) => b.addEventListener('click', () => {
       const [kind, id] = b.dataset.taxDetailSource.split(':');
       navigate({module: 'accounting', tab: kind === 'sales' ? 'sales-invoices' : 'purchase-invoices', mode: 'editor', form: 'invoice', code: id});
@@ -5210,7 +5253,7 @@ const ITEM_ACCOUNT_RULES = [
               : 'Applies open advance income tax to the selected income tax payable or expense account; the remaining advance carries forward.';
         }
       };
-      const syncAdjustmentAuthority = () => {
+      const syncAdjustmentAuthority = (preserveOffset = false) => {
         const kind = $('adjKind').value;
         const authority = $('adjAuthority');
         const valid = TAX_AUTHORITIES.filter((a) => a.active !== false && authorityHas(a, kind));
@@ -5221,7 +5264,7 @@ const ITEM_ACCOUNT_RULES = [
         authority.dispatchEvent(new Event('change', {bubbles: true}));
         const offset = $('adjOffset');
         const nextOffset = suggestedOffsetAccount(kind);
-        if ((!offset.value || offset.value === '503002' || offset.value === '403001') && offset.value !== nextOffset) {
+        if (!preserveOffset && (!offset.value || offset.value === '503002' || offset.value === '403001') && offset.value !== nextOffset) {
           offset.value = nextOffset;
           offset.dispatchEvent(new Event('change', {bubbles: true}));
         }
@@ -5243,6 +5286,8 @@ const ITEM_ACCOUNT_RULES = [
       const preview = () => {
         syncSections();
         const type = typeSelect.value;
+        const recordedId = entryForm.querySelector('[name="editingId"]')?.value || '';
+        const recordedClosing = recordedId ? TAX_CLOSINGS.find((r) => r.id === recordedId) : null;
         const chunks = [];
         if (type === 'adjustment') {
           const adj = adjustmentDraft();
@@ -5252,18 +5297,25 @@ const ITEM_ACCOUNT_RULES = [
           }
         }
         if (type === 'withholding') {
-          const v = Object.fromEntries(new FormData(entryForm));
-          const built = buildWithholdingClosing(v.whtKind, v.whtAuthority, v.date, v.whtAmount, v.whtBank, v.reason);
-          if (built.error) chunks.push(ledgerIllustration('Illustrative withholding payment', [], built.error));
-          else chunks.push(ledgerIllustration('Illustrative withholding payment', built.entry, `Pays ${money(built.amount)} of open withholding to ${v.whtBank}. The remaining withholding stays open.`));
+          if (recordedClosing && recordedClosing.kind === 'withholding') chunks.push(ledgerIllustration('Recorded withholding payment', recordedClosing.entry || [], 'Recorded voucher. Save changes recalculates the payment from the open withholding.'));
+          else {
+            const v = Object.fromEntries(new FormData(entryForm));
+            const built = buildWithholdingClosing(v.whtKind, v.whtAuthority, v.date, v.whtAmount, v.whtBank, v.reason);
+            if (built.error) chunks.push(ledgerIllustration('Illustrative withholding payment', [], built.error));
+            else chunks.push(ledgerIllustration('Illustrative withholding payment', built.entry, `Pays ${money(built.amount)} of open withholding to ${v.whtBank}. The remaining withholding stays open.`));
+          }
         }
         if (type === 'closing') {
+          if (recordedClosing) {
+            chunks.push(ledgerIllustration('Recorded tax closing', recordedClosing.entry || [], 'Recorded voucher. Save changes recalculates the closing from the current open balances.'));
+          } else {
           const v = Object.fromEntries(new FormData(entryForm));
-          if (v.closeKind === 'sales-return') {
+          const ck = v.closeKind || closeKind.value;
+          if (ck === 'sales-return') {
             const built = buildSalesClosing(v.closeAuthority, v.periodEnd, v.filedOn, v.closeReference, v.reason, settleNow.checked, v.closeBank);
             if (built.error) chunks.push(ledgerIllustration('Illustrative sales tax closing', [], built.error));
             else chunks.push(ledgerIllustration('Illustrative sales tax closing', built.entry, `Output ${money(built.output)} − input ${money(built.input)} − advance ${money(built.advance)} = ${built.net >= 0 ? 'payable' : 'receivable'} ${money(Math.abs(built.net))}. Balance date ${v.periodEnd}; filed ${v.filedOn || '—'}.`));
-          } else if (v.closeKind === 'final-payment') {
+          } else if (ck === 'final-payment') {
             const built = buildFinalSalesPayment(v.closeAuthority, v.periodEnd, v.closeAmount, v.closeBank);
             if (built.error) chunks.push(ledgerIllustration('Illustrative final sales payment', [], built.error));
             else chunks.push(ledgerIllustration('Illustrative final sales payment', built.entry, `Pays ${money(built.amount)} of final sales tax payable for ${(TAX_AUTHORITIES.find((a) => a.id === v.closeAuthority) || {}).name || '—'} from ${v.closeBank}.`));
@@ -5272,6 +5324,7 @@ const ITEM_ACCOUNT_RULES = [
         const built = buildIncomeTaxClosing(v.closeAuthority, v.periodEnd, v.closeAmount, v.closeTarget, v.reason, v.filedOn);
             if (built.error) chunks.push(ledgerIllustration('Illustrative income tax closing', [], built.error));
             else chunks.push(ledgerIllustration('Illustrative income tax closing', built.entry, `Applies ${money(built.amount)} of advance income tax to ${taxOffsetAccountLabel(v.closeTarget)}; the remaining advance carries forward.`));
+          }
           }
         }
         previewBox.innerHTML = chunks.join('') || ledgerIllustration('Illustrative tax entry', [], 'Choose the entry type and fill the section to preview the entry.');
@@ -5292,15 +5345,35 @@ const ITEM_ACCOUNT_RULES = [
         preview();
       });
       syncAdjustmentSub();
-      syncAdjustmentAuthority();
+      syncAdjustmentAuthority(true);
       syncSections();
       syncClosing();
       preview();
       entryForm.querySelector('[data-form-cancel]')?.addEventListener('click', goAdjustments);
+      entryForm.querySelector('[data-tax-entry-print]')?.addEventListener('click', () => window.print());
+      entryForm.querySelector('[data-tax-entry-delete]')?.addEventListener('click', () => {
+        const id = entryForm.querySelector('[name="editingId"]')?.value;
+        if (!id) return;
+        if (!window.confirm('Delete ' + id + ' from this session? Its tax entries will be removed.')) return;
+        const ai = TAX_ADJUSTMENTS.findIndex((r) => r.id === id);
+        if (ai >= 0) TAX_ADJUSTMENTS.splice(ai, 1);
+        const ci = TAX_CLOSINGS.findIndex((r) => r.id === id);
+        if (ci >= 0) TAX_CLOSINGS.splice(ci, 1);
+        notify('Tax voucher deleted from this session.');
+        goAdjustments();
+      });
       entryForm.addEventListener('submit', (ev) => {
         ev.preventDefault();
         const v = Object.fromEntries(new FormData(entryForm));
-        const type = v.entryType;
+        const type = v.entryType || typeSelect.value;
+        const editingId = v.editingId || '';
+        const oldAdjustment = editingId ? TAX_ADJUSTMENTS.find((r) => r.id === editingId) : null;
+        const oldClosing = editingId ? TAX_CLOSINGS.find((r) => r.id === editingId) : null;
+        if (editingId) {
+          const oldType = oldAdjustment ? 'adjustment' : oldClosing ? (oldClosing.kind === 'withholding' ? 'withholding' : 'closing') : '';
+          if (oldType && type !== oldType) { notify('Recorded vouchers keep their entry type. Create a new tax entry instead.'); return; }
+          if (oldClosing && type === 'closing' && closeKind.value !== oldClosing.kind) { notify('Recorded closings keep their closing kind. Create a new tax entry instead.'); return; }
+        }
         if (type === 'closing') {
           if (v.periodEnd && v.periodEnd > todayISO()) { notify('The period-end date cannot be in the future.'); return; }
           if (v.filedOn && v.periodEnd && v.filedOn < v.periodEnd) { notify('Filed-on date cannot be before the period-end date. Choose the date the period actually ended.'); return; }
@@ -5322,50 +5395,64 @@ const ITEM_ACCOUNT_RULES = [
           const subs = ['bank', 'cash'].includes(offset.control) ? CASH_BANK.filter((c) => c.control === offset.code) : [];
           if (subs.length && !v.adjOffsetSub) { notify('Choose the bank or cash sub-account for the adjustment.'); return; }
           const adjustment = {date: v.date, period: v.date.slice(0, 7), kind: v.adjKind, authority: v.adjAuthority, party: partyOf(v.adjParty), direction: v.adjDirection, amount, offsetAccount: v.adjOffset, offsetSub: subs.length ? v.adjOffsetSub : '', reason: v.reason};
-          const id = 'ADJ-2026-' + String(TAX_ADJUSTMENT_SEQ++).padStart(4, '0');
+          const id = editingId || 'ADJ-2026-' + String(TAX_ADJUSTMENT_SEQ++).padStart(4, '0');
           const entry = taxAdjustmentEntry(adjustment.kind, adjustment.party, adjustment.direction, adjustment.amount, adjustment.offsetAccount, adjustment.authority, adjustment.offsetSub);
-          TAX_ADJUSTMENTS.push({...adjustment, id, entry});
-          notify('Tax adjustment recorded. The remaining balance carries forward.');
+          const record = {...adjustment, id, entry};
+          const index = TAX_ADJUSTMENTS.findIndex((r) => r.id === id);
+          if (index >= 0) TAX_ADJUSTMENTS[index] = record; else TAX_ADJUSTMENTS.push(record);
+          notify(editingId ? 'Tax adjustment updated. The remaining balance carries forward.' : 'Tax adjustment recorded. The remaining balance carries forward.');
           goAdjustments();
           return;
         }
         if (type === 'withholding') {
+          const oldIndex = editingId ? TAX_CLOSINGS.findIndex((r) => r.id === editingId) : -1;
+          const oldRecord = oldIndex >= 0 ? TAX_CLOSINGS.splice(oldIndex, 1)[0] : null;
           const built = buildWithholdingClosing(v.whtKind, v.whtAuthority, v.date, v.whtAmount, v.whtBank, v.reason);
-          if (built.error) { notify(built.error); return; }
-          const id = 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
-          TAX_CLOSINGS.push({id, kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: built.amount, bankAccount: v.whtBank, allocations: built.allocations, entry: built.entry, reason: v.reason});
-          notify('Withholding payment recorded. The selected open withholding is paid; any remainder stays open.');
+          if (built.error) { if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, oldRecord); notify(built.error); return; }
+          const id = editingId || 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
+          const record = {id, kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: built.amount, bankAccount: v.whtBank, allocations: built.allocations, entry: built.entry, reason: v.reason};
+          if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, record); else TAX_CLOSINGS.push(record);
+          notify(editingId ? 'Withholding payment updated.' : 'Withholding payment recorded. The selected open withholding is paid; any remainder stays open.');
           goAdjustments();
           return;
         }
         // closing
-        if (v.closeKind === 'sales-return') {
+        if ((v.closeKind || closeKind.value) === 'sales-return') {
           if (!v.periodEnd) { notify('Choose the period-end date.'); return; }
           if (!v.filedOn) { notify('Choose the filed-on date.'); return; }
           if (settleNow.checked && !v.closeBank) { notify('Choose the bank or cash account for payment.'); return; }
+          const oldIndex = editingId ? TAX_CLOSINGS.findIndex((r) => r.id === editingId) : -1;
+          const oldRecord = oldIndex >= 0 ? TAX_CLOSINGS.splice(oldIndex, 1)[0] : null;
           const built = buildSalesClosing(v.closeAuthority, v.periodEnd, v.filedOn, v.closeReference, v.reason, settleNow.checked, v.closeBank);
-          if (built.error) { notify(built.error); return; }
-          const id = 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
-          TAX_CLOSINGS.push({id, kind: 'sales-return', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: Math.abs(built.net), net: built.net, amounts: built.amounts, allocations: built.allocations, entry: built.entry, finalEntry: built.finalEntry, settleNow: settleNow.checked, bankAccount: v.closeBank, reason: v.reason});
-          notify(settleNow.checked ? 'Sales tax closing recorded and final balance paid.' : 'Sales tax closing recorded; the net is in Final sales tax payable.');
+          if (built.error) { if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, oldRecord); notify(built.error); return; }
+          const id = editingId || 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
+          const record = {id, kind: 'sales-return', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: Math.abs(built.net), net: built.net, amounts: built.amounts, allocations: built.allocations, entry: built.entry, finalEntry: built.finalEntry, settleNow: settleNow.checked, bankAccount: v.closeBank, reason: v.reason};
+          if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, record); else TAX_CLOSINGS.push(record);
+          notify(editingId ? 'Sales tax closing updated.' : settleNow.checked ? 'Sales tax closing recorded and final balance paid.' : 'Sales tax closing recorded; the net is in Final sales tax payable.');
           goAdjustments();
           return;
         }
-        if (v.closeKind === 'final-payment') {
+        if ((v.closeKind || closeKind.value) === 'final-payment') {
+          const oldIndex = editingId ? TAX_CLOSINGS.findIndex((r) => r.id === editingId) : -1;
+          const oldRecord = oldIndex >= 0 ? TAX_CLOSINGS.splice(oldIndex, 1)[0] : null;
           const built = buildFinalSalesPayment(v.closeAuthority, v.periodEnd, v.closeAmount, v.closeBank);
-          if (built.error) { notify(built.error); return; }
-          const id = 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
-          TAX_CLOSINGS.push({id, kind: 'final-payment', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.periodEnd, amount: built.amount, bankAccount: v.closeBank, allocations: built.allocations, entry: built.entry, reason: v.reason});
-          notify('Final sales tax payment recorded; the authority payable is reduced.');
+          if (built.error) { if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, oldRecord); notify(built.error); return; }
+          const id = editingId || 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
+          const record = {id, kind: 'final-payment', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.periodEnd, amount: built.amount, bankAccount: v.closeBank, allocations: built.allocations, entry: built.entry, reason: v.reason};
+          if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, record); else TAX_CLOSINGS.push(record);
+          notify(editingId ? 'Final sales tax payment updated.' : 'Final sales tax payment recorded; the authority payable is reduced.');
           goAdjustments();
           return;
         }
         if (!v.filedOn) { notify('Choose the filed-on date.'); return; }
+        const oldIndex = editingId ? TAX_CLOSINGS.findIndex((r) => r.id === editingId) : -1;
+        const oldRecord = oldIndex >= 0 ? TAX_CLOSINGS.splice(oldIndex, 1)[0] : null;
         const built = buildIncomeTaxClosing(v.closeAuthority, v.periodEnd, v.closeAmount, v.closeTarget, v.reason, v.filedOn);
-        if (built.error) { notify(built.error); return; }
-        const id = 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
-        TAX_CLOSINGS.push({id, kind: 'income-tax', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: built.amount, targetAccount: v.closeTarget, allocations: built.allocations, entry: built.entry, reason: v.reason});
-        notify('Income tax closing recorded; advance income tax is applied and the remainder carries forward.');
+        if (built.error) { if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, oldRecord); notify(built.error); return; }
+        const id = editingId || 'CLS-2026-' + String(TAX_CLOSING_SEQ++).padStart(4, '0');
+        const record = {id, kind: 'income-tax', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: built.amount, targetAccount: v.closeTarget, allocations: built.allocations, entry: built.entry, reason: v.reason};
+        if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, record); else TAX_CLOSINGS.push(record);
+        notify(editingId ? 'Income tax closing updated.' : 'Income tax closing recorded; advance income tax is applied and the remainder carries forward.');
         goAdjustments();
       });
     }
