@@ -4276,7 +4276,7 @@ The recorded voucher page uses the same sections and fields as New tax entry:
 - closing authority, dates, reference, amount, target, bank and reason are editable;
 - saving replaces the same voucher ID and recalculates its tax entries; a failed
   validation restores the original record;
-- **Save changes**, **Delete**, **Print** and **Cancel** are always visible on a
+- **Submit changes**, **Delete**, **Print** and **Cancel** are always visible on a
   recorded voucher. New entries show **Record tax entry**, **Print** and **Cancel**.
 
 Delete removes the voucher from the session and removes its tax entries. Print uses the

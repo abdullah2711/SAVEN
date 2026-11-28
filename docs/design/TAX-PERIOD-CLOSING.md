@@ -188,7 +188,7 @@ Built in the fixture UI:
 - **Parties** — as-at balances by nature, Unallocated row, Verified/Unverified.
 - **Tax ledger** — every tax entry, including the negative entries created by closings.
 - **Tax entry** — adjustment, withholding payment and closing; the register shows all
-  vouchers, and a recorded voucher opens in the same form with Save changes, Delete,
+  vouchers, and a recorded voucher opens in the same form with Submit changes, Delete,
   Print and Cancel.
 - **Default accounts** — control accounts, default authorities and closing accounts.
 

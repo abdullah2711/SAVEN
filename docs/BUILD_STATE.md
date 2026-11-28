@@ -8,7 +8,7 @@ returns the fixtures; no real ledger posting is claimed.
 Read `docs/design/CONTEXT_HANDOFF.md` and
 `docs/design/CHECKPOINT-2026-11-28.md` before continuing this branch.
 
-- Latest application commits: `3cf88a7` (recorded tax vouchers open in the form), `b16a4ab` (tax rows open), `c8d5bcd` (today default), `2ab7f5b` (group/code alignment), `eca93d2` (six-digit
+- Latest application commits: `c566434` (Submit label), `3cf88a7` (recorded tax vouchers open in the form), `b16a4ab` (tax rows open), `c8d5bcd` (today default), `2ab7f5b` (group/code alignment), `eca93d2` (six-digit
   chart, filing-date guard, richer sample data and rules), `77c5cd1` (remove stale combined-entry subtitle), `bf4a9ea`
   (adjustment supports all six tax natures; authority/offset follow the nature),
   `08ab592` (three entry types, final sales closing, final sales payable control,
@@ -30,7 +30,7 @@ Read `docs/design/CONTEXT_HANDOFF.md` and
   authorities and January–November 2026, plus six seeded adjustments and eight rules.
 - Every tax ledger row now opens: invoice/bill rows open the source form, return rows
   open the return register, and adjustment/closing rows open the prefilled tax-entry
-  form with Save changes, Delete, Print and Cancel. Opening entries open a read-only
+  form with Submit changes, Delete, Print and Cancel. Opening entries open a read-only
   record with Print/Delete. Tax entry register rows open the same prefilled form.
 - Checks: all UI JavaScript parses; `make-page-docs.mjs` reports 21 modules, 154 pages,
   68 built; `build_design_library.py` and `build_feature_catalog.py` report 269

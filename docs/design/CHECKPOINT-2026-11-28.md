@@ -13,7 +13,8 @@ evidence and the remaining gaps so a compacted session can continue without gues
 
 - Branch: `opencode/design-theme-v1`.
 - Latest application commits before this documentation checkpoint:
-  - `3cf88a7` — recorded vouchers open in the full prefilled tax-entry form with Save/Delete/Print/Cancel.
+  - `c566434` — recorded-voucher action is labelled Submit changes.
+  - `3cf88a7` — recorded vouchers open in the full prefilled tax-entry form with Submit/Delete/Print/Cancel.
   - `b16a4ab` — every tax ledger and voucher row opens (opening entries use a read-only record).
   - `c8d5bcd` — default the tax-entry date to today after future dates were blocked.
   - `2ab7f5b` — align every account group with its six-digit group segment.
@@ -222,7 +223,7 @@ defaults, bank controls, tax defaults and fixture ledger all use six digits.
   prefilled from the recorded voucher.
 - Opening entries open a read-only record with Print, Back and a session-only Delete;
   they previously did nothing.
-- The recorded form shows **Save changes**, **Delete**, **Print** and **Cancel**.
+- The recorded form shows **Submit changes**, **Delete**, **Print** and **Cancel**.
   Entry type and closing kind are locked; the remaining fields are editable. Saving
   replaces the same voucher ID and recalculates its tax entries; a failed save restores
   the original record.
