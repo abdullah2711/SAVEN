@@ -41,10 +41,10 @@ claimed.
 ### Repository state
 
 - Branch: `opencode/design-theme-v1`. Never merge or deploy from this session.
-- Base commit: `26a1eab` (`feat(frontend): unify transactions, rebuild POS/assets/HR and handover`).
-- Working tree: the post-implementation audit corrections are **uncommitted** at the time
-  of writing. Inspect `git status` before editing; they are expected to become the next
-  coherent commit.
+- Base commit: `dea2058` (`fix(frontend): correct re-audit accounting and workflow defects`).
+  The prior checkpoint commit is `26a1eab`.
+- Working tree: expected clean after this checkpoint commit. Inspect `git status` before
+  editing; do not discard or overwrite audit corrections.
 - Live preview is served locally at `savenuitest.localhost:8795`; no production change.
 
 ### Governing documents
