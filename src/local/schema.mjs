@@ -149,3 +149,13 @@ CREATE TRIGGER ${table}_retained_delete BEFORE DELETE ON ${table} BEGIN SELECT R
 // Accounting document lifecycle is additive; retain all historical migration bytes.
 import {documentMigration} from './document-schema.mjs';
 tenant.push(documentMigration);
+
+tenant.push(`
+ALTER TABLE trade_lines ADD COLUMN quantity TEXT;
+ALTER TABLE trade_lines ADD COLUMN unit_price INTEGER;
+ALTER TABLE trade_lines ADD COLUMN discount TEXT;
+ALTER TABLE trade_lines ADD COLUMN tax_rate TEXT;
+ALTER TABLE trade_lines ADD COLUMN tax_amount INTEGER;
+ALTER TABLE trade_lines ADD COLUMN net_amount INTEGER;
+ALTER TABLE trade_lines ADD COLUMN tax_account TEXT REFERENCES accounts(code);
+`);

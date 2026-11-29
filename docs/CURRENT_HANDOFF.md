@@ -3,7 +3,9 @@
 > production-oriented handoff is **not** the current design state. Read
 > `docs/design/CONTEXT_HANDOFF.md` and `docs/design/CHECKPOINT-2026-11-28.md`. That branch
 > is a fixture accounting UI review build; it does not change main, the live native app,
-> the database or client records.
+> the database or client records. It also contains a source-only native schema10 line-tax
+> increment and `docs/ARCHITECTURE-VERIFICATION-2026-11-29.md`; live remains schema9 until
+> the authorized deployment/restore gates pass.
 
 # Current agent and Codex CLI handoff
 

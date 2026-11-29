@@ -1,9 +1,11 @@
 # Design-theme branch checkpoint — 28 November 2026
 
-**Scope:** fixture accounting UI on branch `opencode/design-theme-v1`, worktree
-`/home/esc/saven/wt-design-theme`. This checkpoint does **not** change `main`, the live
-native app, the database schema, production configuration or client records. Reload
-returns the fixtures; no real ledger posting is claimed.
+**Scope:** fixture accounting UI plus a source-only native architecture increment on
+branch `opencode/design-theme-v1`, worktree `/home/esc/saven/wt-design-theme`. This
+checkpoint does **not** change `main`, the live native app, production configuration or
+client records. The native source now carries schema10 line tax on service/expense
+invoices and bills; live remains schema9. Fixture reload still returns the demonstration
+records. See `docs/ARCHITECTURE-VERIFICATION-2026-11-29.md`.
 
 Read `docs/design/CONTEXT_HANDOFF.md` and
 `docs/design/CHECKPOINT-2026-11-28.md` before continuing this branch.
