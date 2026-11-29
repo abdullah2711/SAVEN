@@ -609,21 +609,27 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   /* ---------------------------------------------------------------- approvals */
   function approvals() {
-    const queue = fixture(getCompany()).slice(0, 5);
+    const pendingTax = [...TAX_ADJUSTMENTS, ...TAX_CLOSINGS].filter((r) => (r.status || 'posted') === 'pending');
+    const pendingJournals = journalDocs().filter((d) => ['pending', 'returned'].includes(d.state || ''));
+    const drafts = INVOICES.filter((i) => i.state === 'draft');
+    const rows = [
+      ...pendingTax.map((r) => ({kind: 'Tax', id: r.id, detail: `${r.kind} · ${r.authority}`, amount: r.amount || r.net || 0, tab: 'taxes', form: 'entry'})),
+      ...pendingJournals.map((d) => ({kind: 'Journal', id: d.id, detail: d.narrative || '', amount: d.lines.reduce((n, l) => n + num(l.debit), 0), tab: 'journals', form: ''})),
+      ...drafts.map((i) => ({kind: 'Draft ' + (i.kind === 'sales' ? 'invoice' : 'bill'), id: i.id, detail: i.party, amount: i.netDue ?? i.gross, tab: i.kind === 'sales' ? 'sales-invoices' : 'purchase-invoices', form: 'invoice'})),
+    ];
     return `<div class="two-column">
       <section class="panel">
-        <div class="panel-head"><h2>Waiting for review</h2>${badge(String(queue.length) + ' items', 'warn')}</div>
-        <div class="panel-body">${queue.map((j, i) => `<div class="activity-item"><span class="activity-dot"></span><div class="grow"><button class="text-button" data-ac="source" data-value="${e(j.id)}">${e(j.id)} · ${e(j.narrative)}</button><small>${e(j.party)} · ${money(j.lines.reduce((n, l) => n + num(l.debit), 0))} · ${i === 0 ? 'today' : (i + 1) + ' days ago'}</small></div>${badge(i % 2 ? 'Returned' : 'Awaiting review', i % 2 ? 'warn' : '')}</div>`).join('')}</div>
+        <div class="panel-head"><h2>Waiting for review</h2>${badge(String(rows.length) + ' items', rows.length ? 'warn' : 'good')}</div>
+        <div class="table-scroll"><table><thead><tr><th>Type</th><th>Reference</th><th>Detail</th><th class="numeric">Amount</th></tr></thead><tbody>${rows.map((r) => `<tr class="row-link" data-approval-open="${e(r.tab)}:${e(r.form)}:${e(r.id)}"><td>${e(r.kind)}</td><td class="mono">${e(r.id)}</td><td>${e(r.detail || '—')}</td><td class="numeric">${money(r.amount)}</td></tr>`).join('') || '<tr><td colspan="4">Nothing is waiting for review. Draft invoices and submitted tax vouchers appear here.</td></tr>'}</tbody></table></div>
       </section>
       <section class="panel">
-        <div class="panel-head"><h2>Review policy</h2>${badge('Illustrative')}</div>
+        <div class="panel-head"><h2>Review policy</h2>${badge('Configurable')}</div>
         <div class="panel-body">
           <div class="statement-line"><span>Direct posting</span><strong>Allowed when authorised</strong></div>
-          <div class="statement-line"><span>Independent review</span><strong>Above 100,000.00</strong></div>
+          <div class="statement-line"><span>Independent review</span><strong>Configurable threshold</strong></div>
           <div class="statement-line"><span>Self approval</span><strong>Not permitted</strong></div>
           <div class="statement-line total"><span>Evidence</span><strong>Required for manual journals</strong></div>
-          <p class="form-note">Approval writes an immutable decision with the reviewer, note and version. Nothing on this page posts.</p>
-          <div class="related">${button('Review a sample entry','', 'data-module="accounting" data-tab="register"')}</div>
+          <p class="form-note">Open a row to review the document and use its approve or post action. Approval decisions are session-only in this fixture; the server must record reviewer, note and version.</p>
         </div>
       </section>
     </div>`;

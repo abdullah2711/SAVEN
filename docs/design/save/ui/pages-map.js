@@ -30,6 +30,11 @@ export const PAGE_MAP = {
     ['advances', 'Advances', 'Customer advances received and supplier advances paid, with balances, vouchers and adjustment against open documents.', 'built'],
     ['sales-invoices', 'Sales invoices', 'Invoice register with document/payment/inventory status columns, a Returns tab, row menu to open or return, linked cancel/delete and a guarded payment action; balances follow partial or complete returns.', 'built'],
     ['purchase-invoices', 'Purchase bills', 'Supplier bills with document/payment/inventory status columns, a Returns tab, row menu open/return, linked cancel/delete, guarded payment action and partial inventory receipts.', 'built'],
+    ['approvals', 'Approvals', 'Standalone queue of draft invoices, submitted tax vouchers and journals awaiting review.', 'built'],
+    ['statements', 'Financial statements', 'Profit or loss, financial position, notes and source schedules from the live ledger.', 'built'],
+    ['opening', 'Opening balances', 'Opening receivables, payables and inventory with reconciliation controls.', 'built'],
+    ['recurring', 'Recurring entries', 'Recurring journals and their schedules, preview only.', 'built'],
+    ['close', 'Period close', 'Close checklist, sign-off and period lock.', 'built'],
     ['coa', 'Chart of accounts', 'Accounts and accounting groups: 40-account six-digit chart with head, group, control, currency, state and closing balance; six-digit new-account validation; group register and form.', 'built'],
   ],
   inventory: [

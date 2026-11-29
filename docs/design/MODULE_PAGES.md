@@ -41,7 +41,12 @@ States: **built** working screen · **partial** working, covers part of the page
 | 7 | Advances `advances` | built | Customer advances received and supplier advances paid, with balances, vouchers and adjustment against open documents. |
 | 8 | Sales invoices `sales-invoices` | built | Invoice register with document/payment/inventory status columns, a Returns tab, row menu to open or return, linked cancel/delete and a guarded payment action; balances follow partial or complete returns. |
 | 9 | Purchase bills `purchase-invoices` | built | Supplier bills with document/payment/inventory status columns, a Returns tab, row menu open/return, linked cancel/delete, guarded payment action and partial inventory receipts. |
-| 10 | Chart of accounts `coa` | built | Accounts and accounting groups: 40-account six-digit chart with head, group, control, currency, state and closing balance; six-digit new-account validation; group register and form. |
+| 10 | Approvals `approvals` | built | Standalone queue of draft invoices, submitted tax vouchers and journals awaiting review. |
+| 11 | Financial statements `statements` | built | Profit or loss, financial position, notes and source schedules from the live ledger. |
+| 12 | Opening balances `opening` | built | Opening receivables, payables and inventory with reconciliation controls. |
+| 13 | Recurring entries `recurring` | built | Recurring journals and their schedules, preview only. |
+| 14 | Period close `close` | built | Close checklist, sign-off and period lock. |
+| 15 | Chart of accounts `coa` | built | Accounts and accounting groups: 40-account six-digit chart with head, group, control, currency, state and closing balance; six-digit new-account validation; group register and form. |
 
 ## Inventory (inventory)
 
@@ -288,4 +293,4 @@ States: **built** working screen · **partial** working, covers part of the page
 
 ---
 
-**23 modules · 163 pages · 87 built · 0 partial · 76 planned.**
+**23 modules · 168 pages · 92 built · 0 partial · 76 planned.**
