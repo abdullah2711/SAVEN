@@ -77,7 +77,7 @@ function movementsPage() {
   const rows = rowsForMovements().slice(0, 120);
   return filterBar('Reference, item, source', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label><label>Direction<select name="type"><option value="">In and out</option><option value="receipt" ${F.type === 'receipt' ? 'selected' : ''}>In</option><option value="issue" ${F.type === 'issue' ? 'selected' : ''}>Out</option></select></label>`) + `<section class="panel"><div class="panel-head"><h2>Inventory ledger</h2><div class="related"><span class="badge">${rowsForMovements().length} movements</span>${exportBtn}</div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Movement</th><th>Source</th><th>Item</th><th>Warehouse</th><th class="numeric">Qty</th><th class="numeric">Unit cost</th><th class="numeric">Value</th><th>Project</th><th>Reason</th></tr></thead>
-    <tbody>${rows.map((m) => `<tr><td>${m.date}</td><td class="mono">${esc(m.id)}</td><td>${esc(m.source)}<small class="secondary">${esc(m.reference)}</small></td><td>${esc(itemName(m.item))}</td><td>${esc(whName(m.warehouse))}</td><td class="numeric">${m.qty}</td><td class="numeric">${money(m.unitCost)}</td><td class="numeric">${money(m.value)}</td><td>${esc(m.project || '—')}</td><td>${esc(m.reason || '—')}</td></tr>`).join('')}</tbody></table></div>
+    <tbody>${rows.map((m) => `<tr class="row-link" data-mv-open="${esc(m.id)}"><td>${m.date}</td><td class="mono">${esc(m.id)}</td><td>${esc(m.source)}<small class="secondary">${esc(m.reference)}</small></td><td>${esc(itemName(m.item))}</td><td>${esc(whName(m.warehouse))}</td><td class="numeric">${m.qty}</td><td class="numeric">${money(m.unitCost)}</td><td class="numeric">${money(m.value)}</td><td>${esc(m.project || '—')}</td><td>${esc(m.reason || '—')}</td></tr>`).join('')}</tbody></table></div>
     <div class="table-footer">Every quantity that moves is a movement line with its source document. Balances are derived from these lines only.</div>
     ${STOCK_AUDIT.length ? `<div class="panel-body"><div class="section-title">Movement activity</div><div class="table-scroll"><table><thead><tr><th>When</th><th>Action</th><th>Reference</th><th>Detail</th><th>Actor</th></tr></thead><tbody>${STOCK_AUDIT.slice(-8).reverse().map((a) => `<tr><td>${esc(a.at.replace('T', ' ').slice(0, 16))}</td><td>${esc(a.action)}</td><td class="mono">${esc(a.reference)}</td><td>${esc(a.detail)}</td><td>${esc(a.actor)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}</section>`;
 }
@@ -208,6 +208,11 @@ function invLineNetForInventory(l) {
   return round2(qty * Math.max(price - discount, 0));
 }
 export function editor(form, code, invoiceRows) {
+  if (form === 'movement') {
+    const m = STOCK_MOVES.find((x) => x.id === code);
+    if (!m) return `<section class="panel"><div class="panel-body"><p>Movement not found.</p><div class="related"><button class="button" data-ops-cancel>Back to ledger</button></div></div></section>`;
+    return `<section class="panel"><div class="panel-head"><h2>${esc(m.id)}</h2><span class="badge">Inventory movement</span></div><div class="panel-body form-grid"><label>Date<input readonly value="${esc(m.date)}"></label><label>Type<input readonly value="${esc(m.type)}"></label><label>Item<input readonly value="${esc(m.item)} · ${esc(itemName(m.item))}"></label><label>Warehouse<input readonly value="${esc(whName(m.warehouse))}"></label><label>Quantity<input readonly value="${esc(m.qty)}"></label><label>Unit cost<input readonly value="${money(m.unitCost)}"></label><label>Value<input readonly value="${money(m.value)}"></label><label>Source<input readonly value="${esc(m.source || '')}"></label><label>Reference<input readonly value="${esc(m.reference || '')}"></label><label>Project<input readonly value="${esc(m.project || '—')}"></label><label>Reason<input readonly value="${esc(m.reason || '—')}"></label></div><div class="related"><button class="button" data-ops-cancel>Back to ledger</button></div></section>`;
+  }
   if (form && form.startsWith('invoice-stock-')) return invoiceStockEditor(form, code, invoiceRows);
   if (form === 'warehouse') {
     const w = code ? (WAREHOUSES.find((x) => x.code === code) || {}) : DRAFT.warehouse;
@@ -294,6 +299,7 @@ export function bind(render, notify, navigate, invoiceRows) {
     notify(`Inventory movement recorded for ${invId}. ${kind === 'sales' ? 'Issued' : 'Received'} ${moving.length} item line${moving.length > 1 ? 's' : ''}; partial quantities are allowed.`);
     navigate({module: 'inventory', tab: 'movements'});
   }));
+  document.querySelectorAll('[data-mv-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'inventory', tab: 'movements', mode: 'editor', form: 'movement', code: tr.dataset.mvOpen})));
   document.querySelectorAll('[data-ops-form]').forEach((form) => form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     if (!form.reportValidity()) return;
