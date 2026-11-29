@@ -77,6 +77,10 @@ export const QUOTES = [
 export const RFQS = [
   {id: 'RFQ-2026-1001', module: 'purchases', party: 'Willow Supplies', date: '2026-11-06', validUntil: '2026-11-20', reference: 'Carton restock', description: 'Request for carton pricing.', status: 'sent', lines: [{item: 'ITM-PACK', account: '502001', qty: '500', price: '24', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
 ];
+export const RFQ_RESPONSES = [
+  {id: 'RFQR-2026-001', rfq: 'RFQ-2026-1001', supplier: 'Willow Supplies', date: '2026-11-10', validUntil: '2026-12-10', leadTime: 7, status: 'received', notes: 'Carton pricing for December.', lines: [{index: 0, item: 'ITM-PACK', qty: '500', price: '23', tax: 10}]},
+  {id: 'RFQR-2026-002', rfq: 'RFQ-2026-1001', supplier: 'Maple Packaging', date: '2026-11-12', validUntil: '2026-12-12', leadTime: 10, status: 'received', notes: 'Alternate carton supplier.', lines: [{index: 0, item: 'ITM-PACK', qty: '500', price: '24.50', tax: 10}]},
+];
 export const ORDERS = [
   {id: 'SO-2026-1001', module: 'sales', party: 'Atlas Studio', date: '2026-11-08', due: '2026-12-08', reference: 'Website refresh', description: 'Confirmed packaging order.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'SQ-2026-1001', lines: [{item: 'ITM-PACK', account: '402001', qty: '100', price: '42', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', invoiceIds: [], billed: [], source: 'quotation'},
   {id: 'PO-2026-1001', module: 'purchases', party: 'Willow Supplies', date: '2026-11-10', due: '2026-12-10', reference: 'Carton restock', description: 'Purchase order for cartons.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'RFQ-2026-1001', lines: [{item: 'ITM-PACK', account: '502001', qty: '300', price: '24', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', invoiceIds: [], billed: [], source: 'rfq'},
@@ -162,6 +166,27 @@ function invoiceOrderEditor(module, code) {
     </form></section>`;
 }
 
+function rfqResponses(rfq) {
+  const rows = RFQ_RESPONSES.filter((r) => r.rfq === rfq.id);
+  return `<div class="panel-body"><div class="section-title">Supplier responses</div><div class="table-scroll"><table><thead><tr><th>Response</th><th>Supplier</th><th>Date</th><th>Valid until</th><th class="numeric">Lead time</th><th class="numeric">Total</th><th>Status</th><th></th></tr></thead><tbody>${rows.map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.supplier)}</td><td>${e(r.date)}</td><td>${e(r.validUntil)}</td><td class="numeric">${r.leadTime} days</td><td class="numeric">${money(totals(r.lines).gross)}</td><td>${badge(r.status, r.status === 'awarded' ? 'good' : '')}</td><td>${r.status === 'received' && rfq.status !== 'converted' ? `<button type="button" class="text-button" data-ord-award="${e(r.id)}">Award</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8">No supplier responses recorded.</td></tr>'}</tbody></table></div><div class="related">${rfq.status === 'sent' ? `<button type="button" class="button" data-ord-action="record-response">Record supplier response</button>` : ''}</div></div>`;
+}
+
+function rfqResponseEditor(code) {
+  const rfq = RFQS.find((r) => r.id === code);
+  if (!rfq) return `<section class="panel"><div class="panel-body"><p>RFQ not found.</p></div></section>`;
+  const suppliers = PARTIES.filter((p) => p.type === 'supplier');
+  return `<section class="panel"><div class="panel-head"><h2>Supplier response · ${e(rfq.id)}</h2><span class="badge">RFQ response</span></div>
+    <form data-ord-rfq-response="${e(rfq.id)}" class="panel-body form-grid">
+      <label>Supplier<select name="supplier" class="inline-input" required>${suppliers.map((p) => `<option>${e(p.name)}</option>`).join('')}</select></label>
+      <label>Date<input name="date" type="date" value="${today}" required></label>
+      <label>Valid until<input name="validUntil" type="date" value="2026-12-15" required></label>
+      <label>Lead time (days)<input name="leadTime" inputmode="numeric" value="7"></label>
+      <div class="wide"><div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th class="numeric">Requested qty</th><th class="numeric">Quoted price</th><th class="numeric">Tax %</th></tr></thead><tbody>${rfq.lines.map((l, i) => `<tr data-ord-rfq-line="${i}"><td class="mono">${e(l.item)} · ${e(itemOf(l.item).name || '')}</td><td class="numeric">${l.qty}</td><td><input class="numeric" data-ord-rfq-price value="${e(l.price)}" inputmode="decimal" aria-label="Quoted price for ${e(l.item)}"></td><td><input class="numeric" data-ord-rfq-tax value="${e(l.tax)}" inputmode="decimal" aria-label="Tax rate for ${e(l.item)}"></td></tr>`).join('')}</tbody></table></div></div>
+      <label class="wide">Notes<textarea name="notes" maxlength="200"></textarea></label>
+      <div class="related"><button class="button primary">Save response</button><button type="button" class="button" data-ord-cancel>Cancel</button></div>
+    </form></section>`;
+}
+
 function deliveryRecord(code) {
   const f = FULFILMENTS.find((x) => x.id === code);
   if (!f) return `<section class="panel"><div class="panel-body"><p>Fulfilment document not found.</p><div class="related"><button class="button" data-ord-cancel>Back to orders</button></div></div></section>`;
@@ -174,6 +199,7 @@ function deliveryRecord(code) {
 export function editor(module, form, code) {
   if (form === 'delivery') return deliveryRecord(code);
   if (form === 'invoice-order') return invoiceOrderEditor(module, code);
+  if (form === 'rfq-response') return rfqResponseEditor(code);
   const kind = form === 'quote' ? 'quote' : form === 'rfq' ? 'rfq' : form === 'fulfil' ? 'fulfil' : 'order';
   if (kind === 'fulfil') return fulfilEditor(module, code);
   const list = kind === 'quote' ? QUOTES : kind === 'rfq' ? RFQS : ORDERS;
@@ -186,7 +212,7 @@ export function editor(module, form, code) {
   const parties = PARTIES.filter((p) => p.type === (module === 'sales' ? 'customer' : 'supplier'));
   const actionMenu = rec
     ? `${kind === 'quote' && draft.status === 'sent' ? `<button type="button" data-ord-action="accept-quote">Accept quotation</button><button type="button" data-ord-action="reject-quote">Reject quotation</button>` : ''}
-       ${kind === 'rfq' && draft.status === 'sent' ? `<button type="button" data-ord-action="close-rfq">Close RFQ</button>` : ''}
+       ${kind === 'rfq' && draft.status === 'sent' ? `<button type="button" data-ord-action="record-response">Record supplier response</button><button type="button" data-ord-action="close-rfq">Close RFQ</button>` : ''}
        ${kind === 'quote' && draft.status === 'accepted' ? `<button type="button" data-ord-action="to-order">Convert to sales order</button><button type="button" data-ord-action="invoice-quote">Create invoice directly</button>` : ''}
        ${kind === 'rfq' && draft.status === 'closed' ? `<button type="button" data-ord-action="to-order">Convert to purchase order</button>` : ''}
        ${kind === 'order' && ['confirmed', 'partially fulfilled', 'fulfilled'].includes(draft.status) ? `<button type="button" data-ord-action="invoice">Create ${module === 'sales' ? 'invoice' : 'bill'}</button>${['confirmed', 'partially fulfilled'].includes(draft.status) ? `<button type="button" data-ord-action="fulfil">${module === 'sales' ? 'Create delivery' : 'Create receipt'}</button>` : ''}` : ''}
@@ -200,7 +226,7 @@ export function editor(module, form, code) {
       <div class="record-summary"><div><small>${partyLabel}</small>${e(draft.party)}</div><div><small>Date</small>${e(draft.date)}</div><div><small>${kind === 'order' ? 'Due' : 'Valid until'}</small>${e(kind === 'order' ? draft.due : draft.validUntil)}</div><div><small>Warehouse</small>${e(draft.warehouse || '—')}</div></div>
       ${draft.description ? `<p class="form-note">${e(draft.description)}</p>` : ''}
       <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th>Account</th><th class="numeric">Qty</th><th class="numeric">Price</th><th class="numeric">Tax %</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Gross</th></tr></thead><tbody>${lineRows(module, draft.lines, true)}</tbody></table></div>
-      <div class="record-summary"><div><small>Net</small>${money(t.net)}</div><div><small>Tax</small>${money(t.tax)}</div><div><small>Gross</small>${money(t.gross)}</div></div></div>`
+      <div class="record-summary"><div><small>Net</small>${money(t.net)}</div><div><small>Tax</small>${money(t.tax)}</div><div><small>Gross</small>${money(t.gross)}</div></div>${kind === 'rfq' ? rfqResponses(draft) : ''}</div>`
       : `<form data-ord-form="${module}:${kind}" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(rec ? rec.id : '')}">
         <label>${partyLabel}<select name="party" class="inline-input" required><option value="">Choose a party</option>${parties.map((p) => `<option value="${e(p.name)}" ${p.name === draft.party ? 'selected' : ''}>${e(p.name)} · ${e(p.code)}</option>`).join('')}</select></label>
@@ -311,6 +337,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     if (action === 'save') { if (form) save(form, rec.module, rec.id.startsWith('SQ') ? 'quote' : rec.id.startsWith('RFQ') ? 'rfq' : 'order', render, notify, navigate); return; }
     if (action === 'accept-quote') { if (rec.status !== 'sent') { notify('Only a sent quotation can be accepted.'); return; } rec.status = 'accepted'; audit('accept', rec.id, 'Quotation accepted'); notify(`${rec.id} accepted.`); render(); return; }
     if (action === 'reject-quote') { if (rec.status !== 'sent') { notify('Only a sent quotation can be rejected.'); return; } rec.status = 'rejected'; audit('reject', rec.id, 'Quotation rejected'); notify(`${rec.id} rejected.`); render(); return; }
+    if (action === 'record-response') { navigate({module: rec.module, tab: 'rfqs', mode: 'editor', form: 'rfq-response', code: rec.id}); return; }
     if (action === 'close-rfq') { if (rec.status !== 'sent') { notify('Only a sent RFQ can be closed.'); return; } rec.status = 'closed'; audit('close', rec.id, 'RFQ closed'); notify(`${rec.id} closed.`); render(); return; }
     if (action === 'to-order') {
       if (rec.status !== 'accepted' && rec.status !== 'closed') { notify('Accept the quotation or close the RFQ before converting it.'); return; }
@@ -358,6 +385,36 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
       navigate({module: rec.module, tab: 'orders'}); return;
     }
   }));
+  const rfqForm = document.querySelector('[data-ord-rfq-response]');
+  if (rfqForm) rfqForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (!rfqForm.reportValidity()) return;
+    const rfq = RFQS.find((r) => r.id === rfqForm.dataset.ordRfqResponse);
+    if (!rfq) { notify('RFQ not found.'); return; }
+    const v = Object.fromEntries(new FormData(rfqForm));
+    const lines = [...rfqForm.querySelectorAll('[data-ord-rfq-line]')].map((tr, i) => ({index: i, item: rfq.lines[i].item, qty: rfq.lines[i].qty, price: tr.querySelector('[data-ord-rfq-price]').value, tax: Number(tr.querySelector('[data-ord-rfq-tax]').value) || 0}));
+    if (lines.some((l) => Number(l.price) < 0 || Number(l.tax) < 0 || Number(l.tax) > 100)) { notify('Prices must be non-negative and tax must be 0–100.'); return; }
+    const id = 'RFQR-2026-' + String(RFQ_RESPONSES.reduce((n, r) => Math.max(n, Number(String(r.id).split('-').pop()) || 0), 0) + 1).padStart(3, '0');
+    RFQ_RESPONSES.push({id, rfq: rfq.id, supplier: v.supplier, date: v.date, validUntil: v.validUntil, leadTime: Number(v.leadTime) || 0, status: 'received', notes: v.notes || '', lines});
+    audit('rfq-response', rfq.id, `${id} from ${v.supplier}`);
+    notify('Supplier response recorded.'); navigate({module: 'purchases', tab: 'rfqs', mode: 'editor', form: 'rfq', code: rfq.id});
+  });
+  document.querySelectorAll('[data-ord-award]').forEach((b) => b.addEventListener('click', () => {
+    const response = RFQ_RESPONSES.find((r) => r.id === b.dataset.ordAward);
+    if (!response) return;
+    const rfq = RFQS.find((r) => r.id === response.rfq);
+    if (!rfq) return;
+    if (rfq.status === 'converted') { notify('This RFQ has already been awarded.'); return; }
+    const order = {...rfq, id: nextId('PO-2026-', ORDERS), module: 'purchases', party: response.supplier, status: 'draft', due: response.validUntil || rfq.validUntil, lines: response.lines.map((l) => ({item: l.item, account: rfq.lines[l.index]?.account || accountFor(l.item, 'purchases'), qty: l.qty, price: l.price, discountType: '', discountValue: '', tax: l.tax, fulfilled: 0, invoiced: 0})), quote: rfq.id, invoiceId: '', invoiceIds: [], billed: [], source: 'rfq-response'};
+    ORDERS.push(order);
+    response.status = 'awarded';
+    RFQ_RESPONSES.filter((r) => r.rfq === rfq.id && r.id !== response.id).forEach((r) => { r.status = 'rejected'; });
+    rfq.status = 'converted';
+    audit('award', rfq.id, `${response.id} → ${order.id}`);
+    notify(`${order.id} created from ${response.id}. Review and confirm it.`);
+    navigate({module: 'purchases', tab: 'orders', mode: 'editor', form: 'order', code: order.id});
+  }));
+
   const invoiceForm = document.querySelector('[data-ord-invoice]');
   if (invoiceForm) invoiceForm.addEventListener('submit', (ev) => {
     ev.preventDefault();

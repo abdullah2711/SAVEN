@@ -82,7 +82,7 @@ function reportsPage() {
   const rows = ASSETS.map((a) => ({...a, charge: monthlyDepreciation(a), nbv: assetNbv(a)}));
   const next12 = rows.reduce((n, a) => n + a.charge * 12, 0);
   return `<div class="two-column">
-    <section class="panel"><div class="panel-head"><h2>Movement schedule</h2>${exportBtn}</div><div class="table-scroll" data-hscroll><table><thead><tr><th>Category</th><th class="numeric">Cost</th><th class="numeric">Accumulated</th><th class="numeric">NBV</th></tr></thead><tbody>${ASSET_CATEGORIES.map((c) => { const list = rows.filter((a) => a.category === c.code); return `<tr><td>${esc(c.name)}</td><td class="numeric">${money(list.reduce((n, a) => n + a.cost, 0))}</td><td class="numeric">${money(list.reduce((n, a) => n + a.accum, 0))}</td><td class="numeric">${money(list.reduce((n, a) => n + a.nbv, 0))}</td></tr>`; }).join('')}</tbody></table></div></section>
+    <section class="panel"><div class="panel-head"><h2>Movement schedule</h2>${exportBtn}</div><div class="table-scroll" data-hscroll><table><thead><tr><th>Category</th><th class="numeric">Cost</th><th class="numeric">Accumulated</th><th class="numeric">NBV</th></tr></thead><tbody>${ASSET_CATEGORIES.map((c) => { const list = rows.filter((a) => a.category === c.code); return `<tr class="row-link" data-as-cat="${esc(c.code)}"><td>${esc(c.name)}</td><td class="numeric">${money(list.reduce((n, a) => n + a.cost, 0))}</td><td class="numeric">${money(list.reduce((n, a) => n + a.accum, 0))}</td><td class="numeric">${money(list.reduce((n, a) => n + a.nbv, 0))}</td></tr>`; }).join('')}</tbody></table></div></section>
     <section class="panel"><div class="panel-head"><h2>Depreciation forecast</h2><span class="badge">Next 12 months</span></div><div class="panel-body"><div class="statement-line total"><span>Charge</span><strong>${money(next12)}</strong></div><p class="form-note">Forecast assumes every asset stays in use for the next twelve months at its current rate.</p></div></section>
   </div>`;
 }
@@ -148,6 +148,7 @@ export function bind(render, notify, navigate) {
     form.querySelector('[name="category"]')?.addEventListener('change', (ev) => { F.category = ev.target.value; render(); });
     form.querySelector('[name="status"]')?.addEventListener('change', (ev) => { F.status = ev.target.value; render(); });
   });
+  document.querySelectorAll('[data-as-cat]').forEach((tr) => tr.addEventListener('click', () => { F.category = tr.dataset.asCat; navigate({module: 'assets', tab: 'register'}); }));
   document.querySelector('[data-as-reset]')?.addEventListener('click', () => { F.q = ''; F.category = ''; F.status = ''; render(); });
   document.querySelectorAll('[data-as-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'assets', tab: tabFor(b.dataset.asNew), mode: 'editor', form: b.dataset.asNew, code: ''})));
   document.querySelectorAll('[data-as-edit]').forEach((tr) => tr.addEventListener('click', () => { const [form, code] = tr.dataset.asEdit.split(':'); navigate({module: 'assets', tab: tabFor(form), mode: 'editor', form, code}); }));
