@@ -6,7 +6,7 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 import {escape as e} from './model.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart} from './accounting-model.js';
 import {icon} from './icons.js';
-import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches} from './ops-model.js';
+import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {PAGE} from './pages-map.js';
 
@@ -2400,7 +2400,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         return {id: d.id, date: d.date, total, paid, outstanding: round2(Math.max(total - paid, 0))};
       })
       .concat(INVOICES.filter((i) => i.kind === (isCustomer ? 'sales' : 'purchase') && i.party === party.name).map((i) => {
-        const total = round2(i.netDue ?? i.gross);
+        const total = round2((i.netDue ?? i.gross) - returnedFor(i.kind, i.id));
         const paid = paidFor(i.kind, i.id);
         return {id: i.id, date: i.date, total, paid: round2(Math.min(paid, total)), outstanding: round2(Math.max(total - paid, 0)), state: i.state || 'posted'};
       }))
@@ -2830,10 +2830,10 @@ const ITEM_ACCOUNT_RULES = [
       && ruleApplies(r, item)
       && (!r.from || r.from <= (INV_DRAFT[invKey(kind)].date || '2026-11-30'))) || null;
   }
-  function invTaxRateFor(itemCode, kind) {
+  function invTaxRateFor(itemCode, kind, date = '2026-11-30') {
     const item = ITEMS.find((i) => i.code === itemCode);
     const code = item ? (kind === 'sales' ? (item.salesTax || item.tax) : (item.purchaseTax || item.tax)) : '';
-    const rule = code ? TAX_RULES.find((r) => r.code === code && r.kind === (kind === 'sales' ? 'output' : 'input')) : null;
+    const rule = code ? TAX_RULES.find((r) => r.code === code && r.kind === (kind === 'sales' ? 'output' : 'input') && (r.status || 'Active') !== 'Archived' && (!r.from || r.from <= date) && (!r.to || r.to >= date)) : null;
     return rule ? String(rule.rate) : '';
   }
   function evidenceSection(key, files, label = 'Supporting documents') {
@@ -3080,7 +3080,7 @@ const ITEM_ACCOUNT_RULES = [
           ${INV_PAY[kind] && tenderTotal > 0 ? ledgerIllustration(isSales ? 'Illustrative receipt voucher' : 'Illustrative payment voucher', paymentEntryLines(isSales ? 'receive' : 'pay', draft ? draft.party : '', tenders.map((t) => ({account: t.account, amount: t.amount}))), `Creates ${nextDocNumber(isSales ? 'receipt' : 'payment', draft ? draft.date : '2026-11-30')} as a separate document.${tenderTotal > netDue ? ` Total received exceeds the net due by ${money(round2(tenderTotal - netDue))}; the excess is kept as an advance and is not part of this entry.` : ''}`) : ''}
           ${stockEntry.length ? ledgerIllustration(isSales ? 'Illustrative inventory issue' : 'Illustrative inventory receipt', stockEntry, isSales ? 'Goods issued at cost: cost of sales against inventory, using the item default accounts. This is the cost side of the sale; the invoice line carries the revenue.' : 'Goods received at the amount after discount and before sales tax: inventory against goods received clearing, using the item default accounts. The bill itself debits clearing, so the clearing account nets out.') : ''}
           ${advanceApplied > 0 ? ledgerIllustration('Illustrative advance application', isSales ? [{account: '203001', party: draft ? draft.party : '', debit: advanceApplied, credit: 0}, {account: '102001', party: draft ? draft.party : '', debit: 0, credit: advanceApplied}] : [{account: '201001', party: draft ? draft.party : '', debit: advanceApplied, credit: 0}, {account: '102005', party: draft ? draft.party : '', debit: 0, credit: advanceApplied}], 'Applying an advance moves value already received or paid onto this document; it does not create a new cash movement.') : ''}</div>
-        <div class="panel-body"><div class="related"><button type="button" class="button primary" data-inv-save>Save for this session</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
+        <div class="panel-body"><div class="related"><button type="button" class="button" data-inv-draft>Save draft</button><button type="button" class="button primary" data-inv-save>${isSales ? 'Post invoice' : 'Post bill'}</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
           <p class="form-note">A saved document is numbered in the session series and appears in the register; no ledger entry is written in this build.</p></div>
       </form>`}
     </section>`;
@@ -3126,7 +3126,7 @@ const ITEM_ACCOUNT_RULES = [
     const shared = links.payments.find((p) => (p.allocations || []).length > 1);
     if (shared) return `Payment ${shared.id} also settles other documents. Remove its allocation in Payments first.`;
     links.payments.forEach((p) => { const i = PAYMENTS.indexOf(p); if (i >= 0) PAYMENTS.splice(i, 1); });
-    for (let i = STOCK_MOVES.length - 1; i >= 0; i--) if (STOCK_MOVES[i].invoice === id) STOCK_MOVES.splice(i, 1);
+    for (let i = STOCK_MOVES.length - 1; i >= 0; i--) if (STOCK_MOVES[i].invoice === id) { reverseBatchMovement(STOCK_MOVES[i]); STOCK_MOVES.splice(i, 1); }
     links.returns.forEach((r) => { const i = RETURNS[kind].indexOf(r); if (i >= 0) RETURNS[kind].splice(i, 1); });
     links.advances.forEach((a) => {
       const advance = ADVANCES.find((x) => x.id === a.advanceId);
@@ -3565,7 +3565,7 @@ const ITEM_ACCOUNT_RULES = [
           const item = ITEMS.find((x) => x.code === before.lines[i].item);
           if (item) {
             before.lines[i].account = kind === 'sales' ? (itemAccountFor('income', item) || item.income) : (item.tracked ? (itemAccountFor('clearing', item) || '204001') : (itemAccountFor('expense', item) || item.expense));
-            const rate = invTaxRateFor(item.code, kind);
+            const rate = invTaxRateFor(item.code, kind, root.querySelector('[name=date]')?.value || '2026-11-30');
             if (rate !== '') before.lines[i].tax = rate;
             const rule = defaultWhtRule(item.code, kind);
             if (rule) {
@@ -3657,6 +3657,35 @@ const ITEM_ACCOUNT_RULES = [
         INV_FILES[kind].splice(Number(b.dataset.evidenceRemove), 1);
         rerender();
       }));
+      root.querySelector('[data-inv-draft]')?.addEventListener('click', () => {
+        const draft = captureInvoice(kind, root);
+        if (!draft.party) { notify('Choose a party first.'); return; }
+        if (!draft.date || !draft.due) { notify('Choose the document date and due date.'); return; }
+        if (draft.due < draft.date) { notify('The due date cannot be before the document date.'); return; }
+        const missingItem = draft.lines.find((l) => !l.item || !ITEMS.some((i) => i.code === l.item));
+        if (missingItem) { notify('Choose an item on every line. Free-text lines are not allowed here.'); return; }
+        const badLine = draft.lines.find((l) => !l.account || !accounts().some((a) => a.code === l.account && a.active !== false) || Number(l.qty) <= 0 || Number(l.price) < 0 || Number(l.tax) < 0 || Number(l.tax) > 100);
+        if (badLine) { notify('Every line needs a valid account, a quantity greater than zero, a non-negative price and a tax rate from 0 to 100.'); return; }
+        const totals = invoiceTotals(kind, draft.lines);
+        if (totals.net <= 0) { notify('Enter at least one item with a quantity and a price.'); return; }
+        const badWht = (draft.withholding || []).find((w) => w.rate === 'custom' ? !(Number(w.custom) >= 0) : (Number(w.rate) < 0 || Number(w.rate) > 100));
+        if (badWht) { notify('Every withholding amount or rate must be zero or more; a rate cannot exceed 100.'); return; }
+        if (invoiceWhtTotal(draft.withholding, totals) > totals.gross + 0.005) { notify('Withholding cannot be more than the document total.'); return; }
+        const netDue = invoiceNetDue(totals, draft.withholding);
+        const editing = form.querySelector('[name="editingCode"]')?.value || '';
+        const existing = editing ? INVOICES.find((x) => x.id === editing) : null;
+        if (existing && existing.state === 'posted') { notify('A posted document is read-only. Duplicate it or cancel it before editing.'); return; }
+        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
+        let invId = editing;
+        if (existing) Object.assign(existing, values);
+        else {
+          invId = (kind === 'sales' ? 'SI-2026-' : 'PI-2026-') + String(300 + INV_SEQ++);
+          INVOICES.push({id: invId, kind, ...values, files: INV_FILES[kind].slice()});
+        }
+        auditDoc(existing ? 'draft-update' : 'draft-create', invId, 'Draft saved; no ledger, payment or stock effect', kind);
+        notify(`${invId} saved as a draft. Submit it to post.`);
+        goBack();
+      });
       root.querySelector('[data-inv-save]')?.addEventListener('click', () => {
         const draft = captureInvoice(kind, root);
         if (!draft.party) { notify('Choose a party first.'); return; }
@@ -3670,9 +3699,19 @@ const ITEM_ACCOUNT_RULES = [
         if (badLine) { notify('Every line needs a valid account, a quantity greater than zero, a non-negative price and a tax rate from 0 to 100.'); return; }
         const totals = invoiceTotals(kind, draft.lines);
         if (totals.net <= 0) { notify('Enter at least one item with a quantity and a price.'); return; }
+        const badWht = (draft.withholding || []).find((w) => w.rate === 'custom' ? !(Number(w.custom) >= 0) : (Number(w.rate) < 0 || Number(w.rate) > 100));
+        if (badWht) { notify('Every withholding amount or rate must be zero or more; a rate cannot exceed 100.'); return; }
         const wht = invoiceWhtTotal(draft.withholding, totals);
+        if (wht > totals.gross + 0.005) { notify('Withholding cannot be more than the document total.'); return; }
         const netDue = invoiceNetDue(totals, draft.withholding);
+        const partyRecord = PARTIES.find((p) => p.name === draft.party);
+        if (partyRecord && partyRecord.status === 'Hold') { notify(`${draft.party} is on credit hold. Release the hold in Accounting → Parties before posting.`); return; }
+        if (isSales && partyRecord && Number(partyRecord.limit) > 0) {
+          const open = round2(openItems(partyRecord).reduce((n, x) => n + x.outstanding, 0));
+          if (open + netDue > Number(partyRecord.limit) + 0.005) { notify(`This invoice would take ${draft.party} to ${money(open + netDue)}, above the ${money(partyRecord.limit)} credit limit.`); return; }
+        }
         const editing = form.querySelector('[name="editingCode"]')?.value || '';
+        if (!isSales && draft.reference && INVOICES.some((x) => x.kind === 'purchase' && x.reference === draft.reference && x.id !== editing)) { notify('That supplier invoice number is already recorded.'); return; }
         let invId = editing;
         if (editing) {
           const links = invoiceLinks(editing, kind);
@@ -5547,6 +5586,10 @@ const ITEM_ACCOUNT_RULES = [
           const record = {id, status: 'draft', date: v.date, period: v.date.slice(0, 7), kind: v.adjKind, authority: v.adjAuthority, party: partyOf(v.adjParty), direction: v.adjDirection, amount: round2(Number(v.adjAmount) || 0), offsetAccount: v.adjOffset, offsetSub: v.adjOffsetSub || '', reason: v.reason};
           const index = TAX_ADJUSTMENTS.findIndex((r) => r.id === id);
           if (index >= 0) TAX_ADJUSTMENTS[index] = record; else TAX_ADJUSTMENTS.push(record);
+        } else if (type === 'withholding') {
+          const record = {id, status: 'draft', kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: v.whtAmount === '' ? '' : round2(Number(v.whtAmount) || 0), bankAccount: v.whtBank, reason: v.reason};
+          const index = TAX_CLOSINGS.findIndex((r) => r.id === id);
+          if (index >= 0) TAX_CLOSINGS[index] = record; else TAX_CLOSINGS.push(record);
         } else {
           const record = draftClosing(v, id);
           const index = TAX_CLOSINGS.findIndex((r) => r.id === id);
@@ -5587,6 +5630,10 @@ const ITEM_ACCOUNT_RULES = [
           if (!offset) { notify('Choose an active adjustment offset account.'); return; }
           if (offset.subtype === 'tax') { notify('Adjustment offset cannot be a tax control account.'); return; }
           if (v.adjOffset === taxControlAccount(v.adjKind)) { notify('The adjustment offset must differ from the tax control.'); return; }
+          if (v.adjDirection === 'decrease') {
+            const balance = round2(taxEntries().filter((e) => e.kind === v.adjKind).reduce((n, e) => n + (Number(e.amount) || 0), 0));
+            if (amount > balance + 0.005) { notify(`The decrease is more than the ${money(balance)} ${v.adjKind} control balance. Post an increase first or reduce the amount.`); return; }
+          }
           const subs = ['bank', 'cash'].includes(offset.control) ? CASH_BANK.filter((c) => c.control === offset.code) : [];
           if (subs.length && !v.adjOffsetSub) { notify('Choose the bank or cash sub-account for the adjustment.'); return; }
           const adjustment = {date: v.date, period: v.date.slice(0, 7), kind: v.adjKind, authority: v.adjAuthority, party: partyOf(v.adjParty), direction: v.adjDirection, amount, offsetAccount: v.adjOffset, offsetSub: subs.length ? v.adjOffsetSub : '', reason: v.reason};

@@ -333,6 +333,14 @@ Every phase must pass all five before it is called complete:
 - Shared stock-movement ledger used by invoices and Inventory.
 - Shared posting-period state: locked periods block invoices, bills, payments, returns,
   journals and stock, and the fixture business date is 30 November 2026.
+- Invoice/bill workflow now has a real draft save and a separate post action; posted
+  documents are read-only.
+- Credit-hold parties, customer credit limits and duplicate supplier invoice numbers are
+  checked before posting.
+- Tax rule rates/dates are validated, invoice tax defaults respect effective dates,
+  withholding is bounded, and a tax decrease cannot overdraw its control balance.
+- Payments open items are net of returns, so a returned invoice cannot be paid twice.
+- Cancelling an invoice reverses batch quantities before removing linked movements.
 - Purchase/production batch model: optional or required per item, opening batches for
   existing stock, FIFO/FEFO issue allocation, batch register, expiry and blocked status,
   and batch references on every movement. Seeded stock no longer starts negative.

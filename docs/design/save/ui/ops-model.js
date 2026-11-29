@@ -98,7 +98,7 @@ export function ensureAllOpeningBatches() {
   for (const rec of ITEMS) if (rec.tracked && batchPolicyOf(rec.code) !== 'none') ensureOpeningBatches(rec.code);
 }
 export function openBatches(item, warehouse = '') {
-  return BATCHES.filter((b) => b.item === item && (!warehouse || b.warehouse === warehouse) && b.remaining > 0.005 && b.status === 'open');
+  return BATCHES.filter((b) => b.item === item && (!warehouse || b.warehouse === warehouse) && b.remaining > 0.005 && b.status === 'open' && (!b.expiry || b.expiry >= '2026-11-30'));
 }
 export function allocateBatches(item, warehouse, qty, method = '') {
   ensureOpeningBatches(item);
@@ -123,6 +123,19 @@ export function allocateBatches(item, warehouse, qty, method = '') {
     left = r2(left - take);
   }
   return picks;
+}
+export function reverseBatchMovement(move) {
+  if (!move || !move.batch) return false;
+  const b = BATCHES.find((x) => x.id === move.batch);
+  if (!b) return false;
+  if (Number(move.qty) < 0) {
+    b.remaining = r2(b.remaining + Math.abs(Number(move.qty)));
+    if (b.remaining > 0.005 && b.status === 'depleted') b.status = 'open';
+  } else {
+    b.remaining = r2(b.remaining - Number(move.qty));
+    if (b.remaining <= 0.005) b.status = 'depleted';
+  }
+  return true;
 }
 export function returnToBatch(batchIdValue, qty) {
   const b = BATCHES.find((x) => x.id === batchIdValue);

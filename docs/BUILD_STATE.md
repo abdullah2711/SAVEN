@@ -28,6 +28,7 @@ Read `docs/design/CONTEXT_HANDOFF.md` and
 - The demo chart has 40 six-digit accounts with no four-digit aliases; the account form
   requires six digits. Tax sample data has 193 ledger entries across six natures, three
   authorities and January–November 2026, plus six seeded adjustments and eight rules.
+- Invoice/bill drafts and posting are separate; posted documents are read-only. Credit holds, credit limits, supplier reference uniqueness, tax effective dates, withholding bounds, tax control overdraw, returns in payment open items and batch reversal on cancellation are enforced.
 - Assets now record serial, supplier, purchase document, warranty, insurance, condition, custody, event history, guarded monthly depreciation, impairment, transfer and disposal gain/loss. Manufacturing now has multi-line BOM/routing, guarded work-order material issues, batch output, absorbed cost and subcontract send/receive.
 - HR and payroll now cover employees, versioned contracts, pay structures/components with safe custom formulas, leave requests and approval, payroll runs, payslips and benefits. No statutory payroll claim is made. Session data only.
 - Selling and buying modules now have quotations, RFQs, confirmed orders, partial fulfilment, batch-aware delivery/receipt, and conversion to draft invoices/bills in Accounting. Registers open their source documents and show invoice/fulfilment state. Session data only.
