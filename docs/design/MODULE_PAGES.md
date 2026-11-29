@@ -8,6 +8,26 @@ States: **built** working screen · **partial** working, covers part of the page
 **planned** mapped, not built.
 
 
+## Sales (sales)
+
+| # | Page | State | Specification |
+|---|---|---|---|
+| 1 | Dashboard `dashboard` | built | Open sales orders, quotation pipeline, order value and orders awaiting an invoice. |
+| 2 | Quotations `quotations` | built | Quotations with lines, validity, status and conversion to a sales order. |
+| 3 | Sales orders `orders` | built | Confirmed and draft sales orders with partial fulfilment, invoicing and cancellation. |
+| 4 | Deliveries `deliveries` | built | Delivery documents created from confirmed sales orders; stock issues with batch links. |
+| 5 | Customers `parties` | built | Customer master shared with Accounting, with terms and status. |
+
+## Purchases (purchases)
+
+| # | Page | State | Specification |
+|---|---|---|---|
+| 1 | Dashboard `dashboard` | built | Open purchase orders, RFQs, order value and orders awaiting a bill. |
+| 2 | Requests for quotation `rfqs` | built | RFQs with lines, validity, supplier replies and conversion to a purchase order. |
+| 3 | Purchase orders `orders` | built | Draft and confirmed purchase orders with partial receipts, billing and cancellation. |
+| 4 | Goods receipts `receipts` | built | Receipt documents created from confirmed purchase orders; stock receipts with batch links. |
+| 5 | Suppliers `parties` | built | Supplier master shared with Accounting, with terms and status. |
+
 ## Accounting (accounting)
 
 | # | Page | State | Specification |
@@ -34,15 +54,16 @@ States: **built** working screen · **partial** working, covers part of the page
 | 5 | Warehouses & locations `warehouses` | built | Stores and bins with their balances, branch mapping and accounts. |
 | 6 | Stock balances `balances` | built | Quantity and value per item and warehouse, last movement, average cost. |
 | 7 | Inventory ledger `movements` | built | Every inventory movement with item, warehouse, quantity, source document and reason. New inventory entry form plus invoice-linked partial receipts/issues; balances derive from these lines. |
-| 8 | Goods receipt `receipts` | built | Receive against a bill or order; posts movement and clearing entry. |
-| 9 | Delivery note `delivery` | built | Issue against an invoice; cost leaves at the item method. |
-| 10 | Transfers `transfers` | built | Move quantity between warehouses at unchanged total value. |
-| 11 | Stock count `counts` | built | Count sheet, variance, approval; variance becomes an adjustment. |
-| 12 | Adjustments & write-offs `adjustments` | built | Every adjustment with reason, account, approval and evidence. |
-| 13 | Valuation & costing `valuation` | built | Costing method, revaluation, NRV write-down, impairment, landed cost. |
-| 14 | Reorder & alerts `reorder` | built | Items below reorder point with suggested quantities. |
-| 15 | Reports `reports` | built | Stock ledger, movement summary, valuation, ageing, margin by item. |
-| 16 | Settings `settings` | built | Default accounts per movement type, units, costing, negative stock. |
+| 8 | Batches `batches` | built | Purchase and production batches with received and remaining quantity, expiry, source, warehouse and blocked status. Opening batches capture existing stock when tracking is enabled. |
+| 9 | Goods receipt `receipts` | built | Receive against a bill or order; posts movement and clearing entry. |
+| 10 | Delivery note `delivery` | built | Issue against an invoice; cost leaves at the item method. |
+| 11 | Transfers `transfers` | built | Move quantity between warehouses at unchanged total value. |
+| 12 | Stock count `counts` | built | Count sheet, variance, approval; variance becomes an adjustment. |
+| 13 | Adjustments & write-offs `adjustments` | built | Every adjustment with reason, account, approval and evidence. |
+| 14 | Valuation & costing `valuation` | built | Costing method, revaluation, NRV write-down, impairment, landed cost. |
+| 15 | Reorder & alerts `reorder` | built | Items below reorder point with suggested quantities. |
+| 16 | Reports `reports` | built | Stock ledger, movement summary, valuation, ageing, margin by item. |
+| 17 | Settings `settings` | built | Default accounts per movement type, units, costing, negative stock. |
 
 ## Manufacturing (manufacturing)
 
@@ -269,4 +290,4 @@ States: **built** working screen · **partial** working, covers part of the page
 
 ---
 
-**21 modules · 154 pages · 68 built · 0 partial · 86 planned.**
+**23 modules · 165 pages · 79 built · 0 partial · 86 planned.**

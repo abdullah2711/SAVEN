@@ -2832,7 +2832,8 @@ const ITEM_ACCOUNT_RULES = [
   }
   function invTaxRateFor(itemCode, kind) {
     const item = ITEMS.find((i) => i.code === itemCode);
-    const rule = item ? TAX_RULES.find((r) => r.code === item.tax && r.kind === (kind === 'sales' ? 'output' : 'input')) : null;
+    const code = item ? (kind === 'sales' ? (item.salesTax || item.tax) : (item.purchaseTax || item.tax)) : '';
+    const rule = code ? TAX_RULES.find((r) => r.code === code && r.kind === (kind === 'sales' ? 'output' : 'input')) : null;
     return rule ? String(rule.rate) : '';
   }
   function evidenceSection(key, files, label = 'Supporting documents') {
@@ -6652,7 +6653,16 @@ const ITEM_ACCOUNT_RULES = [
     </section>`;
   }
 
+  function addInvoiceFromOrder({kind, party, date, due, reference = '', description = '', lines = [], order = ''}) {
+    const clean = lines.map((l) => ({item: l.item, account: l.account, project: l.project || '', qty: String(l.qty), price: String(l.price), discountType: l.discountType || '', discountValue: l.discountValue || '', tax: String(l.tax)}));
+    const totals = invoiceTotals(kind, clean);
+    const id = (kind === 'sales' ? 'SI-2026-' : 'PI-2026-') + String(300 + INV_SEQ++);
+    INVOICES.push({id, kind, state: 'draft', party, date, due, terms: '30', reference, location: 'HQ', description, lines: clean, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: round2(totals.net + totals.tax), session: true, sourceOrder: order, files: []});
+    auditDoc('order-convert', id, `Created from ${order || 'order'}`, kind);
+    return id;
+  }
+
   const overview = dashboard;
-  return {overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => journalDocs().filter((d) => !CANCELLED.has(d.id) && !DELETED.has(d.id) && (d.state || 'posted') === 'posted'), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  return {addInvoiceFromOrder, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => journalDocs().filter((d) => !CANCELLED.has(d.id) && !DELETED.has(d.id) && (d.state || 'posted') === 'posted'), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }

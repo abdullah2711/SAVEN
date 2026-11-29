@@ -28,6 +28,7 @@ Read `docs/design/CONTEXT_HANDOFF.md` and
 - The demo chart has 40 six-digit accounts with no four-digit aliases; the account form
   requires six digits. Tax sample data has 193 ledger entries across six natures, three
   authorities and January–November 2026, plus six seeded adjustments and eight rules.
+- Selling and buying modules now have quotations, RFQs, confirmed orders, partial fulfilment, batch-aware delivery/receipt, and conversion to draft invoices/bills in Accounting. Registers open their source documents and show invoice/fulfilment state. Session data only.
 - Inventory now has purchase batches: per-item optional/required policy, opening batch on enable, FIFO/FEFO issue allocation, batch register, expiry/blocked status and movement batch references. Posting-period state is shared across invoices, payments, journals and stock. Seeded stock balances are non-negative.
 - Invoice/bill lines now require a valid item, active account, positive quantity, valid price/tax and ordered dates; stock issues above on-hand are blocked. Invoice/bill and inventory activity audit panels are present. The full completion audit and phased module plan are in docs/design/FRONTEND-COMPLETION-AUDIT.md. Asset/manufacturing/HRM/selling/buying/POS depth remains incomplete.
 - Invoice/bill registers now show Document status, Payment / receipt and Inventory status

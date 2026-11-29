@@ -104,7 +104,18 @@ These apply to every module and every register. A screen that breaks them is inc
 | Subcontracting | Page/fixture | No supplier flow, no material sent/received reconciliation |
 | **Batch traceability** | **Missing** | Manufacturing must always consume/produce batches. |
 
-### 2.6 Missing modules
+### 2.6 Selling and buying
+
+| Area | State | Notes |
+|---|---|---|
+| Quotations and RFQs | Built session module | Draft/sent/accepted/closed/cancelled; convert accepted quote or closed RFQ to an order |
+| Sales and purchase orders | Built session module | Confirmed orders, partial fulfilment, partial invoicing, cancellation guards |
+| Order → invoice/bill | Built | Creates a draft in the Accounting invoice/bill form for review and posting |
+| Order → delivery/receipt | Built | Issues or receives stock; batch-aware; partial quantities; updates fulfilment |
+| Order registers | Built | Row opens the document; invoice and fulfilment status shown |
+| Durable order persistence | Not present | Session fixtures only; the server contract is still required |
+
+### 2.7 Missing modules
 
 | Module | Current state | Required minimum |
 |---|---|---|

@@ -6,6 +6,20 @@
 // state: 'built' | 'partial' | 'planned'
 
 export const PAGE_MAP = {
+  sales: [
+    ['dashboard', 'Dashboard', 'Open sales orders, quotation pipeline, order value and orders awaiting an invoice.', 'built'],
+    ['quotations', 'Quotations', 'Quotations with lines, validity, status and conversion to a sales order.', 'built'],
+    ['orders', 'Sales orders', 'Confirmed and draft sales orders with partial fulfilment, invoicing and cancellation.', 'built'],
+    ['deliveries', 'Deliveries', 'Delivery documents created from confirmed sales orders; stock issues with batch links.', 'built'],
+    ['parties', 'Customers', 'Customer master shared with Accounting, with terms and status.', 'built'],
+  ],
+  purchases: [
+    ['dashboard', 'Dashboard', 'Open purchase orders, RFQs, order value and orders awaiting a bill.', 'built'],
+    ['rfqs', 'Requests for quotation', 'RFQs with lines, validity, supplier replies and conversion to a purchase order.', 'built'],
+    ['orders', 'Purchase orders', 'Draft and confirmed purchase orders with partial receipts, billing and cancellation.', 'built'],
+    ['receipts', 'Goods receipts', 'Receipt documents created from confirmed purchase orders; stock receipts with batch links.', 'built'],
+    ['parties', 'Suppliers', 'Supplier master shared with Accounting, with terms and status.', 'built'],
+  ],
   accounting: [
     ['dashboard', 'Dashboard', 'Position and work waiting: four figures with their basis, what needs action, one real trend, recent journals.', 'built'],
     ['ledger', 'General ledger', 'One account or all accounts, running balance, column view and full record, import.', 'built'],
