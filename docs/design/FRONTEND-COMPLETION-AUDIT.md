@@ -115,7 +115,19 @@ These apply to every module and every register. A screen that breaks them is inc
 | Order registers | Built | Row opens the document; invoice and fulfilment status shown |
 | Durable order persistence | Not present | Session fixtures only; the server contract is still required |
 
-### 2.7 Missing modules
+### 2.7 HRM and payroll
+
+| Area | State | Notes |
+|---|---|---|
+| Employees | Built session module | Master data, department, manager, join/separation, bank and salary |
+| Contracts | Built | Versioned dates, structure, leave entitlement, benefits and description |
+| Pay structures | Built | Fixed, percent, attendance, units and safe custom formulas |
+| Leave | Built | Types, entitlement, overlap guard, submit, approve, reject, cancel, delete |
+| Payroll | Built | Draft → calculated → approved → paid; payslips from active contracts |
+| Payslips and benefits | Built | Earnings, deductions, gross/net; dated contract benefits |
+| Statutory payroll | Not claimed | No country pack, filing or statutory correctness claim |
+
+### 2.8 Missing modules
 
 | Module | Current state | Required minimum |
 |---|---|---|

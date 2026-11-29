@@ -1,0 +1,504 @@
+// HR and payroll: employees, contracts, pay structures, leave, payroll runs,
+// payslips and benefits. Session fixtures; no statutory or tax filing claims.
+import {escape as e} from './model.js';
+import {NUMBERING} from './accounting-model.js';
+
+const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const today = '2026-11-30';
+const AUDIT = [];
+const audit = (action, id, detail = '') => AUDIT.push({at: new Date().toISOString(), action, id, detail, actor: 'A. Rehman'});
+const F = {q: '', status: '', tab: 'employees'};
+
+export const DEPARTMENTS = ['Finance', 'Operations', 'Sales', 'Warehouse', 'Production', 'Administration'];
+export const EMPLOYEES = [
+  {code: 'EMP-001', name: 'Ayesha Rehman', department: 'Finance', position: 'Finance manager', manager: '', join: '2026-07-01', separation: '', status: 'Active', email: 'ayesha@example.test', phone: '0300-0000001', address: 'Karachi', bank: 'Standard Bank — 0123456789', taxId: 'NTN-1000001', salary: 180000, structure: 'STR-PERM', notes: 'Owner-authorized finance lead.'},
+  {code: 'EMP-002', name: 'Bilal Khan', department: 'Warehouse', position: 'Storekeeper', manager: 'EMP-001', join: '2026-07-15', separation: '', status: 'Active', email: 'bilal@example.test', phone: '0300-0000002', address: 'Karachi', bank: 'Standard Bank — 0123456790', taxId: 'NTN-1000002', salary: 72000, structure: 'STR-PERM', notes: ''},
+  {code: 'EMP-003', name: 'Sana Ali', department: 'Sales', position: 'Account manager', manager: 'EMP-001', join: '2026-08-01', separation: '', status: 'Active', email: 'sana@example.test', phone: '0300-0000003', address: 'Karachi', bank: 'Standard Bank — 0123456791', taxId: 'NTN-1000003', salary: 110000, structure: 'STR-PERM', notes: ''},
+  {code: 'EMP-004', name: 'Usman Farooq', department: 'Production', position: 'Press operator', manager: 'EMP-001', join: '2026-09-01', separation: '', status: 'Active', email: 'usman@example.test', phone: '0300-0000004', address: 'Karachi', bank: 'Standard Bank — 0123456792', taxId: 'NTN-1000004', salary: 65000, structure: 'STR-HOURLY', notes: 'Attendance-based component applies.'},
+  {code: 'EMP-005', name: 'Hina Qureshi', department: 'Administration', position: 'Office assistant', manager: 'EMP-001', join: '2026-10-01', separation: '', status: 'Active', email: 'hina@example.test', phone: '0300-0000005', address: 'Karachi', bank: 'Standard Bank — 0123456793', taxId: 'NTN-1000005', salary: 52000, structure: 'STR-PERM', notes: ''},
+  {code: 'EMP-006', name: 'Faisal Iqbal', department: 'Sales', position: 'Sales representative', manager: 'EMP-003', join: '2026-07-20', separation: '2026-11-15', status: 'Separated', email: 'faisal@example.test', phone: '0300-0000006', address: 'Karachi', bank: 'Standard Bank — 0123456794', taxId: 'NTN-1000006', salary: 68000, structure: 'STR-PERM', notes: 'Final settlement completed.'},
+];
+
+export const CONTRACTS = [
+  {id: 'CON-2026-001', employee: 'EMP-001', version: 1, start: '2026-07-01', end: '2027-06-30', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover', 'Provident fund'], description: 'Permanent finance contract.', status: 'Active'},
+  {id: 'CON-2026-002', employee: 'EMP-002', version: 1, start: '2026-07-15', end: '2027-07-14', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover'], description: 'Permanent warehouse contract.', status: 'Active'},
+  {id: 'CON-2026-003', employee: 'EMP-003', version: 1, start: '2026-08-01', end: '2027-07-31', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover', 'Commission plan'], description: 'Permanent sales contract.', status: 'Active'},
+  {id: 'CON-2026-004', employee: 'EMP-004', version: 1, start: '2026-09-01', end: '2027-08-31', structure: 'STR-HOURLY', frequency: 'Monthly', probation: '1 month', notice: '15 days', leaveEntitlement: 18, benefits: ['Transport'], description: 'Production contract with attendance component.', status: 'Active'},
+  {id: 'CON-2026-005', employee: 'EMP-005', version: 1, start: '2026-10-01', end: '2027-09-30', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover'], description: 'Permanent administration contract.', status: 'Active'},
+  {id: 'CON-2026-006', employee: 'EMP-006', version: 1, start: '2026-07-20', end: '2026-11-15', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: [], description: 'Ended on separation.', status: 'Ended'},
+];
+
+export const PAY_COMPONENTS = [
+  {code: 'BASIC', name: 'Basic salary', type: 'earning', calc: 'percent', rate: 60, base: 'salary', amount: 0, units: 0, formula: '', taxable: true, account: '502001', sequence: 10},
+  {code: 'HRA', name: 'House rent allowance', type: 'earning', calc: 'percent', rate: 30, base: 'salary', amount: 0, units: 0, formula: '', taxable: true, account: '502001', sequence: 20},
+  {code: 'TRANSPORT', name: 'Transport allowance', type: 'earning', calc: 'percent', rate: 10, base: 'salary', amount: 0, units: 0, formula: '', taxable: true, account: '502001', sequence: 30},
+  {code: 'ATTEND', name: 'Attendance allowance', type: 'earning', calc: 'fixed', rate: 0, base: 'salary', amount: 0, units: 0, formula: '', taxable: true, account: '502001', sequence: 40},
+  {code: 'EOBI', name: 'EOBI employee contribution', type: 'deduction', calc: 'fixed', rate: 0, base: 'gross', amount: 370, units: 0, formula: '', taxable: false, account: '201001', sequence: 100},
+  {code: 'TAX', name: 'Income tax withholding', type: 'deduction', calc: 'percent', rate: 5, base: 'gross', amount: 0, units: 0, formula: '', taxable: false, account: '202007', sequence: 110},
+  {code: 'LOAN', name: 'Staff loan recovery', type: 'deduction', calc: 'fixed', rate: 0, base: 'gross', amount: 0, units: 0, formula: '', taxable: false, account: '102001', sequence: 120},
+];
+
+export const STRUCTURES = [
+  {code: 'STR-PERM', name: 'Permanent monthly', description: 'Basic, house rent, transport and standard deductions.', components: ['BASIC', 'HRA', 'TRANSPORT', 'EOBI', 'TAX'], active: true},
+  {code: 'STR-HOURLY', name: 'Production monthly', description: 'Basic, house rent, transport, attendance allowance and deductions.', components: ['BASIC', 'HRA', 'TRANSPORT', 'ATTEND', 'EOBI', 'TAX'], active: true},
+];
+
+export const LEAVE_TYPES = [
+  {code: 'ANNUAL', name: 'Annual leave', days: 20, carryForward: 5, paid: true},
+  {code: 'SICK', name: 'Sick leave', days: 10, carryForward: 0, paid: true},
+  {code: 'CASUAL', name: 'Casual leave', days: 5, carryForward: 0, paid: true},
+  {code: 'UNPAID', name: 'Unpaid leave', days: 0, carryForward: 0, paid: false},
+];
+
+export const LEAVE_REQUESTS = [
+  {id: 'LV-2026-001', employee: 'EMP-002', type: 'ANNUAL', from: '2026-11-10', to: '2026-11-12', days: 3, reason: 'Family event', status: 'approved', approver: 'A. Rehman', notes: ''},
+  {id: 'LV-2026-002', employee: 'EMP-003', type: 'SICK', from: '2026-11-20', to: '2026-11-21', days: 2, reason: 'Flu', status: 'submitted', approver: '', notes: ''},
+];
+
+export const PAYROLL_RUNS = [
+  {id: 'PR-2026-001', period: '2026-10', date: '2026-10-31', status: 'paid', payslips: [], approvedBy: 'A. Rehman', paidOn: '2026-10-31', notes: 'October payroll.'},
+];
+
+export const BENEFITS = [
+  {id: 'BEN-001', employee: 'EMP-001', contract: 'CON-2026-001', type: 'Health cover', amount: 12000, taxable: false, from: '2026-07-01', to: '', status: 'Active'},
+  {id: 'BEN-002', employee: 'EMP-001', contract: 'CON-2026-001', type: 'Provident fund', amount: 9000, taxable: false, from: '2026-07-01', to: '', status: 'Active'},
+  {id: 'BEN-003', employee: 'EMP-004', contract: 'CON-2026-004', type: 'Transport', amount: 5000, taxable: true, from: '2026-09-01', to: '', status: 'Active'},
+];
+
+const employeeOf = (code) => EMPLOYEES.find((x) => x.code === code) || {};
+const componentOf = (code) => PAY_COMPONENTS.find((x) => x.code === code) || null;
+const structureOf = (code) => STRUCTURES.find((x) => x.code === code) || {};
+const contractOf = (code) => CONTRACTS.find((x) => x.id === code) || {};
+
+function daysBetween(from, to) {
+  if (!from || !to || to < from) return 0;
+  const a = Date.parse(from + 'T00:00:00Z'), b = Date.parse(to + 'T00:00:00Z');
+  return Math.floor((b - a) / 86400000) + 1;
+}
+function periodRange(period) {
+  const [y, m] = period.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {from: `${period}-01`, to: `${period}-${String(last).padStart(2, '0')}`};
+}
+function activeContract(employeeCode, period = '2026-11') {
+  const {from, to} = periodRange(period);
+  return CONTRACTS.find((c) => c.employee === employeeCode && c.status === 'Active' && c.start <= to && (!c.end || c.end >= from)) || null;
+}
+function leaveUsed(employeeCode, type, year = '2026', excludeId = '') {
+  return LEAVE_REQUESTS.filter((r) => r.employee === employeeCode && r.type === type && ['submitted', 'approved'].includes(r.status) && r.id !== excludeId && r.from.startsWith(year)).reduce((n, r) => n + r.days, 0);
+}
+
+function evalFormula(formula, vars) {
+  const clean = String(formula || '').replace(/\s+/g, '');
+  if (!/^[0-9+\-*/().a-z]+$/i.test(clean)) return 0;
+  const names = [...new Set(clean.match(/[a-z]+/gi) || [])];
+  if (names.some((n) => !Object.prototype.hasOwnProperty.call(vars, n))) return 0;
+  try {
+    const expression = names.reduce((out, n) => out.replace(new RegExp('\\b' + n + '\\b', 'g'), String(Number(vars[n]) || 0)), clean);
+    if (!/^[0-9+\-*/().]+$/.test(expression)) return 0;
+    const value = Function('"use strict";return (' + expression + ')')();
+    return Number.isFinite(value) ? round2(value) : 0;
+  } catch { return 0; }
+}
+function componentAmount(comp, ctx) {
+  const base = comp.base === 'basic' ? ctx.basic : comp.base === 'gross' ? ctx.gross : comp.base === 'days' ? ctx.days : ctx.salary;
+  if (comp.calc === 'fixed') return round2(comp.amount || 0);
+  if (comp.calc === 'percent') return round2(base * (Number(comp.rate) || 0) / 100);
+  if (comp.calc === 'attendance') return round2((ctx.salary / 30) * (Number(comp.units) || 0));
+  if (comp.calc === 'units') return round2((Number(comp.rate) || 0) * (Number(comp.units) || 0));
+  if (comp.calc === 'formula') return evalFormula(comp.formula, {salary: ctx.salary, basic: ctx.basic, gross: ctx.gross, days: ctx.days, units: comp.units || 0, rate: comp.rate || 0});
+  return 0;
+}
+function computePayslip(employee, contract, period) {
+  const structure = structureOf(contract.structure || employee.structure) || STRUCTURES[0] || {};
+  const salary = round2(employee.salary || 0);
+  const components = (structure.components || []).map(componentOf).filter(Boolean).sort((a, b) => a.sequence - b.sequence);
+  const earnings = [], deductions = [];
+  let gross = 0, basic = 0;
+  for (const comp of components.filter((c) => c.type === 'earning')) {
+    const amount = componentAmount(comp, {salary, basic, gross, days: 30});
+    if (comp.code === 'BASIC') basic = amount;
+    earnings.push({code: comp.code, name: comp.name, amount, account: comp.account, taxable: comp.taxable});
+    gross = round2(gross + amount);
+  }
+  for (const comp of components.filter((c) => c.type === 'deduction')) {
+    const amount = componentAmount(comp, {salary, basic, gross, days: 30});
+    if (amount) deductions.push({code: comp.code, name: comp.name, amount, account: comp.account, taxable: comp.taxable});
+  }
+  const deductionTotal = round2(deductions.reduce((n, d) => n + d.amount, 0));
+  return {employee: employee.code, name: employee.name, department: employee.department, contract: contract.id, structure: structure.code, period, salary, basic, earnings, deductions, gross, deductionsTotal: deductionTotal, net: round2(gross - deductionTotal), status: 'calculated'};
+}
+
+function calculateRun(run) {
+  run.payslips = EMPLOYEES.filter((emp) => emp.status === 'Active' && emp.join <= periodRange(run.period).to && (!emp.separation || emp.separation >= periodRange(run.period).from))
+    .map((emp) => {
+      const contract = activeContract(emp.code, run.period) || CONTRACTS.find((c) => c.employee === emp.code && c.status === 'Active');
+      return contract ? computePayslip(emp, contract, run.period) : null;
+    }).filter(Boolean);
+  run.status = 'calculated';
+  run.calculatedOn = today;
+  audit('calculate', run.id, `${run.payslips.length} payslips`);
+}
+
+/* ------------------------------------------------------------------ pages */
+function filterBar(placeholder) {
+  return `<form class="filterbar" data-hrm-filter><label>Search<input type="search" name="q" value="${e(F.q)}" placeholder="${e(placeholder)}"></label><label>Status<select name="status"><option value="">All states</option>${['Active', 'Separated', 'Draft', 'Submitted', 'Approved', 'Rejected', 'Calculated', 'Paid', 'Cancelled'].map((s) => `<option ${F.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label><button class="button" type="button" data-hrm-reset>Reset</button></form>`;
+}
+function dashboard() {
+  const active = EMPLOYEES.filter((x) => x.status === 'Active');
+  const payroll = PAYROLL_RUNS.filter((r) => r.status !== 'cancelled');
+  const last = payroll[payroll.length - 1];
+  const leave = LEAVE_REQUESTS.filter((r) => r.status === 'submitted');
+  return `<div class="stats">
+      <section class="stat"><span class="stat-label">Active employees</span><strong class="value numeric">${active.length}</strong><small>${EMPLOYEES.length} total records</small></section>
+      <section class="stat"><span class="stat-label">Monthly salary cost</span><strong class="value numeric">${money(active.reduce((n, x) => n + (x.salary || 0), 0))}</strong><small>Contract package before deductions</small></section>
+      <section class="stat"><span class="stat-label">Pending leave</span><strong class="value numeric">${leave.length}</strong><small>Awaiting a decision</small></section>
+      <section class="stat"><span class="stat-label">Last payroll</span><strong class="value numeric">${last ? money(last.payslips.reduce((n, p) => n + p.net, 0)) : '—'}</strong><small>${last ? last.period + ' · ' + last.status : 'No run yet'}</small></section>
+    </div>
+    <div class="two-column">
+      <section class="panel"><div class="panel-head"><h2>People</h2><button class="text-button" data-hrm-tab="employees">Open register ↗</button></div><div class="table-scroll"><table><thead><tr><th>Code</th><th>Name</th><th>Department</th><th>Status</th></tr></thead><tbody>${EMPLOYEES.slice(0, 6).map((x) => `<tr class="row-link" data-hrm-open="employee:${e(x.code)}"><td class="mono">${e(x.code)}</td><td>${e(x.name)}</td><td>${e(x.department)}</td><td>${badge(x.status, x.status === 'Active' ? 'good' : 'warn')}</td></tr>`).join('')}</tbody></table></div></section>
+      <section class="panel"><div class="panel-head"><h2>Leave awaiting approval</h2><button class="text-button" data-hrm-tab="leave">Open register ↗</button></div><div class="panel-body">${leave.map((r) => `<div class="quiet-row"><div><strong>${e(employeeOf(r.employee).name || r.employee)}</strong><small>${e(r.type)} · ${r.from} to ${r.to} · ${r.days} day(s)</small></div><button class="text-button" data-hrm-open="leave:${e(r.id)}">Open</button></div>`).join('') || '<p class="form-note">Nothing awaiting approval.</p>'}</div></section>
+    </div>
+    <section class="panel"><div class="panel-head"><h2>Contracts ending soon</h2></div><div class="table-scroll"><table><thead><tr><th>Contract</th><th>Employee</th><th>Ends</th><th>Status</th></tr></thead><tbody>${CONTRACTS.filter((c) => c.status === 'Active').sort((a, b) => a.end.localeCompare(b.end)).slice(0, 5).map((c) => `<tr class="row-link" data-hrm-open="contract:${e(c.id)}"><td class="mono">${e(c.id)}</td><td>${e(employeeOf(c.employee).name || c.employee)}</td><td>${e(c.end)}</td><td>${badge(c.status, 'good')}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+function employeesPage() {
+  const rows = EMPLOYEES.filter((x) => (!F.q || [x.code, x.name, x.department, x.position].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || x.status === F.status));
+  return filterBar('Code, name, department or position') + `<section class="panel"><div class="panel-head"><h2>Employees</h2><div class="related"><span class="badge">${rows.length} of ${EMPLOYEES.length}</span><button class="button primary" data-hrm-new="employee">New employee</button><button class="button" data-export-table>Export CSV</button></div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Name</th><th>Department</th><th>Position</th><th>Joined</th><th>Manager</th><th class="numeric">Salary</th><th>Status</th></tr></thead><tbody>${rows.map((x) => `<tr class="row-link" data-hrm-open="employee:${e(x.code)}"><td class="mono">${e(x.code)}</td><td>${e(x.name)}</td><td>${e(x.department)}</td><td>${e(x.position)}</td><td>${e(x.join)}</td><td>${e(employeeOf(x.manager).name || '—')}</td><td class="numeric">${money(x.salary)}</td><td>${badge(x.status, x.status === 'Active' ? 'good' : 'warn')}</td></tr>`).join('') || '<tr><td colspan="8">No employees match these filters.</td></tr>'}</tbody></table></div>
+    <div class="table-footer">Every employee has a contract and a pay structure. Salary and bank details are restricted data; this fixture does not enforce roles.</div></section>`;
+}
+function contractsPage() {
+  const rows = CONTRACTS.filter((c) => (!F.q || [c.id, employeeOf(c.employee).name, c.description].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || c.status === F.status));
+  return filterBar('Contract, employee or description') + `<section class="panel"><div class="panel-head"><h2>Employment contracts</h2><div class="related"><span class="badge">${rows.length}</span><button class="button primary" data-hrm-new="contract">New contract</button><button class="button" data-export-table>Export CSV</button></div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Contract</th><th>Employee</th><th>Version</th><th>Start</th><th>End</th><th>Structure</th><th class="numeric">Leave days</th><th>Status</th></tr></thead><tbody>${rows.map((c) => `<tr class="row-link" data-hrm-open="contract:${e(c.id)}"><td class="mono">${e(c.id)}</td><td>${e(employeeOf(c.employee).name || c.employee)}</td><td class="numeric">${c.version}</td><td>${e(c.start)}</td><td>${e(c.end)}</td><td>${e((structureOf(c.structure) || {}).name || c.structure)}</td><td class="numeric">${c.leaveEntitlement}</td><td>${badge(c.status, c.status === 'Active' ? 'good' : 'warn')}</td></tr>`).join('') || '<tr><td colspan="8">No contracts match these filters.</td></tr>'}</tbody></table></div>
+    <div class="table-footer">Contracts are versioned. Ending or replacing a contract does not erase the employee or payroll history.</div></section>`;
+}
+function structuresPage() {
+  return `<section class="panel"><div class="panel-head"><h2>Pay structures</h2><div class="related"><button class="button primary" data-hrm-new="structure">New structure</button><button class="button" data-hrm-new="component">New component</button></div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Structure</th><th>Description</th><th>Components</th><th>Active</th></tr></thead><tbody>${STRUCTURES.map((s) => `<tr class="row-link" data-hrm-open="structure:${e(s.code)}"><td class="mono">${e(s.code)} · ${e(s.name)}</td><td>${e(s.description)}</td><td>${s.components.map((c) => e((componentOf(c) || {}).name || c)).join(' · ')}</td><td>${badge(s.active ? 'Active' : 'Archived', s.active ? 'good' : 'warn')}</td></tr>`).join('')}</tbody></table></div>
+    <div class="table-footer">A structure is a versioned list of components. A custom formula may use salary, basic, gross, days, units and rate only; it is evaluated as arithmetic.</div></section>
+    <section class="panel"><div class="panel-head"><h2>Pay components</h2></div><div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Calculation</th><th>Rate / amount</th><th>Base</th><th>Taxable</th><th>Account</th></tr></thead><tbody>${PAY_COMPONENTS.slice().sort((a, b) => a.sequence - b.sequence).map((c) => `<tr class="row-link" data-hrm-open="component:${e(c.code)}"><td class="mono">${e(c.code)}</td><td>${e(c.name)}</td><td>${e(c.type)}</td><td>${e(c.calc)}${c.calc === 'formula' ? ' · ' + e(c.formula) : ''}</td><td class="numeric">${c.calc === 'fixed' ? money(c.amount) : c.calc === 'percent' ? e(c.rate) + '%' : c.calc === 'attendance' ? e(c.units) + ' days' : e(c.rate)}</td><td>${e(c.base)}</td><td>${c.taxable ? 'Yes' : 'No'}</td><td class="mono">${e(c.account)}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+function leavePage() {
+  const rows = LEAVE_REQUESTS.filter((r) => (!F.q || [r.id, employeeOf(r.employee).name, r.type, r.reason].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || r.status === F.status));
+  return filterBar('Employee, type or reason') + `<section class="panel"><div class="panel-head"><h2>Leave requests</h2><div class="related"><span class="badge">${rows.length}</span><button class="button primary" data-hrm-new="leave">New request</button><button class="button" data-export-table>Export CSV</button></div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Request</th><th>Employee</th><th>Type</th><th>From</th><th>To</th><th class="numeric">Days</th><th>Reason</th><th>Status</th><th>Approver</th></tr></thead><tbody>${rows.map((r) => `<tr class="row-link" data-hrm-open="leave:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(employeeOf(r.employee).name || r.employee)}</td><td>${e(r.type)}</td><td>${e(r.from)}</td><td>${e(r.to)}</td><td class="numeric">${r.days}</td><td>${e(r.reason || '—')}</td><td>${badge(r.status, r.status === 'approved' ? 'good' : r.status === 'rejected' ? 'warn' : '')}</td><td>${e(r.approver || '—')}</td></tr>`).join('') || '<tr><td colspan="9">No leave requests match these filters.</td></tr>'}</tbody></table></div>
+    <div class="table-footer">Approval checks the remaining entitlement for the leave type and prevents overlapping active requests. Rejected and cancelled requests remain in the register.</div></section>`;
+}
+function payrollPage() {
+  const rows = PAYROLL_RUNS.filter((r) => !F.status || r.status === F.status);
+  return `<section class="panel"><div class="panel-head"><h2>Payroll runs</h2><div class="related"><span class="badge">${rows.length}</span><button class="button primary" data-hrm-new="run">New payroll run</button><button class="button" data-export-table>Export CSV</button></div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Run</th><th>Period</th><th>Pay date</th><th class="numeric">Employees</th><th class="numeric">Gross</th><th class="numeric">Deductions</th><th class="numeric">Net</th><th>Status</th><th>Approved by</th></tr></thead><tbody>${rows.map((r) => `<tr class="row-link" data-hrm-open="run:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(r.period)}</td><td>${e(r.date)}</td><td class="numeric">${r.payslips.length}</td><td class="numeric">${money(r.payslips.reduce((n, p) => n + p.gross, 0))}</td><td class="numeric">${money(r.payslips.reduce((n, p) => n + p.deductionsTotal, 0))}</td><td class="numeric">${money(r.payslips.reduce((n, p) => n + p.net, 0))}</td><td>${badge(r.status, r.status === 'paid' ? 'good' : r.status === 'cancelled' ? 'warn' : '')}</td><td>${e(r.approvedBy || '—')}</td></tr>`).join('') || '<tr><td colspan="9">No payroll runs match these filters.</td></tr>'}</tbody></table></div>
+    <div class="table-footer">A run moves draft → calculated → approved → paid. Calculation uses the employee's active contract, structure and components. This fixture does not claim statutory correctness.</div></section>`;
+}
+function payslipsPage() {
+  const rows = PAYROLL_RUNS.flatMap((r) => r.payslips.map((p) => ({...p, run: r.id, runStatus: r.status})));
+  return `<section class="panel"><div class="panel-head"><h2>Payslips</h2><span class="badge">${rows.length}</span></div><div class="table-scroll" data-hscroll><table><thead><tr><th>Run</th><th>Employee</th><th>Period</th><th class="numeric">Gross</th><th class="numeric">Deductions</th><th class="numeric">Net</th><th>Status</th></tr></thead><tbody>${rows.map((p) => `<tr class="row-link" data-hrm-open="payslip:${e(p.run)}:${e(p.employee)}"><td class="mono">${e(p.run)}</td><td>${e(p.name)}</td><td>${e(p.period)}</td><td class="numeric">${money(p.gross)}</td><td class="numeric">${money(p.deductionsTotal)}</td><td class="numeric">${money(p.net)}</td><td>${badge(p.runStatus)}</td></tr>`).join('') || '<tr><td colspan="7">No payslips yet. Calculate a payroll run.</td></tr>'}</tbody></table></div></section>`;
+}
+function benefitsPage() {
+  const rows = BENEFITS.filter((b) => !F.status || b.status === F.status);
+  return `<section class="panel"><div class="panel-head"><h2>Benefits</h2><div class="related"><span class="badge">${rows.length}</span><button class="button primary" data-hrm-new="benefit">New benefit</button><button class="button" data-export-table>Export CSV</button></div></div><div class="table-scroll" data-hscroll><table><thead><tr><th>Benefit</th><th>Employee</th><th>Contract</th><th>Type</th><th class="numeric">Amount</th><th>Taxable</th><th>From</th><th>Status</th></tr></thead><tbody>${rows.map((b) => `<tr class="row-link" data-hrm-open="benefit:${e(b.id)}"><td class="mono">${e(b.id)}</td><td>${e(employeeOf(b.employee).name || b.employee)}</td><td class="mono">${e(b.contract)}</td><td>${e(b.type)}</td><td class="numeric">${money(b.amount)}</td><td>${b.taxable ? 'Yes' : 'No'}</td><td>${e(b.from)}</td><td>${badge(b.status, b.status === 'Active' ? 'good' : 'warn')}</td></tr>`).join('') || '<tr><td colspan="8">No benefits match this filter.</td></tr>'}</tbody></table></div><div class="table-footer">Benefits are contract-linked and dated. They are shown separately from payroll earnings in this build; the server contract must define their payroll treatment.</div></section>`;
+}
+
+export function view(tab = 'dashboard') {
+  F.tab = tab;
+  if (tab === 'employees') return employeesPage();
+  if (tab === 'contracts') return contractsPage();
+  if (tab === 'structures') return structuresPage();
+  if (tab === 'leave') return leavePage();
+  if (tab === 'payroll') return payrollPage();
+  if (tab === 'payslips') return payslipsPage();
+  if (tab === 'benefits') return benefitsPage();
+  return dashboard();
+}
+
+/* ------------------------------------------------------------------ forms */
+function employeeForm(rec) {
+  return `<form data-hrm-form="employee" class="panel-body form-grid">
+    <input type="hidden" name="editingCode" value="${e(rec.code || '')}">
+    <label>Employee code<input name="code" required pattern="[A-Z0-9-]{3,20}" value="${e(rec.code || '')}" ${rec.code ? 'readonly' : ''} placeholder="EMP-007"></label>
+    <label>Name<input name="name" required maxlength="70" value="${e(rec.name || '')}"></label>
+    <label>Department<select name="department" class="inline-input">${DEPARTMENTS.map((d) => `<option ${d === (rec.department || 'Administration') ? 'selected' : ''}>${e(d)}</option>`).join('')}</select></label>
+    <label>Position<input name="position" required maxlength="50" value="${e(rec.position || '')}"></label>
+    <label>Manager<select name="manager" class="inline-input"><option value="">No manager</option>${EMPLOYEES.filter((x) => x.code !== rec.code).map((x) => `<option value="${e(x.code)}" ${x.code === rec.manager ? 'selected' : ''}>${e(x.name)}</option>`).join('')}</select></label>
+    <label>Join date<input name="join" type="date" required value="${e(rec.join || today)}"></label>
+    <label>Separation date<input name="separation" type="date" value="${e(rec.separation || '')}"></label>
+    <label>Status<select name="status" class="inline-input"><option ${rec.status !== 'Separated' ? 'selected' : ''}>Active</option><option ${rec.status === 'Separated' ? 'selected' : ''}>Separated</option></select></label>
+    <label>Email<input name="email" type="email" value="${e(rec.email || '')}"></label>
+    <label>Phone<input name="phone" maxlength="30" value="${e(rec.phone || '')}"></label>
+    <label>Tax / ID number<input name="taxId" maxlength="30" value="${e(rec.taxId || '')}"></label>
+    <label>Salary package<input name="salary" inputmode="decimal" required value="${e(rec.salary || '0')}"></label>
+    <label>Pay structure<select name="structure" class="inline-input">${STRUCTURES.map((s) => `<option value="${e(s.code)}" ${s.code === (rec.structure || 'STR-PERM') ? 'selected' : ''}>${e(s.name)}</option>`).join('')}</select></label>
+    <label class="wide">Bank details<input name="bank" maxlength="80" value="${e(rec.bank || '')}"></label>
+    <label class="wide">Address<input name="address" maxlength="120" value="${e(rec.address || '')}"></label>
+    <label class="wide">Notes<textarea name="notes" maxlength="300">${e(rec.notes || '')}</textarea></label>
+    <div class="related"><button class="button primary">${rec.code ? 'Save employee' : 'Add employee'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
+  </form>`;
+}
+function contractForm(rec) {
+  return `<form data-hrm-form="contract" class="panel-body form-grid">
+    <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
+    <label>Contract number<input name="id" required value="${e(rec.id || nextContractId())}" ${rec.id ? 'readonly' : ''}></label>
+    <label>Employee<select name="employee" class="inline-input required">${EMPLOYEES.map((x) => `<option value="${e(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${e(x.name)} · ${e(x.code)}</option>`).join('')}</select></label>
+    <label>Version<input name="version" inputmode="numeric" value="${e(rec.version || 1)}"></label>
+    <label>Start date<input name="start" type="date" required value="${e(rec.start || today)}"></label>
+    <label>End date<input name="end" type="date" required value="${e(rec.end || '2027-11-30')}"></label>
+    <label>Pay structure<select name="structure" class="inline-input">${STRUCTURES.map((s) => `<option value="${e(s.code)}" ${s.code === rec.structure ? 'selected' : ''}>${e(s.name)}</option>`).join('')}</select></label>
+    <label>Frequency<select name="frequency" class="inline-input"><option ${rec.frequency !== 'Weekly' ? 'selected' : ''}>Monthly</option><option ${rec.frequency === 'Weekly' ? 'selected' : ''}>Weekly</option></select></label>
+    <label>Probation<input name="probation" maxlength="30" value="${e(rec.probation || '3 months')}"></label>
+    <label>Notice period<input name="notice" maxlength="30" value="${e(rec.notice || '30 days')}"></label>
+    <label>Annual leave days<input name="leaveEntitlement" inputmode="numeric" value="${e(rec.leaveEntitlement || 20)}"></label>
+    <label>Status<select name="status" class="inline-input"><option ${rec.status === 'Active' ? 'selected' : ''}>Active</option><option ${rec.status === 'Ended' ? 'selected' : ''}>Ended</option><option ${rec.status === 'Cancelled' ? 'selected' : ''}>Cancelled</option></select></label>
+    <label class="wide">Benefits (one per line)<textarea name="benefits" maxlength="300">${e((rec.benefits || []).join('\n'))}</textarea></label>
+    <label class="wide">Description<textarea name="description" maxlength="400">${e(rec.description || '')}</textarea></label>
+    <div class="related"><button class="button primary">${rec.id ? 'Save contract' : 'Add contract'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
+  </form>`;
+}
+function structureForm(rec) {
+  return `<form data-hrm-form="structure" class="panel-body form-grid">
+    <input type="hidden" name="editingCode" value="${e(rec.code || '')}">
+    <label>Code<input name="code" required pattern="[A-Z0-9-]{3,20}" value="${e(rec.code || '')}" ${rec.code ? 'readonly' : ''}></label>
+    <label>Name<input name="name" required maxlength="60" value="${e(rec.name || '')}"></label>
+    <label class="wide">Description<input name="description" maxlength="160" value="${e(rec.description || '')}"></label>
+    <label class="wide">Components<select name="components" multiple size="8">${PAY_COMPONENTS.map((c) => `<option value="${e(c.code)}" ${(rec.components || []).includes(c.code) ? 'selected' : ''}>${e(c.code)} · ${e(c.name)} (${e(c.type)})</option>`).join('')}</select></label>
+    <label>Active<select name="active" class="inline-input"><option value="yes" ${rec.active !== false ? 'selected' : ''}>Active</option><option value="no" ${rec.active === false ? 'selected' : ''}>Archived</option></select></label>
+    <div class="related"><button class="button primary">Save structure</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
+  </form>`;
+}
+function componentForm(rec) {
+  return `<form data-hrm-form="component" class="panel-body form-grid">
+    <input type="hidden" name="editingCode" value="${e(rec.code || '')}">
+    <label>Code<input name="code" required pattern="[A-Z0-9-]{2,20}" value="${e(rec.code || '')}" ${rec.code ? 'readonly' : ''}></label>
+    <label>Name<input name="name" required maxlength="60" value="${e(rec.name || '')}"></label>
+    <label>Type<select name="type" class="inline-input"><option value="earning" ${rec.type === 'earning' ? 'selected' : ''}>Earning</option><option value="deduction" ${rec.type === 'deduction' ? 'selected' : ''}>Deduction</option></select></label>
+    <label>Calculation<select name="calc" class="inline-input"><option value="fixed" ${rec.calc === 'fixed' ? 'selected' : ''}>Fixed amount</option><option value="percent" ${rec.calc === 'percent' ? 'selected' : ''}>Percent of base</option><option value="attendance" ${rec.calc === 'attendance' ? 'selected' : ''}>Attendance days</option><option value="units" ${rec.calc === 'units' ? 'selected' : ''}>Units × rate</option><option value="formula" ${rec.calc === 'formula' ? 'selected' : ''}>Custom formula</option></select></label>
+    <label>Rate<input name="rate" inputmode="decimal" value="${e(rec.rate || 0)}"></label>
+    <label>Fixed amount<input name="amount" inputmode="decimal" value="${e(rec.amount || 0)}"></label>
+    <label>Units / days<input name="units" inputmode="decimal" value="${e(rec.units || 0)}"></label>
+    <label>Base<select name="base" class="inline-input"><option value="salary" ${rec.base === 'salary' ? 'selected' : ''}>Salary package</option><option value="basic" ${rec.base === 'basic' ? 'selected' : ''}>Basic</option><option value="gross" ${rec.base === 'gross' ? 'selected' : ''}>Gross earnings</option></select></label>
+    <label>Formula<input name="formula" maxlength="80" value="${e(rec.formula || '')}" placeholder="basic * 0.1"></label>
+    <label>Account<input name="account" maxlength="6" value="${e(rec.account || '502001')}"></label>
+    <label>Sequence<input name="sequence" inputmode="numeric" value="${e(rec.sequence || 50)}"></label>
+    <label>Taxable<select name="taxable" class="inline-input"><option value="yes" ${rec.taxable !== false ? 'selected' : ''}>Yes</option><option value="no" ${rec.taxable === false ? 'selected' : ''}>No</option></select></label>
+    <div class="related"><button class="button primary">Save component</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
+    <p class="form-note wide">Formula variables: salary, basic, gross, days, units, rate. Only arithmetic is accepted.</p>
+  </form>`;
+}
+function leaveForm(rec) {
+  return `<form data-hrm-form="leave" class="panel-body form-grid">
+    <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
+    <label>Request number<input name="id" value="${e(rec.id || nextLeaveId())}" readonly></label>
+    <label>Employee<select name="employee" class="inline-input">${EMPLOYEES.filter((x) => x.status === 'Active').map((x) => `<option value="${e(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${e(x.name)} · ${e(x.code)}</option>`).join('')}</select></label>
+    <label>Leave type<select name="type" class="inline-input">${LEAVE_TYPES.map((t) => `<option value="${e(t.code)}" ${t.code === rec.type ? 'selected' : ''}>${e(t.name)}</option>`).join('')}</select></label>
+    <label>From<input name="from" type="date" required value="${e(rec.from || today)}"></label>
+    <label>To<input name="to" type="date" required value="${e(rec.to || today)}"></label>
+    <label>Reason<input name="reason" maxlength="120" value="${e(rec.reason || '')}"></label>
+    <label class="wide">Notes<textarea name="notes" maxlength="300">${e(rec.notes || '')}</textarea></label>
+    <div class="related"><button class="button primary">${rec.id ? 'Save request' : 'Submit request'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
+  </form>`;
+}
+function runForm(rec) {
+  return `<form data-hrm-form="run" class="panel-body form-grid">
+    <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
+    <label>Run number<input name="id" value="${e(rec.id || nextRunId())}" readonly></label>
+    <label>Period<input name="period" type="month" required value="${e(rec.period || '2026-11')}"></label>
+    <label>Pay date<input name="date" type="date" required value="${e(rec.date || today)}"></label>
+    <label class="wide">Notes<textarea name="notes" maxlength="300">${e(rec.notes || '')}</textarea></label>
+    <div class="related"><button class="button primary">Save draft</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
+  </form>`;
+}
+function benefitForm(rec) {
+  return `<form data-hrm-form="benefit" class="panel-body form-grid">
+    <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
+    <label>Benefit number<input name="id" value="${e(rec.id || nextBenefitId())}" readonly></label>
+    <label>Employee<select name="employee" class="inline-input">${EMPLOYEES.map((x) => `<option value="${e(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${e(x.name)}</option>`).join('')}</select></label>
+    <label>Contract<select name="contract" class="inline-input">${CONTRACTS.map((c) => `<option value="${e(c.id)}" ${c.id === rec.contract ? 'selected' : ''}>${e(c.id)} · ${e(employeeOf(c.employee).name || c.employee)}</option>`).join('')}</select></label>
+    <label>Type<input name="type" required maxlength="40" value="${e(rec.type || '')}"></label>
+    <label>Amount<input name="amount" inputmode="decimal" value="${e(rec.amount || 0)}"></label>
+    <label>Taxable<select name="taxable" class="inline-input"><option value="no" ${rec.taxable !== true ? 'selected' : ''}>No</option><option value="yes" ${rec.taxable === true ? 'selected' : ''}>Yes</option></select></label>
+    <label>From<input name="from" type="date" value="${e(rec.from || today)}"></label>
+    <label>To<input name="to" type="date" value="${e(rec.to || '')}"></label>
+    <label>Status<select name="status" class="inline-input"><option ${rec.status !== 'Ended' ? 'selected' : ''}>Active</option><option ${rec.status === 'Ended' ? 'selected' : ''}>Ended</option></select></label>
+    <div class="related"><button class="button primary">Save benefit</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
+  </form>`;
+}
+
+function nextContractId() { return 'CON-2026-' + String(1 + CONTRACTS.length).padStart(3, '0'); }
+function nextLeaveId() { return 'LV-2026-' + String(1 + LEAVE_REQUESTS.length).padStart(3, '0'); }
+function nextRunId() { return 'PR-2026-' + String(1 + PAYROLL_RUNS.length).padStart(3, '0'); }
+function nextBenefitId() { return 'BEN-' + String(1 + BENEFITS.length).padStart(3, '0'); }
+
+export function editor(form, code) {
+  if (form === 'payslip') return recordView('payslip', code);
+  if (form === 'run' && code) return recordView('run', code);
+  if (form === 'leave' && code) return recordView('leave', code);
+  if (form === 'employee') return `<section class="panel"><div class="panel-head"><h2>${code ? e(employeeOf(code).name || code) : 'New employee'}</h2><span class="badge">${code ? 'Editing employee' : 'Employee record'}</span></div>${employeeForm(code ? employeeOf(code) : {})}</section>`;
+  if (form === 'contract') return `<section class="panel"><div class="panel-head"><h2>${code ? e(code) : 'New contract'}</h2><span class="badge">${code ? 'Employment contract' : 'Draft contract'}</span></div>${contractForm(code ? contractOf(code) : {})}</section>`;
+  if (form === 'structure') return `<section class="panel"><div class="panel-head"><h2>${code ? e(code) : 'New pay structure'}</h2></div>${structureForm(code ? structureOf(code) : {})}</section>`;
+  if (form === 'component') return `<section class="panel"><div class="panel-head"><h2>${code ? e(code) : 'New pay component'}</h2></div>${componentForm(code ? componentOf(code) || {} : {})}</section>`;
+  if (form === 'leave') return `<section class="panel"><div class="panel-head"><h2>${code ? e(code) : 'New leave request'}</h2><span class="badge">${code ? 'Leave request' : 'Draft'}</span></div>${leaveForm(code ? LEAVE_REQUESTS.find((r) => r.id === code) || {} : {})}</section>`;
+  if (form === 'run') return `<section class="panel"><div class="panel-head"><h2>${code ? e(code) : 'New payroll run'}</h2><span class="badge">${code ? 'Payroll' : 'Draft run'}</span></div>${runForm(code ? PAYROLL_RUNS.find((r) => r.id === code) || {} : {})}</section>`;
+  if (form === 'benefit') return `<section class="panel"><div class="panel-head"><h2>${code ? e(code) : 'New benefit'}</h2></div>${benefitForm(code ? BENEFITS.find((b) => b.id === code) || {} : {})}</section>`;
+  return `<section class="panel"><div class="panel-body"><p>Unknown HR form.</p></div></section>`;
+}
+
+function recordView(form, code) {
+  if (form === 'employee') {
+    const x = employeeOf(code);
+    return `<section class="panel"><div class="panel-head"><h2>${e(x.name)}</h2><span class="badge ${x.status === 'Active' ? 'good' : 'warn'}">${e(x.status)}</span></div><div class="panel-body"><div class="record-summary"><div><small>Code</small>${e(x.code)}</div><div><small>Department</small>${e(x.department)}</div><div><small>Position</small>${e(x.position)}</div><div><small>Joined</small>${e(x.join)}</div><div><small>Manager</small>${e(employeeOf(x.manager).name || '—')}</div><div><small>Salary</small>${money(x.salary)}</div></div><p class="form-note">${e(x.notes || '')}</p><div class="related"><button class="button" data-hrm-edit="employee:${e(x.code)}">Edit employee</button><button class="button" data-hrm-new="contract">New contract</button></div></div></section>`;
+  }
+  if (form === 'contract') {
+    const c = contractOf(code);
+    return `<section class="panel"><div class="panel-head"><h2>${e(c.id)}</h2><span class="badge ${c.status === 'Active' ? 'good' : 'warn'}">${e(c.status)}</span></div><div class="panel-body"><div class="record-summary"><div><small>Employee</small>${e(employeeOf(c.employee).name || c.employee)}</div><div><small>Start</small>${e(c.start)}</div><div><small>End</small>${e(c.end)}</div><div><small>Structure</small>${e((structureOf(c.structure) || {}).name || c.structure)}</div><div><small>Leave</small>${c.leaveEntitlement} days</div></div><p class="form-note">${e(c.description || '')}</p><div class="related"><button class="button" data-hrm-edit="contract:${e(c.id)}">Edit contract</button></div></div></section>`;
+  }
+  if (form === 'run') {
+    const r = PAYROLL_RUNS.find((x) => x.id === code);
+    if (!r) return '<section class="panel"><div class="panel-body"><p>Payroll run not found.</p></div></section>';
+    const total = (key) => money(r.payslips.reduce((n, p) => n + p[key], 0));
+    return `<section class="panel"><div class="panel-head"><h2>${e(r.id)}</h2><div class="related"><span class="badge ${r.status === 'paid' ? 'good' : r.status === 'cancelled' ? 'warn' : ''}">${e(r.status)}</span><details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">
+      ${r.status === 'draft' ? `<button type="button" data-hrm-action="calculate">Calculate payroll</button>` : ''}
+      ${r.status === 'calculated' ? `<button type="button" data-hrm-action="approve">Approve payroll</button>` : ''}
+      ${r.status === 'approved' ? `<button type="button" data-hrm-action="pay">Mark paid</button>` : ''}
+      ${r.status !== 'paid' && r.status !== 'cancelled' ? `<button type="button" data-hrm-action="cancel">Cancel run</button>` : ''}
+      ${r.status === 'cancelled' ? `<button type="button" data-hrm-action="delete">Delete run</button>` : ''}
+    </div></details></div></div><div class="panel-body"><div class="record-summary"><div><small>Period</small>${e(r.period)}</div><div><small>Pay date</small>${e(r.date)}</div><div><small>Gross</small>${total('gross')}</div><div><small>Deductions</small>${total('deductionsTotal')}</div><div><small>Net</small>${total('net')}</div><div><small>Approved by</small>${e(r.approvedBy || '—')}</div></div></div>
+      <div class="table-scroll"><table><thead><tr><th>Employee</th><th>Department</th><th>Contract</th><th class="numeric">Basic</th><th class="numeric">Gross</th><th class="numeric">Deductions</th><th class="numeric">Net</th><th></th></tr></thead><tbody>${r.payslips.map((p) => `<tr class="row-link" data-hrm-open="payslip:${e(r.id)}:${e(p.employee)}"><td>${e(p.name)}</td><td>${e(p.department)}</td><td class="mono">${e(p.contract)}</td><td class="numeric">${money(p.basic)}</td><td class="numeric">${money(p.gross)}</td><td class="numeric">${money(p.deductionsTotal)}</td><td class="numeric">${money(p.net)}</td><td>›</td></tr>`).join('') || '<tr><td colspan="8">No payslips. Calculate the run.</td></tr>'}</tbody></table></div></section>`;
+  }
+  if (form === 'payslip') {
+    const [runId, emp] = code.split(':');
+    const r = PAYROLL_RUNS.find((x) => x.id === runId);
+    const p = r?.payslips.find((x) => x.employee === emp);
+    if (!p) return '<section class="panel"><div class="panel-body"><p>Payslip not found.</p></div></section>';
+    return `<section class="panel"><div class="panel-head"><h2>${e(p.name)} · ${e(p.period)}</h2><span class="badge">${e(r.status)}</span></div><div class="panel-body"><div class="record-summary"><div><small>Run</small>${e(r.id)}</div><div><small>Contract</small>${e(p.contract)}</div><div><small>Structure</small>${e(p.structure)}</div><div><small>Basic</small>${money(p.basic)}</div></div></div>
+      <div class="two-column"><section class="panel"><div class="panel-head"><h2>Earnings</h2></div><div class="table-scroll"><table><thead><tr><th>Component</th><th class="numeric">Amount</th></tr></thead><tbody>${p.earnings.map((x) => `<tr><td>${e(x.name)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('')}<tr><td><strong>Gross</strong></td><td class="numeric"><strong>${money(p.gross)}</strong></td></tr></tbody></table></div></section>
+      <section class="panel"><div class="panel-head"><h2>Deductions</h2></div><div class="table-scroll"><table><thead><tr><th>Component</th><th class="numeric">Amount</th></tr></thead><tbody>${p.deductions.map((x) => `<tr><td>${e(x.name)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('') || '<tr><td colspan="2">None</td></tr>'}<tr><td><strong>Net pay</strong></td><td class="numeric"><strong>${money(p.net)}</strong></td></tr></tbody></table></div></section></div></section>`;
+  }
+  if (form === 'leave') {
+    const r = LEAVE_REQUESTS.find((x) => x.id === code);
+    if (!r) return '<section class="panel"><div class="panel-body"><p>Leave request not found.</p></div></section>';
+    const type = LEAVE_TYPES.find((t) => t.code === r.type) || {};
+    const used = leaveUsed(r.employee, r.type, '2026', r.id);
+    return `<section class="panel"><div class="panel-head"><h2>${e(r.id)}</h2><div class="related"><span class="badge ${r.status === 'approved' ? 'good' : r.status === 'rejected' ? 'warn' : ''}">${e(r.status)}</span><details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">${r.status === 'submitted' ? `<button type="button" data-hrm-action="approve-leave">Approve</button><button type="button" data-hrm-action="reject-leave">Reject</button>` : ''}${r.status === 'submitted' ? `<button type="button" data-hrm-action="cancel-leave">Cancel request</button>` : ''}${r.status === 'cancelled' ? `<button type="button" data-hrm-action="delete-leave">Delete</button>` : ''}</div></details></div></div><div class="panel-body"><div class="record-summary"><div><small>Employee</small>${e(employeeOf(r.employee).name || r.employee)}</div><div><small>Type</small>${e(type.name || r.type)}</div><div><small>From</small>${e(r.from)}</div><div><small>To</small>${e(r.to)}</div><div><small>Days</small>${r.days}</div><div><small>Entitlement used</small>${used} of ${type.days || 0}</div></div><p class="form-note">${e(r.reason || '')}</p></div></section>`;
+  }
+  return editor(form, code);
+}
+
+export function bind(render, notify, navigate) {
+  document.querySelectorAll('[data-hrm-filter]').forEach((form) => {
+    form.addEventListener('input', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; clearTimeout(form._t); form._t = setTimeout(() => render(), 160); });
+    form.addEventListener('change', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; F.status = v.status || ''; render(); });
+  });
+  document.querySelector('[data-hrm-reset]')?.addEventListener('click', () => { F.q = ''; F.status = ''; render(); });
+  document.querySelectorAll('[data-hrm-tab]').forEach((b) => b.addEventListener('click', () => navigate({module: 'people', tab: b.dataset.hrmTab})));
+  document.querySelectorAll('[data-hrm-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'people', tab: F.tab, mode: 'editor', form: b.dataset.hrmNew, code: ''})));
+  document.querySelectorAll('[data-hrm-open]').forEach((tr) => tr.addEventListener('click', () => { const parts = tr.dataset.hrmOpen.split(':'); const form = parts[0]; const code = parts.slice(1).join(':'); navigate({module: 'people', tab: F.tab, mode: 'editor', form, code}); }));
+  document.querySelectorAll('[data-hrm-edit]').forEach((b) => b.addEventListener('click', () => { const [form, code] = b.dataset.hrmEdit.split(':'); navigate({module: 'people', tab: F.tab, mode: 'editor', form, code}); }));
+  document.querySelector('[data-hrm-cancel]')?.addEventListener('click', () => navigate({module: 'people', tab: F.tab}));
+  const form = document.querySelector('[data-hrm-form]');
+  if (form) form.addEventListener('submit', (ev) => { ev.preventDefault(); save(form, notify, navigate, render); });
+  document.querySelectorAll('[data-hrm-action]').forEach((b) => b.addEventListener('click', () => action(b.dataset.hrmAction, notify, navigate, render)));
+}
+
+function save(form, notify, navigate, render) {
+  if (!form.reportValidity()) return;
+  const kind = form.dataset.hrmForm;
+  const v = Object.fromEntries(new FormData(form));
+  if (kind === 'employee') {
+    if (!v.code || !v.name) { notify('Employee code and name are required.'); return; }
+    if (!v.join) { notify('Choose the join date.'); return; }
+    if (v.separation && v.separation < v.join) { notify('Separation cannot be before the join date.'); return; }
+    if (!Number.isFinite(Number(v.salary)) || Number(v.salary) < 0) { notify('Salary must be zero or more.'); return; }
+    if (!v.editingCode && EMPLOYEES.some((x) => x.code === v.code)) { notify('That employee code already exists.'); return; }
+    const rec = {code: v.code, name: v.name, department: v.department, position: v.position, manager: v.manager || '', join: v.join, separation: v.separation || '', status: v.status, email: v.email || '', phone: v.phone || '', address: v.address || '', bank: v.bank || '', taxId: v.taxId || '', salary: round2(Number(v.salary) || 0), structure: v.structure, notes: v.notes || ''};
+    const employeeRecord = v.editingCode ? EMPLOYEES.find((x) => x.code === v.editingCode) : null;
+    if (employeeRecord) { Object.assign(employeeRecord, rec); notify('Employee updated.'); }
+    else { EMPLOYEES.push(rec); notify('Employee added.'); }
+    navigate({module: 'people', tab: 'employees'}); return;
+  }
+  if (kind === 'contract') {
+    if (!v.employee || !v.start || !v.end) { notify('Employee and contract dates are required.'); return; }
+    if (v.end < v.start) { notify('Contract end cannot be before its start.'); return; }
+    if (!Number.isFinite(Number(v.leaveEntitlement)) || Number(v.leaveEntitlement) < 0) { notify('Leave entitlement must be zero or more.'); return; }
+    const rec = {id: v.id, employee: v.employee, version: Number(v.version) || 1, start: v.start, end: v.end, structure: v.structure, frequency: v.frequency, probation: v.probation || '', notice: v.notice || '', leaveEntitlement: Number(v.leaveEntitlement) || 0, benefits: String(v.benefits || '').split('\n').map((x) => x.trim()).filter(Boolean), description: v.description || '', status: v.status};
+    const contractRecord = v.editingCode ? CONTRACTS.find((x) => x.id === v.editingCode) : null;
+    if (contractRecord) { Object.assign(contractRecord, rec); notify('Contract updated.'); }
+    else { if (CONTRACTS.some((c) => c.id === v.id)) { notify('That contract number already exists.'); return; } CONTRACTS.push(rec); notify('Contract added.'); }
+    navigate({module: 'people', tab: 'contracts'}); return;
+  }
+  if (kind === 'structure') {
+    const components = [...form.querySelectorAll('[name=components] option:checked')].map((o) => o.value);
+    if (!v.code || !v.name || !components.length) { notify('Code, name and at least one component are required.'); return; }
+    const rec = {code: v.code, name: v.name, description: v.description || '', components, active: v.active !== 'no'};
+    if (v.editingCode) { Object.assign(structureOf(v.editingCode), rec); notify('Structure updated.'); }
+    else { if (STRUCTURES.some((s) => s.code === v.code)) { notify('That structure code already exists.'); return; } STRUCTURES.push(rec); notify('Structure added.'); }
+    navigate({module: 'people', tab: 'structures'}); return;
+  }
+  if (kind === 'component') {
+    if (!v.code || !v.name) { notify('Component code and name are required.'); return; }
+    if (v.calc === 'formula' && !v.formula) { notify('Enter the formula.'); return; }
+    if (v.calc === 'percent' && (!Number.isFinite(Number(v.rate)) || Number(v.rate) < 0 || Number(v.rate) > 100)) { notify('Percent rate must be from 0 to 100.'); return; }
+    const rec = {code: v.code, name: v.name, type: v.type, calc: v.calc, rate: Number(v.rate) || 0, base: v.base, amount: Number(v.amount) || 0, units: Number(v.units) || 0, formula: v.formula || '', taxable: v.taxable === 'yes', account: v.account || '502001', sequence: Number(v.sequence) || 50};
+    const existing = componentOf(v.editingCode);
+    if (existing) Object.assign(existing, rec);
+    else { if (componentOf(v.code)) { notify('That component code already exists.'); return; } PAY_COMPONENTS.push(rec); }
+    notify('Pay component saved.'); navigate({module: 'people', tab: 'structures'}); return;
+  }
+  if (kind === 'leave') {
+    if (!v.employee || !v.from || !v.to) { notify('Employee and leave dates are required.'); return; }
+    if (v.to < v.from) { notify('Leave end cannot be before its start.'); return; }
+    const days = daysBetween(v.from, v.to);
+    const type = LEAVE_TYPES.find((t) => t.code === v.type) || {};
+    if (LEAVE_REQUESTS.some((r) => r.id !== v.editingCode && r.employee === v.employee && ['submitted', 'approved'].includes(r.status) && r.from <= v.to && r.to >= v.from)) { notify('This employee already has an active leave request in that period.'); return; }
+    if (type.days && leaveUsed(v.employee, v.type, v.from.slice(0, 4), v.editingCode) + days > type.days) { notify(`The request exceeds the ${type.days}-day ${type.name} entitlement.`); return; }
+    const rec = {id: v.id, employee: v.employee, type: v.type, from: v.from, to: v.to, days, reason: v.reason || '', status: 'submitted', approver: '', notes: v.notes || ''};
+    if (v.editingCode) { Object.assign(LEAVE_REQUESTS.find((r) => r.id === v.editingCode), rec); notify('Leave request updated.'); }
+    else { LEAVE_REQUESTS.push(rec); notify('Leave request submitted.'); }
+    navigate({module: 'people', tab: 'leave'}); return;
+  }
+  if (kind === 'run') {
+    if (!v.period || !v.date) { notify('Period and pay date are required.'); return; }
+    if (PAYROLL_RUNS.some((r) => r.id !== v.editingCode && r.period === v.period && r.status !== 'cancelled')) { notify('A payroll run already exists for that period.'); return; }
+    const rec = {id: v.id, period: v.period, date: v.date, status: 'draft', payslips: [], approvedBy: '', paidOn: '', notes: v.notes || ''};
+    if (v.editingCode) { Object.assign(PAYROLL_RUNS.find((r) => r.id === v.editingCode), rec); notify('Payroll draft updated.'); }
+    else { PAYROLL_RUNS.push(rec); notify('Payroll run created as a draft.'); }
+    navigate({module: 'people', tab: 'payroll'}); return;
+  }
+  if (kind === 'benefit') {
+    if (!v.employee || !v.type) { notify('Employee and benefit type are required.'); return; }
+    if (v.to && v.to < v.from) { notify('Benefit end cannot be before its start.'); return; }
+    const rec = {id: v.id, employee: v.employee, contract: v.contract, type: v.type, amount: round2(Number(v.amount) || 0), taxable: v.taxable === 'yes', from: v.from, to: v.to || '', status: v.status};
+    if (v.editingCode) { Object.assign(BENEFITS.find((b) => b.id === v.editingCode), rec); notify('Benefit updated.'); }
+    else { BENEFITS.push(rec); notify('Benefit added.'); }
+    navigate({module: 'people', tab: 'benefits'}); return;
+  }
+}
+
+function action(name, notify, navigate, render) {
+  const code = document.querySelector('.panel-head h2')?.textContent.trim() || '';
+  if (name === 'calculate' || name === 'approve' || name === 'pay' || name === 'cancel' || name === 'delete') {
+    const run = PAYROLL_RUNS.find((r) => r.id === code);
+    if (!run) { notify('Payroll run not found.'); return; }
+    if (name === 'calculate') { calculateRun(run); notify(`${run.id} calculated: ${run.payslips.length} payslips.`); render(); return; }
+    if (name === 'approve') {
+      if (run.status !== 'calculated') { notify('Calculate the run before approving it.'); return; }
+      run.status = 'approved'; run.approvedBy = 'A. Rehman'; audit('approve', run.id, 'Payroll approved'); notify('Payroll approved.'); render(); return;
+    }
+    if (name === 'pay') { if (run.status !== 'approved') { notify('Approve the run before marking it paid.'); return; } run.status = 'paid'; run.paidOn = today; audit('pay', run.id, 'Marked paid'); notify('Payroll marked paid.'); render(); return; }
+    if (name === 'cancel') { if (run.status === 'paid') { notify('A paid run cannot be cancelled; use a correcting run.'); return; } run.status = 'cancelled'; audit('cancel', run.id, 'Run cancelled'); notify('Payroll run cancelled.'); render(); return; }
+    if (name === 'delete') { const i = PAYROLL_RUNS.findIndex((r) => r.id === run.id); if (i >= 0) PAYROLL_RUNS.splice(i, 1); audit('delete', run.id, 'Deleted; audit retained'); notify('Payroll run deleted.'); navigate({module: 'people', tab: 'payroll'}); return; }
+  }
+  if (name === 'approve-leave' || name === 'reject-leave' || name === 'cancel-leave' || name === 'delete-leave') {
+    const req = LEAVE_REQUESTS.find((r) => r.id === code);
+    if (!req) { notify('Leave request not found.'); return; }
+    if (name === 'approve-leave') {
+      const type = LEAVE_TYPES.find((t) => t.code === req.type) || {};
+      if (type.days && leaveUsed(req.employee, req.type, req.from.slice(0, 4), req.id) + req.days > type.days) { notify('The remaining entitlement is insufficient.'); return; }
+      req.status = 'approved'; req.approver = 'A. Rehman'; audit('approve-leave', req.id, 'Approved'); notify('Leave approved.'); render(); return;
+    }
+    if (name === 'reject-leave') { req.status = 'rejected'; req.approver = 'A. Rehman'; audit('reject-leave', req.id, 'Rejected'); notify('Leave rejected.'); render(); return; }
+    if (name === 'cancel-leave') { req.status = 'cancelled'; audit('cancel-leave', req.id, 'Cancelled'); notify('Leave request cancelled.'); render(); return; }
+    if (name === 'delete-leave') { const i = LEAVE_REQUESTS.findIndex((r) => r.id === req.id); if (i >= 0) LEAVE_REQUESTS.splice(i, 1); audit('delete-leave', req.id, 'Deleted; audit retained'); notify('Leave request deleted.'); navigate({module: 'people', tab: 'leave'}); return; }
+  }
+}

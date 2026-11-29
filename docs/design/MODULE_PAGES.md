@@ -111,16 +111,14 @@ States: **built** working screen · **partial** working, covers part of the page
 
 | # | Page | State | Specification |
 |---|---|---|---|
-| 1 | Dashboard `dashboard` | planned | Headcount, payroll due, attendance exceptions, leave. |
-| 2 | Employees `employees` | planned | Employee record, contract, pay, bank and documents. |
-| 3 | Organisation `organisation` | planned | Departments, positions and reporting lines. |
-| 4 | Recruitment `recruitment` | planned | Vacancies, candidates and offers. |
-| 5 | Attendance `attendance` | planned | Shifts, punches, exceptions and adjudication. |
-| 6 | Leave `leave` | planned | Balances, requests, approvals and calendar. |
-| 7 | Payroll `payroll` | planned | Run, review, approve and post a payroll period. |
-| 8 | Payslips `payslips` | planned | Individual payslip with earnings, deductions and employer cost. |
-| 9 | Separation `separation` | planned | Exit checklist, final settlement and access removal. |
-| 10 | Reports `reports` | planned | Cost by department, headcount movement, statutory returns. |
+| 1 | HR dashboard `dashboard` | built | Headcount, salary cost, pending leave, last payroll and contracts ending soon. |
+| 2 | Employees `employees` | built | Employee master with department, position, manager, join and separation dates, bank and salary package. |
+| 3 | Contracts `contracts` | built | Versioned employment contracts with dates, structure, leave entitlement, benefits and description. |
+| 4 | Pay structures `structures` | built | Pay structures and components with fixed, percent, attendance, units and custom formula rules. |
+| 5 | Leave `leave` | built | Leave types, entitlement, requests, approval and rejection with overlap guards. |
+| 6 | Payroll runs `payroll` | built | Draft, calculate, approve and pay payroll runs with linked payslips. |
+| 7 | Payslips `payslips` | built | Employee payslips with earnings, deductions, gross and net. |
+| 8 | Benefits `benefits` | built | Contract-linked benefits with amount, taxable flag and effective dates. |
 
 ## Projects (projects)
 
@@ -290,4 +288,4 @@ States: **built** working screen · **partial** working, covers part of the page
 
 ---
 
-**23 modules · 165 pages · 79 built · 0 partial · 86 planned.**
+**23 modules · 163 pages · 87 built · 0 partial · 76 planned.**
