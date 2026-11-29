@@ -3115,7 +3115,8 @@ const ITEM_ACCOUNT_RULES = [
       if (sale) {
         const cost = round2(moves.filter((m) => Number(m.qty) > 0).reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0));
         if (cost) { lines.push({account: '103001', party: '', debit: cost, credit: 0}); lines.push({account: '501001', party: '', debit: 0, credit: cost}); }
-        else if (!ret.restock && Number(ret.cost) > 0) { lines.push({account: '501001', party: '', debit: round2(ret.cost), credit: 0}); lines.push({account: '103001', party: '', debit: 0, credit: round2(ret.cost)}); }
+        // A non-restockable return does not reverse inventory/COGS: the sale issue
+        // already removed the cost, and the damaged unit remains expensed.
       } else {
         const cost = round2(moves.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0));
         if (cost) { lines[2].credit = round2(lines[2].credit - cost); if (lines[2].credit < 0) { lines[2].debit = round2(-lines[2].credit); lines[2].credit = 0; } lines.push({account: '103001', party: '', debit: 0, credit: cost}); }

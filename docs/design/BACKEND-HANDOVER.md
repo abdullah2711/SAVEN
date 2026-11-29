@@ -414,7 +414,7 @@ up to remaining quantity/value. The refund method is chosen from active methods 
 credit; a cash refund reduces the sale session's cash (not an arbitrary open till); a bank
 refund settles through the chosen bank account; customer credit leaves a party credit.
 Restocked goods return to available stock in a new/identified batch at original cost.
-Damaged/non-restockable goods are written off and never returned to available stock.
+Damaged/non-restockable goods are never returned to available stock. Their original cost remains expensed (the sale issue already removed inventory); a separate loss/reclassification entry may be required by policy, but the return must not credit inventory or reverse COGS a second time.
 Return creates a credit note/sales return, tax reversal, receivable/refund settlement,
 inventory/COGS reversal, links to the original sale and keeps audit history.
 
