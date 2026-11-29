@@ -611,11 +611,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function approvals() {
     const pendingTax = [...TAX_ADJUSTMENTS, ...TAX_CLOSINGS].filter((r) => (r.status || 'posted') === 'pending');
     const pendingJournals = journalDocs().filter((d) => ['pending', 'returned'].includes(d.state || ''));
-    const drafts = INVOICES.filter((i) => i.state === 'draft');
+    const drafts = INVOICES.filter((i) => ['draft', 'pending'].includes(i.state));
     const rows = [
       ...pendingTax.map((r) => ({kind: 'Tax', id: r.id, detail: `${r.kind} · ${r.authority}`, amount: r.amount || r.net || 0, tab: 'taxes', form: 'entry'})),
       ...pendingJournals.map((d) => ({kind: 'Journal', id: d.id, detail: d.narrative || '', amount: d.lines.reduce((n, l) => n + num(l.debit), 0), tab: 'journals', form: ''})),
-      ...drafts.map((i) => ({kind: 'Draft ' + (i.kind === 'sales' ? 'invoice' : 'bill'), id: i.id, detail: i.party, amount: i.netDue ?? i.gross, tab: i.kind === 'sales' ? 'sales-invoices' : 'purchase-invoices', form: 'invoice'})),
+      ...drafts.map((i) => ({kind: (i.state === 'pending' ? 'Pending ' : 'Draft ') + (i.kind === 'sales' ? 'invoice' : 'bill'), id: i.id, detail: i.party, amount: i.netDue ?? i.gross, tab: i.kind === 'sales' ? 'sales-invoices' : 'purchase-invoices', form: 'invoice'})),
     ];
     return `<div class="two-column">
       <section class="panel">
@@ -2959,7 +2959,7 @@ const ITEM_ACCOUNT_RULES = [
   function invoiceEditor(kind, code) {
     const isSales = kind === 'sales';
     const source = code ? invoiceRows(kind).find((r) => r.id === code) : null;
-    const locked = Boolean(source && (!source.session || source.state === 'posted' || source.state === 'cancelled'));
+    const locked = Boolean(source && (!source.session || ['posted', 'cancelled', 'pending'].includes(source.state)));
     const draft = source && source.session
       ? {party: source.party, date: source.date, due: source.due, terms: source.terms || '30', reference: source.reference || '', location: source.location || 'HQ', description: source.description || '', lines: source.lines || [], withholding: source.withholding || [], advances: source.advances || [], taxAuthority: source.taxAuthority || ''}
       : source ? null : INV_DRAFT[invKey(kind)];
@@ -3027,15 +3027,17 @@ const ITEM_ACCOUNT_RULES = [
         : [{account: itemAccountFor('inventory'), party: '', debit: stockValue, credit: 0}, {account: itemAccountFor('clearing') || '204001', party: '', debit: 0, credit: stockValue}])
       : [];
     return `<section class="panel">
-      <div class="panel-head"><h2>${source ? e(source.id) : isSales ? 'Sales invoice' : 'Purchase bill'}</h2><div class="related">${locked ? `<span class="badge ${source && source.state === 'cancelled' ? 'warn' : 'good'}">${source && source.state === 'cancelled' ? 'Cancelled · read-only' : 'Posted · read-only'}</span>` : `<span class="badge" data-inv-badge>${isSales ? 'Receivable' : 'Payable'} ${money(netDue)}</span>`}
+      <div class="panel-head"><h2>${source ? e(source.id) : isSales ? 'Sales invoice' : 'Purchase bill'}</h2><div class="related">${locked ? `<span class="badge ${source && source.state === 'cancelled' ? 'warn' : source.state === 'pending' ? '' : 'good'}">${source && source.state === 'cancelled' ? 'Cancelled · read-only' : source.state === 'pending' ? 'Pending approval · read-only' : 'Posted · read-only'}</span>` : `<span class="badge" data-inv-badge>${isSales ? 'Receivable' : 'Payable'} ${money(netDue)}</span>`}
         <button type="button" class="icon-button" data-inv-print aria-label="Print" title="Print">${icon('printer')}</button>
         <details class="form-menu"><summary class="icon-button" aria-label="More document options">${icon('more')}</summary><div class="menu">
-          ${source && source.state !== 'cancelled' && source.state !== 'draft' ? `<button type="button" data-inv-menu-return>Return</button><button type="button" data-inv-menu-duplicate>Duplicate</button>` : ''}
+          ${source && source.state === 'draft' ? `<button type="button" data-inv-menu-submit>Submit for approval</button>` : ''}
+          ${source && source.state === 'pending' ? `<button type="button" data-inv-menu-approve>Approve and post</button><button type="button" data-inv-menu-return-draft>Return to draft</button>` : ''}
+          ${source && !['cancelled', 'draft', 'pending'].includes(source.state) ? `<button type="button" data-inv-menu-return>Return</button><button type="button" data-inv-menu-duplicate>Duplicate</button>` : ''}
           ${source && (source.state || 'posted') === 'posted' ? `<button type="button" data-inv-menu-payment>Create payment / receipt</button><button type="button" data-inv-menu-stock>Record inventory</button>` : ''}
           ${source && source.session && source.state !== 'cancelled' ? `<button type="button" data-inv-menu-cancel>Cancel document</button>` : ''}
           ${source && source.session && source.state === 'cancelled' ? `<button type="button" data-inv-menu-delete>Delete document</button>` : ''}
         </div></details></div></div>
-      ${locked ? `<div class="panel-body"><div class="callout"><strong>${source.state === 'cancelled' ? 'Cancelled document.' : 'Posted document.'}</strong> The complete document is shown read-only. ${source.state === 'cancelled' ? 'It has no ledger effect and stays in the register until deleted; the audit log keeps the record.' : 'Create a return to reduce its balance; partial returns are allowed.'}</div>
+      ${locked ? `<div class="panel-body"><div class="callout"><strong>${source.state === 'cancelled' ? 'Cancelled document.' : source.state === 'pending' ? 'Pending approval.' : 'Posted document.'}</strong> The complete document is shown read-only. ${source.state === 'cancelled' ? 'It has no ledger effect and stays in the register until deleted; the audit log keeps the record.' : source.state === 'pending' ? 'An approver can post it or return it to draft from the document menu or Approvals.' : 'Create a return to reduce its balance; partial returns are allowed.'}</div>
         <div class="record-summary"><div><small>${isSales ? 'Customer' : 'Supplier'}</small>${e(source.party)}</div><div><small>Date</small>${e(source.date)}</div><div><small>Due</small>${e(source.due)}</div><div><small>Location</small>${e(source.location || 'HQ')}</div></div>
         ${source.description ? `<p class="form-note">${e(source.description)}</p>` : ''}
         <div class="record-summary invoice-subsummary"><div><small>Net</small>${money(totals.net)}</div><div><small>Tax</small>${money(totals.tax)}</div><div><small>Gross</small>${money(totals.gross)}</div><div><small>Returned</small>${money(source.returned)}</div><div><small>Balance</small>${money(source.balance)}</div></div></div>
@@ -3097,6 +3099,7 @@ const ITEM_ACCOUNT_RULES = [
   function invoiceInventoryStatus(r) {
     if (r.state === 'cancelled') return 'Cancelled';
     if (r.state === 'draft') return 'Draft';
+    if (r.state === 'pending') return 'Pending approval';
     const trackedLines = (r.lines || []).filter((l) => { const item = ITEMS.find((i) => i.code === l.item); return item && item.tracked; });
     if (!trackedLines.length) return 'N/A';
     const ordered = round2(trackedLines.reduce((n, l) => n + (Number(l.qty) || 0), 0));
@@ -3115,6 +3118,7 @@ const ITEM_ACCOUNT_RULES = [
   function invoicePaymentStatus(r) {
     if (r.state === 'cancelled') return 'Cancelled';
     if (r.state === 'draft') return 'Draft';
+    if (r.state === 'pending') return 'Pending approval';
     if (r.returned >= r.gross && r.gross > 0) return 'Returned';
     if ((r.balance ?? 0) <= 0.005 && r.gross > 0) return r.kind === 'sales' ? 'Paid' : 'Settled';
     if ((r.paid || 0) > 0) return 'Partially paid';
@@ -3141,7 +3145,7 @@ const ITEM_ACCOUNT_RULES = [
     });
     return '';
   }
-  function invoiceStatus(r) { if (r.state === 'cancelled') return 'cancelled'; if (r.state === 'draft') return 'draft'; return r.returned >= r.gross && r.gross > 0 ? 'returned' : r.returned > 0 ? 'partly returned' : 'posted'; }
+  function invoiceStatus(r) { if (r.state === 'cancelled') return 'cancelled'; if (r.state === 'draft') return 'draft'; if (r.state === 'pending') return 'pending approval'; return r.returned >= r.gross && r.gross > 0 ? 'returned' : r.returned > 0 ? 'partly returned' : 'posted'; }
   function invoiceColValue(r, key) { if (key === 'state') return invoiceStatus(r); if (key === 'payment') return invoicePaymentStatus(r); if (key === 'inventory') return invoiceInventoryStatus(r); return (r[key] ?? ''); }
   function invoiceColValues(kind, key) {
     return [...new Set(invoiceRows(kind).map((r) => String(invoiceColValue(r, key))))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})).slice(0, 200);
@@ -3519,6 +3523,9 @@ const ITEM_ACCOUNT_RULES = [
       const sourceNow = editingCode ? invoiceRows(kind).find((r) => r.id === editingCode) : null;
       root.querySelector('[data-inv-menu-return]')?.addEventListener('click', () => { if (sourceNow) navigate({module: 'accounting', tab: tabOf, mode: 'editor', form: 'return', code: sourceNow.id}); });
       root.querySelector('[data-inv-menu-duplicate]')?.addEventListener('click', () => { if (!sourceNow) return; if ((sourceNow.lines || []).some((l) => !l.item || !ITEMS.some((i) => i.code === l.item))) { notify('This fixture has no item codes. Create a new document instead of duplicating it.'); return; } const copy = {...sourceNow, id: (kind === 'sales' ? 'SI-2026-' : 'PI-2026-') + String(300 + INV_SEQ++), date: '2026-11-30', due: '2026-12-30', session: true, state: 'draft'}; INVOICES.push({...copy, kind, net: sourceNow.net, tax: sourceNow.tax, gross: sourceNow.gross, netDue: sourceNow.netDue ?? sourceNow.gross}); notify('Document duplicated into a new draft.'); navigate({module: 'accounting', tab: tabOf, mode: 'editor', form: 'invoice', code: copy.id}); });
+      root.querySelector('[data-inv-menu-submit]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === editingCode); if (!target) return; target.state = 'pending'; auditDoc('submit', target.id, 'Submitted for approval', kind); notify(`${target.id} submitted for approval.`); goBack(); });
+      root.querySelector('[data-inv-menu-approve]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === editingCode); if (!target) return; target.state = 'posted'; auditDoc('approve', target.id, 'Approved and posted', kind); notify(`${target.id} approved and posted.`); goBack(); });
+      root.querySelector('[data-inv-menu-return-draft]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === editingCode); if (!target) return; target.state = 'draft'; auditDoc('return', target.id, 'Returned to draft by approver', kind); notify(`${target.id} returned to draft.`); goBack(); });
       root.querySelector('[data-inv-menu-cancel]')?.addEventListener('click', () => cancelInvoice(INVOICES.find((x) => x.id === editingCode)));
       root.querySelector('[data-inv-menu-delete]')?.addEventListener('click', () => deleteInvoice(INVOICES.find((x) => x.id === editingCode)));
       root.querySelector('[data-inv-menu-payment]')?.addEventListener('click', () => openInvoicePayment(sourceNow));
@@ -3813,6 +3820,9 @@ const ITEM_ACCOUNT_RULES = [
       sec?.querySelector('[data-inv-menu-return]')?.addEventListener('click', () => { if (src) navigate({module: 'accounting', tab: tabOf, mode: 'editor', form: 'return', code: src.id}); });
       sec?.querySelector('[data-inv-menu-payment]')?.addEventListener('click', () => openInvoicePayment(src));
       sec?.querySelector('[data-inv-menu-stock]')?.addEventListener('click', () => openInvoiceStock(src));
+      sec?.querySelector('[data-inv-menu-submit]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === src?.id); if (!target) return; target.state = 'pending'; auditDoc('submit', target.id, 'Submitted for approval', kind); notify(`${target.id} submitted for approval.`); navigate({module: 'accounting', tab: tabOf}); });
+      sec?.querySelector('[data-inv-menu-approve]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === src?.id); if (!target) return; target.state = 'posted'; auditDoc('approve', target.id, 'Approved and posted', kind); notify(`${target.id} approved and posted.`); navigate({module: 'accounting', tab: tabOf}); });
+      sec?.querySelector('[data-inv-menu-return-draft]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === src?.id); if (!target) return; target.state = 'draft'; auditDoc('return', target.id, 'Returned to draft by approver', kind); notify(`${target.id} returned to draft.`); navigate({module: 'accounting', tab: tabOf}); });
       sec?.querySelector('[data-inv-menu-cancel]')?.addEventListener('click', () => cancelInvoice(INVOICES.find((x) => x.id === src?.id)));
       sec?.querySelector('[data-inv-menu-delete]')?.addEventListener('click', () => deleteInvoice(INVOICES.find((x) => x.id === src?.id)));
       sec?.querySelector('[data-inv-menu-duplicate]')?.addEventListener('click', () => {
