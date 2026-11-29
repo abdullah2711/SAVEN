@@ -414,3 +414,40 @@ permissions. See §100 of the decision log.
   account; it is deliberately not a payment method (§167).
 - Reconciliation is a recording tool; there is no automatic statement matching.
 
+
+---
+
+## 12. 30 November 2026 functional reconstruction
+
+The source of truth for this increment is `FRONTEND-COMPLETION-2026-11-30.md`,
+`SCOPE-RECONCILIATION-2026-11-30.md`, `AUDIT-2026-11-30.md` and
+`BACKEND-HANDOVER.md`. The following replaces earlier statements that modules were
+independent or that POS/assets/manufacturing/HR/Drive/Approvals were only samples:
+
+- Every posted document derives one balanced voucher. The ledger, trial balance, P&L,
+  financial position, cash flow, party and cash balances read that same set. The browser
+  derivation is a fixture, not the backend posting architecture.
+- Document ownership: Selling owns quotations, orders, deliveries, invoices and returns;
+  Buying owns RFQs, orders, receipts, bills and returns; Accounting owns journals/GL and
+  payments/receipts; Approvals owns review; Reports owns statements.
+- POS is profile/session based. Payment methods reference `CASH_BANK` sub-accounts. One
+  checkout transaction produces invoice, receipt, tender allocations, tax, stock and COGS.
+  Returns preserve original price/tax/cost, choose a refund method, restock or write off,
+  and use the original sale session for cash.
+- Assets use a dated movement stream. Carrying amount is derived; impairment and
+  revaluation are separate from accumulated depreciation; opening/register-only movements
+  are marked; depreciation is a period run; disposal derecognises and records gain/loss.
+- Manufacturing supports simple production without a BOM: consume inputs, absorb/incur
+  costs, produce a valued batch and post a balanced journal. BOM/work-order flows remain
+  optional.
+- Payroll consumes calendars, attendance, leave and overtime; resolves contracts per
+  working day; prorates partial periods; reports exceptions; posts salary/deduction/net
+  wages; preserves approved snapshots.
+- Drive distinguishes personal files from source-controlled system attachments. Item images
+  are protected Drive attachments shared with POS through the item master.
+- Approvals has pending/my/returned/rejected/completed views, source inspection, remarks,
+  versioned resubmission and history. Approval, posting and operational states are separate.
+- Settings are effective configuration: numbering, approval policy, negative stock,
+  default accounts and company identity were exercised against their workflows.
+- The build remains session-only and does not claim backend persistence, authorization or
+  statutory compliance.

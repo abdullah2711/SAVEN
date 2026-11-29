@@ -474,3 +474,6 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
 .journal-lines{min-width:980px}
 .pay-lines{min-width:720px}
 .scope-off{opacity:.4;pointer-events:none}
+/* Trial balance hierarchy */
+.group-row td{background:var(--soft);font-size:11px;letter-spacing:.2px}
+.indent{padding-left:38px}

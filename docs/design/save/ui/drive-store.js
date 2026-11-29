@@ -1,0 +1,31 @@
+// Shared Drive store. Personal files are user-managed; system files are linked
+// to business records and may not be independently removed.
+export const DRIVE_FOLDERS = [
+  {id: 'FLD-ROOT', name: 'My Drive', parent: '', owner: 'A. Rehman', system: false, access: 'Private'},
+  {id: 'FLD-ACCT', name: 'Accounting evidence', parent: 'FLD-ROOT', owner: 'A. Rehman', system: false, access: 'Finance team'},
+  {id: 'FLD-ITEMS', name: 'Item images', parent: 'FLD-ROOT', owner: 'A. Rehman', system: true, access: 'Inventory team'},
+  {id: 'FLD-ASSETS', name: 'Asset evidence', parent: 'FLD-ROOT', owner: 'A. Rehman', system: true, access: 'Finance team'},
+];
+export const DRIVE_FILES = [
+  {id: 'FILE-001', name: 'November close checklist.txt', folder: 'FLD-ACCT', owner: 'A. Rehman', type: 'text/plain', size: 1840, added: '2026-11-29', system: false, linkedType: '', linkedId: '', sharedWith: ['Finance team'], dataUrl: 'data:text/plain;base64,U0FWRU4gY2xvc2UgY2hlY2tsaXN0'},
+  {id: 'FILE-002', name: 'Bank confirmation.pdf', folder: 'FLD-ACCT', owner: 'A. Rehman', type: 'application/pdf', size: 48210, added: '2026-11-28', system: false, linkedType: '', linkedId: '', sharedWith: [], dataUrl: ''},
+];
+
+let seq = DRIVE_FILES.length;
+export function addDriveFile({name, folder = 'FLD-ROOT', owner = 'A. Rehman', type = 'application/octet-stream', size = 0, system = false, linkedType = '', linkedId = '', dataUrl = '', sharedWith = []}) {
+  const file = {id: 'FILE-' + String(++seq).padStart(3, '0'), name, folder, owner, type, size, added: new Date().toISOString().slice(0, 10), system, linkedType, linkedId, sharedWith, dataUrl};
+  DRIVE_FILES.push(file);
+  return file;
+}
+export function fileById(id) { return DRIVE_FILES.find((f) => f.id === id); }
+export function filesIn(folder) { return DRIVE_FILES.filter((f) => f.folder === folder); }
+export function removeDriveFile(id) {
+  const file = fileById(id);
+  if (!file) throw new Error('File not found.');
+  if (file.system) throw new Error('System-managed attachments follow their source record and cannot be removed from Drive.');
+  DRIVE_FILES.splice(DRIVE_FILES.indexOf(file), 1);
+  return true;
+}
+export function driveUsage() {
+  return {count: DRIVE_FILES.length, bytes: DRIVE_FILES.reduce((n, f) => n + f.size, 0), system: DRIVE_FILES.filter((f) => f.system).length};
+}

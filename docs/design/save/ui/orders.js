@@ -367,7 +367,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
       if (!available.length) { notify('Every line is already invoiced.'); return; }
       const id = createInvoiceFrom(rec, available, rec.module, invoiceFromOrder);
       notify(`${id} created as a draft ${rec.module === 'sales' ? 'invoice' : 'bill'}. Review it in Accounting.`);
-      navigate({module: 'accounting', tab: rec.module === 'sales' ? 'sales-invoices' : 'purchase-invoices', mode: 'editor', form: 'invoice', code: id}); return;
+      navigate({module: rec.module === 'sales' ? 'sales' : 'purchases', tab: rec.module === 'sales' ? 'invoices' : 'bills', mode: 'editor', form: 'invoice', code: id}); return;
     }
     if (action === 'invoice-part') {
       reconcileInvoices(rec, invoiceRows);
@@ -443,7 +443,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     if (over) { notify(`The quantity for ${rec.lines[over.index].item} is more than the remaining unbilled quantity.`); return; }
     const id = createInvoiceFrom(rec, selected, module, invoiceFromOrder);
     notify(`${id} created as a draft ${module === 'sales' ? 'invoice' : 'bill'}. Review it in Accounting.`);
-    navigate({module: 'accounting', tab: module === 'sales' ? 'sales-invoices' : 'purchase-invoices', mode: 'editor', form: 'invoice', code: id});
+    navigate({module: module === 'sales' ? 'sales' : 'purchases', tab: module === 'sales' ? 'invoices' : 'bills', mode: 'editor', form: 'invoice', code: id});
   });
 
   const fulfil = document.querySelector('[data-ord-fulfil]');

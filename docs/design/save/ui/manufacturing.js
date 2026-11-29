@@ -2,6 +2,8 @@
 // subcontracting, costing and reports. Session documents on stock movements.
 import {ITEMS} from './accounting-model.js';
 import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking} from './ops-model.js';
+import {postJournal} from './ledger-store.js';
+import {setting, accountSetting} from './settings-store.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -9,6 +11,7 @@ const badge = (t, k = '') => `<span class="badge ${k}">${esc(t)}</span>`;
 const itemName = (c) => (ITEMS.find((i) => i.code === c) || {}).name || c;
 const centreName = (c) => (WORK_CENTRES.find((w) => w.code === c) || {}).name || c;
 const F = {q: '', status: ''};
+export const PRODUCTIONS = [];
 const SUBCONTRACTS = [{id: 'SC-2026-001', date: '2026-11-18', subcontractor: 'Pak Print House', component: 'ITM-INK', item: 'ITM-PACK', sent: 2, received: 0, sentCost: 952.52, cost: 1500, status: 'sent', warehouse: 'WH-KHI'}];
 const kpi = (l, v, b) => `<section class="stat"><span class="stat-label">${esc(l)}</span><strong class="value numeric">${v}</strong><small>${esc(b)}</small></section>`;
 const hit = (...p) => !F.q || p.join(' ').toLowerCase().includes(F.q.toLowerCase());
@@ -44,6 +47,10 @@ function orderCost(o) {
   const labour = bom.operations.reduce((n, op) => n + ((WORK_CENTRES.find((w) => w.code === op.centre) || {}).rate || 0) * (op.minutes || 0) / 60 * (outputBasis / Math.max(bom.outputQty, 1)), 0);
   const absorbed = absorbingCost(o);
   return {material: Math.round(material * 100) / 100, labour: Math.round(labour * 100) / 100, absorbed, total: Math.round((material + labour + absorbed) * 100) / 100};
+}
+
+function productionPage() {
+  return `<section class="panel"><div class="panel-head"><h2>Simple production</h2><div class="related"><span class="badge">${PRODUCTIONS.length} transactions</span>${exportBtn}<button class="button" data-mf-new="production">New production</button></div></div><div class="table-scroll"><table><thead><tr><th>Production</th><th>Date</th><th>Output</th><th class="numeric">Qty</th><th class="numeric">Material</th><th class="numeric">Costs</th><th class="numeric">Unit cost</th><th>Status</th></tr></thead><tbody>${PRODUCTIONS.map((p) => `<tr><td class="mono">${esc(p.id)}</td><td>${esc(p.date)}</td><td>${esc(itemName(p.item))}</td><td class="numeric">${p.qty}</td><td class="numeric">${money(p.material)}</td><td class="numeric">${money(p.costs)}</td><td class="numeric">${money(p.unitCost)}</td><td>${badge(p.status, 'good')}</td></tr>`).join('') || '<tr><td colspan="8">No simple production transactions. Use New production to consume inputs and create a finished batch without a BOM.</td></tr>'}</tbody></table></div><div class="table-footer">Simple production is independent of BOM work orders. Inputs leave stock, declared costs are absorbed, and output enters a new batch at the accumulated unit cost.</div></section>`;
 }
 
 function dashboard() {
@@ -122,6 +129,7 @@ function reportsPage() {
 export const DRAFT = {bom: {code: '', item: 'ITM-PACK', outputQty: '100', component: 'ITM-INK', componentQty: '1', centre: 'WC-PRINT', minutes: '30'}, centre: {code: '', name: '', rate: '0.00', capacity: '480', calendar: 'Mon–Sat'}, order: {item: 'ITM-PACK', bom: 'BOM-PACK-1', qty: '100', due: '2026-12-15', warehouse: 'WH-KHI'}, scrap: {order: 'WO-2026-001', qty: '1', reason: 'Damaged in process'}, subcontract: {}};
 
 export function view(tab) {
+  if (tab === 'production') return productionPage();
   if (tab === 'boms') return bomsPage();
   if (tab === 'routings') return routingsPage();
   if (tab === 'work-centres') return centresPage();
@@ -169,6 +177,9 @@ export function editor(form, code) {
         <label>Rate / hour<input name="rate" value="${c.rate || 0}" inputmode="decimal"></label><label>Capacity / month<input name="capacity" value="${c.capacity || 480}" inputmode="numeric"></label>
         <label>Calendar<input name="calendar" value="${esc(c.calendar || 'Mon–Sat')}"></label>
         <div class="related"><button class="button primary">Save</button><button type="button" class="button" data-mf-cancel>Cancel</button></div></form></section>`;
+  }
+  if (form === 'production') {
+    return `<section class="panel"><div class="panel-head"><h2>New simple production</h2><span class="badge">No BOM required</span></div><form data-mf-form="production" class="panel-body form-grid"><label>Date<input name="date" type="date" value="2026-11-30" required></label><label>Output item<select name="item">${ITEMS.filter((i) => i.tracked && (i.status || 'Active') !== 'Archived').map((i) => `<option value="${esc(i.code)}">${esc(i.code)} · ${esc(i.name)}</option>`).join('')}</select></label><label>Produced quantity<input name="qty" inputmode="decimal" value="1" required></label><label>Warehouse<select name="warehouse">${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${String(setting('inventory', 'warehouse', 'WH-KHI')).includes(w.code) ? 'selected' : ''}>${esc(w.code)} · ${esc(w.name)}</option>`).join('')}</select></label><div class="wide"><div class="section-title">Material inputs</div><div class="table-scroll"><table><thead><tr><th>Item</th><th class="numeric">Quantity</th></tr></thead><tbody>${[0,1,2].map((i) => `<tr data-prod-input="${i}"><td><select data-prod-input-field="item">${ITEMS.filter((x) => x.tracked).map((x) => `<option value="${esc(x.code)}">${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></td><td><input class="numeric" data-prod-input-field="qty" value="0" inputmode="decimal"></td></tr>`).join('')}</tbody></table></div></div><div class="wide"><div class="section-title">Additional costs already incurred or to absorb</div><div class="table-scroll"><table><thead><tr><th>Account</th><th>Amount</th><th>Treatment</th><th>Source / reference</th></tr></thead><tbody>${[0,1].map((i) => `<tr data-prod-cost="${i}"><td><input data-prod-cost-field="account" value="502001" maxlength="6"></td><td><input class="numeric" data-prod-cost-field="amount" value="0" inputmode="decimal"></td><td><select data-prod-cost-field="treatment"><option value="incur">Incur now — credit expense or accrual</option><option value="recorded">Already recorded — absorb from WIP</option></select></td><td><input data-prod-cost-field="source" placeholder="Payroll, expense, payable or cash"></td></tr>`).join('')}</tbody></table></div></div><label class="wide">Description<textarea name="description" maxlength="200">Simple production</textarea></label><div class="related"><button class="button primary">Produce and receive batch</button><button type="button" class="button" data-mf-cancel>Cancel</button></div></form><div class="panel-body"><p class="form-note">Inputs are issued at average/batch cost, declared costs are absorbed, and the output batch is valued at total cost divided by produced quantity. Costs already recorded elsewhere are not double-posted by the fixture.</p></div></section>`;
   }
   if (form === 'order') {
     return `<section class="panel"><div class="panel-head"><h2>New work order</h2><span class="badge">Plan</span></div>
@@ -392,6 +403,31 @@ export function bind(render, notify, navigate) {
       notify(`${money(amount)} absorbed into ${o.id} from ${v.account}.`);
       navigate({module: 'manufacturing', tab: 'costing'}); return;
     }
+    if (kind === 'production') {
+      const output = ITEMS.find((i) => i.code === v.item); const qty = Number(v.qty); const warehouse = v.warehouse;
+      if (!output || !output.tracked || (output.status || 'Active') === 'Archived') { notify('Choose a tracked finished item.'); return; }
+      if (!(qty > 0)) { notify('Produced quantity must be greater than zero.'); return; }
+      const inputs = [...form.querySelectorAll('[data-prod-input]')].map((tr) => ({item: tr.querySelector('[data-prod-input-field=item]').value, qty: Number(tr.querySelector('[data-prod-input-field=qty]').value) || 0})).filter((x) => x.qty > 0);
+      if (!inputs.length) { notify('Add at least one material input.'); return; }
+      const short = inputs.find((x) => x.qty > stockBalancesAt(x.item, warehouse) + 0.005);
+      if (short) { notify(`Only ${stockBalancesAt(short.item, warehouse)} of ${short.item} is in ${warehouse}.`); return; }
+      const costs = [...form.querySelectorAll('[data-prod-cost]')].map((tr) => ({account: tr.querySelector('[data-prod-cost-field=account]').value, amount: Number(tr.querySelector('[data-prod-cost-field=amount]').value) || 0, treatment: tr.querySelector('[data-prod-cost-field=treatment]').value, source: tr.querySelector('[data-prod-cost-field=source]').value || ''})).filter((x) => x.amount > 0);
+      const prodId = 'PROD-2026-' + String(PRODUCTIONS.length + 1).padStart(3, '0');
+      const provisional = round2(inputs.reduce((n, i) => n + averageCost(i.item) * i.qty, 0) + costs.reduce((n, c) => n + c.amount, 0));
+      if (!(provisional > 0)) { notify('Production has no material or absorbed cost; add an input or cost line.'); return; }
+      let material = 0;
+      try { for (const input of inputs) material += issueComponent({date: v.date, item: input.item, warehouse, qty: input.qty, cost: averageCost(input.item), reference: prodId, reason: v.description || 'Simple production input'}); } catch (error) { notify(error.message); return; }
+      const costTotal = round2(costs.reduce((n, c) => n + c.amount, 0)); const total = round2(material + costTotal); const unitCost = round2(total / qty);
+      if (!(total > 0)) { notify('Production has no material or absorbed cost; add an input or cost line.'); return; }
+      const batch = receiveOutput({date: v.date, item: output.code, warehouse, qty, unitCost, reference: prodId, source: 'Simple production'});
+      const lines = [{account: accountSetting('inventory', 'inventoryAccount', '103001'), party: '', debit: total, credit: 0}, {account: '103003', party: '', debit: 0, credit: round2(material)}];
+      for (const c of costs) lines.push({account: c.treatment === 'recorded' ? accountSetting('manufacturing', 'wipAccount', '103002') : (c.account || '502001'), party: '', debit: 0, credit: round2(c.amount)});
+      try { postJournal({id: 'GL-' + prodId, date: v.date, narrative: `Simple production · ${output.name}`, party: '', source: 'Production', subtype: 'Production', lines: lines.filter((l) => Number(l.debit) || Number(l.credit)), reference: prodId}); }
+      catch (error) { notify(`Production stopped: ${error.message}`); return; }
+      PRODUCTIONS.push({id: prodId, date: v.date, item: output.code, qty, warehouse, inputs, costs, material: round2(material), costs: costTotal, unitCost, batch, status: 'completed', description: v.description || ''});
+      notify(`Production completed. ${qty} × ${output.name} into batch ${batch} at ${money(unitCost)}; material and absorbed costs posted.`);
+      navigate({module: 'manufacturing', tab: 'production'}); return;
+    }
     if (kind === 'scrap') {
       const o = WORK_ORDERS.find((x) => x.id === v.order);
       if (o) { o.scrap = (o.scrap || 0) + Number(v.qty); notify('Scrap recorded.'); }
@@ -399,4 +435,4 @@ export function bind(render, notify, navigate) {
     }
   }));
 }
-function tabFor(form) { return {bom: 'boms', centre: 'work-centres', order: 'orders', produce: 'orders', scrap: 'scrap', absorb: 'costing', subcontract: 'subcontracting'}[form] || 'dashboard'; }
+function tabFor(form) { return {bom: 'boms', centre: 'work-centres', order: 'orders', production: 'production', produce: 'orders', scrap: 'scrap', absorb: 'costing', subcontract: 'subcontracting'}[form] || 'dashboard'; }

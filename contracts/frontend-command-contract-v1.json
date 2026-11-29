@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "status": "DESIGN_DRAFT_NOT_APPROVED",
+  "authority": "Frontend functional contract for backend implementation. Not evidence of production authorization or persistence.",
+  "common": {
+    "money": "decimal string, 2 places; integer minor units in storage",
+    "quantity": "decimal string, up to 6 places; integer scaled in storage",
+    "dates": "ISO YYYY-MM-DD business date",
+    "idempotency": "Idempotency-Key scoped to actor, company and command; replay returns original result",
+    "concurrency": "expected revision required on mutable documents; stale writes return 409",
+    "errors": {
+      "400": "malformed request",
+      "403": "permission or scope denied (do not leak record existence)",
+      "404": "not found or outside scope",
+      "409": "invalid state, stale revision, locked period, over-allocation, duplicate reference, concurrent decision",
+      "422": "field validation failed; return field errors",
+      "429": "rate limited; Retry-After"
+    }
+  },
+  "lifecycles": {
+    "invoice": ["draft", "pending", "returned", "posted", "cancelled"],
+    "approval": ["pending", "returned", "rejected", "approved", "cancelled"],
+    "payment": ["draft", "posted", "cancelled"],
+    "return": ["draft", "posted", "cancelled"],
+    "payroll": ["draft", "calculated", "approved", "paid", "cancelled"],
+    "production": ["draft", "completed", "reversed"],
+    "asset": ["in_use", "idle", "disposed", "written_off"],
+    "depreciation_run": ["draft", "preview", "approved", "posted", "cancelled"],
+    "pos_session": ["open", "closed", "reconciled"],
+    "drive_object": ["quarantine", "clean", "rejected", "deleted"]
+  },
+  "commands": [
+    {
+      "name": "postInvoice",
+      "method": "POST",
+      "path": "/api/invoices/{id}/post",
+      "request": {
+        "id": "string",
+        "expectedRevision": "integer",
+        "date": "date",
+        "partyId": "string",
+        "lines": "array<itemId,accountId,quantity,unitPrice,discount,taxRuleId,projectId,locationId>",
+        "withholding": "array<type,rate,amount>",
+        "settlement": "none|receipt",
+        "idempotencyKey": "uuid"
+      },
+      "produces": ["postedInvoice", "journalVoucher", "taxEntries", "receivable", "auditEvent", "outboxEvent"],
+      "invariants": ["debits=credits", "netDue=gross-withholding", "periodOpen", "partyNotOnHold", "creditLimitRespected"]
+    },
+    {
+      "name": "postPurchaseBill",
+      "method": "POST",
+      "path": "/api/bills/{id}/post",
+      "produces": ["postedBill", "journalVoucher", "taxEntries", "payable", "auditEvent"],
+      "invariants": ["supplierReferenceUnique", "debits=credits", "periodOpen"]
+    },
+    {
+      "name": "postReceiptOrPayment",
+      "method": "POST",
+      "path": "/api/payments",
+      "request": {
+        "direction": "receive|pay",
+        "partyId": "string",
+        "date": "date",
+        "amount": "money",
+        "tenders": "array<methodId,cashBankAccountId,amount>",
+        "allocations": "array<documentId,amount>",
+        "refundKind": "sales|purchase|null",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": ["sum(allocations)<=amount", "sum(tenders)=amount", "cashBankAccountActive", "allocationsOpen", "periodOpen"],
+      "produces": ["paymentDocument", "journalVoucher", "settlementAllocations", "auditEvent"]
+    },
+    {
+      "name": "postSalesReturn",
+      "method": "POST",
+      "path": "/api/returns",
+      "request": {
+        "invoiceId": "string",
+        "date": "date",
+        "lines": "array<lineId,quantity,price,tax,discount,restock,condition>",
+        "refund": "array<methodId,cashBankAccountId,amount>|credit",
+        "tillSessionId": "string|null",
+        "reason": "string",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": ["quantity<=original-priorReturns", "refund=returnNet+returnTax", "refundMethodActive", "stockOrWriteOff", "periodOpen"],
+      "produces": ["salesReturn", "creditNote", "refundPayment", "stockMovement", "journalVoucher", "auditEvent"]
+    },
+    {
+      "name": "completePosSale",
+      "method": "POST",
+      "path": "/api/pos/sales",
+      "request": {
+        "profileId": "string",
+        "sessionId": "string",
+        "date": "date",
+        "lines": "array<itemId,quantity,price,discount,taxRuleId>",
+        "tenders": "array<methodId,cashBankAccountId,amount,changeAllowed>",
+        "reference": "string",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": ["sessionOpen", "profileActive", "warehouseAvailable", "tender>=gross", "changeFromAllowedMethod", "discountAuthorized", "periodOpen"],
+      "produces": ["postedInvoice", "receipt", "paymentAllocations", "taxEntries", "stockIssues", "cogsJournal", "posSessionTotals", "discountApplications", "auditEvent"],
+      "atomic": true
+    },
+    {
+      "name": "runDepreciation",
+      "method": "POST",
+      "path": "/api/depreciation-runs",
+      "request": {"periodEnd": "date", "assetIds": "array<string>|all", "policyVersion": "string", "idempotencyKey": "uuid"},
+      "invariants": ["oneRunPerAssetPeriod", "charge<=carrying-residual", "previewCurrent", "periodOpen"],
+      "produces": ["depreciationRun", "assetMovements", "journalVouchers", "auditEvent"]
+    },
+    {
+      "name": "importOpeningAssets",
+      "method": "POST",
+      "path": "/api/opening-assets/import",
+      "request": {"rows": "array<code,name,category,inService,cost,accumulatedDepreciation,revaluation,impairment,life,method,rate,residual>", "idempotencyKey": "uuid"},
+      "invariants": ["registerOnly", "noDuplicateOpeningJournal", "reconcilesToOpeningGl", "uniqueCodes"],
+      "produces": ["assets", "openingMovements", "reconciliationReport", "auditEvent"]
+    },
+    {
+      "name": "completeProduction",
+      "method": "POST",
+      "path": "/api/productions",
+      "request": {
+        "date": "date",
+        "outputItemId": "string",
+        "outputQuantity": "quantity",
+        "warehouseId": "string",
+        "inputs": "array<itemId,quantity,batchPreference>",
+        "costs": "array<accountId,amount,sourceType,sourceId,treatment>",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": ["inputsAvailableOrPolicyAllows", "costsNotDoublePosted", "outputValuation=materials+costs", "periodOpen"],
+      "produces": ["production", "stockIssues", "stockReceipt", "batch", "journalVoucher", "auditEvent"],
+      "atomic": true
+    },
+    {
+      "name": "calculatePayroll",
+      "method": "POST",
+      "path": "/api/payroll/runs/{id}/calculate",
+      "request": {"period": "YYYY-MM", "ruleSetVersion": "string", "idempotencyKey": "uuid"},
+      "invariants": ["contractEffective", "calendarEffective", "attendanceResolved", "formulaSafe", "exceptionsReported", "totalsReconcile"],
+      "produces": ["payslips", "exceptions", "runTotals"]
+    },
+    {
+      "name": "approvePayroll",
+      "method": "POST",
+      "path": "/api/payroll/runs/{id}/approve",
+      "request": {"expectedRevision": "integer", "remarks": "string|null", "idempotencyKey": "uuid"},
+      "invariants": ["noUnresolvedExceptions", "separationOfDuties", "immutableSnapshot"],
+      "produces": ["approvedRun", "journalVoucher", "auditEvent"]
+    },
+    {
+      "name": "decideApproval",
+      "method": "POST",
+      "path": "/api/approvals/{id}/decide",
+      "request": {"decision": "approve|reject|return", "remarks": "string", "expectedVersion": "integer", "idempotencyKey": "uuid"},
+      "invariants": ["requestPending", "approverAssignedOrPermitted", "noSelfApprovalWhenForbidden", "sourceVersionCurrent", "remarksRequiredForReturnOrReject"],
+      "produces": ["approvalRequest", "historyEntry", "sourceState", "postingEffectIfApproved", "auditEvent"]
+    },
+    {
+      "name": "uploadDriveObject",
+      "method": "POST",
+      "path": "/api/drive/objects",
+      "request": {"folderId": "string", "name": "string", "mimeType": "string", "size": "integer", "checksum": "string", "linkedRecord": "string|null", "purpose": "string|null", "idempotencyKey": "uuid"},
+      "invariants": ["typeAllowlist", "sizeLimit", "quota", "scanBeforeAvailable", "linkedRecordPermission"],
+      "produces": ["uploadUrl", "objectId", "quarantineState"]
+    }
+  ],
+  "derivedValues": {
+    "assetCarrying": "cost + revaluation - accumulatedDepreciation - impairment",
+    "invoiceBalance": "netDue - returnedGross - settledAmount",
+    "posSessionExpectedCash": "openingFloat + cashReceipts - cashRefunds",
+    "payrollNet": "gross - deductions",
+    "trialClosing": "opening + periodDebit - periodCredit"
+  },
+  "reconciliation": [
+    "trial debit = trial credit",
+    "AR/AP subledger = control accounts",
+    "tax subledger = tax control accounts",
+    "stock quantity = open batch remaining for tracked items",
+    "stock value = inventory control accounts",
+    "asset cost + revaluation - accumulated depreciation - impairment = carrying",
+    "invoice balance = gross - returns - settlements",
+    "POS tender allocations = gross; refunds = return value",
+    "payroll gross - deductions = net; run totals = payslip totals"
+  ]
+}

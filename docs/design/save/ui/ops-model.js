@@ -168,22 +168,36 @@ export const WORK_ORDERS = [
 ];
 
 export const ASSET_CATEGORIES = [
-  {code: 'CAT-FF', name: 'Furniture & fixtures', method: 'straight line', rate: 15, life: 7, assetAccount: '105001', depAccount: '106001', expenseAccount: '504001'},
-  {code: 'CAT-VEH', name: 'Motor vehicles', method: 'straight line', rate: 20, life: 5, assetAccount: '105002', depAccount: '106002', expenseAccount: '504001'},
-  {code: 'CAT-IT', name: 'Computer equipment', method: 'straight line', rate: 25, life: 4, assetAccount: '105003', depAccount: '106003', expenseAccount: '504001'},
+  {code: 'CAT-FF', name: 'Furniture & fixtures', method: 'straight line', rate: 15, life: 7, assetAccount: '105001', depAccount: '106001', impairAccount: '107001', expenseAccount: '504001'},
+  {code: 'CAT-VEH', name: 'Motor vehicles', method: 'straight line', rate: 20, life: 5, assetAccount: '105002', depAccount: '106002', impairAccount: '107002', expenseAccount: '504001'},
+  {code: 'CAT-IT', name: 'Computer equipment', method: 'straight line', rate: 25, life: 4, assetAccount: '105003', depAccount: '106003', impairAccount: '107003', expenseAccount: '504001'},
 ];
 
 export const ASSETS = [
-  {code: 'AST-001', name: 'Office furniture set', category: 'CAT-FF', location: 'HQ', custodian: 'A. Rehman', date: '2026-07-05', cost: 486000, residual: 0, accum: 24300, status: 'in use'},
-  {code: 'AST-002', name: 'Delivery van', category: 'CAT-VEH', location: 'WH-KHI', custodian: 'S. Ali', date: '2026-07-12', cost: 1240000, residual: 0, accum: 82666.68, status: 'in use'},
-  {code: 'AST-003', name: 'Laptops (4)', category: 'CAT-IT', location: 'HQ', custodian: 'N. Farooq', date: '2026-08-03', cost: 268400, residual: 0, accum: 16775.01, status: 'in use'},
-  {code: 'AST-004', name: 'Printing press', category: 'CAT-FF', location: 'WH-KHI', custodian: 'S. Ali', date: '2026-09-15', cost: 830000, residual: 0, accum: 20750, status: 'in use'},
+  {code: 'AST-001', name: 'Office furniture set', category: 'CAT-FF', location: 'HQ', custodian: 'A. Rehman', date: '2026-07-05', inService: '2026-07-05', cost: 486000, residual: 0, life: 7, method: 'straight line', rate: 15, status: 'in use', serial: '', supplier: '', invoiceRef: '', warrantyUntil: '', insurancePolicy: '', insuranceExpiry: '', condition: 'good', notes: '', status: 'in use'},
+  {code: 'AST-002', name: 'Delivery van', category: 'CAT-VEH', location: 'WH-KHI', custodian: 'S. Ali', date: '2026-07-12', inService: '2026-07-12', cost: 1240000, residual: 0, life: 5, method: 'straight line', rate: 20, status: 'in use', serial: '', supplier: '', invoiceRef: '', warrantyUntil: '', insurancePolicy: '', insuranceExpiry: '', condition: 'good', notes: '', status: 'in use'},
+  {code: 'AST-003', name: 'Laptops (4)', category: 'CAT-IT', location: 'HQ', custodian: 'N. Farooq', date: '2026-08-03', inService: '2026-08-03', cost: 268400, residual: 0, life: 4, method: 'straight line', rate: 25, status: 'in use', serial: '', supplier: '', invoiceRef: '', warrantyUntil: '', insurancePolicy: '', insuranceExpiry: '', condition: 'good', notes: '', status: 'in use'},
+  {code: 'AST-004', name: 'Printing press', category: 'CAT-FF', location: 'WH-KHI', custodian: 'S. Ali', date: '2026-09-15', inService: '2026-09-15', cost: 830000, residual: 0, life: 7, method: 'straight line', rate: 15, status: 'in use', serial: '', supplier: '', invoiceRef: '', warrantyUntil: '', insurancePolicy: '', insuranceExpiry: '', condition: 'good', notes: '', status: 'in use'},
 ];
-
+export const ASSET_MOVEMENTS = [];
+[[ 'AST-001', '2026-07-05', 486000, 'opening accumulated depreciation', 24300 ], [ 'AST-002', '2026-07-12', 1240000, 'opening accumulated depreciation', 82666.68 ], [ 'AST-003', '2026-08-03', 268400, 'opening accumulated depreciation', 16775.01 ], [ 'AST-004', '2026-09-15', 830000, 'opening accumulated depreciation', 20750 ]].forEach(([asset, date, cost, label, accum], i) => {
+  ASSET_MOVEMENTS.push({id: 'AM-ACQ-' + String(i + 1).padStart(3, '0'), asset, date, type: 'acquisition', amount: cost, source: 'Opening register', reference: 'OPENING', notes: 'Opening acquisition cost'});
+  ASSET_MOVEMENTS.push({id: 'AM-ACC-' + String(i + 1).padStart(3, '0'), asset, date: '2026-11-29', type: 'opening depreciation', amount: accum, source: 'Opening register', reference: 'OPENING', notes: label});
+});
+export function assetMovements(asset) { const code = typeof asset === 'string' ? asset : asset?.code; return ASSET_MOVEMENTS.filter((m) => m.asset === code); }
+export function assetCost(asset) { return r2(assetMovements(asset).filter((m) => ['acquisition', 'addition'].includes(m.type)).reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetRevaluation(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'revaluation').reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetImpairment(asset) { return r2(assetMovements(asset).filter((m) => ['impairment', 'impairment reversal'].includes(m.type)).reduce((n, m) => n + (m.type === 'impairment reversal' ? -Math.abs(Number(m.amount) || 0) : Number(m.amount || 0)), 0)); }
+export function assetAccumulated(asset) { return r2(assetMovements(asset).filter((m) => ['depreciation', 'opening depreciation'].includes(m.type)).reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetCarrying(asset) { return r2(assetCost(asset) + assetRevaluation(asset) - assetAccumulated(asset) - assetImpairment(asset)); }
 export function monthlyDepreciation(asset) {
-  const cat = ASSET_CATEGORIES.find((c) => c.code === asset.category) || {rate: 0, method: 'straight line'};
-  const depreciable = Math.max(0, asset.cost - asset.residual - (asset.accum || 0));
-  const base = cat.method === 'reducing balance' ? Math.max(0, asset.cost - (asset.accum || 0)) : Math.max(0, asset.cost - asset.residual);
-  return r2(Math.min(depreciable, (base * cat.rate) / 100 / 12));
+  const cost = assetCost(asset) + assetRevaluation(asset);
+  const accumulated = assetAccumulated(asset), impairment = assetImpairment(asset);
+  const method = asset.method || (ASSET_CATEGORIES.find((c) => c.code === asset.category) || {}).method || 'straight line';
+  const rate = Number(asset.rate ?? (ASSET_CATEGORIES.find((c) => c.code === asset.category) || {}).rate ?? 0);
+  const residual = Number(asset.residual || 0);
+  const remaining = Math.max(0, cost - accumulated - impairment - residual);
+  const base = method === 'reducing balance' ? Math.max(0, cost - accumulated - impairment) : Math.max(0, cost - residual);
+  return r2(Math.min(remaining, (base * rate) / 100 / 12));
 }
-export function assetNbv(asset) { return r2(asset.cost - asset.accum); }
+export function assetNbv(asset) { return assetCarrying(asset); }

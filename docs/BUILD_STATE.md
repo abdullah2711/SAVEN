@@ -554,3 +554,30 @@ Final development credit verification: 128 retained source tests, 59 Linux contr
 ### Final observed publication and CI
 
 Source f125092290e677ed9d2c2adcbca8172cec88d5ac is published on testing-1. All57 intended source/specification blobs independently match canonical local bytes. GitHub native run43634614279 and full repository/reference run43634614354 both succeeded. Main freshly remains132b7810c2477e006168af30d8117cc79b0aab67; public deployment/database are unchanged. The following checkpoint commit changes documentation/checklist evidence only, not the tested application. Resume the remaining Accounting work from CURRENT_HANDOFF and TASKS; do not treat this first lifecycle increment as Accounting completion.
+
+## Frontend functional reconstruction checkpoint - 30 November 2026
+
+Branch `opencode/design-theme-v1`; no main/testing-1 promotion, deployment, real record or
+production database change. The design frontend now has a shared session ledger derived
+from posted invoices, bills, receipts/payments, returns, POS, assets, production and
+payroll; reports read that same data. POS uses Cash & Bank-backed methods, profiles and
+sessions, split tender/change, receipts and returns with original cost and refund method.
+Assets use dated movements and generated/register-only postings; manufacturing supports
+BOM-free production; payroll is attendance/leave/calendar driven with prorated contracts,
+exceptions and immutable snapshots; Drive and protected item images are implemented;
+Approvals is standalone with return/resubmit/history; Selling/Buying/Reports ownership is
+corrected.
+
+Verification: native suite 71/71; `tools/validate_plan.py` 269 requirements/20 families;
+`scripts/check.mjs` 175 files; 122 built routes crawled with no rendered undefined/NaN or
+window errors; interaction probes for POS, approvals, assets, production, payroll, Drive,
+item images, conversions, reports and settings. Evidence and residual boundaries are in
+`docs/design/FRONTEND-COMPLETION-2026-11-30.md`, `SCOPE-RECONCILIATION-2026-11-30.md`,
+`AUDIT-2026-11-30.md`, `BACKEND-HANDOVER.md` and
+`contracts/frontend-command-contract-v1.json`.
+
+Limits: browser session only; no server authorization/persistence/object storage/live
+posting. Finance and broader BI remain deferred by the owner; all other approved scope
+stays catalogued. Do not describe this as a production ERP release or owner acceptance.
+Next: commit/push the coherent increment, then resume native Accounting/Inventory work
+against the corrected handover, preserving existing data and the design preview.

@@ -7,10 +7,17 @@ present in the active rail. Where the frontend is a fixture, the rule below is t
 not evidence that persistence exists.
 
 **Scope of this contract:** implemented frontend modules — Accounting, Tax,
-Inventory/Items/Batches, Selling, Buying, Assets, Manufacturing, HR/Payroll, POS,
-Settings/Roles/Access, Approvals, Administration and the report library. Projects, CRM, Finance, Drive,
-Apps, Assistant, Admin, Subscription, Commerce, Operator, Offline and Design remain
-planned destinations and are not represented as implemented here.
+Inventory/Items/Batches, Selling (quotations, orders, invoices, returns), Buying (RFQs,
+orders, bills, returns), Payments/Receipts, Cash & Bank, Assets, Manufacturing, HR/Payroll,
+POS, Settings/Roles/Access, Approvals, Drive/attachments, Administration and the report
+library. Projects, CRM, Finance, Apps, Assistant, Subscription, Commerce, Operator, Offline
+and Design remain planned destinations and are not represented as implemented here.
+
+**Implementation boundary:** the browser fixture is session-only. It demonstrates
+workflows, validation, derived postings and failure states; it does not claim persistence,
+server authorization, statutory compliance or production reconciliation. The backend and
+database agents must implement the authoritative behaviour below, including enforcement,
+transaction boundaries, idempotency, audit and storage.
 
 ---
 
@@ -235,115 +242,349 @@ workflow.
 
 ## 10. Assets
 
-Asset: code, name, category, serial/tag, supplier, purchase document, acquisition date,
-available-for-use date, cost, residual, life/method, cost/accumulated/expense accounts,
-location, custodian, warranty, insurance, condition, status, notes.
+### 10.1 Register and movement history
 
-Category: method (`straight line|reducing balance`), rate/life, accounts. Depreciation:
-straight line on actual days or reducing balance, never below residual; monthly run is a
-first-class document with period, preview, approval, posting and duplicate-run guard.
-Acquisition posts asset cost / payable/bank. Depreciation posts expense / accumulated.
-Impairment/revaluation posts expense/reserve. Transfer changes custody/location with
-history. Disposal derecognises cost and accumulated, records proceeds, gain/loss and
-buyer/payment; partial disposal and cancellation follow policy. No direct edit of
-accumulated depreciation after posting.
+`asset` is the stable identity. Financial and operational history is an append-only
+`asset_movement` stream; carrying amount is never stored as an editable balance.
+
+| Asset field | Type / rule |
+|---|---|
+| `asset_id` | immutable UUID/ULID |
+| `code` | unique per company; immutable after use |
+| `name`, `serial_tag` | text, unique serial where supplied |
+| `category_id` | FK asset category; defaults method/rate/life/accounts |
+| `location_id`, `custodian` | current operational state; transfers append history |
+| `acquisition_date`, `in_service_date` | ISO dates; in-service ≥ acquisition |
+| `original_cost` | decimal money, > 0, never overwritten |
+| `residual_value` | ≥ 0 and < original cost for depreciable assets |
+| `useful_life_months`, `method`, `rate` | asset-level, may override category |
+| `status` | `in_use`, `idle`, `disposed`, `written_off` |
+| `opening_imported` | boolean; register-only provenance |
+
+`asset_movement` fields: `movement_id`, `asset_id`, `effective_date`, `type`, `amount`,
+`units`, `from_location`, `to_location`, `source_type`, `source_id`, `reference`,
+`journal_id`, `evidence_ids[]`, `reason`, `created_by/at`, `reversal_of`,
+`accounting_mode` (`generated`, `linked_existing`, `register_only`), `reconciled_at/by`.
+Types: `acquisition`, `opening_depreciation`, `addition`, `revaluation`, `impairment`,
+`impairment_reversal`, `depreciation`, `transfer`, `disposal`.
+
+Derived values (authoritative query, not editable columns):
+
+```text
+cost             = sum(acquisition + addition)
+revaluation      = sum(revaluation movements, signed)
+accumulated_dep  = sum(depreciation + opening_depreciation)
+impairment       = sum(impairment) − sum(impairment_reversal)
+carrying_amount  = cost + revaluation − accumulated_dep − impairment
+```
+
+Depreciation never takes carrying below residual. A movement is dated; reports select by
+date. Revaluation decrease first reverses prior revaluation surplus for that asset, then
+recognises the excess in profit or loss. Impairment reversal cannot exceed the impairment
+still carried and must not exceed recoverable amount.
+
+### 10.2 Acquisition, capex, opening and posting
+
+Acquisition form captures supplier, purchase document, category, dates, cost, residual,
+life/method/rate, location/custodian and accounting treatment. Treatment:
+`generated` (create a balanced journal), `linked_existing` (attach an existing invoice,
+journal or payment and create no second journal), or `register_only` (opening or separately
+recorded; visible for reconciliation).
+
+Subsequent capital expenditure creates an `addition` movement with date, amount, source
+reference, reason and evidence. The API rejects duplicate capitalisation of the same source
+line or an amount already linked to an asset. Capitalised borrowing costs require a
+qualifying-asset flag, capitalization period and calculation evidence.
+
+Generated postings:
+
+- Acquisition/addition: Dr category asset account; Cr cash/bank/payable/other eligible
+  settlement account. Control-account credits require the sub-account or party.
+- Depreciation: Dr category depreciation expense; Cr accumulated depreciation account.
+- Impairment: Dr impairment loss; Cr accumulated impairment account (separate from
+  accumulated depreciation).
+- Impairment reversal: Dr accumulated impairment; Cr impairment loss/reversal income.
+- Revaluation increase: Dr asset cost; Cr revaluation surplus.
+- Revaluation decrease: Dr revaluation surplus up to prior surplus; Dr loss for excess;
+  Cr asset cost.
+- Disposal: Dr accumulated depreciation; Dr accumulated impairment; Dr proceeds
+  settlement/receivable; Dr loss or Cr gain; Cr asset cost plus revaluation.
+
+Every generated journal links back to the movement and asset. `register_only` movements
+carry no journal but must be included in the reconciliation schedule.
+
+### 10.3 Depreciation runs, transfers and disposal
+
+A depreciation run is a document: `run_id`, period start/end or effective date, policy set,
+preview lines per asset, total, status (`draft`, `preview`, `approved`, `posted`,
+`cancelled`), approver and journal links. One run per asset/period; posting is atomic.
+Preview is recalculated server-side against the current movement stream; stale previews
+are rejected. Corrections are a linked adjustment or reversal, not a silent rewrite.
+
+Transfers update current location/custodian and append a movement; no accounting entry.
+Disposals capture date, proceeds, selling costs, buyer, settlement account, evidence and
+gain/loss, derecognise the asset and retain the full history. Partial disposal is a
+separate movement with the disposed proportion and retained carrying amount.
+
+### 10.4 Opening assets
+
+Opening import accepts rows with cost, opening accumulated depreciation, opening
+revaluation, opening impairment, in-service date, life/method/rate and residual. Import
+creates `register_only` movements and marks each row as opening-imported. The import must
+reconcile to the opening asset control accounts without posting a second opening journal.
+The reconciliation report shows register cost/depreciation/impairment/carrying against the
+GL opening balances and explains each difference. No dedicated Assets report module is
+required in MVP1; movement schedules remain available from the register.
 
 ## 11. Manufacturing
 
-BOM version: finished item, output qty/UOM, components (item, qty, yield/scrap, batch
-policy), operations (work centre, setup/run minutes, cost rate), effective dates,
-active/approval. Validate tracked items, positive quantities, no cycles, version
-immutability after use. Routing derives from operations.
+Simple production is a first-class transaction and does not require a BOM, routing or work
+order. It consumes inventory, absorbs eligible costs and receives finished inventory.
 
-Work order: item, BOM/routing version, planned qty, warehouse, due, status. Material issue
-document per component/batch; production receipt per output batch; absorbed cost document
-(expense account, amount, reason); scrap/rework document (qty, reason, account, batch);
-subcontract document (supplier, component/finished item, sent/received/returned, service
-cost, batch).
+`production` fields: `production_id`, date, output item, output quantity/UOM, output
+warehouse, input lines (`item`, `warehouse`, `quantity`, `batch_picks[]`, actual unit cost),
+cost lines (`account`, `amount`, `source_type/id`, `treatment` = `incur_now` or
+`already_recorded`, evidence), description, status (`draft`, `completed`, `reversed`),
+journal/WIP/batch links.
 
-Cost: material = issued component qty × actual/average cost; labour = operation minutes ×
-work-centre rate scaled to output; absorbed cost; WIP = material + labour + overhead −
-finished transfers; output batch unit cost = accumulated cost / produced qty. Standard
-cost by BOM version; variance split material price/usage, labour rate/efficiency,
-overhead. Close only when produced + scrapped = ordered or short-close reason with
-authority.
+Validation: tracked output and inputs; positive quantities; available stock (or configured
+negative-stock policy); period open; batch policy respected; no duplicate source cost.
+Completion, in one transaction:
+
+1. issues each input at its actual batch/average cost and records stock movements;
+2. recognises declared incurred costs (expense/accrual) or absorbs previously recorded costs
+   from WIP without double-posting;
+3. values output = (actual material + absorbed/incurred cost) / produced quantity;
+4. creates the finished batch and stock receipt;
+5. posts Dr finished inventory; Cr raw materials; Cr cost accounts or WIP clearing;
+6. writes production, cost, stock, journal and audit links.
+
+Partial production, waste, scrap, by-products and rework are separate movements/documents
+with reason, quantity and valuation treatment. Reversal is allowed only before downstream
+sale/consumption, otherwise use a linked correction. Theoretical routing rates are not
+financial costs until an absorption document recognises them. BOMs, routings, work centres,
+work orders, subcontracting and standard-cost variance remain available as optional
+structured workflows.
 
 ## 11A. Point of sale
 
-POS profile: code, name, warehouse, cash account, card account, active. Till session:
-profile, opened/closed timestamps, opening float, cash/card totals, counted cash, variance,
-status. Sale: profile, till, date, receipt reference, lines (item, qty, price, discount,
-tax), net/tax/gross, tender lines (cash/card/account/amount), change, status, linked
-invoice/payment. Return: original sale/line, qty, refund net/tax, reason, stock receipt.
-Discount rule: code, name, percent/fixed, scope, active. Cash count: till, expected,
-counted, variance, reason.
+### 11A.1 Configuration objects
 
-Checkout rules: item active and available at the profile warehouse; quantity > 0;
-batch-tracked items allocate FIFO/FEFO; price ≥ 0; discount within policy; tax from the
-item/rule; tender must cover the gross before completion (no credit sale in the fixture);
-till must be open; date must be in an open period. Completion creates a posted invoice,
-a receipt allocated to it, and the stock issue atomically. Returns are line-capped,
-receive stock back into a batch and refund from the till; the target backend must also
-create a credit note/refund settlement rather than only a POS record. Cash counts never
-change the ledger; closing a till records variance and requires a supervisor reason when
-non-zero.
+`pos_payment_method`: id, name, type (`cash`, `bank`, `card_settlement`, `other`),
+`cash_bank_account_id` (must reference an existing active `CASH_BANK` sub-account),
+`change_allowed`, active, effective dates. Historical settlements keep the method/account
+identity used at the time; deactivation never deletes it.
+
+`pos_profile`: id/code, name, location, warehouse, `user_ids[]`, permitted
+`payment_method_ids[]`, discount maximum, returns allowed, price-override permission,
+receipt template, tax defaults, active. A session is bound to one profile; stock,
+settlement, receipt identity and permissions cannot be mixed across profiles.
+
+`pos_session`: id, profile, opened/closed at/by, opening float, expected cash, counted cash,
+variance, status, supervisor note. No separate till master is required; operational tills
+are sessions.
+
+`pos_discount_rule`: code, name, percent/fixed amount, scope (`all`, category, item),
+profile scope, minimum/maximum, effective dates, permission/approval requirement, active.
+`pos_discount_application`: sale/line, rule or override, percent/amount, operator,
+approver, reason, timestamp.
+
+### 11A.2 Sale transaction
+
+A POS sale is one command and one database transaction. Required result:
+posted session invoice, receipt, payment allocation per tender, tax entries, stock issue and
+COGS, session totals, discount applications, audit and outbox events. If any part fails,
+none is committed. The cashier submits no separate voucher.
+
+Rules: sale date open; session open; profile active; lines active and available at profile
+warehouse; quantity > 0; price ≥ 0; discount valid for profile/item/date and within limits;
+tax from configured rules; tender total ≥ gross before completion; change only from a
+`change_allowed` method; split tenders allocated to gross before change is returned.
+
+Settlement: each tender references its payment method and Cash & Bank sub-account. The
+receipt amount is the gross settled, not the cash tendered. Change is a separate tender
+adjustment. The invoice's receivable is cleared by the receipt allocation; no customer
+credit arises unless the profile explicitly permits it.
+
+### 11A.3 Returns
+
+Return selects the original sale and eligible line quantities. It preserves original price,
+discount, tax rate, tax amount and actual inventory cost. Partial/full returns are allowed
+up to remaining quantity/value. The refund method is chosen from active methods or customer
+credit; a cash refund reduces the sale session's cash (not an arbitrary open till); a bank
+refund settles through the chosen bank account; customer credit leaves a party credit.
+Restocked goods return to available stock in a new/identified batch at original cost.
+Damaged/non-restockable goods are written off and never returned to available stock.
+Return creates a credit note/sales return, tax reversal, receivable/refund settlement,
+inventory/COGS reversal, links to the original sale and keeps audit history.
+
+### 11A.4 POS acceptance invariants
+
+- One sale produces exactly one invoice, one receipt, one stock issue line set and balanced
+  journals; retries with the same idempotency key return the same IDs.
+- Sum of tender allocations = gross; sum of applied discounts = discount total.
+- Session expected cash = opening float + cash receipts − cash refunds.
+- Payment account must belong to the profile's permitted method set.
+- Return refund amount = returned net + returned tax; refund settlement equals it.
+- No return quantity exceeds original quantity less prior returns.
 
 ## 12. HR and payroll
 
-Employee: code, name, legal name, ID/CNIC, contacts, address, department, position,
-manager, join/probation/separation, status, bank, tax ID, salary reference, cost centre,
-documents, notes. Guard manager cycles, separation consistency, unique code/email.
+### 12.1 People and contracts
 
-Contract: employee, version, parent version, start/end, type, salary package, frequency,
-currency, structure version, leave policy, probation/notice, benefits, description,
-status. One active contract per employee/date; active edits create a new version; payroll
-uses contract salary, not employee reference.
+`employee`: stable ID, code, legal/display name, contacts, address, department, position,
+manager, join/separation dates, status, bank reference (restricted), tax ID, calendar,
+pay structure, documents, notes. Guard manager cycles, separation ≥ join, unique code/email.
 
-Pay structure/component: versioned, effective dates, status. Component: type (earning/
-deduction/employer contribution/benefit), calculation (fixed/percent/attendance/units/
-formula/proration), base, rate/amount/units, formula, taxable, account, sequence,
-minimum/maximum, rounding. Formula variables limited to salary/basic/gross/days/units/
-rate; parser rejects unknown variables, cycles, division by zero and out-of-range results.
+`employment_contract`: id, employee, version, parent version, start/end, type, salary,
+frequency, currency, structure version, leave policy, probation/notice, benefits, status.
+One active contract per employee at a date; revisions create a new version and close the
+prior version the day before. Payroll always reads the contract version effective in the
+period, not the employee reference salary.
 
-Leave type: annual days, accrual, carry-forward max, paid, approval policy, notice,
-max consecutive. Leave balance: employee/type/year, entitlement/accrued/used/pending/
-carried/adjustment/available. Leave request: employee/type/from/to/half-days/working days/
-reason/attachment, status, approver/decision note, balance snapshot. Approval rechecks
-balance, overlap, employee status and no self-approval.
+`pay_structure`, `pay_component`: versioned; component type earning/deduction/employer
+contribution/benefit; calculation fixed/percent/attendance/units/formula/proration; base,
+rate/amount/units, formula, taxable, account, sequence, min/max, rounding. Formula variables
+are limited to `salary,basic,gross,days,units,rate`; parse arithmetic only; reject unknown
+names, cycles, division by zero and non-finite results.
 
-Payroll run: pay group, period start/end/pay date, currency, status, rule-set version,
-calculated/approved/paid by/at, payment/journal links. Payslip: employee/contract/version,
-structure version, period, inputs (salary, paid/unpaid days, attendance, leave), earnings,
-deductions, employer contributions, benefits, taxable gross, gross, net, bank snapshot,
-payment reference. Calculation order: earnings + taxable benefits → unpaid leave reduces
-taxable gross → deductions/tax → net. Paid/approved runs immutable; correction run/reversal
-required. Payslip totals equal run totals; payroll postings use component accounts.
+### 12.2 Attendance, calendars, leave and overtime
 
-## 13. Settings and handover configuration
+`work_calendar`: code, name, working weekdays, hours/day, effective dates. `attendance`:
+employee/date unique, status (`present`, `half_day`, `paid_leave`, `unpaid_leave`,
+`absent`), hours, overtime hours, source, notes, approved_by. `leave_request`: employee,
+type, from/to, days/half-days, paid flag from type, reason, evidence, status, approver,
+decision note, balance snapshot. Approval rechecks entitlement, overlap, employment and
+self-approval policy.
 
-Company: legal name, registration/tax IDs, base currency, fiscal year, addresses, contact,
-logo, print footer. Branches/locations, currencies/rates, dimensions, numbering series,
-document defaults, print templates/letterheads, custom fields, saved views, approval
-policy, period policy, people, roles, assignments and access.
+Payroll input resolution for each working date in the employment period: approved leave
+takes precedence over attendance; paid leave is paid, unpaid leave deducted; otherwise
+attendance present/half-day counts, absent/no record is unpaid. Attendance/leave conflicts
+are reported as exceptions. Overtime hours come from approved attendance/overtime records.
 
-Every setting is versioned with effective date, actor, reason and audit. Document defaults
-must actually drive forms (accounts, tax, warehouse, terms, print). Changing a default
-does not rewrite history.
+### 12.3 Payroll run and payslips
+
+`payroll_run`: id, period, pay date, pay group, status (`draft`, `calculated`, `approved`,
+`paid`, `cancelled`), rule-set version, calculated/approved/paid by/at, bank account,
+exceptions[], totals, journal links. `payslip`: employee, contract/version, structure
+version, period, inputs snapshot (monthly salary, payable/full working days, present,
+paid/unpaid leave, absent, overtime), earnings, deductions, employer contributions,
+benefits, taxable gross, gross, deductions total, net, bank snapshot, payment reference.
+
+Calculation order: prorated salary = contract monthly salary × payable working days / full
+working days; earnings/components; taxable benefits; overtime at full daily rate; unpaid
+leave/absence deducted at full daily rate; deductions; net. Totals reconcile to run totals.
+Every calculated result carries an explanation and exceptions; zero/invalid results are
+never silently omitted. Approved runs and payslips are immutable; later contract/rate/
+calendar changes do not rewrite them. Corrections are a new run or linked adjustment.
+
+Payroll posting on approval: Dr salary expense (gross); Cr each deduction liability account;
+Cr net wages payable. On payment: Dr net wages payable; Cr selected bank/cash account.
+Cancel reverses/unposts only while allowed; paid runs require a correcting run. Jurisdiction
+statutory rules are configurable packs; do not invent rates or labour-law assumptions.
+
+## 13. Settings, roles, access and configuration
+
+Settings are versioned, effective-dated and audited: company identity/contact/logo, base
+currency, fiscal year, current period, time zone/date format, branches/locations, currencies
+and rates, dimensions, numbering series, control/default accounts, tax defaults, inventory
+defaults, manufacturing defaults, approval policy, period policy, people, roles, scopes,
+print templates, custom fields, saved views.
+
+The following settings must drive actual behaviour, not only display:
+
+| Setting | Required effect |
+|---|---|
+| Numbering series/next/padding | Next document ID for that type; no reuse |
+| Approval threshold/self-approval | Invoice/journal submission and decision guard |
+| Direct posting policy | Authorized roles may post without review; others cannot |
+| Negative stock | Block, warn, or allow issues consistently |
+| Default warehouse/accounts | Prefill forms and generated postings |
+| Inventory costing | Issue valuation method for new layers |
+| Manufacturing WIP/labour/overhead accounts | Production journals |
+| Company identity/currency/date format | Documents, receipts, print, reports |
+| Print template | Receipt/invoice print layout and footer |
+| Period lock | Reject posting/cancel/stock/tax effects in the period |
+| Role permissions/scope | Server-side allow/deny on read, write, approval, export |
+
+The frontend persona selector is a demonstration aid, not authorization. The server must
+derive actor/tenant/company/branch/permissions from the authenticated session and enforce
+every decision independently of payload fields or hidden buttons. Exactly one active
+principal holds the immutable ultimate-owner role; transfer is an audited two-step action.
+Custom role names never grant protected authority.
 
 ## 13A. Administration controls
 
-Session record: user, realm, device, started/last-seen, status and revocation actor/time.
-Sign-in event: user/identity attempt, event, result, source address, time. Audit event:
-actor, action, aggregate/record, before/after, reason, correlation. Export request: scope,
-requester, reason, status, row count, expiry and secure download. Backup: id, time, size,
-integrity result, foreign-key result, restore rehearsal and retention. Security policy:
-session timeout, MFA requirement, password policy, IP allowlist, lockout threshold/window,
-owner recovery and support consent; versioned, audited and enforced server-side.
+Session record, sign-in event, audit event, export request, backup and security policy as
+previously specified. Only authorized administrators may revoke sessions, export complete
+data, create/restore backups or change security policy. Every action is attributed and
+audited. A backup is valid only after integrity, foreign-key and independent restore
+verification. A browser CSV is not a complete export.
 
-Only owner/authorized administrators may revoke sessions, request a full export, create
-or restore a backup, change security policy or view cross-business audit. Every action is
-audited. A backup is not valid until integrity, foreign keys and an independent restore
-are verified. A browser export is not a complete data export.
+## 13B. Drive and attachment management
+
+`drive_folder`: id, name, parent, owner, access scope, system flag, retention policy.
+`drive_object`: opaque immutable object ID, version, name, MIME type, size, checksum,
+storage key, scan state (`quarantine`, `clean`, `rejected`), owner, folder, created/updated,
+retention policy, legal hold, deleted_at/by. `attachment_link`: object/version, linked
+record type/id, purpose (`item_image`, invoice evidence, asset evidence, contract, ...),
+source-controlled flag, created_by/at.
+
+Personal files are user-managed: owners/authorized sharers may rename, share, move or
+delete subject to retention. System-managed attachments follow their source record: they
+cannot be deleted or replaced independently from Drive; replacement creates a new version
+and retains history. Item images use the shared item editor and one attachment per current
+item image; POS and every other interface read the same item record, never a duplicate
+image store.
+
+Uploads: type/size allowlist, malware scan, quarantine before availability, checksum,
+duplicate detection, quota reservation, resumable upload for large files. Downloads and
+previews require authorization and produce an audit event. Retention/legal hold blocks
+deletion. Object references are opaque; no public bucket URL is stored on business records.
+
+## 13C. Approvals
+
+Approvals is a standalone module; its records are not drafts. `approval_request`: id,
+document type/id/version, company/branch, amount, submitter, submitted_at, status
+(`pending`, `returned`, `rejected`, `approved`, `cancelled`), current approver/policy,
+posting status (`unposted`, `posted`), operational status, version, remarks[],
+history[], source snapshot/links.
+
+Views: pending (assigned to current approver), my submissions, returned, rejected,
+completed, policy. Drafts never appear as pending; returned/rejected requests are not
+counted as awaiting a decision. Submitting a document creates the request under the
+applicable policy. Approvers inspect the complete source and relationships, add remarks,
+then approve, reject or return. Return/reject preserves the request and history; the
+creator corrects the source and resubmits as a new version. Approval, posting and
+operational status remain separate. Authorized direct posting is preserved where policy
+does not require review; approval never silently performs delivery, settlement or other
+operational steps.
+
+Server rules: no self-approval when policy forbids it; decision requires current version,
+policy version, permission and separation of duties; concurrent decisions use optimistic
+locking; repeated decisions are idempotent; every decision writes actor, timestamp, note,
+version and audit/outbox event.
+
+## 13D. Session ledger and cross-module consistency
+
+The browser fixture derives one balanced voucher per posted session document so the
+registers, ledger and reports cannot disagree. The backend must replace this with durable
+postings, not copy the derivation. Rules:
+
+- Posted invoice/bill: Dr receivable/payable net due; Cr revenue/expense lines; Cr output/
+  Dr input tax; withholding accounts as configured. Sales stock issues additionally
+  Dr COGS / Cr inventory at actual cost.
+- Receipt/payment: Dr/Cr the referenced Cash & Bank control with its sub-account; Cr/Dr
+  receivable/payable. Split tenders create one allocation per method. Refunds reverse the
+  control and cash/bank sides.
+- Sales return: Dr sales returns + output tax; Cr receivable; reverse inventory/COGS at
+  original cost. Purchase return mirrors it.
+- Asset/production/payroll journals: as sections 10–12.
+- One source document may have several linked vouchers (invoice, receipt, return, refund);
+  each is independently numbered and traceable. No module maintains a second balance that
+  is not derived from these postings.
+- Every posting is atomic with its source document and outbox event. Reversal/cancel writes
+  linked records; posted rows are immutable.
 
 ## 14. API and integration requirements
 
@@ -351,86 +592,132 @@ Commands use `POST` with `Idempotency-Key`; reads use scoped query parameters
 `company`, `branch`, `asOf`, filters and cursor/limit. Response envelope:
 
 ```json
-{"data": {}, "meta": {"requestId": "...", "asOf": "..."}}
-{"error": {"code": "INVALID_STATE", "message": "...", "fields": {...}}}
+{"data": {}, "meta": {"requestId": "...", "asOf": "...", "version": 7}}
+{"error": {"code": "INVALID_STATE", "message": "...", "fields": {...}, "retryable": false}}
 ```
+
+Every write returns new state, number, version, linked document IDs and audit correlation.
+`409` for stale revision, locked period, over-allocation, duplicate reference, invalid
+transition or concurrent decision; `422` for field validation; `403` for permission/scope;
+`404` for records outside scope (do not leak existence); `429` with retry-after for limits.
 
 Required endpoints by aggregate:
 
-- `/api/journals`, `/api/journals/{id}`, `/prepare`, `/submit`, `/approve`, `/cancel`,
-  `/reverse`, `/api/ledger`, `/api/trial`, `/api/statements`
-- `/api/parties`, `/api/items`, `/api/warehouses`, `/api/stock`, `/api/batches`,
-  `/api/stock/adjustments`, `/api/stock/counts`, `/api/stock/transfers`
-- `/api/quotations`, `/api/rfqs`, `/api/responses`, `/api/orders`, `/api/deliveries`,
-  `/api/receipts`, `/api/invoices`, `/api/bills`, `/api/returns`, `/api/payments`,
-  `/api/advances`
-- `/api/tax/rules`, `/api/tax/authorities`, `/api/tax/entries`, `/api/tax/adjustments`,
-  `/api/tax/closings`, `/api/tax/ledger`
-- `/api/assets`, `/api/assets/{id}/events`, `/api/depreciation-runs`
-- `/api/boms`, `/api/work-orders`, `/api/work-orders/{id}/issues`, `/produce`,
-  `/absorb`, `/scrap`, `/subcontracts`
-- `/api/employees`, `/api/contracts`, `/api/structures`, `/api/components`,
-  `/api/leave`, `/api/payroll/runs`, `/api/payslips`, `/api/benefits`
-- `/api/settings`, `/api/roles`, `/api/people`, `/api/approvals`
+- Journals/ledger: `/api/journals`, `/{id}`, `/prepare`, `/submit`, `/approve`, `/reject`,
+  `/return`, `/cancel`, `/reverse`; `/api/ledger`, `/api/trial`, `/api/statements`.
+- Parties/items/stock: `/api/parties`, `/api/items`, `/api/warehouses`, `/api/stock`,
+  `/api/batches`, `/api/stock/adjustments`, `/api/stock/counts`, `/api/stock/transfers`.
+- Selling/buying: `/api/quotations`, `/api/rfqs`, `/api/responses`, `/api/orders`,
+  `/api/deliveries`, `/api/receipts`, `/api/invoices`, `/api/bills`, `/api/returns`,
+  `/api/payments`, `/api/advances`.
+- Tax: `/api/tax/rules`, `/api/tax/authorities`, `/api/tax/entries`,
+  `/api/tax/adjustments`, `/api/tax/closings`, `/api/tax/ledger`.
+- Assets: `/api/assets`, `/api/assets/{id}/movements`, `/api/asset-categories`,
+  `/api/depreciation-runs`, `/api/opening-assets/import`, `/api/opening-assets/reconcile`.
+- Manufacturing: `/api/boms`, `/api/routings`, `/api/work-orders`, `/api/productions`,
+  `/api/work-orders/{id}/issues`, `/produce`, `/absorb`, `/scrap`, `/subcontracts`.
+- HR: `/api/employees`, `/api/contracts`, `/api/structures`, `/api/components`,
+  `/api/calendars`, `/api/attendance`, `/api/leave`, `/api/payroll/runs`,
+  `/api/payslips`, `/api/benefits`.
+- POS: `/api/pos/methods`, `/api/pos/profiles`, `/api/pos/sessions`, `/api/pos/sales`,
+  `/api/pos/returns`, `/api/pos/discount-rules`, `/api/pos/counts`.
+- Drive: `/api/drive/objects` (initiate/complete upload), `/{id}/versions`,
+  `/{id}/download`, `/{id}/preview`, `/api/drive/links`, `/api/drive/folders`.
+- Approvals: `/api/approvals`, `/{id}`, `/{id}/approve|reject|return|resubmit`,
+  `/api/approvals/policy`.
+- Settings/admin: `/api/settings`, `/api/roles`, `/api/people`, `/api/sessions`,
+  `/api/audit`, `/api/exports`, `/api/backups`.
 
-Every write returns the new state, number, version, linked document IDs and audit
-correlation. `409` is used for stale revisions, locked periods, over-allocation, duplicate
-references and invalid transitions; `422` for field validation.
+Representative command bodies and state machines are machine-readable in
+`contracts/frontend-command-contract-v1.json`. Field validation is enforced server-side;
+client-side validation is advisory and must not be the only guard.
+
+Concurrency: optimistic `revision` on every mutable document; `If-Match` or expected
+version on writes. Idempotency keys are scoped to actor/company/command and expire only
+after durable retention. Long operations return a durable operation ID; polling returns
+committed/rejected/unknown, and unknown is never retried with a new idempotency key.
 
 ## 15. Reporting and reconciliation
 
-Required reports: general ledger, trial balance, P&L, financial position, equity, cash
-flow, party statements/ageing, tax ledger/control reconciliation, stock ledger/ageing/
-valuation/batch trace, order book, unbilled deliveries, received-not-billed/
-billed-not-received, asset movement/depreciation forecast, payroll cost/variance/leave
-liability. Every report must expose source-row drill-through and use the same scope and
-date filters as its register.
+Individual report destinations: trial balance, profit and loss, balance sheet/financial
+position, cash flow, equity, revenue, ageing, tax ledger, stock, asset movement, payroll
+cost and the report library. Trial balance exposes account head, group, code, name,
+opening debit/credit, period debit/credit and closing debit/credit, with date filters,
+hierarchy/subtotals, totals, export and source drill-through to the ledger.
+
+All financial reports read the same posted ledger and scope. Cash flow derives cash/bank
+accounts from the configured chart (cash/bank control or subtype), not hardcoded codes;
+classification uses configured account groups (operating, investing, financing) and
+explains unmapped accounts rather than silently excluding them. Financial position includes
+all history through the end date; P&L uses the period.
 
 Reconciliation gates: trial debit=credit; AR/AP subledger=control; tax subledger=control;
 stock quantity=batch total for tracked items; stock value=inventory control; payroll
-gross−deductions=net; asset cost−accumulated=NBV; order line quantities=delivered+
-invoiced+remaining+cancelled; no orphan links.
+gross−deductions=net and run=payslip totals; asset cost+revaluation−accumulated−
+impairment=carrying; invoice balance=gross−returns−settlements; POS tender allocations=
+gross and refunds=return value; no orphan links; no document posted without balanced
+vouchers.
 
 ## 16. Open policy decisions requiring owner confirmation
 
 1. Optional batch tracking: auto-create a batch for every receipt, or only when batch
-   details are supplied? Current frontend treats optional as batch-tracked on receipt.
+   details are supplied? Current frontend creates opening batches on first use.
 2. Opening batch granularity: one per item/warehouse (current) or one global per item.
 3. Order → invoice pricing: copy order price/tax by default with override reason (current)
    or reprice at invoicing.
-4. Credit control timing: warn at order confirmation and block at posting, or block at
-   confirmation.
-5. Payroll salary source: contract salary (current) or employee reference.
-6. Leave working-day calendar and statutory payroll country pack.
-7. Manufacturing batch enforcement scope and costing method.
-8. Approval thresholds and which roles may self-approve.
+4. Credit control timing: warn at order confirmation and block at posting (current), or
+   block at confirmation.
+5. Payroll salary source: effective contract (current) or employee reference.
+6. Jurisdiction-specific statutory payroll packs; no rates are asserted by this frontend.
+7. Depreciation convention: full month in month of acquisition/disposal vs daily/month-end.
+8. Revaluation/impairment policy detail and component depreciation.
+9. POS return restock defaults and damaged-goods approval.
+10. Approval thresholds, self-approval and which roles may post directly.
+11. Drive retention periods and legal-hold policy per document class.
 
-Until these are confirmed, the frontend labels them as configurable policy rather than
-statutory behaviour.
+Until confirmed, the frontend labels these as configurable policy rather than statutory
+behaviour.
 
 ## 17. Acceptance scenarios
 
-1. Journal draft → pending → approve/post → ledger/trial/statements; cancel/delete
-   retains audit; locked period rejects posting.
-2. Invoice with item, discount, tax and withholding → post → payment → return → credit →
-   cancel guard; trial/tax/AR reconcile.
-3. Purchase bill → payment → supplier credit; duplicate supplier reference rejected.
-4. Quote → accepted → order → partial delivery and partial invoices → order close;
-   delivery after invoice and invoice after delivery both work.
-5. RFQ → two responses → award → PO.
-6. Item with existing stock enables batch tracking → one opening batch; receipt creates a
-   new batch; FIFO/FEFO issue; expired/blocked batch refused; batch trace and reconciliation.
-7. Work order: release → component issue with batches → produce partial batches → absorb
-   cost → scrap → close; material/labour/overhead/WIP reconcile.
-8. Asset acquisition → depreciation run → impairment → transfer → disposal; schedules and
-   gain/loss reconcile.
-9. Employee → contract version → leave request → payroll calculation → approval → payment
-   → payslip; benefits and unpaid leave affect net; paid run immutable.
-10. Role with restricted accounts/items/warehouses cannot read or post outside scope; owner
-    transfer leaves exactly one active owner; approval queue shows all pending sources.
-11. Settings changes are versioned and drive the corresponding forms; print and exports
-    use the selected scope and neutralise spreadsheet formulas.
+1. Journal draft → pending → return with remark → correct → resubmit → approve → ledger/
+   trial/statements; cancel/delete retains audit; locked period rejects posting.
+2. Sales invoice above policy threshold → pending → approvals return → source correction →
+   resubmit → approve → AR/revenue/tax in trial and P&L; direct posting preserved below
+   threshold.
+3. Invoice with item, discount, tax and withholding → post → split receipt → partial return
+   → bank refund → trial/AR/tax/COGS reconcile; cancel guard preserves links.
+4. Quote → order → full invoice opens directly prepopulated → partial delivery/partial
+   invoice from the order; source links and quantities reconcile.
+5. RFQ → responses → PO → goods receipt → bill; duplicate supplier reference rejected.
+6. Item with existing stock enables batch tracking → opening batch; receipt creates batch;
+   FIFO/FEFO issue; expired/blocked batch refused; batch trace reconciles.
+7. POS: configure bank method → add to profile → split cash/bank sale with change → receipt
+   → partial return by bank → stock/cost/refund/till effects reconcile; damaged return does
+   not restock; cash return uses the sale session.
+8. Asset: acquisition with linked journal → capex → depreciation run → impairment and
+   reversal → transfer without journal → disposal with proceeds/gain-loss; movement totals
+   reconcile; opening import is register-only.
+9. Simple production without BOM: issue material → incur labour → receive finished batch →
+   journal balances; declared costs already recorded are absorbed without double posting;
+   partial/scrap/reversal scenarios.
+10. Payroll: employee joins mid-period → contract → attendance/paid and unpaid leave →
+    calculate prorated payroll → run exceptions → approve → payslip snapshot → pay from
+    bank; later contract change does not alter approved payslip.
+11. Drive: upload personal file, preview/download/share/remove; upload item image through
+    the shared item editor, see it in POS, find the protected system attachment in Drive,
+    attempt independent removal and be refused.
+12. Settings: change numbering series → next invoice uses it; change approval threshold →
+    next invoice routes to approval; change negative-stock setting → issue behaves
+    accordingly; change company trading name → header/print identity changes; permission
+    check shows configured allow/deny.
+13. Role with restricted scope cannot read/post outside it; owner transfer leaves exactly
+    one active owner; approval queue separates pending/returned/rejected/completed.
+14. Reports: complete a sale and a purchase; trial, P&L, balance sheet and cash flow reflect
+    the same postings; drill-through reaches the source voucher; cash flow uses configured
+    cash accounts and classifications.
 
 This specification is intentionally aligned with the frontend labels, field names and
-actions. If the frontend changes, this document and the automated acceptance tests must
-change in the same commit.
+actions. If the frontend changes, this document, the machine-readable contract and the
+acceptance tests must change in the same commit. Nothing in this document asserts that the
+browser fixture is a production system or that the backend implementation is complete.

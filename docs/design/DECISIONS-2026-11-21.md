@@ -4492,3 +4492,35 @@ described as finished.
 - Negative-stock guard.
 - Invoice/bill and inventory activity audit panels.
 - Asset dashboard column mismatch corrected.
+
+## 325. Frontend functional reconstruction — 30 November 2026
+
+The owner rejected the 29 November completion claim and required a unified functional
+frontend rather than independent modules. The 30 November increment therefore:
+
+- derives one balanced session voucher from each posted invoice, bill, receipt/payment,
+  return, POS sale, asset movement, production and payroll run, and makes ledger, trial,
+  P&L, position, cash flow and party balances read the same set;
+- moves sales invoices/returns under Selling, purchase bills/returns under Buying,
+  statements under Reports, and makes Approvals a standalone module with its own pages;
+- replaces POS cash/card fields with configurable payment methods linked to `CASH_BANK`
+  sub-accounts, adds profiles/sessions, split tender/change, receipts and line-level
+  returns with original cost and refund method;
+- replaces mutable asset cost/accumulated figures with dated movements, separate
+  impairment/revaluation, generated/register-only postings, period depreciation and
+  opening import;
+- adds BOM-free production with material issue, incurred/absorbed cost and finished batch;
+- adds attendance, working calendars, contract-version payroll inputs, proration,
+  exceptions, immutable snapshots and payroll journals;
+- implements Drive, protected system attachments and the shared item-image attachment;
+- makes numbering, approval threshold/self-approval, negative stock, default accounts
+  and company identity affect their workflows;
+- corrects trial hierarchy/cash-flow derivation and moves invoice conversion directly to
+  the prepopulated destination document.
+
+This supersedes the 29 November claim that these modules were complete. It does not erase
+the retained requirements or historical decisions. Finance and broader BI remain deferred
+by owner direction; all other approved scope remains traceable. The build is still a
+browser-session prototype, not a backend or production release. Evidence is in
+`FRONTEND-COMPLETION-2026-11-30.md`, `SCOPE-RECONCILIATION-2026-11-30.md`,
+`AUDIT-2026-11-30.md` and `BACKEND-HANDOVER.md`.

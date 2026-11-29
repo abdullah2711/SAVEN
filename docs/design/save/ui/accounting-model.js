@@ -19,6 +19,9 @@ export const chart = [
   ['106001', 'Accumulated depreciation — furniture & fixtures', 'asset', 'Accumulated depreciation', '', ''],
   ['106002', 'Accumulated depreciation — motor vehicles', 'asset', 'Accumulated depreciation', '', ''],
   ['106003', 'Accumulated depreciation — computer equipment', 'asset', 'Accumulated depreciation', '', ''],
+  ['107001', 'Accumulated impairment — furniture & fixtures', 'asset', 'Accumulated depreciation', '', ''],
+  ['107002', 'Accumulated impairment — motor vehicles', 'asset', 'Accumulated depreciation', '', ''],
+  ['107003', 'Accumulated impairment — computer equipment', 'asset', 'Accumulated depreciation', '', ''],
   ['201001', 'Trade payables', 'liability', 'Payables', 'payable', 'control'],
   ['202001', 'Output tax payable', 'liability', 'Tax liabilities', '', 'tax'],
   ['202002', 'Sales tax withheld', 'liability', 'Tax liabilities', '', 'tax'],
@@ -30,6 +33,7 @@ export const chart = [
   ['205001', 'Labour clearing', 'liability', 'Loans and other', '', ''],
   ['301001', 'Owner capital', 'equity', 'Capital and reserves', '', ''],
   ['301002', 'Opening balance equity', 'equity', 'Capital and reserves', '', ''],
+  ['302001', 'Revaluation surplus', 'equity', 'Capital and reserves', '', ''],
   ['402001', 'Service revenue', 'income', 'Sales — services', '', ''],
   ['403001', 'Tax adjustment income', 'income', 'Other income', '', ''],
   ['404001', 'Sales returns', 'income', 'Sales returns', '', ''],
@@ -38,6 +42,7 @@ export const chart = [
   ['502002', 'Bank charges', 'expense', 'Operating expenses', '', ''],
   ['503001', 'Income tax expense', 'expense', 'Impairment and tax', '', ''],
   ['503002', 'Tax adjustment expense', 'expense', 'Impairment and tax', '', ''],
+  ['503003', 'Impairment loss', 'expense', 'Impairment and tax', '', ''],
   ['504001', 'Depreciation expense', 'expense', 'Depreciation and overhead', '', ''],
   ['504002', 'Overhead applied', 'expense', 'Depreciation and overhead', '', ''],
   ['505001', 'Purchase returns', 'expense', 'Purchase returns', '', ''],
@@ -85,8 +90,8 @@ export const CASH_BANK = [
 // prefix-MONTH-YEAR-sequence; the others are prefix + sequence.
 export const NUMBERING = {
   journal: {prefix: 'JV', month: true, year: true, next: 1, padding: 4},
-  sales: {prefix: 'SI-2026-', next: 301, padding: 4},
-  purchase: {prefix: 'PI-2026-', next: 301, padding: 4},
+  sales: {prefix: 'SI-2026-', next: 301, padding: 3},
+  purchase: {prefix: 'PI-2026-', next: 301, padding: 3},
   payment: {prefix: 'PAY', month: true, year: true, next: 1, padding: 4},
   receipt: {prefix: 'RCPT', month: true, year: true, next: 1, padding: 4},
 };

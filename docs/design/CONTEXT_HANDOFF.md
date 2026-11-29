@@ -23,7 +23,25 @@ Run locally: `node /home/esc/saven-preview/server.mjs`, then
 `http://savenuitest.localhost:8795/`. Host routing picks the root: `Host:
 savenuitest.localhost` → `docs/design/save`.
 
-## Latest checkpoint — 28 November 2026
+## Latest checkpoint — 30 November 2026
+
+The approved frontend reconstruction is materially implemented in `docs/design/save`.
+Read, in this order:
+
+1. `FRONTEND-COMPLETION-2026-11-30.md` — what was rebuilt and how it was verified.
+2. `SCOPE-RECONCILIATION-2026-11-30.md` — requirement status, retained scope and limits.
+3. `AUDIT-2026-11-30.md` — three audit cycles, defects found/fixed and interaction evidence.
+4. `BACKEND-HANDOVER.md` — corrected functional/data/API/consistency contract, with
+   `../contracts/frontend-command-contract-v1.json`.
+
+The session ledger now joins invoices, bills, settlements, returns, POS, assets,
+production and payroll to the same trial/P&L/position/cash-flow data. Selling owns
+invoices/returns; Buying owns bills/returns; Approvals is standalone; Reports owns
+statements. Drive, item images, attendance/calendars and simple manufacturing are
+implemented. The build remains a browser-session prototype: reload resets state and the
+server must enforce authorization, persistence, idempotency and audit.
+
+## Previous checkpoint — 28 November 2026
 
 Read **`CHECKPOINT-2026-11-28.md`** for the complete technical record of the tax
 workflow: owner requirements, implemented behaviour, code map, probe evidence and

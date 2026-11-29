@@ -1,5 +1,6 @@
 // Inventory module: warehouses, stock, movements, receipts, issues, transfers,
 // counts, adjustments, valuation, reorder and reports. Registers + form pages.
+import {setting} from './settings-store.js';
 import {ITEMS, LOCATIONS} from './accounting-model.js';
 import {WAREHOUSES, STOCK_MOVES, stockBalances, averageCost, stockOf, itemValue, BATCHES, addBatch, allocateBatches, ensureAllOpeningBatches, ensureOpeningBatches, openBatches, batchPolicyOf, batchValue} from './ops-model.js';
 import {postingProblem} from './periods.js';
@@ -15,6 +16,13 @@ const BF = {q: '', warehouse: '', status: ''};
 const STOCK_AUDIT = [];
 const auditStock = (action, reference, detail = '') => STOCK_AUDIT.push({at: new Date().toISOString(), action, reference, detail, actor: 'A. Rehman'});
 const availableAt = (item, warehouse) => round2(stockBalances().filter((r) => r.item === item && r.warehouse === warehouse).reduce((n, r) => n + r.qty, 0));
+function stockIssueBlocked(short, message, notify) {
+  if (!short) return false;
+  const policy = setting('inventory', 'negative', 'Not allowed');
+  if (policy === 'Not allowed') { notify(message); return true; }
+  if (policy === 'Warn only') notify(message + ' Posted under the warn-only negative-stock setting.');
+  return false;
+}
 const usesBatches = (item) => batchPolicyOf(item) !== 'none';
 function pushReceipt({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', expiry = ''}) {
   if (batchPolicyOf(item) === 'required' && !expiry && ['Manual receipt', 'Goods receipt', 'Purchase order'].includes(source)) throw new Error(`Batch expiry is required for ${item}.`);
@@ -23,8 +31,8 @@ function pushReceipt({date, item, warehouse, qty, cost, source, reference, proje
   STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'receipt', item, warehouse, qty, unitCost: cost, value: round2(cost * qty), source, reference, project, location, reason, batch});
   return batch;
 }
-function pushIssue({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = ''}) {
-  if (!usesBatches(item)) {
+function pushIssue({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', allowNegative = false}) {
+  if (!usesBatches(item) || allowNegative) {
     STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -qty, unitCost: cost, value: round2(-cost * qty), source, reference, project, location, reason, batch: ''});
     return [];
   }
@@ -33,7 +41,7 @@ function pushIssue({date, item, warehouse, qty, cost, source, reference, project
   return picks;
 }
 function pushTransfer({date, item, from, to, qty, cost, reference, project = ''}) {
-  if (!usesBatches(item)) {
+  if (!usesBatches(item) || allowNegative) {
     STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'transfer', item, warehouse: from, qty: -qty, unitCost: cost, value: round2(-cost * qty), source: 'Transfer', reference, project, location: '', reason: '', batch: ''});
     STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'transfer', item, warehouse: to, qty, unitCost: cost, value: round2(cost * qty), source: 'Transfer', reference, project, location: '', reason: '', batch: ''});
     return;
@@ -378,7 +386,7 @@ export function bind(render, notify, navigate, invoiceRows) {
     if (over) { notify(`The quantity for ${over.item} is more than the remaining ${over.remaining}.`); return; }
     if (kind === 'sales') {
       const short = moving.find((r) => r.qty > availableAt(r.item, warehouse) + 0.005);
-      if (short) { notify(`Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, warehouse)} is on hand in ${warehouse}.`); return; }
+      if (stockIssueBlocked(short, `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, warehouse)} is on hand in ${warehouse}.`, notify)) return;
     }
     const batchSnapshot = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
     const moveStart = STOCK_MOVES.length;
@@ -481,11 +489,11 @@ export function bind(render, notify, navigate, invoiceRows) {
     const date = v.date;
     if (kind === 'ledger') {
       const direction = v.direction;
-      if (direction === 'issue') { const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005); if (short) { notify(`Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.`); return; } }
+      if (direction === 'issue') { const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005); if (stockIssueBlocked(short, `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.`, notify)) return; }
       try {
         for (const l of lines) {
           const cost = Number(l.cost) || averageCost(l.item);
-          if (direction === 'issue') pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost, source: 'Delivery note', reference: v.reference || '—', project: '', location: v.warehouse});
+          if (direction === 'issue') pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost, source: 'Delivery note', reference: v.reference || '—', project: '', location: v.warehouse, allowNegative: setting('inventory', 'negative', 'Not allowed') !== 'Not allowed'});
           else pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost, source: 'Goods receipt', reference: v.reference || '—', project: '', location: v.warehouse, expiry: l.expiry});
         }
       } catch (error) { notify(error.message); return; }
@@ -498,15 +506,15 @@ export function bind(render, notify, navigate, invoiceRows) {
     }
     if (kind === 'issue') {
       const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005);
-      if (short) { notify(`Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.`); return; }
+      if (stockIssueBlocked(short, `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.`, notify)) return;
       const snap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status})); const start = STOCK_MOVES.length;
-      try { lines.forEach((l) => pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: averageCost(l.item), source: 'Delivery note', reference: v.reference || '—', project: '', location: ''})); }
+      try { lines.forEach((l) => pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: averageCost(l.item), source: 'Delivery note', reference: v.reference || '—', project: '', location: '', allowNegative: setting('inventory', 'negative', 'Not allowed') !== 'Not allowed'})); }
       catch (error) { STOCK_MOVES.splice(start); for (const b of BATCHES) { const s2 = snap.find((x) => x.id === b.id); if (s2) { b.remaining = s2.remaining; b.status = s2.status; } } notify(error.message); return; }
     }
     if (kind === 'transfer') {
       if (v.from === v.to) { notify('Choose two different warehouses.'); return; }
       const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.from) + 0.005);
-      if (short) { notify(`Cannot transfer ${short.qty} of ${short.item}: only ${availableAt(short.item, v.from)} is in ${v.from}.`); return; }
+      if (stockIssueBlocked(short, `Cannot transfer ${short.qty} of ${short.item}: only ${availableAt(short.item, v.from)} is in ${v.from}.`, notify)) return;
       const snap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status})); const start = STOCK_MOVES.length;
       try { lines.forEach((l, i) => pushTransfer({date, item: l.item, from: v.from, to: v.to, qty: Number(l.qty), cost: averageCost(l.item), reference: 'TR-' + (5000 + i), project: ''})); }
       catch (error) { STOCK_MOVES.splice(start); for (const b of BATCHES) { const s2 = snap.find((x) => x.id === b.id); if (s2) { b.remaining = s2.remaining; b.status = s2.status; } } notify(error.message); return; }
