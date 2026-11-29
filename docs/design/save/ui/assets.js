@@ -26,7 +26,7 @@ function dashboard() {
       ${kpi('Monthly charge', money(charge), 'Straight line')}
     </div>
     <section class="panel"><div class="panel-head"><h2>Assets</h2><button class="text-button" data-module="assets" data-tab="register">Open register ↗</button></div>
-      <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Asset</th><th>Category</th><th>Location</th><th class="numeric">Cost</th><th class="numeric">NBV</th><th>Status</th></tr></thead><tbody>${ASSETS.slice(0, 6).map((a) => `<tr><td class="mono">${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(a.serial || '—')}</td><td>${esc(cat(a.category).name)}</td><td>${esc(a.location)}</td><td class="numeric">${money(a.cost)}</td><td class="numeric">${money(assetNbv(a))}</td><td>${badge(a.status, a.status === 'disposed' ? 'warn' : 'good')}</td></tr>`).join('')}</tbody></table></div></section>`;
+      <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Asset</th><th>Serial</th><th>Category</th><th>Location</th><th class="numeric">Cost</th><th class="numeric">NBV</th><th>Status</th></tr></thead><tbody>${ASSETS.slice(0, 6).map((a) => `<tr><td class="mono">${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(a.serial || '—')}</td><td>${esc(cat(a.category).name)}</td><td>${esc(a.location)}</td><td class="numeric">${money(a.cost)}</td><td class="numeric">${money(assetNbv(a))}</td><td>${badge(a.status, a.status === 'disposed' ? 'warn' : 'good')}</td></tr>`).join('')}</tbody></table></div></section>`;
 }
 function registerPage() {
   const rows = ASSETS.filter((a) => hit(a.code, a.name, a.custodian, a.location, cat(a.category).name) && (!F.category || a.category === F.category) && (!F.status || a.status === F.status));

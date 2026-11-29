@@ -235,6 +235,7 @@ const TAX_SAMPLE_ADJUSTMENTS = [
 ];
 const TAX_OPENING_DELETED = new Set();
 const TAX_AUDIT = [];
+const DOC_AUDIT = [];
 const TAX_ADJUSTMENTS = [...TAX_SAMPLE_ADJUSTMENTS];
 let TAX_ADJUSTMENT_SEQ = TAX_SAMPLE_ADJUSTMENTS.length + 1;
 const TAX_SETTLEMENTS = [];
@@ -2760,6 +2761,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         files: PAY_FILES.slice(),
         session: true,
       });
+      auditDoc('payment', number, `${lines.length} document${lines.length > 1 ? 's' : ''}, ${money(total)}`, v.direction === 'receive' ? 'sales' : 'purchase');
       notify(`Saved ${number}: ${lines.length} document${lines.length > 1 ? 's' : ''}, ${money(total)}.`);
       PAY_FORM = {direction: 'receive', party: '', date: '2026-11-30', notes: '', lines: [{doc: '', method: 'bank', account: '', amount: ''}]};
       goBack();
@@ -3082,6 +3084,7 @@ const ITEM_ACCOUNT_RULES = [
     </section>`;
   }
 
+  function auditDoc(action, id, detail = '', kind = '') { DOC_AUDIT.push({at: new Date().toISOString(), action, id, detail, kind, actor: 'A. Rehman'}); }
   function invoiceStockMoves(id) { return STOCK_MOVES.filter((m) => m.invoice === id); }
   function invoiceInventoryStatus(r) {
     if (r.state === 'cancelled') return 'Cancelled';
@@ -3233,6 +3236,7 @@ const ITEM_ACCOUNT_RULES = [
           <tfoot><tr><td colspan="5">Total shown · ${rows.length} of ${all.length}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.net, 0)))}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.tax, 0)))}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.gross, 0)))}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.returned, 0)))}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + (r.paid || 0), 0)))}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.balance, 0)))}</td><td colspan="4"></td></tr></tfoot>
         </table></div>
         <div class="table-footer">Returned, Paid and Balance follow every return and receipt, partial or complete. Click a row to open the document; the menu also offers its return.</div>
+        ${DOC_AUDIT.filter((a) => a.kind === kind).length ? `<div class="panel-body"><div class="section-title">Document activity</div><div class="table-scroll"><table class="invoice-lines"><thead><tr><th>When</th><th>Action</th><th>Reference</th><th>Detail</th><th>Actor</th></tr></thead><tbody>${DOC_AUDIT.filter((a) => a.kind === kind).slice(-8).reverse().map((a) => `<tr><td>${e(a.at.replace('T', ' ').slice(0, 16))}</td><td>${e(a.action)}</td><td class="mono">${e(a.id)}</td><td>${e(a.detail)}</td><td>${e(a.actor)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
       </section>`;
   }
 
@@ -3377,6 +3381,7 @@ const ITEM_ACCOUNT_RULES = [
         if (error) { notify(error); return; }
       }
       target.state = 'cancelled';
+      auditDoc('cancel', target.id, 'Cancelled; linked documents handled', kind);
       notify(`${target.id} cancelled. ${links.total ? 'Linked documents were removed. ' : ''}The document stays in the register; delete after cancellation.`);
       goBack();
     };
@@ -3387,6 +3392,7 @@ const ITEM_ACCOUNT_RULES = [
       if (links.total) { notify('Linked documents remain. Remove them before deleting the document.'); return; }
       const i = INVOICES.findIndex((x) => x.id === target.id);
       if (i >= 0) INVOICES.splice(i, 1);
+      auditDoc('delete', target.id, 'Deleted from register; audit retained', kind);
       notify(`${target.id} deleted from the register and ledger. The audit log keeps the record.`);
       goBack();
     };
@@ -3650,6 +3656,12 @@ const ITEM_ACCOUNT_RULES = [
       root.querySelector('[data-inv-save]')?.addEventListener('click', () => {
         const draft = captureInvoice(kind, root);
         if (!draft.party) { notify('Choose a party first.'); return; }
+        if (!draft.date || !draft.due) { notify('Choose the document date and due date.'); return; }
+        if (draft.due < draft.date) { notify('The due date cannot be before the document date.'); return; }
+        const missingItem = draft.lines.find((l) => !l.item || !ITEMS.some((i) => i.code === l.item));
+        if (missingItem) { notify('Choose an item on every line. Free-text lines are not allowed here.'); return; }
+        const badLine = draft.lines.find((l) => !l.account || !accounts().some((a) => a.code === l.account && a.active !== false) || Number(l.qty) <= 0 || Number(l.price) < 0 || Number(l.tax) < 0 || Number(l.tax) > 100);
+        if (badLine) { notify('Every line needs a valid account, a quantity greater than zero, a non-negative price and a tax rate from 0 to 100.'); return; }
         const totals = invoiceTotals(kind, draft.lines);
         if (totals.net <= 0) { notify('Enter at least one item with a quantity and a price.'); return; }
         const wht = invoiceWhtTotal(draft.withholding, totals);
@@ -3663,10 +3675,12 @@ const ITEM_ACCOUNT_RULES = [
         if (editing) {
           const target = INVOICES.find((x) => x.id === editing);
           if (target) Object.assign(target, {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, session: true});
+          auditDoc('update', invId, 'Document updated', kind);
           notify('Document updated for this session.');
         } else {
           invId = (kind === 'sales' ? 'SI-2026-' : 'PI-2026-') + String(300 + INV_SEQ++);
           INVOICES.push({id: invId, kind, party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, files: INV_FILES[kind].slice(), session: true});
+          auditDoc('create', invId, 'Document saved', kind);
           notify(`Saved for this session: ${draft.party} · ${kind === 'sales' ? 'net receivable' : 'net payable'} ${netDue.toFixed(2)}.`);
         }
         if (INV_PAY[kind]) {
@@ -3810,6 +3824,7 @@ const ITEM_ACCOUNT_RULES = [
       if (totals.gross <= 0) { notify('Enter at least one returned quantity or amount.'); return; }
       if (totals.gross > inv.gross - inv.returned + 0.005) { notify('The return is more than the document still carries.'); return; }
       const retId = (kind === 'sales' ? 'SR-2026-' : 'PR-2026-') + String(RET_SEQ[kind]++);
+      auditDoc('return', retId, `Return against ${inv.id}`, kind);
       RETURNS[kind].push({id: retId, invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input']});
       const trackedBack = (lines || []).filter((l) => (ITEMS.find((i) => i.code === l.item) || {}).tracked && Number(l.returnQty) > 0);
       trackedBack.forEach((l, i) => {

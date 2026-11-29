@@ -10,6 +10,8 @@ const itemName = (code) => (ITEMS.find((i) => i.code === code) || {}).name || co
 const whName = (code) => (WAREHOUSES.find((w) => w.code === code) || {}).name || code;
 const tracked = () => ITEMS.filter((i) => i.tracked);
 const F = {q: '', warehouse: '', type: ''};
+const STOCK_AUDIT = [];
+const auditStock = (action, reference, detail = '') => STOCK_AUDIT.push({at: new Date().toISOString(), action, reference, detail, actor: 'A. Rehman'});
 
 const kpi = (label, value, basis) => `<section class="stat"><span class="stat-label">${esc(label)}</span><strong class="value numeric">${value}</strong><small>${esc(basis)}</small></section>`;
 const filterBar = (placeholder, extra = '') => `<form class="filterbar" data-inv-filter>
@@ -76,7 +78,8 @@ function movementsPage() {
   return filterBar('Reference, item, source', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label><label>Direction<select name="type"><option value="">In and out</option><option value="receipt" ${F.type === 'receipt' ? 'selected' : ''}>In</option><option value="issue" ${F.type === 'issue' ? 'selected' : ''}>Out</option></select></label>`) + `<section class="panel"><div class="panel-head"><h2>Inventory ledger</h2><div class="related"><span class="badge">${rowsForMovements().length} movements</span>${exportBtn}</div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Movement</th><th>Source</th><th>Item</th><th>Warehouse</th><th class="numeric">Qty</th><th class="numeric">Unit cost</th><th class="numeric">Value</th><th>Project</th><th>Reason</th></tr></thead>
     <tbody>${rows.map((m) => `<tr><td>${m.date}</td><td class="mono">${esc(m.id)}</td><td>${esc(m.source)}<small class="secondary">${esc(m.reference)}</small></td><td>${esc(itemName(m.item))}</td><td>${esc(whName(m.warehouse))}</td><td class="numeric">${m.qty}</td><td class="numeric">${money(m.unitCost)}</td><td class="numeric">${money(m.value)}</td><td>${esc(m.project || '—')}</td><td>${esc(m.reason || '—')}</td></tr>`).join('')}</tbody></table></div>
-    <div class="table-footer">Every quantity that moves is a movement line with its source document. Balances are derived from these lines only.</div></section>`;
+    <div class="table-footer">Every quantity that moves is a movement line with its source document. Balances are derived from these lines only.</div>
+    ${STOCK_AUDIT.length ? `<div class="panel-body"><div class="section-title">Movement activity</div><div class="table-scroll"><table><thead><tr><th>When</th><th>Action</th><th>Reference</th><th>Detail</th><th>Actor</th></tr></thead><tbody>${STOCK_AUDIT.slice(-8).reverse().map((a) => `<tr><td>${esc(a.at.replace('T', ' ').slice(0, 16))}</td><td>${esc(a.action)}</td><td class="mono">${esc(a.reference)}</td><td>${esc(a.detail)}</td><td>${esc(a.actor)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}</section>`;
 }
 function valuationPage() {
   const rows = tracked().map((i) => ({...i, qty: stockOf(i.code), cost: averageCost(i.code), value: itemValue(i.code)}));
@@ -279,10 +282,15 @@ export function bind(render, notify, navigate, invoiceRows) {
     if (!moving.length) { notify('Enter a quantity to move.'); return; }
     const over = moving.find((r) => r.qty > r.remaining + 0.005);
     if (over) { notify(`The quantity for ${over.item} is more than the remaining ${over.remaining}.`); return; }
+    if (kind === 'sales') {
+      const short = moving.find((r) => r.qty > stockOf(r.item) + 0.005);
+      if (short) { notify(`Cannot issue ${short.qty} of ${short.item}: only ${stockOf(short.item)} is on hand.`); return; }
+    }
     const v = Object.fromEntries(new FormData(form));
     const date = v.date;
     const warehouse = v.warehouse;
     moving.forEach((r, i) => STOCK_MOVES.push({id: 'MV-' + String(5001 + STOCK_MOVES.length + i), date, type: kind === 'sales' ? 'issue' : 'receipt', item: r.item, warehouse, qty: kind === 'sales' ? -r.qty : r.qty, unitCost: r.cost, value: round2(r.cost * r.qty), source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', reference: invId, invoice: invId, project: r.project, location: warehouse, reason: ''}));
+    auditStock(kind === 'sales' ? 'issue' : 'receipt', invId, `${moving.length} item line${moving.length > 1 ? 's' : ''}; partial quantities allowed`);
     notify(`Inventory movement recorded for ${invId}. ${kind === 'sales' ? 'Issued' : 'Received'} ${moving.length} item line${moving.length > 1 ? 's' : ''}; partial quantities are allowed.`);
     navigate({module: 'inventory', tab: 'movements'});
   }));
@@ -307,12 +315,14 @@ export function bind(render, notify, navigate, invoiceRows) {
     })).filter((l) => l.item && Number(l.qty || l.counted || 0) > 0);
     if (!lines.length) { notify('Add at least one line with a quantity.'); return; }
     const date = v.date;
-    if (kind === 'ledger') { const direction = v.direction; lines.forEach((l, i) => STOCK_MOVES.push({id: 'MV-' + (6001 + STOCK_MOVES.length + i), date, type: direction, item: l.item, warehouse: v.warehouse, qty: direction === 'issue' ? -Number(l.qty) : Number(l.qty), unitCost: Number(l.cost) || averageCost(l.item), value: round2((Number(l.cost) || averageCost(l.item)) * Number(l.qty) * (direction === 'issue' ? -1 : 1)), source: direction === 'issue' ? 'Delivery note' : 'Goods receipt', reference: v.reference || '—', project: '', location: v.warehouse, reason: ''})); notify('Inventory ledger entry saved. Balances are updated from the movement lines.'); navigate({module: 'inventory', tab: 'movements'}); return; }
+    if (kind === 'ledger') { const direction = v.direction; if (direction === 'issue') { const short = lines.find((l) => Number(l.qty) > stockOf(l.item) + 0.005); if (short) { notify(`Cannot issue ${short.qty} of ${short.item}: only ${stockOf(short.item)} is on hand.`); return; } } lines.forEach((l, i) => STOCK_MOVES.push({id: 'MV-' + (6001 + STOCK_MOVES.length + i), date, type: direction, item: l.item, warehouse: v.warehouse, qty: direction === 'issue' ? -Number(l.qty) : Number(l.qty), unitCost: Number(l.cost) || averageCost(l.item), value: round2((Number(l.cost) || averageCost(l.item)) * Number(l.qty) * (direction === 'issue' ? -1 : 1)), source: direction === 'issue' ? 'Delivery note' : 'Goods receipt', reference: v.reference || '—', project: '', location: v.warehouse, reason: ''})); notify('Inventory ledger entry saved. Balances are updated from the movement lines.'); navigate({module: 'inventory', tab: 'movements'}); return; }
     if (kind === 'receipt') lines.forEach((l, i) => STOCK_MOVES.push({id: 'MV-' + (2000 + STOCK_MOVES.length + i), date, type: 'receipt', item: l.item, warehouse: v.warehouse, qty: Number(l.qty), unitCost: Number(l.cost) || averageCost(l.item), value: round2((Number(l.cost) || averageCost(l.item)) * Number(l.qty)), source: 'Manual receipt', reference: v.reference || '—', project: '', location: '', reason: ''}));
+    if (kind === 'issue') { const short = lines.find((l) => Number(l.qty) > stockOf(l.item) + 0.005); if (short) { notify(`Cannot issue ${short.qty} of ${short.item}: only ${stockOf(short.item)} is on hand.`); return; } }
     if (kind === 'issue') lines.forEach((l, i) => STOCK_MOVES.push({id: 'MV-' + (2000 + STOCK_MOVES.length + i), date, type: 'issue', item: l.item, warehouse: v.warehouse, qty: -Number(l.qty), unitCost: averageCost(l.item), value: round2(-averageCost(l.item) * Number(l.qty)), source: 'Delivery note', reference: v.reference || '—', project: '', location: '', reason: ''}));
     if (kind === 'transfer') lines.forEach((l, i) => { STOCK_MOVES.push({id: 'MV-' + (2000 + STOCK_MOVES.length + i * 2), date, type: 'transfer', item: l.item, warehouse: v.from, qty: -Number(l.qty), unitCost: averageCost(l.item), value: round2(-averageCost(l.item) * Number(l.qty)), source: 'Transfer', reference: 'TR-' + (5000 + i), project: '', location: '', reason: ''}); STOCK_MOVES.push({id: 'MV-' + (2001 + STOCK_MOVES.length + i * 2), date, type: 'transfer', item: l.item, warehouse: v.to, qty: Number(l.qty), unitCost: averageCost(l.item), value: round2(averageCost(l.item) * Number(l.qty)), source: 'Transfer', reference: 'TR-' + (5000 + i), project: '', location: '', reason: ''}); });
     if (kind === 'adjust') { const l = lines[0]; STOCK_MOVES.push({id: 'MV-' + (2000 + STOCK_MOVES.length), date, type: 'adjustment', item: l.item, warehouse: v.warehouse, qty: Number(v.qty), unitCost: averageCost(l.item), value: round2(averageCost(l.item) * Number(v.qty)), source: 'Adjustment', reference: 'ADJ-' + (6000 + STOCK_MOVES.length), project: '', location: '', reason: v.reason || ''}); }
     if (kind === 'count') lines.forEach((l, i) => { const system = stockBalances().filter((r) => r.item === l.item && r.warehouse === v.warehouse).reduce((n, r) => n + r.qty, 0); const diff = round2(Number(l.counted) - system); if (diff) STOCK_MOVES.push({id: 'MV-' + (2000 + STOCK_MOVES.length + i), date, type: 'adjustment', item: l.item, warehouse: v.warehouse, qty: diff, unitCost: averageCost(l.item), value: round2(averageCost(l.item) * diff), source: 'Stock count', reference: 'CNT-' + (7000 + i), project: '', location: '', reason: 'Count difference'}); });
+    auditStock(kind, v.reference || '—', `${lines.length} item line${lines.length > 1 ? 's' : ''}`);
     notify('Stock document saved for this session. Balances are updated from the movement lines.');
     navigate({module: 'inventory', tab: routeTab(kind)});
   }));
