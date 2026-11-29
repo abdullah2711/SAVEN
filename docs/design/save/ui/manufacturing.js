@@ -9,7 +9,7 @@ const badge = (t, k = '') => `<span class="badge ${k}">${esc(t)}</span>`;
 const itemName = (c) => (ITEMS.find((i) => i.code === c) || {}).name || c;
 const centreName = (c) => (WORK_CENTRES.find((w) => w.code === c) || {}).name || c;
 const F = {q: '', status: ''};
-const SUBCONTRACTS = [];
+const SUBCONTRACTS = [{id: 'SC-2026-001', date: '2026-11-18', subcontractor: 'Pak Print House', component: 'ITM-INK', item: 'ITM-PACK', sent: 2, received: 0, sentCost: 952.52, cost: 1500, status: 'sent', warehouse: 'WH-KHI'}];
 const kpi = (l, v, b) => `<section class="stat"><span class="stat-label">${esc(l)}</span><strong class="value numeric">${v}</strong><small>${esc(b)}</small></section>`;
 const hit = (...p) => !F.q || p.join(' ').toLowerCase().includes(F.q.toLowerCase());
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -40,7 +40,7 @@ const exportBtn = '<button class="button" data-export-table>Export CSV</button>'
 function orderCost(o) {
   const bom = BOMS.find((b) => b.code === o.bom) || {operations: []};
   const material = o.materialCost !== undefined ? Number(o.materialCost) : (o.issued || 0) * averageCost(o.item);
-  const outputBasis = o.produced || o.qty;
+  const outputBasis = o.qty;
   const labour = bom.operations.reduce((n, op) => n + ((WORK_CENTRES.find((w) => w.code === op.centre) || {}).rate || 0) * (op.minutes || 0) / 60 * (outputBasis / Math.max(bom.outputQty, 1)), 0);
   const absorbed = absorbingCost(o);
   return {material: Math.round(material * 100) / 100, labour: Math.round(labour * 100) / 100, absorbed, total: Math.round((material + labour + absorbed) * 100) / 100};
@@ -91,13 +91,13 @@ function ordersPage() {
   return filterBar('Order, item, status', `<label>Status<select name="status"><option value="">All states</option>${['planned', 'released', 'in progress', 'closed'].map((s) => `<option value="${s}" ${F.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>`) +
     `<section class="panel"><div class="panel-head"><h2>Work orders</h2><div class="related"><span class="badge">${rows.length} orders</span>${exportBtn}<button class="button" data-mf-new="order">New work order</button></div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Order</th><th>Item</th><th class="numeric">Qty</th><th class="numeric">Issued</th><th class="numeric">Produced</th><th class="numeric">Scrap</th><th>Due</th><th>Status</th><th>Actions</th></tr></thead>
-    <tbody>${rows.map((o) => `<tr><td class="mono">${esc(o.id)}</td><td>${esc(itemName(o.item))}</td><td class="numeric">${o.qty}</td><td class="numeric">${o.issued}</td><td class="numeric">${o.produced}</td><td class="numeric">${o.scrap}</td><td>${o.due}</td><td>${badge(o.status, o.status === 'closed' ? 'good' : o.status === 'planned' ? '' : 'plum')}</td><td><div class="related"><button class="text-button" data-mf-action="release:${esc(o.id)}">Release</button><button class="text-button" data-mf-action="issue:${esc(o.id)}">Issue</button><button class="text-button" data-mf-action="produce:${esc(o.id)}">Produce</button><button class="text-button" data-mf-action="close:${esc(o.id)}">Close</button></div></td></tr>`).join('')}</tbody></table></div>
+    <tbody>${rows.map((o) => `<tr class="row-link" data-mf-open-order="${esc(o.id)}"><td class="mono">${esc(o.id)}</td><td>${esc(itemName(o.item))}</td><td class="numeric">${o.qty}</td><td class="numeric">${o.issued}</td><td class="numeric">${o.produced}</td><td class="numeric">${o.scrap}</td><td>${o.due}</td><td>${badge(o.status, o.status === 'closed' ? 'good' : o.status === 'planned' ? '' : 'plum')}</td><td><div class="related"><button class="text-button" data-mf-action="release:${esc(o.id)}">Release</button><button class="text-button" data-mf-action="issue:${esc(o.id)}">Issue</button><button class="text-button" data-mf-action="produce:${esc(o.id)}">Produce</button><button class="text-button" data-mf-action="close:${esc(o.id)}">Close</button></div></td></tr>`).join('')}</tbody></table></div>
     <div class="table-footer">Release locks the plan; Issue consumes components; Produce receives output; Close ends the order. Each action writes stock movements.</div></section>`;
 }
 function scrapPage() {
   const rows = WORK_ORDERS.filter((o) => (o.scrap || 0) > 0 || o.status !== 'closed');
   return `<section class="panel"><div class="panel-head"><h2>Scrap &amp; rework</h2><div class="related"><span class="badge">${rows.length} orders</span>${exportBtn}<button class="button" data-mf-new="scrap">Record scrap</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Order</th><th>Item</th><th class="numeric">Scrap</th><th class="numeric">Produced</th><th>Yield</th></tr></thead><tbody>${rows.map((o) => `<tr><td class="mono">${esc(o.id)}</td><td>${esc(itemName(o.item))}</td><td class="numeric">${o.scrap || 0}</td><td class="numeric">${o.produced}</td><td>${o.produced + (o.scrap || 0) ? Math.round((o.produced / (o.produced + (o.scrap || 0))) * 100) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Scrap is recorded against the order and reduces yield; its cost stays with the order.</div></section>`;
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Order</th><th>Item</th><th class="numeric">Scrap</th><th class="numeric">Produced</th><th>Yield</th></tr></thead><tbody>${rows.map((o) => `<tr class="row-link" data-mf-open-order="${esc(o.id)}"><td class="mono">${esc(o.id)}</td><td>${esc(itemName(o.item))}</td><td class="numeric">${o.scrap || 0}</td><td class="numeric">${o.produced}</td><td>${o.produced + (o.scrap || 0) ? Math.round((o.produced / (o.produced + (o.scrap || 0))) * 100) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Scrap is recorded against the order and reduces yield; its cost stays with the order.</div></section>`;
 }
 function subcontractPage() {
   const rows = SUBCONTRACTS.filter((d) => hit(d.id, d.item, d.subcontractor, d.status));
@@ -107,9 +107,9 @@ function subcontractPage() {
     <div class="table-footer">Sending writes an issue movement; receiving writes a receipt and closes the document. The cost is the subcontractor's charge, kept with the document.</div></section>`;
 }
 function costingPage() {
-  const rows = WORK_ORDERS.map((o) => { const c = orderCost(o); const item = ITEMS.find((i) => i.code === o.item) || {}; const basis = o.produced || o.qty; const standard = Math.round((basis * (item.purchasePrice || averageCost(o.item))) * 100) / 100; return {...o, ...c, standard, variance: Math.round((c.total - standard) * 100) / 100}; });
+  const rows = WORK_ORDERS.map((o) => { const c = orderCost(o); const item = ITEMS.find((i) => i.code === o.item) || {}; const basis = o.qty; const standard = Math.round((basis * (item.purchasePrice || averageCost(o.item))) * 100) / 100; return {...o, ...c, standard, variance: Math.round((c.total - standard) * 100) / 100}; });
   return `<section class="panel"><div class="panel-head"><h2>Costing</h2><div class="related"><span class="badge">Material + labour + absorbed</span>${exportBtn}<button class="button" data-mf-new="absorb">Absorb cost</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Order</th><th>Item</th><th class="numeric">Material</th><th class="numeric">Labour</th><th class="numeric">Absorbed</th><th class="numeric">Total</th><th class="numeric">Standard</th><th class="numeric">Variance</th><th class="numeric">Per unit</th><th>Status</th></tr></thead><tbody>${rows.map((o) => `<tr><td class="mono">${esc(o.id)}</td><td>${esc(itemName(o.item))}</td><td class="numeric">${money(o.material)}</td><td class="numeric">${money(o.labour)}</td><td class="numeric">${money(o.absorbed)}</td><td class="numeric">${money(o.total)}</td><td class="numeric">${money(o.standard)}</td><td class="numeric">${money(o.variance)}</td><td class="numeric">${o.produced ? money(o.total / o.produced) : '—'}</td><td>${badge(o.status, o.status === 'closed' ? 'good' : '')}</td></tr>`).join('')}</tbody></table></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Order</th><th>Item</th><th class="numeric">Material</th><th class="numeric">Labour</th><th class="numeric">Absorbed</th><th class="numeric">Total</th><th class="numeric">Standard</th><th class="numeric">Variance</th><th class="numeric">Per unit</th><th>Status</th></tr></thead><tbody>${rows.map((o) => `<tr class="row-link" data-mf-open-order="${esc(o.id)}"><td class="mono">${esc(o.id)}</td><td>${esc(itemName(o.item))}</td><td class="numeric">${money(o.material)}</td><td class="numeric">${money(o.labour)}</td><td class="numeric">${money(o.absorbed)}</td><td class="numeric">${money(o.total)}</td><td class="numeric">${money(o.standard)}</td><td class="numeric">${money(o.variance)}</td><td class="numeric">${o.produced ? money(o.total / o.produced) : '—'}</td><td>${badge(o.status, o.status === 'closed' ? 'good' : '')}</td></tr>`).join('')}</tbody></table></div>
     <div class="table-footer">Material is issued quantity × average cost; labour is the routing minutes × work-centre rate scaled to the order quantity. Standard is the item's purchase price (or average cost) × ordered quantity; variance is actual minus standard.</div></section>`;
 }
 function reportsPage() {
@@ -133,7 +133,18 @@ export function view(tab) {
   if (tab === 'reports') return reportsPage();
   return dashboard();
 }
+function orderRecord(o) {
+  const c = orderCost(o);
+  const bom = BOMS.find((b) => b.code === o.bom) || {};
+  return `<section class="panel"><div class="panel-head"><h2>${esc(o.id)}</h2><div class="related"><span class="badge ${o.status === 'closed' ? 'good' : 'plum'}">${esc(o.status)}</span><button type="button" class="icon-button" data-mf-print aria-label="Print" title="Print">Print</button><details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu"><button type="button" data-mf-action="release:${esc(o.id)}">Release</button><button type="button" data-mf-action="issue:${esc(o.id)}">Issue</button><button type="button" data-mf-action="produce:${esc(o.id)}">Produce</button><button type="button" data-mf-action="close:${esc(o.id)}">Close</button></div></details></div></div>
+    <div class="panel-body"><div class="record-summary"><div><small>Finished item</small>${esc(itemName(o.item))}</div><div><small>BOM</small>${esc(o.bom)}</div><div><small>Ordered</small>${o.qty}</div><div><small>Issued output</small>${o.issuedOutput || 0}</div><div><small>Produced</small>${o.produced || 0}</div><div><small>Scrap</small>${o.scrap || 0}</div><div><small>Due</small>${esc(o.due)}</div><div><small>Warehouse</small>${esc(o.warehouse)}</div></div>
+      <div class="record-summary"><div><small>Material cost</small>${money(c.material)}</div><div><small>Labour</small>${money(c.labour)}</div><div><small>Absorbed</small>${money(c.absorbed)}</div><div><small>Total cost</small>${money(c.total)}</div><div><small>Output batch</small>${esc(o.outputBatch || '—')}</div></div>
+      <div class="section-title">Material plan</div><div class="table-scroll"><table><thead><tr><th>Component</th><th class="numeric">Per output</th><th class="numeric">Required</th><th class="numeric">On hand</th></tr></thead><tbody>${(bom.components || []).map((x) => `<tr><td>${esc(itemName(x.item))}</td><td class="numeric">${x.qty}</td><td class="numeric">${round2(x.qty * o.qty / Math.max(bom.outputQty, 1))}</td><td class="numeric">${stockOf(x.item)}</td></tr>`).join('') || '<tr><td colspan="4">No BOM components.</td></tr>'}</tbody></table></div>
+    </div></section>`;
+}
+
 export function editor(form, code) {
+  if (form === 'order-record') { const o = WORK_ORDERS.find((x) => x.id === code); return o ? orderRecord(o) : `<section class="panel"><div class="panel-body"><p>Work order not found.</p></div></section>`; }
   if (form === 'bom') {
     const b = code ? BOMS.find((x) => x.code === code) : DRAFT.bom;
     return `<section class="panel"><div class="panel-head"><h2>${b.code ? esc(b.code) : 'New bill of material'}</h2><span class="badge">Recipe</span></div>
@@ -179,6 +190,21 @@ export function editor(form, code) {
       </form>
       <div class="panel-body"><p class="form-note">Send: components leave stock as an issue. Receive: the finished item enters stock; the document closes.</p></div></section>`;
   }
+  if (form === 'produce') {
+    const o = WORK_ORDERS.find((x) => x.id === code);
+    if (!o) return `<section class="panel"><div class="panel-body"><p>Work order not found.</p></div></section>`;
+    const remaining = round2(o.qty - (o.produced || 0));
+    return `<section class="panel"><div class="panel-head"><h2>Produce output · ${esc(o.id)}</h2><span class="badge">${esc(itemName(o.item))}</span></div>
+      <form data-mf-form="produce" class="panel-body form-grid">
+        <input type="hidden" name="order" value="${esc(o.id)}">
+        <label>Quantity<input name="qty" inputmode="decimal" required value="${remaining}"></label>
+        <label>Date<input name="date" type="date" value="2026-11-30" required></label>
+        <label>Warehouse<select name="warehouse" class="inline-input">${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${w.code === o.warehouse ? 'selected' : ''}>${esc(w.code)} · ${esc(w.name)}</option>`).join('')}</select></label>
+        <label>Remaining to produce<input readonly value="${remaining}"></label>
+        <div class="related"><button class="button primary">Receive output</button><button type="button" class="button" data-mf-cancel>Cancel</button></div>
+      </form>
+      <div class="panel-body"><p class="form-note">Output creates a new batch at accumulated material, labour and absorbed cost. Partial production is allowed; the remainder stays open.</p></div></section>`;
+  }
   if (form === 'absorb') {
     return `<section class="panel"><div class="panel-head"><h2>Absorb cost into production</h2><span class="badge">WIP transfer</span></div>
       <form data-mf-form="absorb" class="panel-body form-grid">
@@ -209,6 +235,8 @@ export function bind(render, notify, navigate) {
   document.querySelector('[data-mf-reset]')?.addEventListener('click', () => { F.q = ''; F.status = ''; render(); });
   document.querySelectorAll('[data-mf-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'manufacturing', tab: tabFor(b.dataset.mfNew), mode: 'editor', form: b.dataset.mfNew, code: ''})));
   document.querySelectorAll('[data-mf-edit]').forEach((tr) => tr.addEventListener('click', () => { const [form, code] = tr.dataset.mfEdit.split(':'); navigate({module: 'manufacturing', tab: tabFor(form), mode: 'editor', form, code}); }));
+  document.querySelectorAll('[data-mf-open-order]').forEach((tr) => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; navigate({module: 'manufacturing', tab: 'orders', mode: 'editor', form: 'order-record', code: tr.dataset.mfOpenOrder}); }));
+  document.querySelector('[data-mf-print]')?.addEventListener('click', () => window.print());
   document.querySelector('[data-mf-cancel]')?.addEventListener('click', () => navigate({module: 'manufacturing', tab: 'dashboard'}));
   const orderForm = document.querySelector('[data-mf-form="order"]');
   orderForm?.querySelector('[name="bom"]')?.addEventListener('change', (ev) => { const bom = BOMS.find((b) => b.code === ev.target.value); if (bom) orderForm.querySelector('[name="item"]').value = bom.item; });
@@ -242,16 +270,8 @@ export function bind(render, notify, navigate) {
     }
     if (act === 'produce') {
       if (o.status !== 'in progress') { notify('Issue materials before producing output.'); return; }
-      const qty = round2(o.qty - (o.produced || 0));
-      if (qty <= 0) { notify('The planned quantity is already produced.'); return; }
-      const cost = orderCost(o);
-      const unitCost = qty ? round2(cost.total * (qty / Math.max(o.qty, 1)) / qty) : 0;
-      const batch = receiveOutput({date: '2026-11-30', item: o.item, warehouse: o.warehouse, qty, unitCost, reference: id});
-      o.produced = round2((o.produced || 0) + qty);
-      o.outputBatch = batch;
-      o.status = 'in progress';
-      notify(`${id}: ${qty} produced into batch ${batch} at ${money(unitCost)} per unit.`);
-      render(); return;
+      if ((o.produced || 0) >= o.qty) { notify('The planned quantity is already produced.'); return; }
+      navigate({module: 'manufacturing', tab: 'orders', mode: 'editor', form: 'produce', code: id}); return;
     }
     if (act === 'close') {
       if (o.status === 'closed') { notify('The order is already closed.'); return; }
@@ -268,6 +288,9 @@ export function bind(render, notify, navigate) {
       const editing = v.editingCode || '';
       const outputQty = Number(v.outputQty);
       if (!Number.isFinite(outputQty) || outputQty <= 0) { notify('Output quantity must be greater than zero.'); return; }
+      const finished = ITEMS.find((i) => i.code === v.item);
+      if (!finished) { notify('Choose a valid finished item.'); return; }
+      if (!finished.tracked) { notify('A manufactured finished item must be tracked in Inventory.'); return; }
       const components = String(v.components || '').split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
         const [item, qty] = line.split(':').map((x) => x.trim());
         return {item, qty: Number(qty)};
@@ -277,7 +300,7 @@ export function bind(render, notify, navigate) {
         return {centre, minutes: Number(minutes)};
       });
       if (!components.length || !operations.length) { notify('Add at least one component and one operation.'); return; }
-      const badComponent = components.find((c) => !ITEMS.some((i) => i.code === c.item) || !(c.qty > 0));
+      const badComponent = components.find((c) => !ITEMS.some((i) => i.code === c.item && i.tracked) || !(c.qty > 0));
       if (badComponent) { notify(`Invalid component line: ${badComponent.item || '—'}. Use item:quantity.`); return; }
       const badOperation = operations.find((o) => !WORK_CENTRES.some((c) => c.code === o.centre) || !(o.minutes > 0));
       if (badOperation) { notify(`Invalid operation line: ${badOperation.centre || '—'}. Use centre:minutes.`); return; }
@@ -328,6 +351,22 @@ export function bind(render, notify, navigate) {
       }
       navigate({module: 'manufacturing', tab: 'subcontracting'}); return;
     }
+    if (kind === 'produce') {
+      const o = WORK_ORDERS.find((x) => x.id === v.order);
+      const qty = Number(v.qty);
+      if (!o) { notify('Work order not found.'); return; }
+      if (o.status !== 'in progress') { notify('Issue materials before producing output.'); return; }
+      if (!(qty > 0)) { notify('Production quantity must be greater than zero.'); return; }
+      if (qty > o.qty - (o.produced || 0) + 0.005) { notify('Production is more than the remaining ordered quantity.'); return; }
+      const cost = orderCost(o);
+      const unitCost = round2(cost.total / Math.max(o.qty, 1));
+      const batch = receiveOutput({date: v.date, item: o.item, warehouse: v.warehouse, qty, unitCost, reference: o.id});
+      o.produced = round2((o.produced || 0) + qty);
+      o.outputBatch = batch;
+      o.status = 'in progress';
+      notify(`${o.id}: ${qty} produced into batch ${batch} at ${money(unitCost)} per unit.`);
+      navigate({module: 'manufacturing', tab: 'orders', mode: 'editor', form: 'order-record', code: o.id}); return;
+    }
     if (kind === 'absorb') {
       const o = WORK_ORDERS.find((x) => x.id === v.order);
       const amount = Number(v.amount);
@@ -345,4 +384,4 @@ export function bind(render, notify, navigate) {
     }
   }));
 }
-function tabFor(form) { return {bom: 'boms', centre: 'work-centres', order: 'orders', scrap: 'scrap', absorb: 'costing', subcontract: 'subcontracting'}[form] || 'dashboard'; }
+function tabFor(form) { return {bom: 'boms', centre: 'work-centres', order: 'orders', produce: 'orders', scrap: 'scrap', absorb: 'costing', subcontract: 'subcontracting'}[form] || 'dashboard'; }

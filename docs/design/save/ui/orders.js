@@ -14,7 +14,7 @@ const today = '2026-11-30';
 
 const AUDIT = [];
 const audit = (action, id, detail = '') => AUDIT.push({at: new Date().toISOString(), action, id, detail, actor: 'A. Rehman'});
-const nextId = (prefix, rows) => prefix + String(1001 + rows.length);
+const nextId = (prefix, rows) => prefix + String(rows.reduce((n, r) => Math.max(n, Number(String(r.id || '').split('-').pop()) || 0), 1000) + 1);
 const docDate = (value, fallback = today) => value || fallback;
 
 function rateFor(item, kind) {
@@ -49,11 +49,11 @@ export const QUOTES = [
   {id: 'SQ-2026-1002', module: 'sales', party: 'Linden Design', date: '2026-11-12', validUntil: '2026-12-12', reference: 'Studio consumables', description: 'Printing ink for the studio.', status: 'sent', lines: [{item: 'ITM-INK', account: '402001', qty: '12', price: '620', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
 ];
 export const RFQS = [
-  {id: 'RFQ-2026-1001', module: 'purchase', party: 'Willow Supplies', date: '2026-11-06', validUntil: '2026-11-20', reference: 'Carton restock', description: 'Request for carton pricing.', status: 'sent', lines: [{item: 'ITM-PACK', account: '502001', qty: '500', price: '24', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
+  {id: 'RFQ-2026-1001', module: 'purchases', party: 'Willow Supplies', date: '2026-11-06', validUntil: '2026-11-20', reference: 'Carton restock', description: 'Request for carton pricing.', status: 'sent', lines: [{item: 'ITM-PACK', account: '502001', qty: '500', price: '24', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
 ];
 export const ORDERS = [
   {id: 'SO-2026-1001', module: 'sales', party: 'Atlas Studio', date: '2026-11-08', due: '2026-12-08', reference: 'Website refresh', description: 'Confirmed packaging order.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'SQ-2026-1001', lines: [{item: 'ITM-PACK', account: '402001', qty: '100', price: '42', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', source: 'quotation'},
-  {id: 'PO-2026-1001', module: 'purchase', party: 'Willow Supplies', date: '2026-11-10', due: '2026-12-10', reference: 'Carton restock', description: 'Purchase order for cartons.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'RFQ-2026-1001', lines: [{item: 'ITM-PACK', account: '502001', qty: '300', price: '24', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', source: 'rfq'},
+  {id: 'PO-2026-1001', module: 'purchases', party: 'Willow Supplies', date: '2026-11-10', due: '2026-12-10', reference: 'Carton restock', description: 'Purchase order for cartons.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'RFQ-2026-1001', lines: [{item: 'ITM-PACK', account: '502001', qty: '300', price: '24', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', source: 'rfq'},
 ];
 export const FULFILMENTS = [];
 
@@ -174,7 +174,7 @@ function fulfilEditor(module, code) {
 
 function goBack(navigate, module, tab) { navigate({module, tab}); }
 
-export function bind(render, notify, navigate, invoiceFromOrder) {
+export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
   document.querySelectorAll('[data-ord-filter]').forEach((form) => {
     form.addEventListener('input', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; clearTimeout(form._t); form._t = setTimeout(() => render(), 160); });
     form.addEventListener('change', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; F.status = v.status || ''; render(); });
@@ -243,7 +243,7 @@ export function bind(render, notify, navigate, invoiceFromOrder) {
     if (action === 'save') { if (form) save(form, rec.module, rec.id.startsWith('SQ') ? 'quote' : rec.id.startsWith('RFQ') ? 'rfq' : 'order', render, notify, navigate); return; }
     if (action === 'confirm') {
       if (!rec.lines.length) { notify('Add at least one line.'); return; }
-      rec.status = rec.id.startsWith('SQ') || rec.id.startsWith('RFQ') ? 'accepted' : 'confirmed';
+      rec.status = rec.id.startsWith('SQ') ? 'accepted' : rec.id.startsWith('RFQ') ? 'closed' : 'confirmed';
       audit('confirm', rec.id, `Status ${rec.status}`);
       notify(`${rec.id} marked ${rec.status}.`);
       render(); return;
@@ -260,7 +260,7 @@ export function bind(render, notify, navigate, invoiceFromOrder) {
       const remaining = rec.lines.filter((l) => (Number(l.qty) || 0) > (Number(l.invoiced) || 0));
       if (!remaining.length) { notify('Every ordered line is already invoiced.'); return; }
       const lines = remaining.map((l) => ({item: l.item, account: l.account || accountFor(l.item, rec.module), qty: round2((Number(l.qty) || 0) - (Number(l.invoiced) || 0)), price: l.price, discountType: l.discountType || '', discountValue: l.discountValue || '', tax: l.tax}));
-      const id = invoiceFromOrder({kind: rec.module, party: rec.party, date: today, due: rec.due || '2026-12-30', reference: rec.id, description: `Converted from ${rec.id}. ${rec.description || ''}`.trim(), lines, order: rec.id});
+      const id = invoiceFromOrder({kind: rec.module === 'sales' ? 'sales' : 'purchase', party: rec.party, date: today, due: rec.due || '2026-12-30', reference: rec.id, description: `Converted from ${rec.id}. ${rec.description || ''}`.trim(), lines, order: rec.id});
       rec.invoiceId = id;
       rec.lines = rec.lines.map((l) => ({...l, invoiced: l.qty}));
       audit('invoice', rec.id, `Created ${id}`);
@@ -271,6 +271,10 @@ export function bind(render, notify, navigate, invoiceFromOrder) {
       navigate({module: rec.module, tab: 'orders', mode: 'editor', form: 'fulfil', code: rec.id}); return;
     }
     if (action === 'cancel') {
+      if (rec.invoiceId) {
+        const linked = invoiceRows ? invoiceRows(rec.module === 'sales' ? 'sales' : 'purchase').find((x) => x.id === rec.invoiceId) : null;
+        if (!linked || linked.state === 'cancelled') rec.invoiceId = '';
+      }
       if (rec.invoiceId) { notify(`Cancel ${rec.invoiceId} first; the order cannot be cancelled while an invoice or bill is linked.`); return; }
       if (rec.lines.some((l) => Number(l.fulfilled) > 0)) { notify('This order has stock fulfilment. Reverse those movements in Inventory before cancelling it.'); return; }
       rec.status = 'cancelled'; audit('cancel', rec.id, 'Cancelled'); notify(`${rec.id} cancelled.`); render(); return;

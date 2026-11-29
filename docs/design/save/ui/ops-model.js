@@ -171,10 +171,10 @@ export const ASSET_CATEGORIES = [
 ];
 
 export const ASSETS = [
-  {code: 'AST-001', name: 'Office furniture set', category: 'CAT-FF', location: 'HQ', custodian: 'A. Rehman', date: '2026-07-05', cost: 486000, residual: 0, accum: 128400, status: 'in use'},
-  {code: 'AST-002', name: 'Delivery van', category: 'CAT-VEH', location: 'WH-KHI', custodian: 'S. Ali', date: '2026-07-12', cost: 1240000, residual: 0, accum: 396800, status: 'in use'},
-  {code: 'AST-003', name: 'Laptops (4)', category: 'CAT-IT', location: 'HQ', custodian: 'N. Farooq', date: '2026-08-03', cost: 268400, residual: 0, accum: 104600, status: 'in use'},
-  {code: 'AST-004', name: 'Printing press', category: 'CAT-FF', location: 'WH-KHI', custodian: 'S. Ali', date: '2026-09-15', cost: 830000, residual: 0, accum: 0, status: 'in use'},
+  {code: 'AST-001', name: 'Office furniture set', category: 'CAT-FF', location: 'HQ', custodian: 'A. Rehman', date: '2026-07-05', cost: 486000, residual: 0, accum: 24300, status: 'in use'},
+  {code: 'AST-002', name: 'Delivery van', category: 'CAT-VEH', location: 'WH-KHI', custodian: 'S. Ali', date: '2026-07-12', cost: 1240000, residual: 0, accum: 82666.68, status: 'in use'},
+  {code: 'AST-003', name: 'Laptops (4)', category: 'CAT-IT', location: 'HQ', custodian: 'N. Farooq', date: '2026-08-03', cost: 268400, residual: 0, accum: 16775.01, status: 'in use'},
+  {code: 'AST-004', name: 'Printing press', category: 'CAT-FF', location: 'WH-KHI', custodian: 'S. Ali', date: '2026-09-15', cost: 830000, residual: 0, accum: 20750, status: 'in use'},
 ];
 
 export function monthlyDepreciation(asset) {

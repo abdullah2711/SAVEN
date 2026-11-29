@@ -25,9 +25,10 @@ function historyPanel(code) {
 }
 
 function dashboard() {
-  const nbv = ASSETS.filter((a) => a.status !== 'disposed').reduce((n, a) => n + assetNbv(a), 0);
-  const cost = ASSETS.reduce((n, a) => n + a.cost, 0);
-  const accum = ASSETS.reduce((n, a) => n + a.accum, 0);
+  const live = ASSETS.filter((a) => a.status !== 'disposed');
+  const nbv = live.reduce((n, a) => n + assetNbv(a), 0);
+  const cost = live.reduce((n, a) => n + a.cost, 0);
+  const accum = live.reduce((n, a) => n + a.accum, 0);
   const charge = ASSETS.filter((a) => a.status !== 'disposed').reduce((n, a) => n + monthlyDepreciation(a), 0);
   return `<div class="stats">
       ${kpi('Net book value', money(nbv), `${ASSETS.length} assets`)}
@@ -53,24 +54,29 @@ function categoriesPage() {
 }
 function acquisitionsPage() {
   return `<section class="panel"><div class="panel-head"><h2>Acquisitions &amp; capital work in progress</h2><div class="related"><span class="badge">${ASSETS.length} capitalised</span>${exportBtn}<button class="button" data-as-new="asset">Capitalise an asset</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Asset</th><th>Category</th><th class="numeric">Cost</th><th>Status</th></tr></thead><tbody>${ASSETS.slice().sort((a, b) => b.date.localeCompare(a.date)).map((a) => `<tr><td>${a.date}</td><td>${esc(a.name)}</td><td>${esc(cat(a.category).name)}</td><td class="numeric">${money(a.cost)}</td><td>${badge(a.status, a.status === 'disposed' ? 'warn' : 'good')}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">An acquisition creates the asset. Capital work in progress arrives with the project module; the form accepts the capitalised cost today.</div></section>`;
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Asset</th><th>Category</th><th>Supplier</th><th>Purchase document</th><th class="numeric">Cost</th><th>Status</th></tr></thead><tbody>${ASSETS.slice().sort((a, b) => b.date.localeCompare(a.date)).map((a) => `<tr class="row-link" data-as-edit="asset:${esc(a.code)}"><td>${a.date}</td><td>${esc(a.name)}</td><td>${esc(cat(a.category).name)}</td><td>${esc(a.supplier || '—')}</td><td class="mono">${esc(a.invoiceRef || '—')}</td><td class="numeric">${money(a.cost)}</td><td>${badge(a.status, a.status === 'disposed' ? 'warn' : 'good')}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">An acquisition creates the asset. Capital work in progress arrives with the project module; the form accepts the capitalised cost today.</div></section>`;
 }
 function depreciationPage() {
   const rows = ASSETS.filter((a) => a.status !== 'disposed').map((a) => ({...a, charge: monthlyDepreciation(a)}));
   return `<section class="panel"><div class="panel-head"><h2>Depreciation</h2><div class="related"><span class="badge">${DEP_RUNS.length} runs</span>${exportBtn}<button class="button primary" data-as-run>Run November charge</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Asset</th><th>Category</th><th class="numeric">Cost</th><th class="numeric">Accumulated</th><th class="numeric">Monthly charge</th><th class="numeric">NBV after</th></tr></thead><tbody>${rows.map((a) => `<tr><td class="mono">${esc(a.code)} · ${esc(a.name)}</td><td>${esc(cat(a.category).name)}</td><td class="numeric">${money(a.cost)}</td><td class="numeric">${money(a.accum)}</td><td class="numeric">${money(a.charge)}</td><td class="numeric">${money(a.cost - a.accum - a.charge)}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="4">Charge for the period</td><td class="numeric">${money(rows.reduce((n, a) => n + a.charge, 0))}</td><td></td></tr></tfoot></table></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Asset</th><th>Category</th><th class="numeric">Cost</th><th class="numeric">Accumulated</th><th class="numeric">Monthly charge</th><th class="numeric">NBV after</th></tr></thead><tbody>${rows.map((a) => `<tr class="row-link" data-as-edit="asset:${esc(a.code)}"><td class="mono">${esc(a.code)} · ${esc(a.name)}</td><td>${esc(cat(a.category).name)}</td><td class="numeric">${money(a.cost)}</td><td class="numeric">${money(a.accum)}</td><td class="numeric">${money(a.charge)}</td><td class="numeric">${money(a.cost - a.accum - a.charge)}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="4">Charge for the period</td><td class="numeric">${money(rows.reduce((n, a) => n + a.charge, 0))}</td><td></td></tr></tfoot></table></div>
     <div class="table-footer">Straight line: (cost − residual) × rate ÷ 12. Running the charge updates accumulated depreciation for this session; nothing posts to the ledger yet.</div></section>`;
 }
 function impairmentPage() {
+  const rows = ASSET_EVENTS.filter((x) => ['Impairment', 'Revaluation'].includes(x.action)).slice().reverse();
   return `<section class="panel"><div class="panel-head"><h2>Impairment &amp; revaluation</h2><div class="related"><span class="badge">Evidence required</span>${exportBtn}<button class="button" data-as-new="impair">Record impairment</button></div></div>
+    <div class="table-scroll"><table><thead><tr><th>Date</th><th>Asset</th><th>Action</th><th>Detail</th><th class="numeric">Amount</th></tr></thead><tbody>${rows.map((x) => `<tr class="row-link" data-as-edit="asset:${esc(x.asset)}"><td>${esc(x.at)}</td><td class="mono">${esc(x.asset)}</td><td>${esc(x.action)}</td><td>${esc(x.detail)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('') || '<tr><td colspan="5">No impairment or revaluation recorded.</td></tr>'}</tbody></table></div>
     <div class="panel-body"><p class="form-note">An impairment writes the asset down with a reason and evidence; a revaluation moves it up or down against the revaluation reserve. Both need approval and are recorded against the asset's history.</p></div></section>`;
 }
 function transfersPage() {
-  return `<section class="panel"><div class="panel-head"><h2>Transfers</h2><div class="related"><span class="badge">Custody</span>${exportBtn}<button class="button" data-as-new="transfer">Transfer an asset</button></div></div><div class="panel-body"><p class="form-note">Transfers move custody or location without changing cost, depreciation or the register identity.</p></div></section>`;
+  const rows = ASSET_EVENTS.filter((x) => x.action === 'Transfer').slice().reverse();
+  return `<section class="panel"><div class="panel-head"><h2>Transfers</h2><div class="related"><span class="badge">Custody</span>${exportBtn}<button class="button" data-as-new="transfer">Transfer an asset</button></div></div>
+    <div class="table-scroll"><table><thead><tr><th>Date</th><th>Asset</th><th>Movement</th><th>Actor</th></tr></thead><tbody>${rows.map((x) => `<tr class="row-link" data-as-edit="asset:${esc(x.asset)}"><td>${esc(x.at)}</td><td class="mono">${esc(x.asset)}</td><td>${esc(x.detail)}</td><td>${esc(x.actor)}</td></tr>`).join('') || '<tr><td colspan="4">No transfers recorded.</td></tr>'}</tbody></table></div>
+    <div class="panel-body"><p class="form-note">Transfers move custody or location without changing cost, depreciation or the register identity.</p></div></section>`;
 }
 function disposalsPage() {
   return `<section class="panel"><div class="panel-head"><h2>Disposals</h2><div class="related"><span class="badge">Sale or scrap</span>${exportBtn}<button class="button" data-as-new="dispose">Dispose an asset</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Asset</th><th>Date</th><th class="numeric">Cost</th><th class="numeric">Accumulated</th><th class="numeric">Proceeds</th><th class="numeric">Gain / (loss)</th></tr></thead><tbody>${ASSETS.filter((a) => a.status === 'disposed').map((a) => `<tr><td class="mono">${esc(a.code)} · ${esc(a.name)}</td><td>${esc(a.disposedOn || '')}</td><td class="numeric">${money(a.cost)}</td><td class="numeric">${money(a.accum)}</td><td class="numeric">${money(a.proceeds || 0)}</td><td class="numeric">${money((a.proceeds || 0) - assetNbv(a))}</td></tr>`).join('') || '<tr><td colspan="6">No disposals yet.</td></tr>'}</tbody></table></div></section>`;
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Asset</th><th>Date</th><th class="numeric">Cost</th><th class="numeric">Accumulated</th><th class="numeric">Proceeds</th><th class="numeric">Gain / (loss)</th></tr></thead><tbody>${ASSETS.filter((a) => a.status === 'disposed').map((a) => `<tr class="row-link" data-as-edit="asset:${esc(a.code)}"><td class="mono">${esc(a.code)} · ${esc(a.name)}</td><td>${esc(a.disposedOn || '')}</td><td class="numeric">${money(a.cost)}</td><td class="numeric">${money(a.accum)}</td><td class="numeric">${money(a.proceeds || 0)}</td><td class="numeric">${money((a.proceeds || 0) - assetNbv(a))}</td></tr>`).join('') || '<tr><td colspan="6">No disposals yet.</td></tr>'}</tbody></table></div></section>`;
 }
 function reportsPage() {
   const rows = ASSETS.map((a) => ({...a, charge: monthlyDepreciation(a), nbv: assetNbv(a)}));
@@ -168,7 +174,7 @@ export function bind(render, notify, navigate) {
       if (!Number.isFinite(cost) || cost <= 0) { notify('Cost must be greater than zero.'); return; }
       if (!Number.isFinite(residual) || residual < 0 || residual >= cost) { notify('Residual must be zero or more and less than cost.'); return; }
       if (!Number.isFinite(accum) || accum < 0 || accum > cost - residual) { notify('Accumulated depreciation cannot exceed cost less residual.'); return; }
-      if (v.status === 'disposed' && !editing) { notify('Use the disposal form to dispose of an asset.'); return; }
+      if (v.status === 'disposed' && (!editing || (ASSETS.find((a) => a.code === editing) || {}).status !== 'disposed')) { notify('Use the disposal form to dispose of an asset.'); return; }
       const rec = {code: v.code, name: v.name, serial: v.serial || '', supplier: v.supplier || '', invoiceRef: v.invoiceRef || '', warrantyUntil: v.warrantyUntil || '', insurancePolicy: v.insurancePolicy || '', insuranceExpiry: v.insuranceExpiry || '', category: v.category, location: v.location, custodian: v.custodian || '', date: v.date, cost: cost || 0, residual: residual || 0, accum: accum || 0, condition: v.condition || 'good', notes: v.notes || '', status: v.status};
       if (editing) { Object.assign(ASSETS.find((a) => a.code === editing), rec); notify('Asset updated.'); }
       else { ASSETS.push(rec); assetEvent('Acquisition', rec.code, `Capitalised at ${money(rec.cost)}`, rec.cost); notify('Asset capitalised for this session.'); }

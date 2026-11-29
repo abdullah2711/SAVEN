@@ -325,10 +325,11 @@ function benefitForm(rec) {
   </form>`;
 }
 
-function nextContractId() { return 'CON-2026-' + String(1 + CONTRACTS.length).padStart(3, '0'); }
-function nextLeaveId() { return 'LV-2026-' + String(1 + LEAVE_REQUESTS.length).padStart(3, '0'); }
-function nextRunId() { return 'PR-2026-' + String(1 + PAYROLL_RUNS.length).padStart(3, '0'); }
-function nextBenefitId() { return 'BEN-' + String(1 + BENEFITS.length).padStart(3, '0'); }
+const nextNumber = (prefix, rows) => prefix + String(rows.reduce((n, r) => Math.max(n, Number(String(r.id || '').split('-').pop()) || 0), 0) + 1).padStart(3, '0');
+function nextContractId() { return nextNumber('CON-2026-', CONTRACTS); }
+function nextLeaveId() { return nextNumber('LV-2026-', LEAVE_REQUESTS); }
+function nextRunId() { return nextNumber('PR-2026-', PAYROLL_RUNS); }
+function nextBenefitId() { return nextNumber('BEN-', BENEFITS); }
 
 export function editor(form, code) {
   if (form === 'payslip') return recordView('payslip', code);
