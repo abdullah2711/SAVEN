@@ -8,7 +8,7 @@ returns the fixtures; no real ledger posting is claimed.
 Read `docs/design/CONTEXT_HANDOFF.md` and
 `docs/design/CHECKPOINT-2026-11-28.md` before continuing this branch.
 
-- Latest application commits: `736c22d` (item/stock guards), `5f2ab37` (invoice/inventory controls), `fc1aba6` (tax voucher workflow), `c566434` (Submit label), `3cf88a7` (recorded tax vouchers open in the form), `b16a4ab` (tax rows open), `c8d5bcd` (today default), `2ab7f5b` (group/code alignment), `eca93d2` (six-digit
+- Latest application commits: `b6da420` (cancelled-payment/COA/inventory corrections), `3df1e5e` (return/movement rows), `736c22d` (item/stock guards), `5f2ab37` (invoice/inventory controls), `fc1aba6` (tax voucher workflow), `c566434` (Submit label), `3cf88a7` (recorded tax vouchers open in the form), `b16a4ab` (tax rows open), `c8d5bcd` (today default), `2ab7f5b` (group/code alignment), `eca93d2` (six-digit
   chart, filing-date guard, richer sample data and rules), `77c5cd1` (remove stale combined-entry subtitle), `bf4a9ea`
   (adjustment supports all six tax natures; authority/offset follow the nature),
   `08ab592` (three entry types, final sales closing, final sales payable control,

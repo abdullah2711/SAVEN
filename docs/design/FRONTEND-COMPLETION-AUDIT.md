@@ -296,6 +296,12 @@ Every phase must pass all five before it is called complete:
 - Shared stock-movement ledger used by invoices and Inventory.
 - Invoice/bill activity and inventory movement audit logs are shown in their registers.
 - Fixed the asset dashboard header/row column mismatch found during the audit.
+- Return-register rows open their return; inventory-ledger rows open a read-only movement record.
+- Cancelled payments no longer settle invoices; cancelled/draft invoices are excluded from
+  tax entries, revenue and payment open-item lists.
+- COA/trial/statements now use the live account list; the chart editor enforces six digits.
+- Inventory adjustment form repaired; stock checks are warehouse-specific; transfers
+  block the same source and destination and insufficient stock.
 
 ## 7. Open decisions needed from the owner
 
