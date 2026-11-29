@@ -8,7 +8,7 @@ returns the fixtures; no real ledger posting is claimed.
 Read `docs/design/CONTEXT_HANDOFF.md` and
 `docs/design/CHECKPOINT-2026-11-28.md` before continuing this branch.
 
-- Latest application commits: `5f2ab37` (invoice/inventory controls), `fc1aba6` (tax voucher workflow), `c566434` (Submit label), `3cf88a7` (recorded tax vouchers open in the form), `b16a4ab` (tax rows open), `c8d5bcd` (today default), `2ab7f5b` (group/code alignment), `eca93d2` (six-digit
+- Latest application commits: `736c22d` (item/stock guards), `5f2ab37` (invoice/inventory controls), `fc1aba6` (tax voucher workflow), `c566434` (Submit label), `3cf88a7` (recorded tax vouchers open in the form), `b16a4ab` (tax rows open), `c8d5bcd` (today default), `2ab7f5b` (group/code alignment), `eca93d2` (six-digit
   chart, filing-date guard, richer sample data and rules), `77c5cd1` (remove stale combined-entry subtitle), `bf4a9ea`
   (adjustment supports all six tax natures; authority/offset follow the nature),
   `08ab592` (three entry types, final sales closing, final sales payable control,
@@ -28,6 +28,7 @@ Read `docs/design/CONTEXT_HANDOFF.md` and
 - The demo chart has 40 six-digit accounts with no four-digit aliases; the account form
   requires six digits. Tax sample data has 193 ledger entries across six natures, three
   authorities and January–November 2026, plus six seeded adjustments and eight rules.
+- Invoice/bill lines now require a valid item, active account, positive quantity, valid price/tax and ordered dates; stock issues above on-hand are blocked. Invoice/bill and inventory activity audit panels are present. The full completion audit and phased module plan are in docs/design/FRONTEND-COMPLETION-AUDIT.md. Asset/manufacturing/HRM/selling/buying/POS depth remains incomplete.
 - Invoice/bill registers now show Document status, Payment / receipt and Inventory status
   (N/A for services); headers have a separate Print icon and three-dot menu. Session
   documents can be cancelled only after linked payments, inventory movements, returns and

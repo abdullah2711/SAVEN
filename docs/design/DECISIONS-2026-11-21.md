@@ -1,6 +1,6 @@
 # Decision log — 21 November 2026 review
 
-> **Current state is the last round (70).** Earlier sections are the chronological record
+> **Current state is the last round (71).** Earlier sections are the chronological record
 > and some are superseded: chart groups §258, accounting heads §257, tax six natures
 > §251–255, tax-exclusive prices, authority defaults, party balances, rule conflicts and
 > the closing proposal, Tax entry page and Unallocated party §269–294, the three entry
@@ -4438,3 +4438,57 @@ Inventory recording moved out of Accounting:
   removed it, and left the invoice cancelled in the register.
 - Inventory ledger form and invoice-linked partial form both render and save.
 - Register status columns show document/payment/inventory states; services show N/A.
+
+---
+
+# Round 71 — completion audit, item validation and module plan
+
+## 320. Item required on every invoice/bill line
+
+A save is now rejected unless every line has:
+
+- a valid item from the item master;
+- an active account;
+- quantity greater than zero;
+- non-negative price;
+- tax rate from 0 to 100.
+
+The document date must be present and the due date cannot be earlier than the document
+date. Free-text invoice/bill lines are not allowed in this item-based form.
+
+## 321. Inventory prevention checks
+
+Issues are blocked when the requested quantity is more than stock on hand. This applies
+to manual inventory-ledger issues, goods issues and invoice-linked sales movements.
+Negative stock is not silently accepted.
+
+## 322. Audit activity
+
+Invoice/bill activity and inventory movement activity are retained in session audit
+arrays and shown as recent activity in their registers. The tax module already has its
+own audit trail. These are session audit records, not server-persisted logs.
+
+## 323. Completion audit and plan
+
+The full audit, agreed UI rules, current gaps, data models for items/batches, selling,
+buying, HRM and manufacturing, and the phased delivery plan are recorded in
+`FRONTEND-COMPLETION-AUDIT.md`.
+
+The audit explicitly separates:
+
+- what is implemented in the fixture;
+- what is partial;
+- what is only planned;
+- the P0/P1/P2 sequence and five verification passes required before anything is called
+  complete.
+
+It also records that the asset, manufacturing, HRM, selling, buying, POS and broader
+finance modules are not complete merely because a page exists. No placeholder is to be
+described as finished.
+
+## 324. Immediate fixes in this increment
+
+- Invoice/bill item and line validation.
+- Negative-stock guard.
+- Invoice/bill and inventory activity audit panels.
+- Asset dashboard column mismatch corrected.

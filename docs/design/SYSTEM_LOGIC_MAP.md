@@ -15,6 +15,7 @@ Companion documents:
 | `DECISIONS-2026-11-21.md` | every decision, in the order it was made |
 | `CONTEXT_HANDOFF.md` | how to resume work in a new session |
 | `CHECKPOINT-2026-11-28.md` | full technical checkpoint: tax requirements, behaviour, code map, evidence, gaps |
+| `FRONTEND-COMPLETION-AUDIT.md` | basic UI rules, module audit, data models and phased completion plan |
 | `MODULE_MAP.md` | module and page descriptions |
 | `MODULE_PAGES.md` | generated page register with states |
 | `ACCOUNTING_WORKFLOWS.md` | workflow detail |

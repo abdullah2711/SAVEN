@@ -29,7 +29,7 @@ Read **`CHECKPOINT-2026-11-28.md`** for the complete technical record of the tax
 workflow: owner requirements, implemented behaviour, code map, probe evidence and
 known gaps.
 
-- Branch `opencode/design-theme-v1`; application commits `5f2ab37`, `fc1aba6`, `c566434`, `3cf88a7`, `b16a4ab`, `c8d5bcd`, `2ab7f5b`, `eca93d2`, `77c5cd1`,
+- Branch `opencode/design-theme-v1`; application commits `736c22d`, `5f2ab37`, `fc1aba6`, `c566434`, `3cf88a7`, `b16a4ab`, `c8d5bcd`, `2ab7f5b`, `eca93d2`, `77c5cd1`,
   `bf4a9ea`, `08ab592`. This worktree is a fixture UI, not `main`, the live native app,
   the database or a client record.
 - Tax entry has exactly three types: **Adjustment**, **Withholding payment**,
@@ -47,6 +47,9 @@ known gaps.
 - Tax sample data has 193 ledger entries across all six natures, three authorities and
   January–November 2026, plus six seeded adjustments and eight rules. SRB June remains
   output 34,000, input 14,000, advance sales 10,000 and a 10,000 final payable.
+- Invoice/bill lines now require a valid item; negative inventory issues are blocked;
+  invoice and inventory activity audit panels were added. The complete audit and the
+  next phases are in `FRONTEND-COMPLETION-AUDIT.md`.
 
 ## Hard rules
 
@@ -84,6 +87,7 @@ the decision index in one place.
 | `docs/design/save/ui/pages-map.js` | module → page map, single source for rail and docs |
 | `docs/design/save/ui/theme.css` | their stylesheet plus our component classes at the end |
 | `docs/design/CHECKPOINT-2026-11-28.md` | full tax-session checkpoint: owner requirements, code map, evidence, gaps, resume order |
+| `docs/design/FRONTEND-COMPLETION-AUDIT.md` | agreed UI rules, complete module audit, item/batch/order/HRM data models and phased plan |
 | `docs/design/*.md` | decision log, module map, workflows, backend contract, forms/views, page register |
 
 ## Chart of accounts — six-digit codes implemented
@@ -358,12 +362,19 @@ Known traps:
 
 ## Next
 
-- Owner is reviewing the tax entry flow: all six adjustment natures, withholding
-  payment, sales tax closing, final sales payment, income tax closing and the
-  effective-date/as-at behaviour. The full evidence and code map are in
-  `CHECKPOINT-2026-11-28.md`.
-- After that review, the next tax increment is one of: period snapshot/lock and annual
-  carry-forward; final sales tax receivable/refund; or adjustment of 202006/102006 if the
-  owner asks for it.
-- Open naming question: two rail entries called “Projects” (Accounting dimension page
-  and Operations module). Decide whether to rename one.
+The completion program is recorded in `FRONTEND-COMPLETION-AUDIT.md`:
+
+1. **P0 correctness** — item validation (done), linked cancellation/payment guards
+   (done), negative-stock guard (done), audit panels (done), dead-row/form audit.
+2. **Items and batches** — expand item master, batch policy, opening batches, batch
+   register, FEFO/FIFO issue, expiry/blocked controls.
+3. **Selling and buying** — quotations/RFQs, orders, partial fulfilment, conversion to
+   invoice/bill and receipt/delivery, linked cancellation.
+4. **HRM** — employees, contracts, pay structures/components, leave, payroll runs,
+   payslips, benefits, separation.
+5. **Assets and manufacturing depth** — schedules, component accounting, custody,
+   batch consumption/output, cost absorption, WIP, actual vs standard.
+6. **POS/finance/drive/apps/AI** — only after the above.
+
+Do not call a module complete because a page exists. Each phase must pass the five
+checks in the audit: static, data, workflow, UI/accessibility and regression.

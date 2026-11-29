@@ -13,6 +13,7 @@ evidence and the remaining gaps so a compacted session can continue without gues
 
 - Branch: `opencode/design-theme-v1`.
 - Latest application commits before this documentation checkpoint:
+  - `736c22d` — invoice item validation, negative-stock guard and document/inventory audit panels.
   - `5f2ab37` — invoice/bill linked cancel/delete, payment guard, status columns and Inventory ledger partial movements.
   - `fc1aba6` — draft/submit/approval/cancel/delete workflow, status badges, print icon, three-dot menu and audit trail.
   - `c566434` — recorded-voucher action is labelled Submit changes.
