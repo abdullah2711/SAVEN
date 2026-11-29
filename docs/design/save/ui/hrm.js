@@ -109,6 +109,16 @@ function evalFormula(formula, vars) {
     return Number.isFinite(value) ? round2(value) : 0;
   } catch { return 0; }
 }
+function formulaProblem(formula) {
+  const clean = String(formula || '').trim();
+  if (!clean) return 'Enter the formula.';
+  if (!/^[0-9+\-*/(). a-z]+$/i.test(clean)) return 'The formula may contain only numbers, arithmetic and the allowed variable names.';
+  const names = [...new Set(clean.match(/[a-z]+/gi) || [])];
+  const allowed = new Set(['salary', 'basic', 'gross', 'days', 'units', 'rate']);
+  const unknown = names.find((n) => !allowed.has(n.toLowerCase()));
+  if (unknown) return `Unknown formula variable: ${unknown}.`;
+  return '';
+}
 function componentAmount(comp, ctx) {
   const base = comp.base === 'basic' ? ctx.basic : comp.base === 'gross' ? ctx.gross : comp.base === 'days' ? ctx.days : ctx.salary;
   if (comp.calc === 'fixed') return round2(comp.amount || 0);
@@ -477,7 +487,7 @@ function save(form, notify, navigate, render) {
   }
   if (kind === 'component') {
     if (!v.code || !v.name) { notify('Component code and name are required.'); return; }
-    if (v.calc === 'formula' && !v.formula) { notify('Enter the formula.'); return; }
+    if (v.calc === 'formula') { const problem = formulaProblem(v.formula); if (problem) { notify(problem); return; } }
     if (v.calc === 'percent' && (!Number.isFinite(Number(v.rate)) || Number(v.rate) < 0 || Number(v.rate) > 100)) { notify('Percent rate must be from 0 to 100.'); return; }
     const rec = {code: v.code, name: v.name, type: v.type, calc: v.calc, rate: Number(v.rate) || 0, base: v.base, amount: Number(v.amount) || 0, units: Number(v.units) || 0, formula: v.formula || '', taxable: v.taxable === 'yes', account: v.account || '502001', sequence: Number(v.sequence) || 50};
     const existing = componentOf(v.editingCode);

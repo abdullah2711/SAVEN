@@ -370,6 +370,8 @@ export function bind(render, notify, navigate, invoiceRows) {
       const short = moving.find((r) => r.qty > availableAt(r.item, warehouse) + 0.005);
       if (short) { notify(`Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, warehouse)} is on hand in ${warehouse}.`); return; }
     }
+    const batchSnapshot = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
+    const moveStart = STOCK_MOVES.length;
     try {
       for (const r of moving) {
         if (kind === 'sales') {
@@ -383,7 +385,11 @@ export function bind(render, notify, navigate, invoiceRows) {
           if (batch) move.batch = batch;
         }
       }
-    } catch (error) { notify(error.message); return; }
+    } catch (error) {
+      STOCK_MOVES.splice(moveStart);
+      for (const b of BATCHES) { const snap = batchSnapshot.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }
+      notify(error.message); return;
+    }
     auditStock(kind === 'sales' ? 'issue' : 'receipt', invId, `${moving.length} item line${moving.length > 1 ? 's' : ''}; partial quantities allowed`);
     notify(`Inventory movement recorded for ${invId}. ${kind === 'sales' ? 'Issued' : 'Received'} ${moving.length} item line${moving.length > 1 ? 's' : ''}; partial quantities are allowed.`);
     navigate({module: 'inventory', tab: 'movements'});
@@ -466,17 +472,21 @@ export function bind(render, notify, navigate, invoiceRows) {
     if (kind === 'issue') {
       const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005);
       if (short) { notify(`Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.`); return; }
+      const snap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status})); const start = STOCK_MOVES.length;
       try { lines.forEach((l) => pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: averageCost(l.item), source: 'Delivery note', reference: v.reference || '—', project: '', location: ''})); }
-      catch (error) { notify(error.message); return; }
+      catch (error) { STOCK_MOVES.splice(start); for (const b of BATCHES) { const s2 = snap.find((x) => x.id === b.id); if (s2) { b.remaining = s2.remaining; b.status = s2.status; } } notify(error.message); return; }
     }
     if (kind === 'transfer') {
       if (v.from === v.to) { notify('Choose two different warehouses.'); return; }
       const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.from) + 0.005);
       if (short) { notify(`Cannot transfer ${short.qty} of ${short.item}: only ${availableAt(short.item, v.from)} is in ${v.from}.`); return; }
+      const snap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status})); const start = STOCK_MOVES.length;
       try { lines.forEach((l, i) => pushTransfer({date, item: l.item, from: v.from, to: v.to, qty: Number(l.qty), cost: averageCost(l.item), reference: 'TR-' + (5000 + i), project: ''})); }
-      catch (error) { notify(error.message); return; }
+      catch (error) { STOCK_MOVES.splice(start); for (const b of BATCHES) { const s2 = snap.find((x) => x.id === b.id); if (s2) { b.remaining = s2.remaining; b.status = s2.status; } } notify(error.message); return; }
     }
     if (kind === 'count') {
+      const countSnap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
+      const countStart = STOCK_MOVES.length;
       try {
         lines.forEach((l, i) => {
           const system = stockBalances().filter((r) => r.item === l.item && r.warehouse === v.warehouse).reduce((n, r) => n + r.qty, 0);
@@ -484,7 +494,11 @@ export function bind(render, notify, navigate, invoiceRows) {
           if (diff > 0) pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: diff, cost: averageCost(l.item), source: 'Stock count', reference: 'CNT-' + (7000 + i), project: '', location: '', reason: 'Count difference'});
           else if (diff < 0) pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Math.abs(diff), cost: averageCost(l.item), source: 'Stock count', reference: 'CNT-' + (7000 + i), project: '', location: '', reason: 'Count difference'});
         });
-      } catch (error) { notify(error.message); return; }
+      } catch (error) {
+        STOCK_MOVES.splice(countStart);
+        for (const b of BATCHES) { const snap = countSnap.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }
+        notify(error.message); return;
+      }
     }
     auditStock(kind, v.reference || '—', `${lines.length} item line${lines.length > 1 ? 's' : ''}`);
     notify('Stock document saved for this session. Balances are updated from the movement lines.');
