@@ -58,7 +58,7 @@ export const LEAVE_REQUESTS = [
 ];
 
 export const PAYROLL_RUNS = [
-  {id: 'PAY-2026-001', period: '2026-10', date: '2026-10-31', status: 'paid', payslips: [], approvedBy: 'A. Rehman', paidOn: '2026-10-31', notes: 'October payroll.'},
+  {id: 'PYR-2026-001', period: '2026-10', date: '2026-10-31', status: 'paid', payslips: [], approvedBy: 'A. Rehman', paidOn: '2026-10-31', notes: 'October payroll.'},
 ];
 
 export const BENEFITS = [
@@ -370,7 +370,7 @@ function benefitForm(rec) {
 const nextNumber = (prefix, rows) => prefix + String(rows.reduce((n, r) => Math.max(n, Number(String(r.id || '').split('-').pop()) || 0), 0) + 1).padStart(3, '0');
 function nextContractId() { return nextNumber('CON-2026-', CONTRACTS); }
 function nextLeaveId() { return nextNumber('LV-2026-', LEAVE_REQUESTS); }
-function nextRunId() { return nextNumber('PAY-2026-', PAYROLL_RUNS); }
+function nextRunId() { return nextNumber('PYR-2026-', PAYROLL_RUNS); }
 function nextBenefitId() { return nextNumber('BEN-', BENEFITS); }
 
 export function editor(form, code) {

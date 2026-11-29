@@ -260,6 +260,8 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     const capture = () => { const v = Object.fromEntries(new FormData(form)); return {...v, lines: lines()}; };
     const listOfKind = () => kind === 'quote' ? QUOTES : kind === 'rfq' ? RFQS : ORDERS;
     const persistDraft = (current) => {
+      if (!current.party) { notify('Choose a party before adding or removing lines.'); return null; }
+      if (!current.date) { notify('Choose the document date.'); return null; }
       const list = listOfKind();
       let rec = current.editingCode ? list.find((r) => r.id === current.editingCode) : null;
       if (!rec) {
@@ -273,8 +275,8 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
       }
       return rec;
     };
-    form.querySelector('[data-ord-add]')?.addEventListener('click', () => { const current = capture(); current.lines = (current.lines || []).concat([newLine(module)]); const rec = persistDraft(current); navigate({module, tab: kind === 'quote' ? 'quotations' : kind === 'rfq' ? 'rfqs' : 'orders', mode: 'editor', form: kind, code: rec.id}); });
-    form.querySelectorAll('[data-ord-remove]').forEach((b) => b.addEventListener('click', () => { const current = capture(); if (current.lines.length <= 1) { notify('Keep at least one line.'); return; } current.lines = current.lines.filter((_, i) => i !== Number(b.dataset.ordRemove)); const rec = persistDraft(current); navigate({module, tab: kind === 'quote' ? 'quotations' : kind === 'rfq' ? 'rfqs' : 'orders', mode: 'editor', form: kind, code: rec.id}); }));
+    form.querySelector('[data-ord-add]')?.addEventListener('click', () => { const current = capture(); current.lines = (current.lines || []).concat([newLine(module)]); const rec = persistDraft(current); if (!rec) return; navigate({module, tab: kind === 'quote' ? 'quotations' : kind === 'rfq' ? 'rfqs' : 'orders', mode: 'editor', form: kind, code: rec.id}); });
+    form.querySelectorAll('[data-ord-remove]').forEach((b) => b.addEventListener('click', () => { const current = capture(); if (current.lines.length <= 1) { notify('Keep at least one line.'); return; } current.lines = current.lines.filter((_, i) => i !== Number(b.dataset.ordRemove)); const rec = persistDraft(current); if (!rec) return; navigate({module, tab: kind === 'quote' ? 'quotations' : kind === 'rfq' ? 'rfqs' : 'orders', mode: 'editor', form: kind, code: rec.id}); }));
     form.addEventListener('input', (ev) => {
       if (!ev.target.matches('[data-ord-field=qty], [data-ord-field=price], [data-ord-field=tax]')) return;
       const tr = ev.target.closest('[data-ord-line]');
@@ -363,6 +365,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     const [module, sourceType, code] = invoiceForm.dataset.ordInvoice.split(':');
     const rec = sourceType === 'quote' ? QUOTES.find((q) => q.id === code) : ORDERS.find((o) => o.id === code);
     if (!rec) { notify('Source document not found.'); return; }
+    if (sourceType === 'order' && !['confirmed', 'partially fulfilled', 'fulfilled'].includes(rec.status)) { notify('Confirm the order before invoicing it.'); return; }
     const selected = [...invoiceForm.querySelectorAll('[data-ord-inv-line]')].map((tr) => ({index: Number(tr.dataset.ordInvLine), qty: Number(tr.querySelector('[data-ord-inv-qty]').value) || 0})).filter((x) => x.qty > 0);
     if (!selected.length) { notify('Enter at least one quantity to invoice.'); return; }
     const over = selected.find((x) => x.qty > (Number(rec.lines[x.index].qty) || 0) - (Number(rec.lines[x.index].invoiced) || 0) + 0.005);
@@ -388,7 +391,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
       const order = ORDERS.find((o) => o.id === id && o.module === module);
       if (!order) { notify('Order not found.'); return; }
       const v = Object.fromEntries(new FormData(fulfil));
-      if (['cancelled', 'closed'].includes(order.status)) { notify('A cancelled or closed order cannot be fulfilled.'); return; }
+      if (!['confirmed', 'partially fulfilled', 'fulfilled'].includes(order.status)) { notify('Confirm the order before fulfilling it.'); return; }
       const dateProblem = postingProblem(v.date);
       if (dateProblem) { notify(dateProblem); return; }
       const moving = [...fulfil.querySelectorAll('[data-fulfil-line]')].map((tr) => ({line: order.lines[Number(tr.dataset.fulfilLine)], qty: Number(tr.querySelector('[data-fulfil-qty]').value) || 0, expiry: (tr.querySelector('[data-fulfil-expiry]') || {}).value || ''})).filter((x) => x.qty > 0);

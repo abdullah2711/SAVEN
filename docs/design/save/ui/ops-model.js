@@ -181,7 +181,9 @@ export const ASSETS = [
 ];
 
 export function monthlyDepreciation(asset) {
-  const cat = ASSET_CATEGORIES.find((c) => c.code === asset.category) || {rate: 0};
-  return r2(((asset.cost - asset.residual) * cat.rate) / 100 / 12);
+  const cat = ASSET_CATEGORIES.find((c) => c.code === asset.category) || {rate: 0, method: 'straight line'};
+  const depreciable = Math.max(0, asset.cost - asset.residual - (asset.accum || 0));
+  const base = cat.method === 'reducing balance' ? Math.max(0, asset.cost - (asset.accum || 0)) : Math.max(0, asset.cost - asset.residual);
+  return r2(Math.min(depreciable, (base * cat.rate) / 100 / 12));
 }
 export function assetNbv(asset) { return r2(asset.cost - asset.accum); }

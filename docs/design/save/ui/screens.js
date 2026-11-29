@@ -4513,7 +4513,7 @@ const ITEM_ACCOUNT_RULES = [
   }
   function revenueRows() { return invoiceRows('sales').filter((r) => (r.state || 'posted') === 'posted'); }
   function itemSalesRows() {
-    return INVOICES.filter((x) => x.kind === 'sales').flatMap((inv) => (inv.lines || []).filter((l) => l.item).map((l) => ({
+    return INVOICES.filter((x) => x.kind === 'sales' && (x.state || 'posted') === 'posted').flatMap((inv) => (inv.lines || []).filter((l) => l.item).map((l) => ({
       party: inv.party, item: l.item, qty: Number(l.qty) || 0, net: invLineNet(l), tax: invLineTax(l), gross: invLineGross(l),
     })));
   }
