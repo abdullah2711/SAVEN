@@ -381,7 +381,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   const AR = () => total('102001');
   const AP = () => total('201001', -1);
   const CASH = () => round2(total('101002') + total('101001') + total('101003'));
-  const s = () => statements(fixture(getCompany()), range());
+  const s = () => statements(fixture(getCompany()), range(), accounts());
 
   /* --------------------------------------------------------------- dashboard */
   function cashSeries() {
@@ -2401,9 +2401,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       .concat(INVOICES.filter((i) => i.kind === (isCustomer ? 'sales' : 'purchase') && i.party === party.name).map((i) => {
         const total = round2(i.netDue ?? i.gross);
         const paid = paidFor(i.kind, i.id);
-        return {id: i.id, date: i.date, total, paid: round2(Math.min(paid, total)), outstanding: round2(Math.max(total - paid, 0))};
+        return {id: i.id, date: i.date, total, paid: round2(Math.min(paid, total)), outstanding: round2(Math.max(total - paid, 0)), state: i.state || 'posted'};
       }))
-      .filter((x) => x.outstanding > 0)
+      .filter((x) => x.outstanding > 0 && (x.state || 'posted') === 'posted')
       .sort((a, b) => a.date.localeCompare(b.date));
   }
   function paymentRows() {
@@ -2418,7 +2418,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function payColValue(r, key) {
     if (key === 'type') return r.direction === 'receive' ? 'receipt' : 'payment';
-    if (key === 'state') return r.session ? 'Session' : 'Posted';
+    if (key === 'state') return r.state === 'cancelled' ? 'Cancelled' : r.session ? 'Session' : 'Posted';
     if (key === 'method') return (r.tenders && r.tenders.length > 1) ? `${r.tenders.length} methods` : (r.method || '—');
     if (key === 'withheld') return round2(Number(r.withheld) || 0);
     if (key === 'net') return round2(Number(r.net ?? r.amount) || 0);
@@ -2664,13 +2664,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelector('[data-pay-cancel-rec]')?.addEventListener('click', () => {
       const code = document.querySelector('.panel-head h2')?.textContent.trim();
       const rec = PAYMENTS.find((p) => p.id === code);
-      if (rec) { rec.state = 'cancelled'; notify('Payment cancelled; it stays in the register.'); }
+      if (rec) { rec.state = 'cancelled'; auditDoc('payment-cancel', rec.id, 'Payment cancelled; invoice balance restored', rec.direction === 'receive' ? 'sales' : 'purchase'); notify('Payment cancelled; it stays in the register.'); }
       goBack();
     });
     document.querySelector('[data-pay-delete-rec]')?.addEventListener('click', () => {
       const code = document.querySelector('.panel-head h2')?.textContent.trim();
       const i = PAYMENTS.findIndex((p) => p.id === code);
-      if (i >= 0) { PAYMENTS.splice(i, 1); notify('Payment deleted from the register.'); }
+      if (i >= 0) { const rec = PAYMENTS[i]; PAYMENTS.splice(i, 1); auditDoc('payment-delete', rec.id, 'Deleted from register; audit retained', rec.direction === 'receive' ? 'sales' : 'purchase'); notify('Payment deleted from the register.'); }
       goBack();
     });
     const form = document.querySelector('[data-pay-form]');
@@ -2911,7 +2911,7 @@ const ITEM_ACCOUNT_RULES = [
     return round2(RETURNS[kind].filter((r) => r.invoiceId === id).reduce((n, r) => n + r.gross, 0));
   }
   function paidFor(kind, id) {
-    const fromSession = PAYMENTS.reduce((n, p) => n + (p.allocations || []).filter((a) => a.id === id).reduce((m, a) => m + a.amount, 0), 0);
+    const fromSession = PAYMENTS.filter((p) => p.state !== 'cancelled').reduce((n, p) => n + (p.allocations || []).filter((a) => a.id === id).reduce((m, a) => m + a.amount, 0), 0);
     const fromAdvance = round2(ADVANCE_APPLIED.filter((a) => a.docId === id).reduce((n, a) => n + Number(a.amount || 0), 0));
     const control = kind === 'sales' ? '102001' : '201001';
     const fromFixture = fixture(getCompany()).filter((d) => d.againstVoucher === id).reduce((n, d) => n + d.lines.filter((l) => l.account === control).reduce((m, l) => m + (kind === 'sales' ? num(l.credit) - num(l.debit) : num(l.debit) - num(l.credit)), 0), 0);
@@ -3088,6 +3088,7 @@ const ITEM_ACCOUNT_RULES = [
   function invoiceStockMoves(id) { return STOCK_MOVES.filter((m) => m.invoice === id); }
   function invoiceInventoryStatus(r) {
     if (r.state === 'cancelled') return 'Cancelled';
+    if (r.state === 'draft') return 'Draft';
     const trackedLines = (r.lines || []).filter((l) => { const item = ITEMS.find((i) => i.code === l.item); return item && item.tracked; });
     if (!trackedLines.length) return 'N/A';
     const ordered = round2(trackedLines.reduce((n, l) => n + (Number(l.qty) || 0), 0));
@@ -3105,6 +3106,7 @@ const ITEM_ACCOUNT_RULES = [
   }
   function invoicePaymentStatus(r) {
     if (r.state === 'cancelled') return 'Cancelled';
+    if (r.state === 'draft') return 'Draft';
     if (r.returned >= r.gross && r.gross > 0) return 'Returned';
     if ((r.balance ?? 0) <= 0.005 && r.gross > 0) return r.kind === 'sales' ? 'Paid' : 'Settled';
     if ((r.paid || 0) > 0) return 'Partially paid';
@@ -3131,7 +3133,7 @@ const ITEM_ACCOUNT_RULES = [
     });
     return '';
   }
-  function invoiceStatus(r) { if (r.state === 'cancelled') return 'cancelled'; return r.returned >= r.gross && r.gross > 0 ? 'returned' : r.returned > 0 ? 'partly returned' : 'posted'; }
+  function invoiceStatus(r) { if (r.state === 'cancelled') return 'cancelled'; if (r.state === 'draft') return 'draft'; return r.returned >= r.gross && r.gross > 0 ? 'returned' : r.returned > 0 ? 'partly returned' : 'posted'; }
   function invoiceColValue(r, key) { if (key === 'state') return invoiceStatus(r); if (key === 'payment') return invoicePaymentStatus(r); if (key === 'inventory') return invoiceInventoryStatus(r); return (r[key] ?? ''); }
   function invoiceColValues(kind, key) {
     return [...new Set(invoiceRows(kind).map((r) => String(invoiceColValue(r, key))))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})).slice(0, 200);
@@ -3250,7 +3252,7 @@ const ITEM_ACCOUNT_RULES = [
   }
   function returnEditor(kind, invoiceId) {
     const isSales = kind === 'sales';
-    const open = invoiceRows(kind).filter((r) => r.balance > 0);
+    const open = invoiceRows(kind).filter((r) => r.balance > 0 && (r.state || 'posted') === 'posted');
     const draft = RET_DRAFT[kind];
     if (invoiceId && draft.invoice !== invoiceId) {
       const inv = open.find((r) => r.id === invoiceId);
@@ -3261,7 +3263,7 @@ const ITEM_ACCOUNT_RULES = [
     const lines = selected ? (draft.lines.length ? draft.lines : defaultReturnLines(selected)) : [];
     const totals = lines.reduce((n, l) => { const c = retLineCalc(l); return {net: round2(n.net + c.net), tax: round2(n.tax + c.tax), gross: round2(n.gross + c.gross)}; }, {net: 0, tax: 0, gross: 0});
     const rows = lines.map((l, i) => `<tr data-ret-line="${i}">
-      <td><input data-ret-field="item" value="${e(l.item || '')}" placeholder="Item or service" aria-label="Return line ${i + 1} item"></td>
+      <td><select data-ret-field="item" class="inline-input" aria-label="Return line ${i + 1} item"><option value="">Choose item</option>${ITEMS.map((it) => `<option value="${e(it.code)}" ${it.code === l.item ? 'selected' : ''}>${e(it.code)} · ${e(it.name)}</option>`).join('')}</select></td>
       <td><select data-ret-field="account" class="inline-input">${accounts().filter((a) => (isSales ? a.type === 'income' : a.type === 'expense')).map((a) => `<option value="${a.code}" ${a.code === l.account ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></td>
       <td class="numeric">${e(l.qty)}</td>
       <td><input class="numeric" data-ret-field="returnQty" value="${e(l.returnQty)}" inputmode="decimal" aria-label="Return quantity ${i + 1}"></td>
@@ -3820,6 +3822,11 @@ const ITEM_ACCOUNT_RULES = [
       const {v, lines} = captureRet();
       const inv = invoiceRows(kind).find((r) => r.id === v.invoice);
       if (!inv) { notify('Choose a document to return against.'); return; }
+      if ((inv.state || 'posted') !== 'posted') { notify('Only a posted document can be returned.'); return; }
+      const missingReturnItem = lines.find((l) => !l.item || !ITEMS.some((i) => i.code === l.item));
+      if (missingReturnItem) { notify('Choose an item on every return line.'); return; }
+      const overLine = lines.find((l) => Number(l.returnQty) > Number(l.qty) + 0.005);
+      if (overLine) { notify(`The return quantity for ${overLine.item} is more than the original quantity ${overLine.qty}.`); return; }
       const totals = lines.reduce((n, l) => { const c = retLineCalc(l); return {net: round2(n.net + c.net), tax: round2(n.tax + c.tax), gross: round2(n.gross + c.gross)}; }, {net: 0, tax: 0, gross: 0});
       if (totals.gross <= 0) { notify('Enter at least one returned quantity or amount.'); return; }
       if (totals.gross > inv.gross - inv.returned + 0.005) { notify('The return is more than the document still carries.'); return; }
@@ -4412,7 +4419,7 @@ const ITEM_ACCOUNT_RULES = [
       goBack();
     });
   }
-  function revenueRows() { return invoiceRows('sales'); }
+  function revenueRows() { return invoiceRows('sales').filter((r) => (r.state || 'posted') === 'posted'); }
   function itemSalesRows() {
     return INVOICES.filter((x) => x.kind === 'sales').flatMap((inv) => (inv.lines || []).filter((l) => l.item).map((l) => ({
       party: inv.party, item: l.item, qty: Number(l.qty) || 0, net: invLineNet(l), tax: invLineTax(l), gross: invLineGross(l),
@@ -4761,7 +4768,7 @@ const ITEM_ACCOUNT_RULES = [
   }
   function taxEntries(extra = []) {
     const entries = [];
-    INVOICES.forEach((inv) => {
+    INVOICES.filter((inv) => (inv.state || 'posted') === 'posted').forEach((inv) => {
       const totals = invoiceTotals(inv.kind, inv.lines || []);
       const kind = inv.kind === 'sales' ? 'output' : 'input';
       (inv.lines || []).forEach((l, i) => {
@@ -5747,7 +5754,7 @@ const ITEM_ACCOUNT_RULES = [
     const assets = tb.filter((a) => a.type === 'asset');
     const liabilities = tb.filter((a) => a.type === 'liability');
     const equity = tb.filter((a) => a.type === 'equity');
-    const st = statements(fixture(getCompany()), range());
+    const st = statements(fixture(getCompany()), range(), accounts());
     const totalAssets = round2(assets.reduce((n, a) => n + value(a), 0));
     const totalLiabilities = round2(liabilities.reduce((n, a) => n - value(a), 0));
     const totalCapital = round2(equity.reduce((n, a) => n - value(a), 0));
@@ -5806,7 +5813,7 @@ const ITEM_ACCOUNT_RULES = [
     const tb = rows();
     const value = (a) => round2(num(a.closingDebit) - num(a.closingCredit));
     const equity = tb.filter((a) => a.type === 'equity');
-    const st = statements(fixture(getCompany()), range());
+    const st = statements(fixture(getCompany()), range(), accounts());
     const capital = round2(equity.reduce((n, a) => n - value(a), 0));
     const accumulated = round2(num(st.accumulatedProfit));
     return `<section class="panel">
@@ -5907,7 +5914,7 @@ const ITEM_ACCOUNT_RULES = [
       <div class="panel-head"><h2>${a.code ? e(a.name) : 'New accounting head'}</h2><span class="badge">${a.code ? `Editing ${e(a.code)}` : 'Adds to the chart'}</span></div>
       <form data-settings-form="heads" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(a.code || '')}">
-        <label>Code<input name="code" required pattern="[0-9]{4,8}" value="${e(v('code'))}" ${a.code ? 'readonly' : ''} placeholder="501001"></label>
+        <label>Code<input name="code" required pattern="[0-9]{6}" maxlength="6" minlength="6" value="${e(v('code'))}" ${a.code ? 'readonly' : ''} placeholder="501001"></label>
         <label>Name<input name="name" required maxlength="80" value="${e(v('name'))}" placeholder="Marketing expense"></label>
         <label>Accounting head<select name="type" class="inline-input">${['expense', 'income', 'asset', 'liability', 'equity'].map((t) => `<option value="${t}" ${v('type', 'expense') === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Accounting group<select name="group" class="inline-input">${ACCOUNT_GROUPS.map((g) => `<option value="${e(g.name)}" ${g.name === (v('group') || (ACCOUNT_GROUPS.find((x) => x.class === v('type', 'expense')) || {}).name) ? 'selected' : ''}>${e((ACCOUNT_CLASSES.find(([k]) => k === g.class) || [g.class, g.class])[1])} · ${e(g.name)}</option>`).join('')}</select></label>
@@ -6034,7 +6041,7 @@ const ITEM_ACCOUNT_RULES = [
       <div class="panel-head"><h2>${a.code ? e(a.name) : 'New account'}</h2><span class="badge">${a.code ? `Editing ${e(a.code)}` : 'Adds to the chart'}</span></div>
       <form data-chart-form class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(a.code || '')}">
-        <label>Code<input name="code" required pattern="[0-9]{4,8}" value="${e(v('code'))}" ${a.code ? 'readonly' : ''} placeholder="501001"></label>
+        <label>Code<input name="code" required pattern="[0-9]{6}" maxlength="6" minlength="6" value="${e(v('code'))}" ${a.code ? 'readonly' : ''} placeholder="501001"></label>
         <label>Name<input name="name" required maxlength="80" value="${e(v('name'))}" placeholder="Marketing expense"></label>
         <label>Accounting head<select name="type" class="inline-input">${['expense', 'income', 'asset', 'liability', 'equity'].map((t) => `<option value="${t}" ${v('type', 'expense') === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Accounting group<select name="group" class="inline-input">${ACCOUNT_GROUPS.map((g) => `<option value="${e(g.name)}" ${g.name === (v('group') || (ACCOUNT_GROUPS.find((x) => x.class === v('type', 'expense')) || {}).name) ? 'selected' : ''}>${e((ACCOUNT_CLASSES.find(([k]) => k === g.class) || [g.class, g.class])[1])} · ${e(g.name)}</option>`).join('')}</select></label>
