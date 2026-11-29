@@ -461,7 +461,7 @@ function save(form, notify, navigate, render, dirty) {
     if (employeeRecord) { Object.assign(employeeRecord, rec); notify('Employee updated.'); }
     else { EMPLOYEES.push(rec); notify('Employee added.'); }
     if (dirty) dirty(false);
-    navigate({module: 'people', tab: 'employees'}); return;
+    navigate({module: 'people', tab: 'employees', mode: 'editor', form: 'employee', code: v.code}); return;
   }
   if (kind === 'contract') {
     if (!v.employee || !v.start || !v.end) { notify('Employee and contract dates are required.'); return; }
@@ -513,7 +513,7 @@ function save(form, notify, navigate, render, dirty) {
     if (v.editingCode) { Object.assign(LEAVE_REQUESTS.find((r) => r.id === v.editingCode), rec); notify('Leave request updated.'); }
     else { LEAVE_REQUESTS.push(rec); notify('Leave request submitted.'); }
     if (dirty) dirty(false);
-    navigate({module: 'people', tab: 'leave'}); return;
+    navigate({module: 'people', tab: 'leave', mode: 'editor', form: 'leave', code: v.id}); return;
   }
   if (kind === 'run') {
     if (!v.period || !v.date) { notify('Period and pay date are required.'); return; }
@@ -522,7 +522,7 @@ function save(form, notify, navigate, render, dirty) {
     if (v.editingCode) { Object.assign(PAYROLL_RUNS.find((r) => r.id === v.editingCode), rec); notify('Payroll draft updated.'); }
     else { PAYROLL_RUNS.push(rec); notify('Payroll run created as a draft.'); }
     if (dirty) dirty(false);
-    navigate({module: 'people', tab: 'payroll'}); return;
+    navigate({module: 'people', tab: 'payroll', mode: 'editor', form: 'run', code: v.id}); return;
   }
   if (kind === 'benefit') {
     if (!v.employee || !v.type) { notify('Employee and benefit type are required.'); return; }
@@ -531,7 +531,7 @@ function save(form, notify, navigate, render, dirty) {
     if (v.editingCode) { Object.assign(BENEFITS.find((b) => b.id === v.editingCode), rec); notify('Benefit updated.'); }
     else { BENEFITS.push(rec); notify('Benefit added.'); }
     if (dirty) dirty(false);
-    navigate({module: 'people', tab: 'benefits'}); return;
+    navigate({module: 'people', tab: 'benefits', mode: 'editor', form: 'benefit', code: v.id}); return;
   }
 }
 
@@ -547,7 +547,7 @@ function action(name, notify, navigate, render) {
     }
     if (name === 'pay') { if (run.status !== 'approved') { notify('Approve the run before marking it paid.'); return; } run.status = 'paid'; run.paidOn = today; audit('pay', run.id, 'Marked paid'); notify('Payroll marked paid.'); render(); return; }
     if (name === 'cancel') { if (run.status === 'paid') { notify('A paid run cannot be cancelled; use a correcting run.'); return; } run.status = 'cancelled'; audit('cancel', run.id, 'Run cancelled'); notify('Payroll run cancelled.'); render(); return; }
-    if (name === 'delete') { if (run.status !== 'cancelled') { notify('Cancel the payroll run before deleting it.'); return; } const i = PAYROLL_RUNS.findIndex((r) => r.id === run.id); if (i >= 0) PAYROLL_RUNS.splice(i, 1); audit('delete', run.id, 'Deleted; audit retained'); notify('Payroll run deleted.'); navigate({module: 'people', tab: 'payroll'}); return; }
+    if (name === 'delete') { if (run.status !== 'cancelled') { notify('Cancel the payroll run before deleting it.'); return; } const i = PAYROLL_RUNS.findIndex((r) => r.id === run.id); if (i >= 0) PAYROLL_RUNS.splice(i, 1); audit('delete', run.id, 'Deleted; audit retained'); notify('Payroll run deleted.'); navigate({module: 'people', tab: 'payroll', mode: 'editor', form: 'run', code: v.id}); return; }
   }
   if (name === 'approve-leave' || name === 'reject-leave' || name === 'cancel-leave' || name === 'delete-leave') {
     const req = LEAVE_REQUESTS.find((r) => r.id === code);
@@ -561,6 +561,6 @@ function action(name, notify, navigate, render) {
     }
     if (name === 'reject-leave') { if (req.status !== 'submitted') { notify('Only a submitted leave request can be rejected.'); return; } req.status = 'rejected'; req.approver = 'A. Rehman'; audit('reject-leave', req.id, 'Rejected'); notify('Leave rejected.'); render(); return; }
     if (name === 'cancel-leave') { if (req.status === 'cancelled') { notify('The request is already cancelled.'); return; } req.status = 'cancelled'; audit('cancel-leave', req.id, 'Cancelled'); notify('Leave request cancelled.'); render(); return; }
-    if (name === 'delete-leave') { const i = LEAVE_REQUESTS.findIndex((r) => r.id === req.id); if (i >= 0) LEAVE_REQUESTS.splice(i, 1); audit('delete-leave', req.id, 'Deleted; audit retained'); notify('Leave request deleted.'); navigate({module: 'people', tab: 'leave'}); return; }
+    if (name === 'delete-leave') { const i = LEAVE_REQUESTS.findIndex((r) => r.id === req.id); if (i >= 0) LEAVE_REQUESTS.splice(i, 1); audit('delete-leave', req.id, 'Deleted; audit retained'); notify('Leave request deleted.'); navigate({module: 'people', tab: 'leave', mode: 'editor', form: 'leave', code: v.id}); return; }
   }
 }

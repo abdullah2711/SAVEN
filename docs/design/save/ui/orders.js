@@ -65,6 +65,18 @@ function reconcileInvoices(rec, invoiceRows) {
   if (!rec.billed.length && rec.status === 'converted' && !rec.convertedOrder) rec.status = 'accepted';
 }
 
+function createInvoiceFrom(rec, selected, module, invoiceFromOrder) {
+  const lines = selected.map((x) => { const l = rec.lines[x.index]; return {item: l.item, account: l.account || accountFor(l.item, module), qty: x.qty, price: l.price, discountType: l.discountType || '', discountValue: l.discountValue || '', tax: l.tax}; });
+  const id = invoiceFromOrder({kind: module === 'sales' ? 'sales' : 'purchase', party: rec.party, date: today, due: rec.due || '2026-12-30', reference: rec.id, description: `Converted from ${rec.id}. ${rec.description || ''}`.trim(), lines, order: rec.id});
+  rec.billed = [...(rec.billed || []), {id, lines: selected.map((x) => ({index: x.index, qty: x.qty}))}];
+  rec.invoiceIds = [...(rec.invoiceIds || []), id];
+  rec.invoiceId = id;
+  for (const x of selected) rec.lines[x.index].invoiced = round2((Number(rec.lines[x.index].invoiced) || 0) + x.qty);
+  if (rec.id.startsWith('SQ')) rec.status = 'converted';
+  audit(rec.id.startsWith('SQ') ? 'invoice-quote' : 'invoice', rec.id, `Created ${id}`);
+  return id;
+}
+
 function newLine(kind) {
   const item = activeItems().find((i) => i.tracked) || activeItems()[0] || {};
   return {item: item.code || '', account: accountFor(item.code, kind), qty: '1', price: String(item.salePrice || item.purchasePrice || 0), discountType: '', discountValue: '', tax: rateFor(item.code, kind)};
@@ -215,7 +227,7 @@ export function editor(module, form, code) {
        ${kind === 'rfq' && draft.status === 'sent' ? `<button type="button" data-ord-action="record-response">Record supplier response</button><button type="button" data-ord-action="close-rfq">Close RFQ</button>` : ''}
        ${kind === 'quote' && draft.status === 'accepted' ? `<button type="button" data-ord-action="to-order">Convert to sales order</button><button type="button" data-ord-action="invoice-quote">Create invoice directly</button>` : ''}
        ${kind === 'rfq' && draft.status === 'closed' ? `<button type="button" data-ord-action="to-order">Convert to purchase order</button>` : ''}
-       ${kind === 'order' && ['confirmed', 'partially fulfilled', 'fulfilled'].includes(draft.status) ? `<button type="button" data-ord-action="invoice">Create ${module === 'sales' ? 'invoice' : 'bill'}</button>${['confirmed', 'partially fulfilled'].includes(draft.status) ? `<button type="button" data-ord-action="fulfil">${module === 'sales' ? 'Create delivery' : 'Create receipt'}</button>` : ''}` : ''}
+       ${kind === 'order' && ['confirmed', 'partially fulfilled', 'fulfilled'].includes(draft.status) ? `<button type="button" data-ord-action="invoice">Create full ${module === 'sales' ? 'invoice' : 'bill'}</button><button type="button" data-ord-action="invoice-part">Partially ${module === 'sales' ? 'invoice' : 'bill'}</button>${['confirmed', 'partially fulfilled'].includes(draft.status) ? `<button type="button" data-ord-action="fulfil">${module === 'sales' ? 'Create delivery' : 'Create receipt'}</button>` : ''}` : ''}
        ${kind !== 'order' && draft.status !== 'cancelled' ? `<button type="button" data-ord-action="cancel">Cancel document</button>` : ''}
        ${kind === 'order' && draft.status === 'fulfilled' ? `<button type="button" data-ord-action="close-order">Close order</button>` : ''}
        ${kind === 'order' && draft.status !== 'cancelled' ? `<button type="button" data-ord-action="cancel">Cancel order</button>` : ''}
@@ -351,14 +363,16 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     }
     if (action === 'invoice' || action === 'invoice-quote') {
       reconcileInvoices(rec, invoiceRows);
-      const available = rec.lines.some((l) => (Number(l.qty) || 0) - (Number(l.invoiced) || 0) > 0.005);
-      if (!available) { notify('Every line is already invoiced.'); return; }
-      navigate({module: rec.module, tab: 'orders', mode: 'editor', form: 'invoice-order', code: rec.id}); return;
+      const available = rec.lines.map((l, index) => ({index, qty: round2((Number(l.qty) || 0) - (Number(l.invoiced) || 0))})).filter((x) => x.qty > 0.005);
+      if (!available.length) { notify('Every line is already invoiced.'); return; }
+      const id = createInvoiceFrom(rec, available, rec.module, invoiceFromOrder);
+      notify(`${id} created as a draft ${rec.module === 'sales' ? 'invoice' : 'bill'}. Review it in Accounting.`);
+      navigate({module: 'accounting', tab: rec.module === 'sales' ? 'sales-invoices' : 'purchase-invoices', mode: 'editor', form: 'invoice', code: id}); return;
     }
-    if (action === 'close-order') {
-      if (rec.status !== 'fulfilled') { notify('Fulfil the order before closing it.'); return; }
-      if (rec.lines.some((l) => (Number(l.invoiced) || 0) < (Number(l.qty) || 0) - 0.005)) { notify('Invoice every line before closing the order.'); return; }
-      rec.status = 'closed'; audit('close', rec.id, 'Order closed'); notify(`${rec.id} closed.`); render(); return;
+    if (action === 'invoice-part') {
+      reconcileInvoices(rec, invoiceRows);
+      if (!rec.lines.some((l) => (Number(l.qty) || 0) - (Number(l.invoiced) || 0) > 0.005)) { notify('Every line is already invoiced.'); return; }
+      navigate({module: rec.module, tab: 'orders', mode: 'editor', form: 'invoice-order', code: rec.id}); return;
     }
     if (action === 'fulfil') {
       navigate({module: rec.module, tab: 'orders', mode: 'editor', form: 'fulfil', code: rec.id}); return;
@@ -427,14 +441,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     if (!selected.length) { notify('Enter at least one quantity to invoice.'); return; }
     const over = selected.find((x) => x.qty > (Number(rec.lines[x.index].qty) || 0) - (Number(rec.lines[x.index].invoiced) || 0) + 0.005);
     if (over) { notify(`The quantity for ${rec.lines[over.index].item} is more than the remaining unbilled quantity.`); return; }
-    const lines = selected.map((x) => { const l = rec.lines[x.index]; return {item: l.item, account: l.account || accountFor(l.item, module), qty: x.qty, price: l.price, discountType: l.discountType || '', discountValue: l.discountValue || '', tax: l.tax}; });
-    const id = invoiceFromOrder({kind: module === 'sales' ? 'sales' : 'purchase', party: rec.party, date: today, due: rec.due || '2026-12-30', reference: rec.id, description: `Converted from ${rec.id}. ${rec.description || ''}`.trim(), lines, order: rec.id});
-    rec.billed = [...(rec.billed || []), {id, lines: selected.map((x) => ({index: x.index, qty: x.qty}))}];
-    rec.invoiceIds = [...(rec.invoiceIds || []), id];
-    rec.invoiceId = id;
-    for (const x of selected) rec.lines[x.index].invoiced = round2((Number(rec.lines[x.index].invoiced) || 0) + x.qty);
-    if (sourceType === 'quote') rec.status = 'converted';
-    audit(sourceType === 'quote' ? 'invoice-quote' : 'invoice', rec.id, `Created ${id}`);
+    const id = createInvoiceFrom(rec, selected, module, invoiceFromOrder);
     notify(`${id} created as a draft ${module === 'sales' ? 'invoice' : 'bill'}. Review it in Accounting.`);
     navigate({module: 'accounting', tab: module === 'sales' ? 'sales-invoices' : 'purchase-invoices', mode: 'editor', form: 'invoice', code: id});
   });
@@ -529,6 +536,7 @@ function save(form, module, kind, render, notify, navigate, statusOverride = '',
   }
   const list = kind === 'quote' ? QUOTES : kind === 'rfq' ? RFQS : ORDERS;
   const editing = v.editingCode || '';
+  let savedId = editing;
   if (editing) {
     const rec = list.find((r) => r.id === editing);
     if (!rec) { notify('The document is not in the register.'); return; }
@@ -538,12 +546,13 @@ function save(form, module, kind, render, notify, navigate, statusOverride = '',
   } else {
     const prefix = kind === 'quote' ? 'SQ-2026-' : kind === 'rfq' ? 'RFQ-2026-' : module === 'sales' ? 'SO-2026-' : 'PO-2026-';
     const id = nextId(prefix, list);
+    savedId = id;
     list.push({id, module, party: v.party, date: v.date, due: v.due || '', validUntil: v.validUntil || '', reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || 'WH-KHI', status: statusOverride || 'draft', lines: lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), invoiceId: '', invoiceIds: [], billed: [], source: 'manual'});
     audit('create', id, 'Draft created');
     notify(`${id} saved as a draft.`);
   }
   if (dirty) dirty(false);
-  navigate({module, tab: kind === 'quote' ? 'quotations' : kind === 'rfq' ? 'rfqs' : 'orders'});
+  navigate({module, tab: kind === 'quote' ? 'quotations' : kind === 'rfq' ? 'rfqs' : 'orders', mode: 'editor', form: kind, code: savedId});
 }
 
 export function view(module, tab = 'dashboard', invoiceRows) {

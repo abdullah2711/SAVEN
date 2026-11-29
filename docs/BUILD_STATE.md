@@ -30,6 +30,7 @@ Read `docs/design/CONTEXT_HANDOFF.md` and
 - The demo chart has 40 six-digit accounts with no four-digit aliases; the account form
   requires six digits. Tax sample data has 193 ledger entries across six natures, three
   authorities and January–November 2026, plus six seeded adjustments and eight rules.
+- Settings now has a working role/permission register, editable people, owner-transfer guards, approval-policy state and dashboard approval counts. Invoice/order/HR saves stay on the saved document; order conversion supports direct full invoicing and optional partial invoicing. The complete backend handover is in docs/design/BACKEND-HANDOVER.md and the completion audit in docs/design/FRONTEND-COMPLETION-2026-11-29.md.
 - Invoice/bill drafts and posting are separate; posted documents are read-only. Credit holds, credit limits, supplier reference uniqueness, tax effective dates, withholding bounds, tax control overdraw, returns in payment open items and batch reversal on cancellation are enforced.
 - Assets now record serial, supplier, purchase document, warranty, insurance, condition, custody, event history, guarded monthly depreciation, impairment, transfer and disposal gain/loss. Manufacturing now has multi-line BOM/routing, guarded work-order material issues, batch output, absorbed cost and subcontract send/receive.
 - HR and payroll now cover employees, versioned contracts, pay structures/components with safe custom formulas, leave requests and approval, payroll runs, payslips and benefits. No statutory payroll claim is made. Session data only.

@@ -18,6 +18,8 @@ Companion documents:
 | `FRONTEND-COMPLETION-AUDIT.md` | basic UI rules, module audit, data models and phased completion plan |
 | `AUDIT-2026-11-29.md` | four-category, three-pass audit evidence and honest architecture boundary |
 | `REAUDIT-2026-11-29.md` | fresh three-cycle re-audit: cycle findings, regressions and production-oriented acceptance |
+| `FRONTEND-COMPLETION-2026-11-29.md` | settings/roles/access, approval visibility, conversion and form-behaviour completion audit |
+| `BACKEND-HANDOVER.md` | complete frontend-to-backend functional specification, data, permissions, postings and API contract |
 | `MODULE_MAP.md` | module and page descriptions |
 | `MODULE_PAGES.md` | generated page register with states |
 | `ACCOUNTING_WORKFLOWS.md` | workflow detail |

@@ -303,6 +303,19 @@ const PEOPLE = [
   {name: 'A. Khan', email: 'a.khan@northstar.pk', role: 'Cashier', scope: 'POS, cash', status: 'Active'},
   {name: 'S. Ali', email: 's.ali@northstar.pk', role: 'Storekeeper', scope: 'Inventory', status: 'Invited'},
 ];
+const PERMISSIONS = ['Accounting view','Journal draft','Journal post','Approve','Sales','Purchases','Payments','Inventory','Tax','Reports','Settings','People & access'];
+const ROLES = [
+  {id: 'owner', name: 'Business owner', description: 'Protected owner role. Exactly one active owner per business.', permissions: ['All protected authority','Approve','Settings','People & access'], protected: true},
+  {id: 'accountant', name: 'Accountant', description: 'Full accounting and reporting, with approval authority.', permissions: ['Accounting view','Journal draft','Journal post','Approve','Sales','Purchases','Payments','Tax','Reports'], protected: false},
+  {id: 'bookkeeper', name: 'Bookkeeper', description: 'Prepare and post routine entries; high-value items need review.', permissions: ['Accounting view','Journal draft','Journal post','Sales','Purchases','Payments','Inventory'], protected: false},
+  {id: 'cashier', name: 'Cashier', description: 'Receipts, payments, POS and cash reconciliation.', permissions: ['Accounting view','Payments','Sales','Inventory'], protected: false},
+  {id: 'storekeeper', name: 'Storekeeper', description: 'Stock receipts, issues, transfers and counts.', permissions: ['Inventory','Purchases','Reports'], protected: false},
+  {id: 'auditor', name: 'Auditor (read only)', description: 'Read-only accounting, tax, inventory and audit access.', permissions: ['Accounting view','Tax','Inventory','Reports'], protected: false},
+];
+let ROLE_EDIT = '';
+let PERSON_EDIT = '';
+const SETTINGS_STATE = {};
+const APPROVAL_POLICY = {reviewAbove: '100000.00', selfApproval: 'Not permitted', periodLock: 'Requires checklist and sign-off', reopenAuthority: 'Business administrator only', closedPeriod: 'Administrator, with reason', correction: 'Cancel, then delete; a reversal only when the correction must stay visible'};
 const SAVED_VIEWS = [
   {name: 'November journals', scope: 'Journal entries', detail: 'Period 2026-11 · all states'},
   {name: 'Unposted drafts', scope: 'Journal entries', detail: 'State draft · newest first'},
@@ -447,6 +460,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const overdueAp = round2(apB.parts.reduce((n, p) => n + p.overdue, 0));
     const over60 = round2(arB.out['61–90'] + arB.out['90+']);
     const balanced = Math.abs(cashSeries().at(-1).value - CASH()) < 0.01;
+    const pendingApprovals = approvalQueue().rows.length;
 
     const kpi = (label, value, basis) => `<section class="stat"><span class="stat-label">${e(label)}</span><strong class="value numeric">${value}</strong><small>${e(basis)}</small></section>`;
 
@@ -496,6 +510,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             <div class="quiet-row"><div><strong>${money(overdueAr)} receivable overdue</strong><small>${arB.parts.filter((p) => p.overdue > 0).length} customers past due</small></div><button class="text-button" data-module="accounting" data-tab="reports">Open</button></div>
             <div class="quiet-row"><div><strong>${money(over60)} over 60 days</strong><small>Escalate or provide for</small></div><button class="text-button" data-module="accounting" data-tab="reports">Open</button></div>
             <div class="quiet-row"><div><strong>${money(overdueAp)} payable overdue</strong><small>${apB.parts.filter((p) => p.overdue > 0).length} suppliers past due</small></div><button class="text-button" data-module="accounting" data-tab="reports">Open</button></div>
+            <div class="quiet-row"><div><strong>${pendingApprovals} waiting for review</strong><small>Invoices, tax vouchers and journals</small></div><button class="text-button" data-module="accounting" data-tab="approvals">Open</button></div>
             <div class="quiet-row"><div><strong>Trial balance ${balanced ? 'agrees' : 'does not agree'}</strong><small>Closing debits against credits</small></div><button class="text-button" data-module="accounting" data-tab="trial">Open</button></div>
           </div>
         </section>
@@ -608,7 +623,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   /* ---------------------------------------------------------------- approvals */
-  function approvals() {
+  function approvalQueue() {
     const pendingTax = [...TAX_ADJUSTMENTS, ...TAX_CLOSINGS].filter((r) => (r.status || 'posted') === 'pending');
     const pendingJournals = journalDocs().filter((d) => ['pending', 'returned'].includes(d.state || ''));
     const drafts = INVOICES.filter((i) => ['draft', 'pending'].includes(i.state));
@@ -617,17 +632,22 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       ...pendingJournals.map((d) => ({kind: 'Journal', id: d.id, detail: d.narrative || '', amount: d.lines.reduce((n, l) => n + num(l.debit), 0), tab: 'journals', form: ''})),
       ...drafts.map((i) => ({kind: (i.state === 'pending' ? 'Pending ' : 'Draft ') + (i.kind === 'sales' ? 'invoice' : 'bill'), id: i.id, detail: i.party, amount: i.netDue ?? i.gross, tab: i.kind === 'sales' ? 'sales-invoices' : 'purchase-invoices', form: 'invoice'})),
     ];
+    return {rows, pendingTax, pendingJournals, drafts};
+  }
+  function approvals() {
+    const {rows, pendingTax, pendingJournals, drafts} = approvalQueue();
     return `<div class="two-column">
       <section class="panel">
-        <div class="panel-head"><h2>Waiting for review</h2>${badge(String(rows.length) + ' items', rows.length ? 'warn' : 'good')}</div>
+        <div class="panel-head"><h2>Waiting for review</h2><div class="related">${badge(String(pendingTax.length) + ' tax', pendingTax.length ? 'warn' : '')}${badge(String(pendingJournals.length) + ' journal', pendingJournals.length ? 'warn' : '')}${badge(String(drafts.length) + ' invoice draft', drafts.length ? 'warn' : '')}${badge(String(rows.length) + ' total', rows.length ? 'warn' : 'good')}</div></div>
         <div class="table-scroll"><table><thead><tr><th>Type</th><th>Reference</th><th>Detail</th><th class="numeric">Amount</th></tr></thead><tbody>${rows.map((r) => `<tr class="row-link" data-approval-open="${e(r.tab)}:${e(r.form)}:${e(r.id)}"><td>${e(r.kind)}</td><td class="mono">${e(r.id)}</td><td>${e(r.detail || '—')}</td><td class="numeric">${money(r.amount)}</td></tr>`).join('') || '<tr><td colspan="4">Nothing is waiting for review. Draft invoices and submitted tax vouchers appear here.</td></tr>'}</tbody></table></div>
       </section>
       <section class="panel">
         <div class="panel-head"><h2>Review policy</h2>${badge('Configurable')}</div>
         <div class="panel-body">
           <div class="statement-line"><span>Direct posting</span><strong>Allowed when authorised</strong></div>
-          <div class="statement-line"><span>Independent review</span><strong>Configurable threshold</strong></div>
-          <div class="statement-line"><span>Self approval</span><strong>Not permitted</strong></div>
+          <div class="statement-line"><span>Independent review above</span><strong>${money(APPROVAL_POLICY.reviewAbove)}</strong></div>
+          <div class="statement-line"><span>Self approval</span><strong>${e(APPROVAL_POLICY.selfApproval)}</strong></div>
+          <div class="statement-line"><span>Period lock</span><strong>${e(APPROVAL_POLICY.periodLock)}</strong></div>
           <div class="statement-line total"><span>Evidence</span><strong>Required for manual journals</strong></div>
           <p class="form-note">Open a row to review the document and use its approve or post action. Approval decisions are session-only in this fixture; the server must record reviewer, note and version.</p>
         </div>
@@ -1602,12 +1622,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       approval: `<section class="panel">
         <div class="panel-head"><h2>Approvals and periods</h2></div>
         <form class="panel-body form-grid" data-settings-save="approvals">
-          ${field('Review required above', '100,000.00', 'Debits above this need an independent reviewer', 'reviewAbove')}
-          <label>Self approval<select name="selfApproval" class="inline-input"><option>Not permitted</option><option>Allowed below the threshold</option><option>Allowed with reason</option></select></label>
-          <label>Period lock<select name="periodLock" class="inline-input"><option>Requires checklist and sign-off</option><option>Automatic on close</option><option>Manual only</option></select></label>
-          ${field('Reopen authority', 'Business administrator only', '', 'reopenAuthority')}
-          ${field('Post into closed period', 'Administrator, with reason', '', 'closedPeriod')}
-          ${field('Correction route', 'Cancel, then delete; a reversal only when the correction must stay visible', '', 'correction')}
+          ${field('Review required above', APPROVAL_POLICY.reviewAbove, 'Debits above this need an independent reviewer', 'reviewAbove')}
+          <label>Self approval<select name="selfApproval" class="inline-input">${['Not permitted','Allowed below the threshold','Allowed with reason'].map((x) => `<option ${APPROVAL_POLICY.selfApproval === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+          <label>Period lock<select name="periodLock" class="inline-input">${['Requires checklist and sign-off','Automatic on close','Manual only'].map((x) => `<option ${APPROVAL_POLICY.periodLock === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+          ${field('Reopen authority', APPROVAL_POLICY.reopenAuthority, '', 'reopenAuthority')}
+          ${field('Post into closed period', APPROVAL_POLICY.closedPeriod, '', 'closedPeriod')}
+          ${field('Correction route', APPROVAL_POLICY.correction, '', 'correction')}
           <div class="related"><button class="button primary">Save policy</button></div>
         </form>
       </section>`
@@ -3697,7 +3717,7 @@ const ITEM_ACCOUNT_RULES = [
         }
         auditDoc(existing ? 'draft-update' : 'draft-create', invId, 'Draft saved; no ledger, payment or stock effect', kind);
         notify(`${invId} saved as a draft. Submit it to post.`);
-        goBack();
+        navigate({module: 'accounting', tab: tabOf, mode: 'editor', form: 'invoice', code: invId});
       });
       root.querySelector('[data-inv-save]')?.addEventListener('click', () => {
         const draft = captureInvoice(kind, root);
@@ -3792,7 +3812,7 @@ const ITEM_ACCOUNT_RULES = [
         INV_DRAFT[invKey(kind)] = {...INV_DRAFT[invKey(kind)], party: '', description: kind === 'sales' ? 'Service invoiced' : 'Supplier bill',
           lines: [{item: '', account: kind === 'sales' ? '402001' : '502001', project: '', qty: '1', price: '0.00', discountType: '', discountValue: '', tax: '10'}],
           withholding: [{type: kind === 'sales' ? 'advance_income' : 'withholding_income', rate: '', basis: 'net', custom: ''}], advances: [], taxAuthority: '', stockMove: 'no', warehouse: 'HQ'};
-        goBack();
+        navigate({module: 'accounting', tab: tabOf, mode: 'editor', form: 'invoice', code: invId});
       });
     }
 
@@ -6012,7 +6032,7 @@ const ITEM_ACCOUNT_RULES = [
   }
 
   /* ----------------------------------------------------------- settings */
-  const SETTINGS_TABS = [['company', 'Company'], ['accounting', 'Accounting'], ['inventory', 'Inventory'], ['manufacturing', 'Manufacturing'], ['people', 'People & access'], ['periods', 'Periods'], ['forms', 'Forms & fields'], ['views', 'Saved views'], ['print', 'Print & templates']];
+  const SETTINGS_TABS = [['company', 'Company'], ['accounting', 'Accounting'], ['inventory', 'Inventory'], ['manufacturing', 'Manufacturing'], ['people', 'People & access'], ['roles', 'Roles & permissions'], ['periods', 'Periods'], ['forms', 'Forms & fields'], ['views', 'Saved views'], ['print', 'Print & templates']];
   const field = (label, value, hint = '', name = '') => `<label>${e(label)}<input ${name ? `name="${name}"` : ''} value="${e(value)}">${hint ? `<small class="secondary">${e(hint)}</small>` : ''}</label>`;
   /* -------------------------------------- settings master-data editors */
   function accountEditor(code) {
@@ -6291,20 +6311,39 @@ const ITEM_ACCOUNT_RULES = [
           </form>
           <div class="panel-body"><p class="form-note">These defaults drive the BOM and work-order forms. Posting to the accounts is backend work.</p></div>
         </section>`
-      : current === 'people' ? `<section class="panel">
-          <div class="panel-head"><h2>People &amp; access</h2><span class="badge">${PEOPLE.length} people</span></div>
-          <div class="table-scroll" data-hscroll><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Scope</th><th>Status</th></tr></thead><tbody>${PEOPLE.map((p) => `<tr><td>${e(p.name)}</td><td>${e(p.email)}</td><td>${e(p.phone || '—')}</td><td>${e(p.role)}</td><td>${e(p.scope)}</td><td>${badge(p.status, p.status === 'Active' ? 'good' : 'warn')}</td></tr>`).join('')}</tbody></table></div>
+      : current === 'people' ? (() => {
+          const person = PERSON_EDIT ? PEOPLE.find((p) => p.email === PERSON_EDIT) : null;
+          return `<section class="panel">
+          <div class="panel-head"><h2>People &amp; access</h2><div class="related"><span class="badge">${PEOPLE.length} people</span><button type="button" class="button" data-person-new>New person</button></div></div>
+          <div class="table-scroll" data-hscroll><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Scope</th><th>Status</th><th></th></tr></thead><tbody>${PEOPLE.map((p) => `<tr class="row-link" data-person-open="${e(p.email)}"><td>${e(p.name)}</td><td>${e(p.email)}</td><td>${e(p.role)}</td><td>${e(p.scope)}</td><td>${badge(p.status, p.status === 'Active' ? 'good' : 'warn')}</td><td><button type="button" class="text-button" data-person-toggle="${e(p.email)}">${p.status === 'Active' ? 'Suspend' : 'Reactivate'}</button></td></tr>`).join('')}</tbody></table></div>
           <form data-people-form class="panel-body form-grid">
-            <label>Name<input name="name" required maxlength="50"></label>
-            <label>Email<input name="email" type="email" required maxlength="70"></label>
-            <label>Phone<input name="phone" maxlength="30" placeholder="+92 300 0000000"></label>
-            <label>Role<select name="role" class="inline-input"><option>Accountant</option><option>Bookkeeper</option><option>Cashier</option><option>Storekeeper</option><option>Auditor (read only)</option></select></label>
-            <label>Scope<input name="scope" maxlength="50" value="Accounting"></label>
-            <label>Status<select name="status" class="inline-input"><option>Invited</option><option>Active</option><option>Suspended</option></select></label>
-            <div class="related"><button class="button primary">Invite</button></div>
+            <input type="hidden" name="editingEmail" value="${e(person ? person.email : '')}">
+            <label>Name<input name="name" required maxlength="50" value="${e(person ? person.name : '')}"></label>
+            <label>Email<input name="email" type="email" required maxlength="70" value="${e(person ? person.email : '')}" ${person ? 'readonly' : ''}></label>
+            <label>Phone<input name="phone" maxlength="30" placeholder="+92 300 0000000" value="${e(person ? person.phone || '' : '')}"></label>
+            <label>Role<select name="role" class="inline-input">${ROLES.map((r) => `<option ${person && person.role === r.name ? 'selected' : ''}>${e(r.name)}</option>`).join('')}</select></label>
+            <label>Scope<input name="scope" maxlength="50" value="${e(person ? person.scope : 'Accounting')}"></label>
+            <label>Status<select name="status" class="inline-input"><option ${person && person.status === 'Invited' ? 'selected' : ''}>Invited</option><option ${!person || person.status === 'Active' ? 'selected' : ''}>Active</option><option ${person && person.status === 'Suspended' ? 'selected' : ''}>Suspended</option></select></label>
+            <div class="related"><button class="button primary">${person ? 'Save person' : 'Invite person'}</button>${person ? `<button type="button" class="button" data-person-cancel>Cancel edit</button>` : ''}</div>
           </form>
-          <div class="panel-body"><p class="form-note">Roles grant what the role grants; a custom role name grants nothing protected. One active owner per business. Invitations are session-only in this build.</p></div>
-        </section>`
+          <div class="panel-body"><p class="form-note">A person's role determines module and action access; scope narrows it. The protected owner role cannot be renamed, archived or granted to a second person here. Invitations are session-only in this frontend.</p></div>
+        </section>`;
+        })()
+      : current === 'roles' ? (() => {
+          const role = ROLE_EDIT ? ROLES.find((r) => r.id === ROLE_EDIT) : null;
+          return `<section class="panel">
+          <div class="panel-head"><h2>Roles &amp; permissions</h2><div class="related"><span class="badge">${ROLES.length} roles</span><button type="button" class="button" data-role-new>New role</button></div></div>
+          <div class="table-scroll" data-hscroll><table><thead><tr><th>Role</th><th>Permissions</th><th class="numeric">People</th><th>State</th></tr></thead><tbody>${ROLES.map((r) => `<tr class="row-link" data-role-open="${e(r.id)}"><td>${e(r.name)}${r.protected ? ' · protected' : ''}</td><td>${e(r.permissions.join(', '))}</td><td class="numeric">${PEOPLE.filter((p) => p.role === r.name).length}</td><td>${badge(r.protected ? 'Protected' : 'Configurable', r.protected ? 'good' : '')}</td></tr>`).join('')}</tbody></table></div>
+          <form data-role-form class="panel-body form-grid">
+            <input type="hidden" name="editingId" value="${e(role ? role.id : '')}">
+            <label>Role name<input name="name" required maxlength="50" value="${e(role ? role.name : '')}" ${role && role.protected ? 'disabled' : ''}></label>
+            <label class="wide">Description<input name="description" maxlength="120" value="${e(role ? role.description : '')}" ${role && role.protected ? 'disabled' : ''}></label>
+            <div class="wide"><div class="section-title">Permissions</div><div class="form-grid">${PERMISSIONS.map((permission) => `<label class="check-inline"><input type="checkbox" name="permissions" value="${e(permission)}" ${role && role.permissions.includes(permission) ? 'checked' : ''} ${role && role.protected ? 'disabled' : ''}> ${e(permission)}</label>`).join('')}</div></div>
+            <div class="related"><button class="button primary" ${role && role.protected ? 'disabled' : ''}>${role ? 'Save role' : 'Create role'}</button>${role ? `<button type="button" class="button" data-role-cancel>Cancel edit</button>` : ''}</div>
+          </form>
+          <div class="panel-body"><p class="form-note">The owner role is a fixed protected definition with exactly one active holder. Custom role names never grant owner authority. Backend enforcement must match these permission names.</p></div>
+        </section>`;
+        })()
       : current === 'periods' ? `<section class="panel">
           <div class="panel-head"><h2>Periods</h2><span class="badge ${periodLocked('2026-11-30') ? 'good' : ''}">${periodLocked('2026-11-30') ? 'November locked' : 'November open'}</span></div>
           <div class="table-scroll" data-hscroll><table><thead><tr><th>Period</th><th>From</th><th>To</th><th>State</th><th></th></tr></thead><tbody>
@@ -6604,6 +6643,14 @@ const ITEM_ACCOUNT_RULES = [
   }
 
   function bindSettingsView(rerender, notify) {
+    document.querySelectorAll('[data-settings-save="inventory"], [data-settings-save="manufacturing"]').forEach((form) => {
+      const saved = SETTINGS_STATE[form.dataset.settingsSave];
+      if (!saved) return;
+      for (const [name, value] of Object.entries(saved)) {
+        const el = form.elements[name];
+        if (el && !el.disabled) el.value = value;
+      }
+    });
     document.querySelectorAll('[data-settings-save]').forEach((f) => f.addEventListener('submit', (ev) => {
       ev.preventDefault();
       if (f.dataset.settingsSave === 'company') {
@@ -6613,6 +6660,13 @@ const ITEM_ACCOUNT_RULES = [
         CURRENCIES.primary = v.currency || CURRENCIES.primary;
         CURRENCIES.allowed = chosen.length ? [...new Set([CURRENCIES.primary, ...chosen])] : [CURRENCIES.primary];
         notify('Company settings saved for this session.');
+        rerender();
+        return;
+      }
+      if (f.dataset.settingsSave === 'approvals') {
+        const v = Object.fromEntries(new FormData(f));
+        Object.assign(APPROVAL_POLICY, {reviewAbove: v.reviewAbove || '0.00', selfApproval: v.selfApproval || 'Not permitted', periodLock: v.periodLock || 'Requires checklist and sign-off', reopenAuthority: v.reopenAuthority || 'Business administrator only', closedPeriod: v.closedPeriod || 'Administrator, with reason', correction: v.correction || ''});
+        notify('Approval and period policy saved for this session.');
         rerender();
         return;
       }
@@ -6632,7 +6686,25 @@ const ITEM_ACCOUNT_RULES = [
         rerender();
         return;
       }
+      if (['inventory', 'manufacturing'].includes(f.dataset.settingsSave)) {
+        SETTINGS_STATE[f.dataset.settingsSave] = Object.fromEntries(new FormData(f));
+        notify('Defaults saved for this session. They now fill the corresponding forms.');
+        rerender();
+        return;
+      }
       notify('Settings saved for this session. A real deployment versions these values and applies them from their effective date.');
+      rerender();
+    }));
+    document.querySelector('[data-person-new]')?.addEventListener('click', () => { PERSON_EDIT = ''; rerender(); });
+    document.querySelector('[data-person-cancel]')?.addEventListener('click', () => { PERSON_EDIT = ''; rerender(); });
+    document.querySelectorAll('[data-person-open]').forEach((tr) => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; PERSON_EDIT = tr.dataset.personOpen; rerender(); }));
+    document.querySelectorAll('[data-person-toggle]').forEach((b) => b.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const person = PEOPLE.find((p) => p.email === b.dataset.personToggle);
+      if (!person) return;
+      if (person.role === 'Business owner' && person.status === 'Active') { notify('Transfer the protected owner role before suspending the current owner.'); return; }
+      person.status = person.status === 'Active' ? 'Suspended' : 'Active';
+      notify(`${person.name} ${person.status === 'Active' ? 'reactivated' : 'suspended'}.`);
       rerender();
     }));
     document.querySelector('[data-people-form]')?.addEventListener('submit', (ev) => {
@@ -6640,8 +6712,44 @@ const ITEM_ACCOUNT_RULES = [
       const form = ev.target;
       if (!form.reportValidity()) return;
       const v = Object.fromEntries(new FormData(form));
-      PEOPLE.push({name: v.name, email: v.email, phone: v.phone || '', role: v.role, scope: v.scope || '—', status: v.status || 'Invited'});
-      notify('Invitation recorded for this session. Delivery and acceptance need the backend.');
+      const editing = v.editingEmail || '';
+      const existing = editing ? PEOPLE.find((p) => p.email === editing) : null;
+      if (!editing && PEOPLE.some((p) => p.email.toLowerCase() === v.email.toLowerCase())) { notify('That email already has access.'); return; }
+      if (v.role === 'Business owner' && (!existing || existing.role !== 'Business owner') && PEOPLE.some((p) => p.role === 'Business owner' && p.status === 'Active')) { notify('The protected owner role already has an active holder. Transfer owner authority instead.'); return; }
+      if (existing && existing.role === 'Business owner' && v.role !== 'Business owner' && PEOPLE.filter((p) => p.role === 'Business owner' && p.status === 'Active').length <= 1) { notify('One active owner must remain. Transfer owner authority first.'); return; }
+      const record = {name: v.name, email: v.email, phone: v.phone || '', role: v.role, scope: v.scope || '—', status: v.status || 'Invited'};
+      if (existing) Object.assign(existing, record); else PEOPLE.push(record);
+      PERSON_EDIT = '';
+      notify(existing ? 'Person updated.' : 'Invitation recorded for this session. Delivery and acceptance need the backend.');
+      rerender();
+    });
+    document.querySelector('[data-role-new]')?.addEventListener('click', () => { ROLE_EDIT = ''; rerender(); });
+    document.querySelector('[data-role-cancel]')?.addEventListener('click', () => { ROLE_EDIT = ''; rerender(); });
+    document.querySelectorAll('[data-role-open]').forEach((tr) => tr.addEventListener('click', () => { ROLE_EDIT = tr.dataset.roleOpen; rerender(); }));
+    document.querySelector('[data-role-form]')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const form = ev.target;
+      if (!form.reportValidity()) return;
+      const v = Object.fromEntries(new FormData(form));
+      const permissions = [...form.querySelectorAll('input[name="permissions"]:checked')].map((b) => b.value);
+      if (!permissions.length) { notify('Choose at least one permission.'); return; }
+      const editingId = v.editingId || '';
+      const role = editingId ? ROLES.find((r) => r.id === editingId) : null;
+      if (role && role.protected) { notify('The protected owner role cannot be edited.'); return; }
+      if (role) {
+        if (ROLES.some((r) => r.id !== role.id && r.name.toLowerCase() === v.name.toLowerCase())) { notify('That role name already exists.'); return; }
+        const oldName = role.name;
+        role.name = v.name;
+        role.description = v.description || '';
+        role.permissions = permissions;
+        PEOPLE.filter((p) => p.role === oldName).forEach((p) => { p.role = role.name; });
+        notify('Role updated.');
+      } else {
+        if (ROLES.some((r) => r.name.toLowerCase() === v.name.toLowerCase())) { notify('That role name already exists.'); return; }
+        ROLES.push({id: 'role-' + String(ROLES.length + 1), name: v.name, description: v.description || '', permissions, protected: false});
+        notify('Role created.');
+      }
+      ROLE_EDIT = '';
       rerender();
     });
     document.querySelector('[data-field-form]')?.addEventListener('submit', (ev) => {
