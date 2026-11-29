@@ -22,12 +22,12 @@ export const EMPLOYEES = [
 ];
 
 export const CONTRACTS = [
-  {id: 'CON-2026-001', employee: 'EMP-001', version: 1, start: '2026-07-01', end: '2027-06-30', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover', 'Provident fund'], description: 'Permanent finance contract.', status: 'Active'},
-  {id: 'CON-2026-002', employee: 'EMP-002', version: 1, start: '2026-07-15', end: '2027-07-14', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover'], description: 'Permanent warehouse contract.', status: 'Active'},
-  {id: 'CON-2026-003', employee: 'EMP-003', version: 1, start: '2026-08-01', end: '2027-07-31', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover', 'Commission plan'], description: 'Permanent sales contract.', status: 'Active'},
-  {id: 'CON-2026-004', employee: 'EMP-004', version: 1, start: '2026-09-01', end: '2027-08-31', structure: 'STR-HOURLY', frequency: 'Monthly', probation: '1 month', notice: '15 days', leaveEntitlement: 18, benefits: ['Transport'], description: 'Production contract with attendance component.', status: 'Active'},
-  {id: 'CON-2026-005', employee: 'EMP-005', version: 1, start: '2026-10-01', end: '2027-09-30', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover'], description: 'Permanent administration contract.', status: 'Active'},
-  {id: 'CON-2026-006', employee: 'EMP-006', version: 1, start: '2026-07-20', end: '2026-11-15', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: [], description: 'Ended on separation.', status: 'Ended'},
+  {id: 'CON-2026-001', employee: 'EMP-001', version: 1, salary: 180000, start: '2026-07-01', end: '2027-06-30', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover', 'Provident fund'], description: 'Permanent finance contract.', status: 'Active'},
+  {id: 'CON-2026-002', employee: 'EMP-002', version: 1, salary: 72000, start: '2026-07-15', end: '2027-07-14', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover'], description: 'Permanent warehouse contract.', status: 'Active'},
+  {id: 'CON-2026-003', employee: 'EMP-003', version: 1, salary: 110000, start: '2026-08-01', end: '2027-07-31', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover', 'Commission plan'], description: 'Permanent sales contract.', status: 'Active'},
+  {id: 'CON-2026-004', employee: 'EMP-004', version: 1, salary: 65000, start: '2026-09-01', end: '2027-08-31', structure: 'STR-HOURLY', frequency: 'Monthly', probation: '1 month', notice: '15 days', leaveEntitlement: 18, benefits: ['Transport'], description: 'Production contract with attendance component.', status: 'Active'},
+  {id: 'CON-2026-005', employee: 'EMP-005', version: 1, salary: 52000, start: '2026-10-01', end: '2027-09-30', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: ['Health cover'], description: 'Permanent administration contract.', status: 'Active'},
+  {id: 'CON-2026-006', employee: 'EMP-006', version: 1, salary: 68000, start: '2026-07-20', end: '2026-11-15', structure: 'STR-PERM', frequency: 'Monthly', probation: '3 months', notice: '30 days', leaveEntitlement: 20, benefits: [], description: 'Ended on separation.', status: 'Ended'},
 ];
 
 export const PAY_COMPONENTS = [
@@ -58,7 +58,7 @@ export const LEAVE_REQUESTS = [
 ];
 
 export const PAYROLL_RUNS = [
-  {id: 'PR-2026-001', period: '2026-10', date: '2026-10-31', status: 'paid', payslips: [], approvedBy: 'A. Rehman', paidOn: '2026-10-31', notes: 'October payroll.'},
+  {id: 'PAY-2026-001', period: '2026-10', date: '2026-10-31', status: 'paid', payslips: [], approvedBy: 'A. Rehman', paidOn: '2026-10-31', notes: 'October payroll.'},
 ];
 
 export const BENEFITS = [
@@ -84,7 +84,14 @@ function periodRange(period) {
 }
 function activeContract(employeeCode, period = '2026-11') {
   const {from, to} = periodRange(period);
-  return CONTRACTS.find((c) => c.employee === employeeCode && c.status === 'Active' && c.start <= to && (!c.end || c.end >= from)) || null;
+  return CONTRACTS.find((c) => c.employee === employeeCode && ['Active', 'Ended'].includes(c.status) && c.start <= to && (!c.end || c.end >= from)) || null;
+}
+function entitlementFor(employeeCode, type) {
+  if (type.code === 'ANNUAL') {
+    const contract = CONTRACTS.find((c) => c.employee === employeeCode && c.status === 'Active') || CONTRACTS.filter((c) => c.employee === employeeCode).sort((a, b) => b.version - a.version)[0];
+    if (contract && Number.isFinite(Number(contract.leaveEntitlement))) return Number(contract.leaveEntitlement);
+  }
+  return Number(type.days) || 0;
 }
 function leaveUsed(employeeCode, type, year = '2026', excludeId = '') {
   return LEAVE_REQUESTS.filter((r) => r.employee === employeeCode && r.type === type && ['submitted', 'approved'].includes(r.status) && r.id !== excludeId && r.from.startsWith(year)).reduce((n, r) => n + r.days, 0);
@@ -113,13 +120,14 @@ function componentAmount(comp, ctx) {
 }
 function computePayslip(employee, contract, period) {
   const structure = structureOf(contract.structure || employee.structure) || STRUCTURES[0] || {};
-  const salary = round2(employee.salary || 0);
+  const salary = round2(contract.salary ?? employee.salary ?? 0);
   const components = (structure.components || []).map(componentOf).filter(Boolean).sort((a, b) => a.sequence - b.sequence);
   const earnings = [], deductions = [];
-  let gross = 0, basic = 0;
+  let gross = 0;
+  const basicComp = components.find((c) => c.code === 'BASIC' && c.type === 'earning');
+  const basic = basicComp ? componentAmount(basicComp, {salary, basic: 0, gross: 0, days: 30}) : round2(salary * 0.6);
   for (const comp of components.filter((c) => c.type === 'earning')) {
     const amount = componentAmount(comp, {salary, basic, gross, days: 30});
-    if (comp.code === 'BASIC') basic = amount;
     earnings.push({code: comp.code, name: comp.name, amount, account: comp.account, taxable: comp.taxable});
     gross = round2(gross + amount);
   }
@@ -127,20 +135,40 @@ function computePayslip(employee, contract, period) {
     const amount = componentAmount(comp, {salary, basic, gross, days: 30});
     if (amount) deductions.push({code: comp.code, name: comp.name, amount, account: comp.account, taxable: comp.taxable});
   }
+  const periodBounds = periodRange(period);
+  const unpaidDays = LEAVE_REQUESTS.filter((r) => r.employee === employee.code && r.type === 'UNPAID' && r.status === 'approved' && r.from <= periodBounds.to && r.to >= periodBounds.from).reduce((n, r) => n + r.days, 0);
+  if (unpaidDays) deductions.push({code: 'UNPAID', name: 'Unpaid leave', amount: round2((salary / 30) * unpaidDays), account: '502001', taxable: false, days: unpaidDays});
+  const benefits = BENEFITS.filter((b) => b.employee === employee.code && b.status === 'Active' && b.from <= periodBounds.to && (!b.to || b.to >= periodBounds.from));
+  for (const b of benefits) {
+    if (b.taxable) { earnings.push({code: b.id, name: b.type, amount: round2(b.amount), account: '502001', taxable: true, benefit: true}); gross = round2(gross + b.amount); }
+  }
   const deductionTotal = round2(deductions.reduce((n, d) => n + d.amount, 0));
-  return {employee: employee.code, name: employee.name, department: employee.department, contract: contract.id, structure: structure.code, period, salary, basic, earnings, deductions, gross, deductionsTotal: deductionTotal, net: round2(gross - deductionTotal), status: 'calculated'};
+  const snapshot = {contractId: contract.id, contractVersion: contract.version, salary, structure: structure.code, components: JSON.parse(JSON.stringify(components)), benefits: JSON.parse(JSON.stringify(benefits)), unpaidDays};
+  return {employee: employee.code, name: employee.name, department: employee.department, contract: contract.id, contractVersion: contract.version, structure: structure.code, period, salary, basic, earnings, deductions, gross, deductionsTotal: deductionTotal, net: round2(gross - deductionTotal), status: 'calculated', snapshot};
 }
 
 function calculateRun(run) {
   run.payslips = EMPLOYEES.filter((emp) => emp.status === 'Active' && emp.join <= periodRange(run.period).to && (!emp.separation || emp.separation >= periodRange(run.period).from))
     .map((emp) => {
-      const contract = activeContract(emp.code, run.period) || CONTRACTS.find((c) => c.employee === emp.code && c.status === 'Active');
+      const contract = activeContract(emp.code, run.period);
       return contract ? computePayslip(emp, contract, run.period) : null;
     }).filter(Boolean);
   run.status = 'calculated';
   run.calculatedOn = today;
   audit('calculate', run.id, `${run.payslips.length} payslips`);
 }
+
+/* October is already paid, so it carries a reproducible payslip set. */
+(function seedPaidOctober() {
+  const run = PAYROLL_RUNS.find((r) => r.period === '2026-10' && r.status === 'paid');
+  if (!run || run.payslips.length) return;
+  const {from, to} = periodRange(run.period);
+  run.payslips = EMPLOYEES.filter((emp) => emp.join <= to && (!emp.separation || emp.separation >= from)).map((emp) => {
+    const contract = CONTRACTS.find((c) => c.employee === emp.code && c.start <= to && (!c.end || c.end >= from) && (c.status === 'Active' || c.status === 'Ended'));
+    return contract ? computePayslip(emp, contract, run.period) : null;
+  }).filter(Boolean);
+  run.payslips.forEach((p) => { p.status = 'paid'; });
+})();
 
 /* ------------------------------------------------------------------ pages */
 function filterBar(placeholder) {
@@ -185,7 +213,8 @@ function leavePage() {
   const rows = LEAVE_REQUESTS.filter((r) => (!F.q || [r.id, employeeOf(r.employee).name, r.type, r.reason].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || r.status === F.status));
   return filterBar('Employee, type or reason') + `<section class="panel"><div class="panel-head"><h2>Leave requests</h2><div class="related"><span class="badge">${rows.length}</span><button class="button primary" data-hrm-new="leave">New request</button><button class="button" data-export-table>Export CSV</button></div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Request</th><th>Employee</th><th>Type</th><th>From</th><th>To</th><th class="numeric">Days</th><th>Reason</th><th>Status</th><th>Approver</th></tr></thead><tbody>${rows.map((r) => `<tr class="row-link" data-hrm-open="leave:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(employeeOf(r.employee).name || r.employee)}</td><td>${e(r.type)}</td><td>${e(r.from)}</td><td>${e(r.to)}</td><td class="numeric">${r.days}</td><td>${e(r.reason || '—')}</td><td>${badge(r.status, r.status === 'approved' ? 'good' : r.status === 'rejected' ? 'warn' : '')}</td><td>${e(r.approver || '—')}</td></tr>`).join('') || '<tr><td colspan="9">No leave requests match these filters.</td></tr>'}</tbody></table></div>
-    <div class="table-footer">Approval checks the remaining entitlement for the leave type and prevents overlapping active requests. Rejected and cancelled requests remain in the register.</div></section>`;
+    <div class="table-footer">Approval checks the remaining entitlement for the leave type and prevents overlapping active requests. Rejected and cancelled requests remain in the register.</div>
+    <div class="panel-body"><div class="section-title">Leave balances · 2026</div><div class="table-scroll"><table><thead><tr><th>Employee</th><th>Type</th><th class="numeric">Entitlement</th><th class="numeric">Approved</th><th class="numeric">Pending</th><th class="numeric">Remaining</th></tr></thead><tbody>${EMPLOYEES.filter((x) => x.status === 'Active').flatMap((emp) => LEAVE_TYPES.map((type) => { const entitlement = entitlementFor(emp.code, type); if (!entitlement) return ''; const approved = LEAVE_REQUESTS.filter((r) => r.employee === emp.code && r.type === type.code && r.status === 'approved' && r.from.startsWith('2026')).reduce((n, r) => n + r.days, 0); const pending = LEAVE_REQUESTS.filter((r) => r.employee === emp.code && r.type === type.code && r.status === 'submitted' && r.from.startsWith('2026')).reduce((n, r) => n + r.days, 0); return `<tr><td>${e(emp.name)}</td><td>${e(type.name)}</td><td class="numeric">${entitlement}</td><td class="numeric">${approved}</td><td class="numeric">${pending}</td><td class="numeric">${round2(Math.max(0, entitlement - approved - pending))}</td></tr>`; })).join('')}</tbody></table></div></div></section>`;
 }
 function payrollPage() {
   const rows = PAYROLL_RUNS.filter((r) => !F.status || r.status === F.status);
@@ -229,7 +258,7 @@ function employeeForm(rec) {
     <label>Email<input name="email" type="email" value="${e(rec.email || '')}"></label>
     <label>Phone<input name="phone" maxlength="30" value="${e(rec.phone || '')}"></label>
     <label>Tax / ID number<input name="taxId" maxlength="30" value="${e(rec.taxId || '')}"></label>
-    <label>Salary package<input name="salary" inputmode="decimal" required value="${e(rec.salary || '0')}"></label>
+    <label>Salary reference<input name="salary" inputmode="decimal" required value="${e(rec.salary || '0')}"><small class="secondary">Payroll uses the salary on the active contract.</small></label>
     <label>Pay structure<select name="structure" class="inline-input">${STRUCTURES.map((s) => `<option value="${e(s.code)}" ${s.code === (rec.structure || 'STR-PERM') ? 'selected' : ''}>${e(s.name)}</option>`).join('')}</select></label>
     <label class="wide">Bank details<input name="bank" maxlength="80" value="${e(rec.bank || '')}"></label>
     <label class="wide">Address<input name="address" maxlength="120" value="${e(rec.address || '')}"></label>
@@ -246,12 +275,13 @@ function contractForm(rec) {
     <label>Start date<input name="start" type="date" required value="${e(rec.start || today)}"></label>
     <label>End date<input name="end" type="date" required value="${e(rec.end || '2027-11-30')}"></label>
     <label>Pay structure<select name="structure" class="inline-input">${STRUCTURES.map((s) => `<option value="${e(s.code)}" ${s.code === rec.structure ? 'selected' : ''}>${e(s.name)}</option>`).join('')}</select></label>
+    <label>Salary package<input name="salary" inputmode="decimal" required value="${e(rec.salary || 0)}"></label>
     <label>Frequency<select name="frequency" class="inline-input"><option ${rec.frequency !== 'Weekly' ? 'selected' : ''}>Monthly</option><option ${rec.frequency === 'Weekly' ? 'selected' : ''}>Weekly</option></select></label>
     <label>Probation<input name="probation" maxlength="30" value="${e(rec.probation || '3 months')}"></label>
     <label>Notice period<input name="notice" maxlength="30" value="${e(rec.notice || '30 days')}"></label>
     <label>Annual leave days<input name="leaveEntitlement" inputmode="numeric" value="${e(rec.leaveEntitlement || 20)}"></label>
     <label>Status<select name="status" class="inline-input"><option ${rec.status === 'Active' ? 'selected' : ''}>Active</option><option ${rec.status === 'Ended' ? 'selected' : ''}>Ended</option><option ${rec.status === 'Cancelled' ? 'selected' : ''}>Cancelled</option></select></label>
-    <label class="wide">Benefits (one per line)<textarea name="benefits" maxlength="300">${e((rec.benefits || []).join('\n'))}</textarea></label>
+    <label class="wide">Benefits<input readonly value="${e((rec.benefits || []).join(', '))}" placeholder="Manage benefits on the Benefits page"></label>
     <label class="wide">Description<textarea name="description" maxlength="400">${e(rec.description || '')}</textarea></label>
     <div class="related"><button class="button primary">${rec.id ? 'Save contract' : 'Add contract'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
   </form>`;
@@ -328,7 +358,7 @@ function benefitForm(rec) {
 const nextNumber = (prefix, rows) => prefix + String(rows.reduce((n, r) => Math.max(n, Number(String(r.id || '').split('-').pop()) || 0), 0) + 1).padStart(3, '0');
 function nextContractId() { return nextNumber('CON-2026-', CONTRACTS); }
 function nextLeaveId() { return nextNumber('LV-2026-', LEAVE_REQUESTS); }
-function nextRunId() { return nextNumber('PR-2026-', PAYROLL_RUNS); }
+function nextRunId() { return nextNumber('PAY-2026-', PAYROLL_RUNS); }
 function nextBenefitId() { return nextNumber('BEN-', BENEFITS); }
 
 export function editor(form, code) {
@@ -352,7 +382,7 @@ function recordView(form, code) {
   }
   if (form === 'contract') {
     const c = contractOf(code);
-    return `<section class="panel"><div class="panel-head"><h2>${e(c.id)}</h2><span class="badge ${c.status === 'Active' ? 'good' : 'warn'}">${e(c.status)}</span></div><div class="panel-body"><div class="record-summary"><div><small>Employee</small>${e(employeeOf(c.employee).name || c.employee)}</div><div><small>Start</small>${e(c.start)}</div><div><small>End</small>${e(c.end)}</div><div><small>Structure</small>${e((structureOf(c.structure) || {}).name || c.structure)}</div><div><small>Leave</small>${c.leaveEntitlement} days</div></div><p class="form-note">${e(c.description || '')}</p><div class="related"><button class="button" data-hrm-edit="contract:${e(c.id)}">Edit contract</button></div></div></section>`;
+    return `<section class="panel"><div class="panel-head"><h2>${e(c.id)}</h2><span class="badge ${c.status === 'Active' ? 'good' : 'warn'}">${e(c.status)}</span></div><div class="panel-body"><div class="record-summary"><div><small>Employee</small>${e(employeeOf(c.employee).name || c.employee)}</div><div><small>Start</small>${e(c.start)}</div><div><small>End</small>${e(c.end)}</div><div><small>Structure</small>${e((structureOf(c.structure) || {}).name || c.structure)}</div><div><small>Salary package</small>${money(c.salary)}</div><div><small>Version</small>${c.version}</div><div><small>Leave</small>${c.leaveEntitlement} days</div></div><p class="form-note">${e(c.description || '')}</p><div class="related"><button class="button" data-hrm-edit="contract:${e(c.id)}">Edit contract</button></div></div></section>`;
   }
   if (form === 'run') {
     const r = PAYROLL_RUNS.find((x) => x.id === code);
@@ -381,7 +411,8 @@ function recordView(form, code) {
     if (!r) return '<section class="panel"><div class="panel-body"><p>Leave request not found.</p></div></section>';
     const type = LEAVE_TYPES.find((t) => t.code === r.type) || {};
     const used = leaveUsed(r.employee, r.type, '2026', r.id);
-    return `<section class="panel"><div class="panel-head"><h2>${e(r.id)}</h2><div class="related"><span class="badge ${r.status === 'approved' ? 'good' : r.status === 'rejected' ? 'warn' : ''}">${e(r.status)}</span><details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">${r.status === 'submitted' ? `<button type="button" data-hrm-action="approve-leave">Approve</button><button type="button" data-hrm-action="reject-leave">Reject</button>` : ''}${r.status === 'submitted' ? `<button type="button" data-hrm-action="cancel-leave">Cancel request</button>` : ''}${r.status === 'cancelled' ? `<button type="button" data-hrm-action="delete-leave">Delete</button>` : ''}</div></details></div></div><div class="panel-body"><div class="record-summary"><div><small>Employee</small>${e(employeeOf(r.employee).name || r.employee)}</div><div><small>Type</small>${e(type.name || r.type)}</div><div><small>From</small>${e(r.from)}</div><div><small>To</small>${e(r.to)}</div><div><small>Days</small>${r.days}</div><div><small>Entitlement used</small>${used} of ${type.days || 0}</div></div><p class="form-note">${e(r.reason || '')}</p></div></section>`;
+    const entitlement = entitlementFor(r.employee, type);
+    return `<section class="panel"><div class="panel-head"><h2>${e(r.id)}</h2><div class="related"><span class="badge ${r.status === 'approved' ? 'good' : r.status === 'rejected' ? 'warn' : ''}">${e(r.status)}</span><details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">${r.status === 'submitted' ? `<button type="button" data-hrm-action="approve-leave">Approve</button><button type="button" data-hrm-action="reject-leave">Reject</button>` : ''}${r.status === 'submitted' ? `<button type="button" data-hrm-action="cancel-leave">Cancel request</button>` : ''}${r.status === 'cancelled' ? `<button type="button" data-hrm-action="delete-leave">Delete</button>` : ''}</div></details></div></div><div class="panel-body"><div class="record-summary"><div><small>Employee</small>${e(employeeOf(r.employee).name || r.employee)}</div><div><small>Type</small>${e(type.name || r.type)}</div><div><small>From</small>${e(r.from)}</div><div><small>To</small>${e(r.to)}</div><div><small>Days</small>${r.days}</div><div><small>Entitlement used</small>${used} of ${entitlement || 0}</div></div><p class="form-note">${e(r.reason || '')}</p></div></section>`;
   }
   return editor(form, code);
 }
@@ -422,9 +453,17 @@ function save(form, notify, navigate, render) {
     if (!v.employee || !v.start || !v.end) { notify('Employee and contract dates are required.'); return; }
     if (v.end < v.start) { notify('Contract end cannot be before its start.'); return; }
     if (!Number.isFinite(Number(v.leaveEntitlement)) || Number(v.leaveEntitlement) < 0) { notify('Leave entitlement must be zero or more.'); return; }
-    const rec = {id: v.id, employee: v.employee, version: Number(v.version) || 1, start: v.start, end: v.end, structure: v.structure, frequency: v.frequency, probation: v.probation || '', notice: v.notice || '', leaveEntitlement: Number(v.leaveEntitlement) || 0, benefits: String(v.benefits || '').split('\n').map((x) => x.trim()).filter(Boolean), description: v.description || '', status: v.status};
+    if (!Number.isFinite(Number(v.salary)) || Number(v.salary) < 0) { notify('Salary package must be zero or more.'); return; }
     const contractRecord = v.editingCode ? CONTRACTS.find((x) => x.id === v.editingCode) : null;
-    if (contractRecord) { Object.assign(contractRecord, rec); notify('Contract updated.'); }
+    const rec = {id: v.id, employee: v.employee, version: Number(v.version) || 1, salary: round2(Number(v.salary) || 0), start: v.start, end: v.end, structure: v.structure, frequency: v.frequency, probation: v.probation || '', notice: v.notice || '', leaveEntitlement: Number(v.leaveEntitlement) || 0, benefits: (contractRecord && contractRecord.benefits) || [], description: v.description || '', status: v.status};
+    if (contractRecord && contractRecord.status === 'Active' && v.status === 'Active') {
+      const before = new Date(Date.parse(v.start + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
+      contractRecord.status = 'Ended';
+      contractRecord.end = before < contractRecord.start ? contractRecord.start : before;
+      const next = {...rec, id: nextContractId(), version: contractRecord.version + 1, parentContract: contractRecord.id, status: 'Active'};
+      CONTRACTS.push(next);
+      notify(`Contract ${contractRecord.id} ended; new version ${next.id} created.`);
+    } else if (contractRecord) { Object.assign(contractRecord, rec); notify('Contract updated.'); }
     else { if (CONTRACTS.some((c) => c.id === v.id)) { notify('That contract number already exists.'); return; } CONTRACTS.push(rec); notify('Contract added.'); }
     navigate({module: 'people', tab: 'contracts'}); return;
   }
@@ -452,7 +491,8 @@ function save(form, notify, navigate, render) {
     const days = daysBetween(v.from, v.to);
     const type = LEAVE_TYPES.find((t) => t.code === v.type) || {};
     if (LEAVE_REQUESTS.some((r) => r.id !== v.editingCode && r.employee === v.employee && ['submitted', 'approved'].includes(r.status) && r.from <= v.to && r.to >= v.from)) { notify('This employee already has an active leave request in that period.'); return; }
-    if (type.days && leaveUsed(v.employee, v.type, v.from.slice(0, 4), v.editingCode) + days > type.days) { notify(`The request exceeds the ${type.days}-day ${type.name} entitlement.`); return; }
+    const entitlement = entitlementFor(v.employee, type);
+    if (entitlement && leaveUsed(v.employee, v.type, v.from.slice(0, 4), v.editingCode) + days > entitlement) { notify(`The request exceeds the ${entitlement}-day ${type.name} entitlement.`); return; }
     const rec = {id: v.id, employee: v.employee, type: v.type, from: v.from, to: v.to, days, reason: v.reason || '', status: 'submitted', approver: '', notes: v.notes || ''};
     if (v.editingCode) { Object.assign(LEAVE_REQUESTS.find((r) => r.id === v.editingCode), rec); notify('Leave request updated.'); }
     else { LEAVE_REQUESTS.push(rec); notify('Leave request submitted.'); }
@@ -481,25 +521,27 @@ function action(name, notify, navigate, render) {
   if (name === 'calculate' || name === 'approve' || name === 'pay' || name === 'cancel' || name === 'delete') {
     const run = PAYROLL_RUNS.find((r) => r.id === code);
     if (!run) { notify('Payroll run not found.'); return; }
-    if (name === 'calculate') { calculateRun(run); notify(`${run.id} calculated: ${run.payslips.length} payslips.`); render(); return; }
+    if (name === 'calculate') { if (run.status !== 'draft') { notify('Only a draft run can be calculated. Create a new run to recalculate.'); return; } calculateRun(run); notify(`${run.id} calculated: ${run.payslips.length} payslips.`); render(); return; }
     if (name === 'approve') {
       if (run.status !== 'calculated') { notify('Calculate the run before approving it.'); return; }
       run.status = 'approved'; run.approvedBy = 'A. Rehman'; audit('approve', run.id, 'Payroll approved'); notify('Payroll approved.'); render(); return;
     }
     if (name === 'pay') { if (run.status !== 'approved') { notify('Approve the run before marking it paid.'); return; } run.status = 'paid'; run.paidOn = today; audit('pay', run.id, 'Marked paid'); notify('Payroll marked paid.'); render(); return; }
     if (name === 'cancel') { if (run.status === 'paid') { notify('A paid run cannot be cancelled; use a correcting run.'); return; } run.status = 'cancelled'; audit('cancel', run.id, 'Run cancelled'); notify('Payroll run cancelled.'); render(); return; }
-    if (name === 'delete') { const i = PAYROLL_RUNS.findIndex((r) => r.id === run.id); if (i >= 0) PAYROLL_RUNS.splice(i, 1); audit('delete', run.id, 'Deleted; audit retained'); notify('Payroll run deleted.'); navigate({module: 'people', tab: 'payroll'}); return; }
+    if (name === 'delete') { if (run.status !== 'cancelled') { notify('Cancel the payroll run before deleting it.'); return; } const i = PAYROLL_RUNS.findIndex((r) => r.id === run.id); if (i >= 0) PAYROLL_RUNS.splice(i, 1); audit('delete', run.id, 'Deleted; audit retained'); notify('Payroll run deleted.'); navigate({module: 'people', tab: 'payroll'}); return; }
   }
   if (name === 'approve-leave' || name === 'reject-leave' || name === 'cancel-leave' || name === 'delete-leave') {
     const req = LEAVE_REQUESTS.find((r) => r.id === code);
     if (!req) { notify('Leave request not found.'); return; }
     if (name === 'approve-leave') {
+      if (req.status !== 'submitted') { notify('Only a submitted leave request can be approved.'); return; }
       const type = LEAVE_TYPES.find((t) => t.code === req.type) || {};
-      if (type.days && leaveUsed(req.employee, req.type, req.from.slice(0, 4), req.id) + req.days > type.days) { notify('The remaining entitlement is insufficient.'); return; }
+      const entitlement = entitlementFor(req.employee, type);
+      if (entitlement && leaveUsed(req.employee, req.type, req.from.slice(0, 4), req.id) + req.days > entitlement) { notify('The remaining entitlement is insufficient.'); return; }
       req.status = 'approved'; req.approver = 'A. Rehman'; audit('approve-leave', req.id, 'Approved'); notify('Leave approved.'); render(); return;
     }
-    if (name === 'reject-leave') { req.status = 'rejected'; req.approver = 'A. Rehman'; audit('reject-leave', req.id, 'Rejected'); notify('Leave rejected.'); render(); return; }
-    if (name === 'cancel-leave') { req.status = 'cancelled'; audit('cancel-leave', req.id, 'Cancelled'); notify('Leave request cancelled.'); render(); return; }
+    if (name === 'reject-leave') { if (req.status !== 'submitted') { notify('Only a submitted leave request can be rejected.'); return; } req.status = 'rejected'; req.approver = 'A. Rehman'; audit('reject-leave', req.id, 'Rejected'); notify('Leave rejected.'); render(); return; }
+    if (name === 'cancel-leave') { if (req.status === 'cancelled') { notify('The request is already cancelled.'); return; } req.status = 'cancelled'; audit('cancel-leave', req.id, 'Cancelled'); notify('Leave request cancelled.'); render(); return; }
     if (name === 'delete-leave') { const i = LEAVE_REQUESTS.findIndex((r) => r.id === req.id); if (i >= 0) LEAVE_REQUESTS.splice(i, 1); audit('delete-leave', req.id, 'Deleted; audit retained'); notify('Leave request deleted.'); navigate({module: 'people', tab: 'leave'}); return; }
   }
 }

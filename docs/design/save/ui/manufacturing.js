@@ -1,7 +1,7 @@
 // Manufacturing: BOMs, routings, work centres, planning, work orders, scrap,
 // subcontracting, costing and reports. Session documents on stock movements.
 import {ITEMS} from './accounting-model.js';
-import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking} from './ops-model.js';
+import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking} from './ops-model.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -103,7 +103,7 @@ function subcontractPage() {
   const rows = SUBCONTRACTS.filter((d) => hit(d.id, d.item, d.subcontractor, d.status));
   return filterBar('Document, item, subcontractor') + `<section class="panel"><div class="panel-head"><h2>Subcontracting</h2><div class="related"><span class="badge">${rows.length} documents</span>${exportBtn}<button class="button" data-mf-new="subcontract">New subcontract</button></div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Document</th><th>Date</th><th>Subcontractor</th><th>Component</th><th>Finished item</th><th class="numeric">Sent</th><th class="numeric">Received</th><th class="numeric">Cost</th><th>Status</th></tr></thead>
-    <tbody>${rows.map((d) => `<tr><td class="mono">${esc(d.id)}</td><td>${d.date}</td><td>${esc(d.subcontractor)}</td><td>${esc(itemName(d.component || d.item))}</td><td>${esc(itemName(d.item))}</td><td class="numeric">${d.sent}</td><td class="numeric">${d.received || 0}</td><td class="numeric">${money(d.cost || 0)}</td><td>${badge(d.status, d.status === 'closed' ? 'good' : 'plum')}</td></tr>`).join('') || '<tr><td colspan="9">No subcontract documents yet. Send components, then receive the finished item.</td></tr>'}</tbody></table></div>
+    <tbody>${rows.map((d) => `<tr class="row-link" data-mf-open-sub="${esc(d.id)}"><td class="mono">${esc(d.id)}</td><td>${d.date}</td><td>${esc(d.subcontractor)}</td><td>${esc(itemName(d.component || d.item))}</td><td>${esc(itemName(d.item))}</td><td class="numeric">${d.sent}</td><td class="numeric">${d.received || 0}</td><td class="numeric">${money(d.cost || 0)}</td><td>${badge(d.status, d.status === 'closed' ? 'good' : 'plum')}</td></tr>`).join('') || '<tr><td colspan="9">No subcontract documents yet. Send components, then receive the finished item.</td></tr>'}</tbody></table></div>
     <div class="table-footer">Sending writes an issue movement; receiving writes a receipt and closes the document. The cost is the subcontractor's charge, kept with the document.</div></section>`;
 }
 function costingPage() {
@@ -144,6 +144,7 @@ function orderRecord(o) {
 }
 
 export function editor(form, code) {
+  if (form === 'subcontract-record') { const d = SUBCONTRACTS.find((x) => x.id === code); if (!d) return `<section class="panel"><div class="panel-body"><p>Subcontract document not found.</p></div></section>`; return `<section class="panel"><div class="panel-head"><h2>${esc(d.id)}</h2><div class="related"><span class="badge ${d.status === 'closed' ? 'good' : 'plum'}">${esc(d.status)}</span><button type="button" class="icon-button" data-action="print" aria-label="Print">Print</button></div></div><div class="panel-body"><div class="record-summary"><div><small>Subcontractor</small>${esc(d.subcontractor)}</div><div><small>Component</small>${esc(itemName(d.component || d.item))}</div><div><small>Finished item</small>${esc(itemName(d.item))}</div><div><small>Sent</small>${d.sent}</div><div><small>Received</small>${d.received || 0}</div><div><small>Service cost</small>${money(d.cost || 0)}</div><div><small>Warehouse</small>${esc(d.warehouse)}</div><div><small>Output batch</small>${esc(d.outputBatch || '—')}</div></div></div></section>`; }
   if (form === 'order-record') { const o = WORK_ORDERS.find((x) => x.id === code); return o ? orderRecord(o) : `<section class="panel"><div class="panel-body"><p>Work order not found.</p></div></section>`; }
   if (form === 'bom') {
     const found = code ? BOMS.find((x) => x.code === code) : null;
@@ -240,6 +241,7 @@ export function bind(render, notify, navigate) {
   document.querySelectorAll('[data-mf-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'manufacturing', tab: tabFor(b.dataset.mfNew), mode: 'editor', form: b.dataset.mfNew, code: ''})));
   document.querySelectorAll('[data-mf-edit]').forEach((tr) => tr.addEventListener('click', () => { const [form, code] = tr.dataset.mfEdit.split(':'); navigate({module: 'manufacturing', tab: tabFor(form), mode: 'editor', form, code}); }));
   document.querySelectorAll('[data-mf-open-order]').forEach((tr) => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; navigate({module: 'manufacturing', tab: 'orders', mode: 'editor', form: 'order-record', code: tr.dataset.mfOpenOrder}); }));
+  document.querySelectorAll('[data-mf-open-sub]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'manufacturing', tab: 'subcontracting', mode: 'editor', form: 'subcontract-record', code: tr.dataset.mfOpenSub})));
   document.querySelector('[data-mf-print]')?.addEventListener('click', () => window.print());
   document.querySelector('[data-mf-cancel]')?.addEventListener('click', () => navigate({module: 'manufacturing', tab: 'dashboard'}));
   const orderForm = document.querySelector('[data-mf-form="order"]');
@@ -262,14 +264,22 @@ export function bind(render, notify, navigate) {
       if (remaining <= 0) { notify('All planned materials have already been issued.'); return; }
       const shortage = bom.components.find((c) => stockOf(c.item) < c.qty * remaining - 0.005 || stockBalancesAt(c.item, o.warehouse) < c.qty * remaining - 0.005);
       if (shortage) { notify(`Cannot issue ${shortage.item}: only ${stockBalancesAt(shortage.item, o.warehouse)} is in ${o.warehouse}.`); return; }
+      const batchSnapshot = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
+      const moveStart = STOCK_MOVES.length;
+      const beforeIssued = o.issued || 0, beforeOutput = o.issuedOutput || 0, beforeCost = o.materialCost || 0;
       try {
         const cost = round2(bom.components.reduce((n, c) => n + issueComponent({date: '2026-11-30', item: c.item, warehouse: o.warehouse, qty: c.qty * remaining, cost: averageCost(c.item), reference: id}), 0));
-        o.issued = round2((o.issued || 0) + bom.components.reduce((n, c) => n + c.qty * remaining, 0));
+        o.issued = round2(beforeIssued + bom.components.reduce((n, c) => n + c.qty * remaining, 0));
         o.issuedOutput = round2(alreadyIssued + remaining * bom.outputQty);
-        o.materialCost = round2((o.materialCost || 0) + cost);
+        o.materialCost = round2(beforeCost + cost);
         o.status = 'in progress';
         notify(`${id}: components issued; material cost ${money(cost)}.`);
-      } catch (error) { notify(error.message); return; }
+      } catch (error) {
+        STOCK_MOVES.splice(moveStart);
+        for (const b of BATCHES) { const snap = batchSnapshot.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }
+        o.issued = beforeIssued; o.issuedOutput = beforeOutput; o.materialCost = beforeCost;
+        notify(error.message); return;
+      }
       render(); return;
     }
     if (act === 'produce') {

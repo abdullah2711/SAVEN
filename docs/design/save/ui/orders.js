@@ -1,8 +1,10 @@
 // Selling and buying: quotations, RFQs, orders, fulfilment and conversion
 // to the existing invoice/bill and inventory workflows. Session fixtures only.
 import {escape as e} from './model.js';
-import {ITEMS, PARTIES, TAX_RULES} from './accounting-model.js';
-import {WAREHOUSES, STOCK_MOVES, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, averageCost} from './ops-model.js';
+import {icon} from './icons.js';
+import {ITEMS, PARTIES, TAX_RULES, chart} from './accounting-model.js';
+import {postingProblem} from './periods.js';
+import {WAREHOUSES, STOCK_MOVES, BATCHES, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, averageCost} from './ops-model.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -14,7 +16,13 @@ const today = '2026-11-30';
 
 const AUDIT = [];
 const audit = (action, id, detail = '') => AUDIT.push({at: new Date().toISOString(), action, id, detail, actor: 'A. Rehman'});
-const nextId = (prefix, rows) => prefix + String(rows.reduce((n, r) => Math.max(n, Number(String(r.id || '').split('-').pop()) || 0), 1000) + 1);
+const SEQ = new Map();
+const nextId = (prefix, rows) => {
+  if (!SEQ.has(prefix)) SEQ.set(prefix, rows.reduce((n, r) => Math.max(n, Number(String(r.id || '').split('-').pop()) || 0), 1000));
+  const next = SEQ.get(prefix) + 1;
+  SEQ.set(prefix, next);
+  return prefix + String(next);
+};
 const docDate = (value, fallback = today) => value || fallback;
 
 function rateFor(item, kind) {
@@ -39,6 +47,24 @@ function totals(lines) {
   const tax = round2(lines.reduce((n, l) => n + lineTax(l), 0));
   return {net, tax, gross: round2(net + tax)};
 }
+function reconcileInvoices(rec, invoiceRows) {
+  if (!invoiceRows || !Array.isArray(rec.billed) || !rec.billed.length) return;
+  const kind = rec.module === 'sales' ? 'sales' : 'purchase';
+  const rows = invoiceRows(kind);
+  rec.billed = rec.billed.filter((b) => {
+    const inv = rows.find((x) => x.id === b.id);
+    if (inv && inv.state !== 'cancelled') return true;
+    for (const line of b.lines) {
+      const target = rec.lines[line.index];
+      if (target) target.invoiced = round2(Math.max(0, (Number(target.invoiced) || 0) - line.qty));
+    }
+    return false;
+  });
+  rec.invoiceIds = rec.billed.map((b) => b.id);
+  rec.invoiceId = rec.invoiceIds[rec.invoiceIds.length - 1] || '';
+  if (!rec.billed.length && rec.status === 'converted') rec.status = 'accepted';
+}
+
 function newLine(kind) {
   const item = activeItems().find((i) => i.tracked) || activeItems()[0] || {};
   return {item: item.code || '', account: accountFor(item.code, kind), qty: '1', price: String(item.salePrice || item.purchasePrice || 0), discountType: '', discountValue: '', tax: rateFor(item.code, kind)};
@@ -52,12 +78,12 @@ export const RFQS = [
   {id: 'RFQ-2026-1001', module: 'purchases', party: 'Willow Supplies', date: '2026-11-06', validUntil: '2026-11-20', reference: 'Carton restock', description: 'Request for carton pricing.', status: 'sent', lines: [{item: 'ITM-PACK', account: '502001', qty: '500', price: '24', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
 ];
 export const ORDERS = [
-  {id: 'SO-2026-1001', module: 'sales', party: 'Atlas Studio', date: '2026-11-08', due: '2026-12-08', reference: 'Website refresh', description: 'Confirmed packaging order.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'SQ-2026-1001', lines: [{item: 'ITM-PACK', account: '402001', qty: '100', price: '42', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', source: 'quotation'},
-  {id: 'PO-2026-1001', module: 'purchases', party: 'Willow Supplies', date: '2026-11-10', due: '2026-12-10', reference: 'Carton restock', description: 'Purchase order for cartons.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'RFQ-2026-1001', lines: [{item: 'ITM-PACK', account: '502001', qty: '300', price: '24', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', source: 'rfq'},
+  {id: 'SO-2026-1001', module: 'sales', party: 'Atlas Studio', date: '2026-11-08', due: '2026-12-08', reference: 'Website refresh', description: 'Confirmed packaging order.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'SQ-2026-1001', lines: [{item: 'ITM-PACK', account: '402001', qty: '100', price: '42', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', invoiceIds: [], billed: [], source: 'quotation'},
+  {id: 'PO-2026-1001', module: 'purchases', party: 'Willow Supplies', date: '2026-11-10', due: '2026-12-10', reference: 'Carton restock', description: 'Purchase order for cartons.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'RFQ-2026-1001', lines: [{item: 'ITM-PACK', account: '502001', qty: '300', price: '24', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', invoiceIds: [], billed: [], source: 'rfq'},
 ];
 export const FULFILMENTS = [];
 
-const F = {q: '', status: '', module: 'sales'};
+const F = {q: '', status: '', module: 'sales', tab: 'dashboard'};
 
 function rowsOf(module, kind) {
   return (kind === 'quote' ? QUOTES : kind === 'rfq' ? RFQS : ORDERS)
@@ -73,16 +99,19 @@ function register(module, kind) {
   const newForm = isQuote ? 'quote' : isRfq ? 'rfq' : 'order';
   return `<form class="filterbar" data-ord-filter="${module}:${kind}">
       <label>Search<input type="search" name="q" value="${e(F.q)}" placeholder="Number, party or reference"></label>
-      <label>Status<select name="status"><option value="">All states</option>${['draft', 'sent', 'accepted', 'confirmed', 'partially fulfilled', 'fulfilled', 'invoiced', 'closed', 'rejected', 'cancelled'].map((s) => `<option value="${s}" ${F.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+      <label>Status<select name="status"><option value="">All states</option>${['draft', 'sent', 'accepted', 'confirmed', 'partially fulfilled', 'fulfilled', 'converted', 'invoiced', 'closed', 'rejected', 'cancelled'].map((s) => `<option value="${s}" ${F.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
       <button class="button" type="button" data-ord-reset>Reset</button>
     </form>
     <section class="panel"><div class="panel-head"><h2>${title}</h2><div class="related"><span class="badge">${rows.length} of ${(kind === 'quote' ? QUOTES : kind === 'rfq' ? RFQS : ORDERS).filter((r) => r.module === module).length}</span><button class="button primary" data-ord-new="${module}:${newForm}">New ${isQuote ? 'quotation' : isRfq ? 'RFQ' : 'order'}</button><button class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Number</th><th>Party</th><th>Date</th><th>${isQuote || isRfq ? 'Valid until' : 'Due'}</th><th>Reference</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Gross</th><th>Status</th>${isQuote || isRfq ? '' : '<th>Invoiced</th><th>Fulfilment</th>'}</tr></thead>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Number</th><th>Party</th><th>Date</th><th>${isQuote || isRfq ? 'Valid until' : 'Due'}</th><th>Reference</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Gross</th><th>Status</th>${isQuote || isRfq ? '' : '<th>Billing</th><th>Fulfilment</th>'}</tr></thead>
     <tbody>${rows.map((r) => {
       const t = totals(r.lines);
       const ordered = r.lines.reduce((n, l) => n + (Number(l.qty) || 0), 0);
       const done = r.lines.reduce((n, l) => n + (Number(l.fulfilled) || 0), 0);
-      return `<tr class="row-link" data-ord-open="${module}:${kind}:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(r.party)}</td><td>${e(r.date)}</td><td>${e(isQuote || isRfq ? r.validUntil : r.due)}</td><td>${e(r.reference || '—')}</td><td class="numeric">${money(t.net)}</td><td class="numeric">${money(t.tax)}</td><td class="numeric">${money(t.gross)}</td><td>${badge(r.status, r.status === 'cancelled' ? 'warn' : r.status === 'confirmed' || r.status === 'accepted' || r.status === 'fulfilled' ? 'good' : '')}</td>${isQuote || isRfq ? '' : `<td>${r.invoiceId ? badge(r.invoiceId) : '—'}</td><td class="numeric">${done} / ${ordered}</td>`}</tr>`;
+      const invoiced = r.lines.reduce((n, l) => n + (Number(l.invoiced) || 0), 0);
+      const billing = invoiced <= 0.005 ? 'Not billed' : invoiced >= ordered - 0.005 ? 'Billed' : 'Partly billed';
+      const delivery = done <= 0.005 ? 'Not delivered' : done >= ordered - 0.005 ? (module === 'sales' ? 'Delivered' : 'Received') : (module === 'sales' ? 'Partly delivered' : 'Partly received');
+      return `<tr class="row-link" data-ord-open="${module}:${kind}:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(r.party)}</td><td>${e(r.date)}</td><td>${e(isQuote || isRfq ? r.validUntil : r.due)}</td><td>${e(r.reference || '—')}</td><td class="numeric">${money(t.net)}</td><td class="numeric">${money(t.tax)}</td><td class="numeric">${money(t.gross)}</td><td>${badge(r.status, r.status === 'cancelled' ? 'warn' : r.status === 'confirmed' || r.status === 'accepted' || r.status === 'fulfilled' ? 'good' : '')}</td>${isQuote || isRfq ? '' : `<td>${badge(billing, billing === 'Billed' ? 'good' : billing === 'Partly billed' ? 'plum' : '')}${(r.invoiceIds || []).length ? `<small class="secondary">${e((r.invoiceIds || []).join(', '))}</small>` : ''}</td><td>${badge(delivery, delivery === 'Delivered' || delivery === 'Received' ? 'good' : delivery.startsWith('Partly') ? 'plum' : '')}<small class="secondary">${done} / ${ordered}</small></td>`}</tr>`;
     }).join('') || `<tr><td colspan="${isQuote || isRfq ? 9 : 11}">No ${title.toLowerCase()} match these filters.</td></tr>`}</tbody></table></div>
     <div class="table-footer">A row opens its document. Quotations convert to orders; confirmed orders convert to invoices or bills and create deliveries or receipts. Cancelled documents can be deleted; posted invoices keep the audit trail.</div></section>`;
 }
@@ -109,7 +138,7 @@ function dashboard(module) {
 function lineRows(kind, lines, readonly = false) {
   return lines.map((l, i) => `<tr data-ord-line="${i}">
     <td>${readonly ? `${e(l.item)} · ${e(itemOf(l.item).name || '')}` : `<select data-ord-field="item" class="inline-input"><option value="">Choose item</option>${activeItems().map((it) => `<option value="${e(it.code)}" ${it.code === l.item ? 'selected' : ''}>${e(it.code)} · ${e(it.name)}</option>`).join('')}</select>`}</td>
-    <td>${readonly ? e(l.account) : `<select data-ord-field="account" class="inline-input">${(kind === 'sales' ? ['402001'] : ['502001', '204001', '103001']).map((code) => `<option value="${code}" ${code === l.account ? 'selected' : ''}>${e(code)}</option>`).join('')}</select>`}</td>
+    <td>${readonly ? e(l.account) : `<select data-ord-field="account" class="inline-input">${(kind === 'sales' ? chart.filter((a) => a.type === 'income' && a.active !== false) : chart.filter((a) => ['expense', 'asset', 'liability'].includes(a.type) && a.active !== false)).map((a) => `<option value="${a.code}" ${a.code === l.account ? 'selected' : ''}>${e(a.code)} · ${e(a.name)}</option>`).join('')}</select>`}</td>
     <td class="numeric">${readonly ? e(l.qty) : `<input class="numeric" data-ord-field="qty" value="${e(l.qty)}" inputmode="decimal">`}</td>
     <td class="numeric">${readonly ? money(l.price) : `<input class="numeric" data-ord-field="price" value="${e(l.price)}" inputmode="decimal">`}</td>
     <td class="numeric">${readonly ? e(l.tax) + '%' : `<input class="numeric" data-ord-field="tax" value="${e(l.tax)}" inputmode="decimal">`}</td>
@@ -117,26 +146,56 @@ function lineRows(kind, lines, readonly = false) {
     <td>${readonly ? '' : `<button type="button" class="text-button" data-ord-remove="${i}" ${lines.length === 1 ? 'disabled' : ''}>Remove</button>`}</td></tr>`).join('');
 }
 
+function invoiceOrderEditor(module, code) {
+  const isQuote = (QUOTES.find((q) => q.id === code) || {}).id === code;
+  const rec = isQuote ? QUOTES.find((q) => q.id === code) : ORDERS.find((o) => o.id === code);
+  if (!rec) return `<section class="panel"><div class="panel-body"><p>Source document not found.</p><div class="related"><button class="button" data-ord-cancel>Back</button></div></div></section>`;
+  const rows = rec.lines.map((l, index) => {
+    const remaining = round2((Number(l.qty) || 0) - (Number(l.invoiced) || 0));
+    return `<tr data-ord-inv-line="${index}"><td class="mono">${e(l.item)} · ${e(itemOf(l.item).name || '')}</td><td class="numeric">${l.qty}</td><td class="numeric">${l.invoiced || 0}</td><td class="numeric">${remaining}</td><td><input class="numeric" data-ord-inv-qty value="${remaining}" inputmode="decimal" aria-label="Invoice quantity for ${e(l.item)}"></td></tr>`;
+  }).join('');
+  return `<section class="panel"><div class="panel-head"><h2>Create ${module === 'sales' ? 'invoice' : 'bill'} from ${e(rec.id)}</h2><span class="badge">${isQuote ? 'Quotation' : 'Order'}</span></div>
+    <form data-ord-invoice="${module}:${isQuote ? 'quote' : 'order'}:${e(rec.id)}" class="panel-body">
+      <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th class="numeric">Ordered</th><th class="numeric">Already invoiced</th><th class="numeric">Remaining</th><th class="numeric">This invoice</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="related"><button class="button primary">Create draft ${module === 'sales' ? 'invoice' : 'bill'}</button><button type="button" class="button" data-ord-cancel>Cancel</button></div>
+      <p class="form-note">Partial invoicing is allowed. The invoice is created as a draft in Accounting; posting remains a separate approval step. Quantities cannot exceed the remaining unbilled quantity.</p>
+    </form></section>`;
+}
+
+function deliveryRecord(code) {
+  const f = FULFILMENTS.find((x) => x.id === code);
+  if (!f) return `<section class="panel"><div class="panel-body"><p>Fulfilment document not found.</p><div class="related"><button class="button" data-ord-cancel>Back to orders</button></div></div></section>`;
+  return `<section class="panel"><div class="panel-head"><h2>${e(f.id)}</h2><div class="related"><span class="badge good">${e(f.status || 'posted')}</span><button type="button" class="icon-button" data-ord-print aria-label="Print" title="Print">${icon('printer')}</button></div></div>
+    <div class="panel-body"><div class="record-summary"><div><small>Order</small>${e(f.order)}</div><div><small>Date</small>${e(f.date)}</div><div><small>Warehouse</small>${e(f.warehouse)}</div><div><small>Reference</small>${e(f.reference || '—')}</div><div><small>Type</small>${f.module === 'sales' ? 'Delivery' : 'Goods receipt'}</div></div>
+    <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th class="numeric">Quantity</th><th>Batches</th></tr></thead><tbody>${f.lines.map((l) => `<tr><td>${e(l.item)} · ${e(itemOf(l.item).name || '')}</td><td class="numeric">${l.qty}</td><td class="mono">${(l.batches || []).length ? e(l.batches.join(', ')) : '—'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="related"><button class="button" data-ord-goto-order="${e(f.order)}">Open source order</button><button class="button" data-ord-cancel>Back</button></div></div></section>`;
+}
+
 export function editor(module, form, code) {
+  if (form === 'delivery') return deliveryRecord(code);
+  if (form === 'invoice-order') return invoiceOrderEditor(module, code);
   const kind = form === 'quote' ? 'quote' : form === 'rfq' ? 'rfq' : form === 'fulfil' ? 'fulfil' : 'order';
   if (kind === 'fulfil') return fulfilEditor(module, code);
   const list = kind === 'quote' ? QUOTES : kind === 'rfq' ? RFQS : ORDERS;
   const rec = code ? list.find((r) => r.id === code && r.module === module) : null;
   const draft = rec || {id: '', module, party: '', date: today, due: '2026-12-30', validUntil: '2026-12-15', reference: '', description: '', status: 'draft', warehouse: 'WH-KHI', lines: [newLine(module)], source: 'manual'};
-  const locked = rec ? !['draft', 'sent'].includes(draft.status) && kind !== 'order' || rec && !['draft'].includes(draft.status) && kind === 'order' : false;
+  const locked = rec ? draft.status !== 'draft' : false;
   const t = totals(draft.lines);
   const title = rec ? draft.id : kind === 'quote' ? 'New quotation' : kind === 'rfq' ? 'New request for quotation' : 'New order';
   const partyLabel = module === 'sales' ? 'Customer' : 'Supplier';
   const parties = PARTIES.filter((p) => p.type === (module === 'sales' ? 'customer' : 'supplier'));
   const actionMenu = rec
-    ? `${locked ? '' : `<button type="button" data-ord-action="save">Save draft</button><button type="button" data-ord-action="confirm">${kind === 'quote' ? 'Mark as sent' : kind === 'rfq' ? 'Mark as sent' : 'Confirm order'}</button>`}
-       ${kind === 'quote' && draft.status === 'accepted' ? `<button type="button" data-ord-action="to-order">Convert to sales order</button>` : ''}
+    ? `${kind === 'quote' && draft.status === 'sent' ? `<button type="button" data-ord-action="accept-quote">Accept quotation</button><button type="button" data-ord-action="reject-quote">Reject quotation</button>` : ''}
+       ${kind === 'rfq' && draft.status === 'sent' ? `<button type="button" data-ord-action="close-rfq">Close RFQ</button>` : ''}
+       ${kind === 'quote' && draft.status === 'accepted' ? `<button type="button" data-ord-action="to-order">Convert to sales order</button><button type="button" data-ord-action="invoice-quote">Create invoice directly</button>` : ''}
        ${kind === 'rfq' && draft.status === 'closed' ? `<button type="button" data-ord-action="to-order">Convert to purchase order</button>` : ''}
        ${kind === 'order' && ['confirmed', 'partially fulfilled', 'fulfilled'].includes(draft.status) ? `<button type="button" data-ord-action="invoice">Create ${module === 'sales' ? 'invoice' : 'bill'}</button>${['confirmed', 'partially fulfilled'].includes(draft.status) ? `<button type="button" data-ord-action="fulfil">${module === 'sales' ? 'Create delivery' : 'Create receipt'}</button>` : ''}` : ''}
+       ${kind !== 'order' && draft.status !== 'cancelled' ? `<button type="button" data-ord-action="cancel">Cancel document</button>` : ''}
+       ${kind === 'order' && draft.status === 'fulfilled' ? `<button type="button" data-ord-action="close-order">Close order</button>` : ''}
        ${kind === 'order' && draft.status !== 'cancelled' ? `<button type="button" data-ord-action="cancel">Cancel order</button>` : ''}
        ${draft.status === 'cancelled' ? `<button type="button" data-ord-action="delete">Delete</button>` : ''}`
     : '';
-  return `<section class="panel"><div class="panel-head"><h2>${e(title)}</h2><div class="related"><span class="badge ${draft.status === 'cancelled' ? 'warn' : draft.status === 'confirmed' || draft.status === 'accepted' ? 'good' : ''}">${e(draft.status)}</span><button type="button" class="icon-button" data-ord-print aria-label="Print" title="Print">Print</button>${rec ? `<details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">${actionMenu}</div></details>` : ''}</div></div>
+  return `<section class="panel"><div class="panel-head"><h2>${e(title)}</h2><div class="related"><span class="badge ${draft.status === 'cancelled' ? 'warn' : draft.status === 'confirmed' || draft.status === 'accepted' ? 'good' : ''}">${e(draft.status)}</span><button type="button" class="icon-button" data-ord-print aria-label="Print" title="Print">${icon('printer')}</button>${rec ? `<details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">${actionMenu}</div></details>` : ''}</div></div>
     ${locked ? `<div class="panel-body"><div class="callout"><strong>${e(draft.status)} document.</strong> The document is read-only. Its linked invoice or fulfilment documents carry the operational effect.</div>
       <div class="record-summary"><div><small>${partyLabel}</small>${e(draft.party)}</div><div><small>Date</small>${e(draft.date)}</div><div><small>${kind === 'order' ? 'Due' : 'Valid until'}</small>${e(kind === 'order' ? draft.due : draft.validUntil)}</div><div><small>Warehouse</small>${e(draft.warehouse || '—')}</div></div>
       ${draft.description ? `<p class="form-note">${e(draft.description)}</p>` : ''}
@@ -151,8 +210,9 @@ export function editor(module, form, code) {
         <label class="wide">Description<textarea name="description" maxlength="200">${e(draft.description || '')}</textarea></label>
         <div class="wide"><div class="line-editor-heading"><h3>Lines</h3><button type="button" class="button" data-ord-add>Add line</button></div>
           <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th>Account</th><th class="numeric">Qty</th><th class="numeric">Price</th><th class="numeric">Tax %</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Gross</th><th></th></tr></thead><tbody data-ord-lines>${lineRows(module, draft.lines)}</tbody><tfoot><tr><td colspan="5">Totals</td><td class="numeric" data-ord-net>${money(t.net)}</td><td class="numeric" data-ord-tax>${money(t.tax)}</td><td class="numeric" data-ord-gross>${money(t.gross)}</td><td></td></tr></tfoot></table></div></div>
-        <div class="related"><button class="button primary">Save draft</button><button type="button" class="button" data-ord-cancel>Cancel</button></div>
+        <div class="related"><button class="button primary">Save draft</button><button type="button" class="button" data-ord-confirm>${kind === 'quote' ? 'Save and send' : kind === 'rfq' ? 'Save and send' : 'Save and confirm'}</button><button type="button" class="button" data-ord-cancel>Cancel</button></div>
       </form>`}
+    ${rec ? `<div class="panel-body"><div class="section-title">Document activity</div><div class="table-scroll"><table><thead><tr><th>When</th><th>Action</th><th>Detail</th></tr></thead><tbody>${AUDIT.filter((a) => a.id === rec.id).slice(-8).reverse().map((a) => `<tr><td>${e(a.at.replace('T', ' ').slice(0, 16))}</td><td>${e(a.action)}</td><td>${e(a.detail)}</td></tr>`).join('') || '<tr><td colspan="3">No activity yet.</td></tr>'}</tbody></table></div></div>` : ''}
     <div class="panel-body"><div class="table-footer">Prices are tax-exclusive. The order copies prices to the invoice; changing a price at invoicing requires an explicit reason. A confirmed order can be partially fulfilled and partially invoiced.</div></div></section>`;
 }
 
@@ -161,12 +221,12 @@ function fulfilEditor(module, code) {
   if (!order) return `<section class="panel"><div class="panel-body"><p>Order not found.</p><div class="related"><button class="button" data-ord-cancel>Back to orders</button></div></div></section>`;
   const rows = order.lines.map((l, i) => {
     const remaining = round2((Number(l.qty) || 0) - (Number(l.fulfilled) || 0));
-    return `<tr data-fulfil-line="${i}"><td class="mono">${e(l.item)} · ${e(itemOf(l.item).name || '')}</td><td class="numeric">${l.qty}</td><td class="numeric">${l.fulfilled || 0}</td><td class="numeric">${remaining}</td><td><input class="numeric" data-fulfil-qty value="${remaining}" inputmode="decimal" aria-label="Fulfil quantity for ${e(l.item)}"></td></tr>`;
+    return `<tr data-fulfil-line="${i}"><td class="mono">${e(l.item)} · ${e(itemOf(l.item).name || '')}</td><td class="numeric">${l.qty}</td><td class="numeric">${l.fulfilled || 0}</td><td class="numeric">${remaining}</td><td><input class="numeric" data-fulfil-qty value="${remaining}" inputmode="decimal" aria-label="Fulfil quantity for ${e(l.item)}"></td>${module === 'purchases' && batchPolicyOf(l.item) !== 'none' ? `<td><input type="date" data-fulfil-expiry aria-label="Expiry for ${e(l.item)}"></td>` : ''}</tr>`;
   }).join('');
   return `<section class="panel"><div class="panel-head"><h2>${module === 'sales' ? 'Delivery' : 'Goods receipt'} for ${e(order.id)}</h2><span class="badge">${e(order.party)}</span></div>
     <form data-ord-fulfil="${module}:${e(order.id)}" class="panel-body">
       <div class="form-grid"><label>Date<input name="date" type="date" value="${today}" required></label><label>Warehouse<select name="warehouse" class="inline-input">${WAREHOUSES.map((w) => `<option value="${e(w.code)}" ${w.code === order.warehouse ? 'selected' : ''}>${e(w.code)} · ${e(w.name)}</option>`).join('')}</select></label><label class="wide">Reference<input name="reference" value="${e(order.reference || order.id)}"></label></div>
-      <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th class="numeric">Ordered</th><th class="numeric">Already fulfilled</th><th class="numeric">Remaining</th><th class="numeric">This document</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th class="numeric">Ordered</th><th class="numeric">Already fulfilled</th><th class="numeric">Remaining</th><th class="numeric">This document</th>${module === 'purchases' ? '<th>Batch expiry</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
       <div class="related"><button class="button primary">${module === 'sales' ? 'Issue stock' : 'Receive stock'}</button><button type="button" class="button" data-ord-cancel>Cancel</button></div>
       <p class="form-note">Partial fulfilment is allowed. Stock moves are recorded item by item, in batches when the item uses batch tracking.</p>
     </form></section>`;
@@ -183,6 +243,9 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
   document.querySelectorAll('[data-ord-tab]').forEach((b) => b.addEventListener('click', () => navigate({module: F.module, tab: b.dataset.ordTab})));
   document.querySelectorAll('[data-ord-new]').forEach((b) => b.addEventListener('click', () => { const [module, form] = b.dataset.ordNew.split(':'); navigate({module, tab: form === 'quote' ? 'quotations' : form === 'rfq' ? 'rfqs' : 'orders', mode: 'editor', form, code: ''}); }));
   document.querySelectorAll('[data-ord-open]').forEach((tr) => tr.addEventListener('click', () => { const [module, kind, code] = tr.dataset.ordOpen.split(':'); navigate({module, tab: kind === 'quote' ? 'quotations' : kind === 'rfq' ? 'rfqs' : 'orders', mode: 'editor', form: kind, code}); }));
+  document.querySelectorAll('[data-ord-open-fulfil]').forEach((tr) => tr.addEventListener('click', () => { const f = FULFILMENTS.find((x) => x.id === tr.dataset.ordOpenFulfil); if (!f) return; navigate({module: f.module, tab: f.module === 'sales' ? 'deliveries' : 'receipts', mode: 'editor', form: 'delivery', code: f.id}); }));
+  document.querySelectorAll('[data-ord-goto-order]').forEach((b) => b.addEventListener('click', () => { const o = ORDERS.find((x) => x.id === b.dataset.ordGotoOrder); if (!o) return; navigate({module: o.module, tab: 'orders', mode: 'editor', form: 'order', code: o.id}); }));
+  document.querySelectorAll('[data-ord-party-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'accounting', tab: 'parties', mode: 'editor', code: tr.dataset.ordPartyOpen})));
   document.querySelector('[data-ord-print]')?.addEventListener('click', () => window.print());
   const form = document.querySelector('[data-ord-form]');
   if (form) {
@@ -233,6 +296,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
       tr.querySelector('[data-ord-field=tax]').value = String(rateFor(item.code, module));
     });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); save(form, module, kind, render, notify, navigate); });
+    form.querySelector('[data-ord-confirm]')?.addEventListener('click', () => save(form, module, kind, render, notify, navigate, kind === 'order' ? 'confirmed' : 'sent'));
   }
   const recCode = document.querySelector('[data-ord-form]')?.querySelector('[name=editingCode]')?.value || document.querySelector('.form-menu')?.closest('section')?.querySelector('.panel-head h2')?.textContent.trim() || '';
   document.querySelectorAll('[data-ord-action]').forEach((b) => b.addEventListener('click', () => {
@@ -241,36 +305,36 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
     const rec = list.find((r) => r.id === recCode);
     if (!rec) { notify('The document is not in the register.'); return; }
     if (action === 'save') { if (form) save(form, rec.module, rec.id.startsWith('SQ') ? 'quote' : rec.id.startsWith('RFQ') ? 'rfq' : 'order', render, notify, navigate); return; }
-    if (action === 'confirm') {
-      if (!rec.lines.length) { notify('Add at least one line.'); return; }
-      rec.status = rec.id.startsWith('SQ') ? 'accepted' : rec.id.startsWith('RFQ') ? 'closed' : 'confirmed';
-      audit('confirm', rec.id, `Status ${rec.status}`);
-      notify(`${rec.id} marked ${rec.status}.`);
-      render(); return;
-    }
+    if (action === 'accept-quote') { if (rec.status !== 'sent') { notify('Only a sent quotation can be accepted.'); return; } rec.status = 'accepted'; audit('accept', rec.id, 'Quotation accepted'); notify(`${rec.id} accepted.`); render(); return; }
+    if (action === 'reject-quote') { if (rec.status !== 'sent') { notify('Only a sent quotation can be rejected.'); return; } rec.status = 'rejected'; audit('reject', rec.id, 'Quotation rejected'); notify(`${rec.id} rejected.`); render(); return; }
+    if (action === 'close-rfq') { if (rec.status !== 'sent') { notify('Only a sent RFQ can be closed.'); return; } rec.status = 'closed'; audit('close', rec.id, 'RFQ closed'); notify(`${rec.id} closed.`); render(); return; }
     if (action === 'to-order') {
       if (rec.status !== 'accepted' && rec.status !== 'closed') { notify('Accept the quotation or close the RFQ before converting it.'); return; }
-      const order = {...rec, id: nextId(rec.module === 'sales' ? 'SO-2026-' : 'PO-2026-', ORDERS), status: 'draft', lines: rec.lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), quote: rec.id, invoiceId: '', source: rec.id.startsWith('SQ') ? 'quotation' : 'rfq'};
+      const order = {...rec, id: nextId(rec.module === 'sales' ? 'SO-2026-' : 'PO-2026-', ORDERS), status: 'draft', lines: rec.lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), quote: rec.id, invoiceId: '', invoiceIds: [], billed: [], source: rec.id.startsWith('SQ') ? 'quotation' : 'rfq'};
+      rec.status = 'converted';
+      rec.convertedOrder = order.id;
       ORDERS.push(order);
       audit('to-order', order.id, `From ${rec.id}`);
       notify(`${order.id} created from ${rec.id}. Review and confirm it.`);
       navigate({module: rec.module, tab: 'orders', mode: 'editor', form: 'order', code: order.id}); return;
     }
-    if (action === 'invoice') {
-      const remaining = rec.lines.filter((l) => (Number(l.qty) || 0) > (Number(l.invoiced) || 0));
-      if (!remaining.length) { notify('Every ordered line is already invoiced.'); return; }
-      const lines = remaining.map((l) => ({item: l.item, account: l.account || accountFor(l.item, rec.module), qty: round2((Number(l.qty) || 0) - (Number(l.invoiced) || 0)), price: l.price, discountType: l.discountType || '', discountValue: l.discountValue || '', tax: l.tax}));
-      const id = invoiceFromOrder({kind: rec.module === 'sales' ? 'sales' : 'purchase', party: rec.party, date: today, due: rec.due || '2026-12-30', reference: rec.id, description: `Converted from ${rec.id}. ${rec.description || ''}`.trim(), lines, order: rec.id});
-      rec.invoiceId = id;
-      rec.lines = rec.lines.map((l) => ({...l, invoiced: l.qty}));
-      audit('invoice', rec.id, `Created ${id}`);
-      notify(`${id} created as a draft ${rec.module === 'sales' ? 'invoice' : 'bill'}. Review it in Accounting.`);
-      navigate({module: 'accounting', tab: rec.module === 'sales' ? 'sales-invoices' : 'purchase-invoices', mode: 'editor', form: 'invoice', code: id}); return;
+    if (action === 'invoice' || action === 'invoice-quote') {
+      reconcileInvoices(rec, invoiceRows);
+      const available = rec.lines.some((l) => (Number(l.qty) || 0) - (Number(l.invoiced) || 0) > 0.005);
+      if (!available) { notify('Every line is already invoiced.'); return; }
+      navigate({module: rec.module, tab: 'orders', mode: 'editor', form: 'invoice-order', code: rec.id}); return;
+    }
+    if (action === 'close-order') {
+      if (rec.status !== 'fulfilled') { notify('Fulfil the order before closing it.'); return; }
+      if (rec.lines.some((l) => (Number(l.invoiced) || 0) < (Number(l.qty) || 0) - 0.005)) { notify('Invoice every line before closing the order.'); return; }
+      rec.status = 'closed'; audit('close', rec.id, 'Order closed'); notify(`${rec.id} closed.`); render(); return;
     }
     if (action === 'fulfil') {
       navigate({module: rec.module, tab: 'orders', mode: 'editor', form: 'fulfil', code: rec.id}); return;
     }
     if (action === 'cancel') {
+      if (rec.status === 'converted') { notify('This document is already converted. Cancel the downstream order or invoice instead.'); return; }
+      reconcileInvoices(rec, invoiceRows);
       if (rec.invoiceId) {
         const linked = invoiceRows ? invoiceRows(rec.module === 'sales' ? 'sales' : 'purchase').find((x) => x.id === rec.invoiceId) : null;
         if (!linked || linked.state === 'cancelled') rec.invoiceId = '';
@@ -280,6 +344,8 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
       rec.status = 'cancelled'; audit('cancel', rec.id, 'Cancelled'); notify(`${rec.id} cancelled.`); render(); return;
     }
     if (action === 'delete') {
+      if (rec.status !== 'cancelled') { notify('Cancel the document before deleting it.'); return; }
+      if ((rec.invoiceIds || []).length || rec.lines.some((l) => Number(l.fulfilled) > 0)) { notify('Linked invoices or fulfilment remain. Remove them before deleting the document.'); return; }
       const arr = rec.id.startsWith('SQ') ? QUOTES : rec.id.startsWith('RFQ') ? RFQS : ORDERS;
       const i = arr.findIndex((r) => r.id === rec.id);
       if (i >= 0) arr.splice(i, 1);
@@ -288,6 +354,29 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
       navigate({module: rec.module, tab: 'orders'}); return;
     }
   }));
+  const invoiceForm = document.querySelector('[data-ord-invoice]');
+  if (invoiceForm) invoiceForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (!invoiceForm.reportValidity()) return;
+    const [module, sourceType, code] = invoiceForm.dataset.ordInvoice.split(':');
+    const rec = sourceType === 'quote' ? QUOTES.find((q) => q.id === code) : ORDERS.find((o) => o.id === code);
+    if (!rec) { notify('Source document not found.'); return; }
+    const selected = [...invoiceForm.querySelectorAll('[data-ord-inv-line]')].map((tr) => ({index: Number(tr.dataset.ordInvLine), qty: Number(tr.querySelector('[data-ord-inv-qty]').value) || 0})).filter((x) => x.qty > 0);
+    if (!selected.length) { notify('Enter at least one quantity to invoice.'); return; }
+    const over = selected.find((x) => x.qty > (Number(rec.lines[x.index].qty) || 0) - (Number(rec.lines[x.index].invoiced) || 0) + 0.005);
+    if (over) { notify(`The quantity for ${rec.lines[over.index].item} is more than the remaining unbilled quantity.`); return; }
+    const lines = selected.map((x) => { const l = rec.lines[x.index]; return {item: l.item, account: l.account || accountFor(l.item, module), qty: x.qty, price: l.price, discountType: l.discountType || '', discountValue: l.discountValue || '', tax: l.tax}; });
+    const id = invoiceFromOrder({kind: module === 'sales' ? 'sales' : 'purchase', party: rec.party, date: today, due: rec.due || '2026-12-30', reference: rec.id, description: `Converted from ${rec.id}. ${rec.description || ''}`.trim(), lines, order: rec.id});
+    rec.billed = [...(rec.billed || []), {id, lines: selected.map((x) => ({index: x.index, qty: x.qty}))}];
+    rec.invoiceIds = [...(rec.invoiceIds || []), id];
+    rec.invoiceId = id;
+    for (const x of selected) rec.lines[x.index].invoiced = round2((Number(rec.lines[x.index].invoiced) || 0) + x.qty);
+    if (sourceType === 'quote') rec.status = 'converted';
+    audit(sourceType === 'quote' ? 'invoice-quote' : 'invoice', rec.id, `Created ${id}`);
+    notify(`${id} created as a draft ${module === 'sales' ? 'invoice' : 'bill'}. Review it in Accounting.`);
+    navigate({module: 'accounting', tab: module === 'sales' ? 'sales-invoices' : 'purchase-invoices', mode: 'editor', form: 'invoice', code: id});
+  });
+
   const fulfil = document.querySelector('[data-ord-fulfil]');
   if (fulfil) {
     fulfil.addEventListener('submit', (ev) => {
@@ -296,19 +385,31 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
       const [module, id] = fulfil.dataset.ordFulfil.split(':');
       const order = ORDERS.find((o) => o.id === id && o.module === module);
       if (!order) { notify('Order not found.'); return; }
-      if (order.status === 'cancelled' || order.invoiceId) { notify('A cancelled or invoiced order cannot be fulfilled here.'); return; }
       const v = Object.fromEntries(new FormData(fulfil));
-      const moving = [...fulfil.querySelectorAll('[data-fulfil-line]')].map((tr) => ({line: order.lines[Number(tr.dataset.fulfilLine)], qty: Number(tr.querySelector('[data-fulfil-qty]').value) || 0})).filter((x) => x.qty > 0);
+      if (['cancelled', 'closed'].includes(order.status)) { notify('A cancelled or closed order cannot be fulfilled.'); return; }
+      const dateProblem = postingProblem(v.date);
+      if (dateProblem) { notify(dateProblem); return; }
+      const moving = [...fulfil.querySelectorAll('[data-fulfil-line]')].map((tr) => ({line: order.lines[Number(tr.dataset.fulfilLine)], qty: Number(tr.querySelector('[data-fulfil-qty]').value) || 0, expiry: (tr.querySelector('[data-fulfil-expiry]') || {}).value || ''})).filter((x) => x.qty > 0);
       if (!moving.length) { notify('Enter a quantity to fulfil.'); return; }
       const over = moving.find((x) => x.qty > (Number(x.line.qty) || 0) - (Number(x.line.fulfilled) || 0) + 0.005);
       if (over) { notify(`The quantity for ${over.line.item} is more than the remaining order quantity.`); return; }
+      const missingExpiry = moving.find((x) => module === 'purchases' && batchPolicyOf(x.line.item) === 'required' && !x.expiry);
+      if (missingExpiry) { notify(`${missingExpiry.line.item} requires a batch expiry date.`); return; }
       const warehouse = v.warehouse || order.warehouse || 'WH-KHI';
+      const batchSnapshot = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
+      const moveStart = STOCK_MOVES.length;
+      const fulfilledSnapshot = order.lines.map((l) => Number(l.fulfilled) || 0);
+      const fLines = [];
       try {
         for (const x of moving) {
+          const batches = [];
           if (module === 'sales') {
             if (batchPolicyOf(x.line.item) !== 'none') {
               const picks = allocateBatches(x.line.item, warehouse, x.qty);
-              for (const pick of picks) STOCK_MOVES.push({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Sales order', reference: id, project: '', location: warehouse, reason: v.reference || '', batch: pick.batch, order: id});
+              for (const pick of picks) {
+                batches.push(pick.batch);
+                STOCK_MOVES.push({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Sales order', reference: id, project: '', location: warehouse, reason: v.reference || '', batch: pick.batch, order: id});
+              }
             } else {
               const cost = averageCost(x.line.item);
               STOCK_MOVES.push({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -x.qty, unitCost: cost, value: round2(-cost * x.qty), source: 'Sales order', reference: id, project: '', location: warehouse, reason: v.reference || '', batch: '', order: id});
@@ -316,15 +417,21 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
           } else {
             ensureOpeningBatches(x.line.item);
             let batch = '';
-            if (batchPolicyOf(x.line.item) !== 'none') batch = addBatch({item: x.line.item, warehouse, qty: x.qty, unitCost: Number(x.line.price) || averageCost(x.line.item), source: 'Purchase order', reference: id, received: v.date}).id;
+            if (batchPolicyOf(x.line.item) !== 'none') { batch = addBatch({item: x.line.item, warehouse, qty: x.qty, unitCost: Number(x.line.price) || averageCost(x.line.item), source: 'Purchase order', reference: id, received: v.date, expiry: x.expiry}).id; batches.push(batch); }
             STOCK_MOVES.push({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'receipt', item: x.line.item, warehouse, qty: x.qty, unitCost: Number(x.line.price) || averageCost(x.line.item), value: round2((Number(x.line.price) || averageCost(x.line.item)) * x.qty), source: 'Purchase order', reference: id, project: '', location: warehouse, reason: v.reference || '', batch, order: id});
           }
           x.line.fulfilled = round2((Number(x.line.fulfilled) || 0) + x.qty);
+          fLines.push({item: x.line.item, qty: x.qty, batches});
         }
-      } catch (error) { notify(error.message); return; }
+      } catch (error) {
+        STOCK_MOVES.splice(moveStart);
+        for (const b of BATCHES) { const snap = batchSnapshot.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }
+        order.lines.forEach((l, i) => { l.fulfilled = fulfilledSnapshot[i]; });
+        notify(error.message); return;
+      }
       const done = order.lines.every((l) => (Number(l.fulfilled) || 0) >= (Number(l.qty) || 0) - 0.005);
       order.status = done ? 'fulfilled' : 'partially fulfilled';
-      const f = {id: nextId(module === 'sales' ? 'DN-2026-' : 'GRN-2026-', FULFILMENTS), order: id, module, date: v.date, warehouse, lines: moving.map((x) => ({item: x.line.item, qty: x.qty, batch: ''})), reference: v.reference || ''};
+      const f = {id: nextId(module === 'sales' ? 'DN-2026-' : 'GRN-2026-', FULFILMENTS), order: id, module, date: v.date, warehouse, status: 'posted', lines: fLines, reference: v.reference || '', invoiceIds: []};
       FULFILMENTS.push(f);
       audit('fulfil', f.id, `${id}; ${moving.length} line${moving.length > 1 ? 's' : ''}`);
       notify(`${f.id} saved. ${module === 'sales' ? 'Stock issued' : 'Stock received'}; order status ${order.status}.`);
@@ -334,7 +441,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
   document.querySelector('[data-ord-cancel]')?.addEventListener('click', () => navigate({module: F.module, tab: 'orders'}));
 }
 
-function save(form, module, kind, render, notify, navigate) {
+function save(form, module, kind, render, notify, navigate, statusOverride = '') {
   if (!form.reportValidity()) return;
   const v = Object.fromEntries(new FormData(form));
   const lines = [...form.querySelectorAll('[data-ord-line]')].map((tr) => ({
@@ -349,6 +456,8 @@ function save(form, module, kind, render, notify, navigate) {
   if (kind !== 'order' && !v.validUntil) { notify('Choose the date the document is valid until.'); return; }
   if (kind !== 'order' && v.validUntil < v.date) { notify('Valid until cannot be before the document date.'); return; }
   if (kind === 'order' && v.due < v.date) { notify('Due date cannot be before the order date.'); return; }
+  const dateProblem = postingProblem(v.date);
+  if (dateProblem) { notify(dateProblem); return; }
   if (!lines.length) { notify('Add at least one line.'); return; }
   for (const l of lines) {
     if (!l.item || !ITEMS.some((i) => i.code === l.item)) { notify('Choose a valid item on every line.'); return; }
@@ -361,31 +470,35 @@ function save(form, module, kind, render, notify, navigate) {
   if (editing) {
     const rec = list.find((r) => r.id === editing);
     if (!rec) { notify('The document is not in the register.'); return; }
-    Object.assign(rec, {party: v.party, date: v.date, due: v.due || rec.due, validUntil: v.validUntil || rec.validUntil, reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || rec.warehouse, lines: lines.map((l, i) => ({...l, fulfilled: rec.lines[i]?.fulfilled || 0, invoiced: rec.lines[i]?.invoiced || 0}))});
+    Object.assign(rec, {party: v.party, date: v.date, due: v.due || rec.due, validUntil: v.validUntil || rec.validUntil, reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || rec.warehouse, status: statusOverride || rec.status, lines: lines.map((l, i) => ({...l, fulfilled: rec.lines[i]?.fulfilled || 0, invoiced: rec.lines[i]?.invoiced || 0}))});
     audit('update', rec.id, 'Draft updated');
     notify(`${rec.id} updated.`);
   } else {
     const prefix = kind === 'quote' ? 'SQ-2026-' : kind === 'rfq' ? 'RFQ-2026-' : module === 'sales' ? 'SO-2026-' : 'PO-2026-';
     const id = nextId(prefix, list);
-    list.push({id, module, party: v.party, date: v.date, due: v.due || '', validUntil: v.validUntil || '', reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || 'WH-KHI', status: 'draft', lines: lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), invoiceId: '', source: 'manual'});
+    list.push({id, module, party: v.party, date: v.date, due: v.due || '', validUntil: v.validUntil || '', reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || 'WH-KHI', status: statusOverride || 'draft', lines: lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), invoiceId: '', invoiceIds: [], billed: [], source: 'manual'});
     audit('create', id, 'Draft created');
     notify(`${id} saved as a draft.`);
   }
   navigate({module, tab: kind === 'quote' ? 'quotations' : kind === 'rfq' ? 'rfqs' : 'orders'});
 }
 
-export function view(module, tab = 'dashboard') {
+export function view(module, tab = 'dashboard', invoiceRows) {
+  const key = module + ':' + tab;
+  if (F.tab !== key) { F.tab = key; F.q = ''; F.status = ''; }
   F.module = module;
+  ORDERS.filter((o) => o.module === module).forEach((o) => reconcileInvoices(o, invoiceRows));
+  QUOTES.filter((q) => q.module === module).forEach((q) => reconcileInvoices(q, invoiceRows));
   if (tab === 'quotations') return register(module, 'quote');
   if (tab === 'rfqs') return register(module, 'rfq');
   if (tab === 'orders') return register(module, 'order');
   if (tab === 'deliveries' || tab === 'receipts') {
     const rows = FULFILMENTS.filter((f) => f.module === module);
-    return `<section class="panel"><div class="panel-head"><h2>${module === 'sales' ? 'Deliveries' : 'Goods receipts'}</h2><span class="badge">${rows.length}</span></div><div class="table-scroll"><table><thead><tr><th>Number</th><th>Order</th><th>Date</th><th>Warehouse</th><th>Reference</th><th class="numeric">Lines</th></tr></thead><tbody>${rows.map((f) => `<tr><td class="mono">${e(f.id)}</td><td>${e(f.order)}</td><td>${e(f.date)}</td><td>${e(f.warehouse)}</td><td>${e(f.reference || '—')}</td><td class="numeric">${f.lines.length}</td></tr>`).join('') || '<tr><td colspan="6">No fulfilment documents yet.</td></tr>'}</tbody></table></div></section>`;
+    return `<section class="panel"><div class="panel-head"><h2>${module === 'sales' ? 'Deliveries' : 'Goods receipts'}</h2><span class="badge">${rows.length}</span></div><div class="table-scroll"><table><thead><tr><th>Number</th><th>Order</th><th>Date</th><th>Warehouse</th><th>Reference</th><th class="numeric">Lines</th><th>Status</th></tr></thead><tbody>${rows.map((f) => `<tr class="row-link" data-ord-open-fulfil="${e(f.id)}"><td class="mono">${e(f.id)}</td><td>${e(f.order)}</td><td>${e(f.date)}</td><td>${e(f.warehouse)}</td><td>${e(f.reference || '—')}</td><td class="numeric">${f.lines.length}</td><td>${badge(f.status || 'posted', 'good')}</td></tr>`).join('') || '<tr><td colspan="7">No fulfilment documents yet.</td></tr>'}</tbody></table></div></section>`;
   }
   if (tab === 'parties') {
     const rows = PARTIES.filter((p) => p.type === (module === 'sales' ? 'customer' : 'supplier'));
-    return `<section class="panel"><div class="panel-head"><h2>${module === 'sales' ? 'Customers' : 'Suppliers'}</h2><span class="badge">${rows.length}</span></div><div class="table-scroll"><table><thead><tr><th>Code</th><th>Party</th><th>Group</th><th>Terms</th><th>Status</th></tr></thead><tbody>${rows.map((p) => `<tr><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td>${e(p.group)}</td><td>${p.terms} days</td><td>${badge(p.status, p.status === 'Hold' ? 'warn' : 'good')}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Party master is shared with Accounting. Open items, credit limits and statements are on Accounting → Parties.</div></section>`;
+    return `<section class="panel"><div class="panel-head"><h2>${module === 'sales' ? 'Customers' : 'Suppliers'}</h2><span class="badge">${rows.length}</span></div><div class="table-scroll"><table><thead><tr><th>Code</th><th>Party</th><th>Group</th><th>Terms</th><th>Status</th></tr></thead><tbody>${rows.map((p) => `<tr class="row-link" data-ord-party-open="${e(p.code)}"><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td>${e(p.group)}</td><td>${p.terms} days</td><td>${badge(p.status, p.status === 'Hold' ? 'warn' : 'good')}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Party master is shared with Accounting. Open items, credit limits and statements are on Accounting → Parties.</div></section>`;
   }
   return dashboard(module);
 }

@@ -92,19 +92,20 @@ function itemsPage() {
 
 function batchesPage() {
   ensureAllOpeningBatches();
+  const statusOf = (b) => b.status === 'open' && b.expiry && b.expiry < '2026-11-30' ? 'expired' : b.status;
   const rows = BATCHES.filter((b) => (!BF.q || [b.id, b.item, itemName(b.item), b.reference, b.source].join(' ').toLowerCase().includes(BF.q.toLowerCase()))
-    && (!BF.warehouse || b.warehouse === BF.warehouse) && (!BF.status || b.status === BF.status))
+    && (!BF.warehouse || b.warehouse === BF.warehouse) && (!BF.status || statusOf(b) === BF.status))
     .sort((a, b) => a.item.localeCompare(b.item) || a.received.localeCompare(b.received) || a.id.localeCompare(b.id));
   const total = round2(rows.reduce((n, b) => n + b.remaining * b.unitCost, 0));
   return `<form class="filterbar" data-batch-filter>
       <label>Search<input type="search" name="q" value="${esc(BF.q)}" placeholder="Batch, item, source or reference"></label>
       <label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${BF.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
-      <label>Status<select name="status"><option value="">All states</option><option value="open" ${BF.status === 'open' ? 'selected' : ''}>Open</option><option value="depleted" ${BF.status === 'depleted' ? 'selected' : ''}>Depleted</option><option value="blocked" ${BF.status === 'blocked' ? 'selected' : ''}>Blocked</option></select></label>
+      <label>Status<select name="status"><option value="">All states</option><option value="open" ${BF.status === 'open' ? 'selected' : ''}>Open</option><option value="depleted" ${BF.status === 'depleted' ? 'selected' : ''}>Depleted</option><option value="expired" ${BF.status === 'expired' ? 'selected' : ''}>Expired</option><option value="blocked" ${BF.status === 'blocked' ? 'selected' : ''}>Blocked</option></select></label>
       <button class="button" type="button" data-batch-reset>Reset</button>
     </form>
     <section class="panel"><div class="panel-head"><h2>Purchase and production batches</h2><div class="related"><span class="badge">${rows.length} of ${BATCHES.length}</span><span class="badge">${money(total)} remaining value</span>${exportBtn}</div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Batch</th><th>Item</th><th>Warehouse</th><th>Received</th><th>Expiry</th><th>Source</th><th>Reference</th><th class="numeric">Received qty</th><th class="numeric">Remaining</th><th class="numeric">Unit cost</th><th class="numeric">Value</th><th>Status</th></tr></thead>
-    <tbody>${rows.map((b) => `<tr class="row-link" data-batch-open="${esc(b.id)}"><td class="mono">${esc(b.id)}</td><td>${esc(b.item)} · ${esc(itemName(b.item))}</td><td>${esc(whName(b.warehouse))}</td><td>${esc(b.received)}</td><td>${esc(b.expiry || '—')}</td><td>${esc(b.source)}</td><td class="mono">${esc(b.reference || '—')}</td><td class="numeric">${b.qty}</td><td class="numeric">${b.remaining}</td><td class="numeric">${money(b.unitCost)}</td><td class="numeric">${money(round2(b.remaining * b.unitCost))}</td><td>${badge(b.status, b.status === 'open' ? 'good' : b.status === 'blocked' ? 'warn' : '')}</td></tr>`).join('') || '<tr><td colspan="12">No batches match these filters. Batches appear when a batch-tracked item is received or when tracking is enabled on an item with stock.</td></tr>'}</tbody></table></div>
+    <tbody>${rows.map((b) => `<tr class="row-link" data-batch-open="${esc(b.id)}"><td class="mono">${esc(b.id)}</td><td>${esc(b.item)} · ${esc(itemName(b.item))}</td><td>${esc(whName(b.warehouse))}</td><td>${esc(b.received)}</td><td>${esc(b.expiry || '—')}</td><td>${esc(b.source)}</td><td class="mono">${esc(b.reference || '—')}</td><td class="numeric">${b.qty}</td><td class="numeric">${b.remaining}</td><td class="numeric">${money(b.unitCost)}</td><td class="numeric">${money(round2(b.remaining * b.unitCost))}</td><td>${badge(statusOf(b), statusOf(b) === 'open' ? 'good' : statusOf(b) === 'blocked' || statusOf(b) === 'expired' ? 'warn' : '')}</td></tr>`).join('') || '<tr><td colspan="12">No batches match these filters. Batches appear when a batch-tracked item is received or when tracking is enabled on an item with stock.</td></tr>'}</tbody></table></div>
     <div class="table-footer">Every batch belongs to one item and one warehouse. Enabling tracking on an item with existing stock creates one opening batch per warehouse. Expired or blocked batches cannot be issued without an explicit override. Manufacturing always consumes and produces batches.</div></section>`;
 }
 function warehousesPage() {
@@ -263,7 +264,7 @@ export function editor(form, code, invoiceRows) {
   if (form === 'batch') {
     const b = BATCHES.find((x) => x.id === code);
     if (!b) return `<section class="panel"><div class="panel-body"><p>Batch not found.</p><div class="related"><button class="button" data-ops-cancel>Back to batches</button></div></div></section>`;
-    return `<section class="panel"><div class="panel-head"><h2>${esc(b.id)}</h2><span class="badge ${b.status === 'open' ? 'good' : b.status === 'blocked' ? 'warn' : ''}">${esc(b.status)}</span></div>
+    return `<section class="panel"><div class="panel-head"><h2>${esc(b.id)}</h2><span class="badge ${b.status === 'open' && !(b.expiry && b.expiry < '2026-11-30') ? 'good' : b.status === 'blocked' || (b.expiry && b.expiry < '2026-11-30') ? 'warn' : ''}">${esc(b.status === 'open' && b.expiry && b.expiry < '2026-11-30' ? 'expired' : b.status)}</span></div>
       <form data-batch-form="${esc(b.id)}" class="panel-body form-grid">
         <label>Item<input readonly value="${esc(b.item)} · ${esc(itemName(b.item))}"></label>
         <label>Warehouse<input readonly value="${esc(whName(b.warehouse))}"></label>

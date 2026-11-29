@@ -87,7 +87,7 @@ export function addBatch({item, warehouse, qty, unitCost, source = 'Purchase rec
 export function forceBatchTracking(item) {
   const rec = ITEMS.find((i) => i.code === item);
   if (!rec) return;
-  if (rec.batchPolicy === 'none') { rec.batchPolicy = 'required'; rec.batchOpeningDone = false; }
+  if (rec.batchPolicy !== 'required') { rec.batchPolicy = 'required'; if (!rec.batchOpeningDone) rec.batchOpeningDone = false; }
 }
 export function ensureOpeningBatches(item) {
   const rec = ITEMS.find((i) => i.code === item);
