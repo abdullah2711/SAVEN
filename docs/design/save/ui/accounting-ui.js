@@ -4,6 +4,7 @@ import {icon} from './icons.js';
 import {PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,CUSTOM_FIELDS,NUMBERING} from './accounting-model.js';
 import {createAccountingSetup} from './accounting-setup.js';
 import {createScreens,plannedPage} from './screens.js';
+import {BUSINESS_TODAY} from './periods.js';
 const button=(label,action,extra='',primary=false)=>`<button type="button" class="button ${primary?'primary':''}" data-ac="${action}" ${extra}>${label}</button>`;
 const field=(name,label,value,type='text',extra='')=>`<label>${label}<input name="${name}" value="${e(value)}" type="${type}" ${extra}></label>`;
 const options=(values,current)=>values.map(([v,t])=>`<option value="${e(v)}" ${v===current?'selected':''}>${e(t)}</option>`).join('');
@@ -15,7 +16,7 @@ const number=n=>`<span class="numeric">${e(n)}</span>`;
 export function createAccountingUI({render,navigate,notify,dirty,getCompany}){
  const setup=createAccountingSetup({render,notify,dirty,getCompany});
  let chartTab='accounts',tbClass='',tbGroup='',selected='101002',query='',range={from:'2026-11-01',to:'2026-11-30'},open=new Set(['Assets','Liabilities','Equity','Income','Expenses']),accounts=chart.map(a=>({...a})),statement='profit',formTab='entry',saved=false,draft={date:'2026-11-13',number:'',reference:'',narrative:'Office expenses',decision:'direct',entryType:'normal',entrySubtype:'journal',location:'HQ',time:'',evidence:[],lines:[{account:'502001',debit:'100.00',credit:'0.00',description:'Office expenses',party:'',project:'',location:'HQ',costCentre:''},{account:'101002',debit:'0.00',credit:'100.00',description:'Bank payment',party:'Standard Bank — current 0123456789',project:'',location:'HQ',costCentre:''}]};
- const data=()=>fixture(getCompany());
+ const data=()=>screens.journalDocsForLedger();
  const screens=createScreens({getCompany,range:()=>range,navigate,notify,accounts:()=>accounts,trialView:()=>tb()});
  accounts.forEach((a)=>{a.group=screens.accountGroupFor(a);});
  function download(name,rows){const url=URL.createObjectURL(new Blob([csv([['SA7EN TESTING - SAMPLE DATA ONLY'],...rows])],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -129,8 +130,13 @@ export function createAccountingUI({render,navigate,notify,dirty,getCompany}){
  function nextJournalNumber(){
    const n=NUMBERING.journal,d=new Date();
    const mm=String(d.getMonth()+1).padStart(2,'0'),yyyy=d.getFullYear();
-   const value=String(n.next++).padStart(n.padding||4,'0');
+   const value=String(n.next).padStart(n.padding||4,'0');
    return [n.prefix,n.month?mm:null,n.year?yyyy:null,value].filter(Boolean).join('-');
+ }
+ function takeJournalNumber(){
+   const id=nextJournalNumber();
+   NUMBERING.journal.next+=1;
+   return id;
  }
  function journalSeriesSample(){const n=NUMBERING.journal;return [n.prefix,n.month?'MM':null,n.year?'YYYY':null,'0'.repeat((n.padding||4)-1)+'1'].filter(Boolean).join('-');}
  function resetJournalDraft(){
@@ -356,9 +362,9 @@ export function createAccountingUI({render,navigate,notify,dirty,getCompany}){
    const act=b.dataset.formAction;
    const controlProblem=()=>{for(const [i,l] of draft.lines.entries()){const a=accounts.find(x=>x.code===l.account);if(a&&a.subtype==='tax')return `${a.code} ${a.name} on line ${i+1} is a tax control account. Post it through Tax → Tax entry, not the general journal.`;if(a&&a.control&&!String(l.party||'').trim())return `${a.code} ${a.name} on line ${i+1} is a control account. Choose a party or sub-account before continuing.`;}return '';};
    const customPatch=()=>{const out={};CUSTOM_FIELDS.filter(f=>f.form==='Journal entry').forEach(f=>{const k='custom_'+f.name.toLowerCase().replace(/[^a-z0-9]+/g,'_');out[k]=draft[k]||'';});return out;};
-   const patch=()=>({date:draft.date,narrative:draft.narrative,location:draft.location,lines:draft.lines.map(l=>({account:l.account,debit:l.debit,credit:l.credit,party:l.party,project:l.project,costCentre:l.costCentre})),...customPatch()});
+   const patch=()=>({date:draft.date,narrative:draft.narrative,location:draft.location,subtype:draft.entrySubtype||'journal',reference:draft.reference||'',lines:draft.lines.map(l=>({account:l.account,debit:l.debit,credit:l.credit,party:l.party,project:l.project,costCentre:l.costCentre})),...customPatch()});
    if(act==='save'){capture();const problem=controlProblem();if(problem){notify(problem);return;}if(draft.editingId){screens.updateJournalDoc(draft.editingId,patch());notify('Draft updated. No ledger effect.');navigate({module:'accounting',tab:'journals'});return;}localStorage.setItem('sa7en:sample-journal:v1',JSON.stringify(draft));saved=true;notify('Saved as a draft. No ledger effect.');render();return;}
-   if(act==='submit'||act==='approval'){capture();const problem=controlProblem();if(problem){notify(problem);return;}if(draft.editingId){screens.updateJournalDoc(draft.editingId,{...patch(),state:act==='submit'?'posted':'returned'});notify(act==='submit'?'Submitted and posted.':'Submitted for approval; it comes back editable if returned.');navigate({module:'accounting',tab:'journals'});return;}notify(act==='submit'?'Submitted and posted.':'Submitted for approval.');return;}
+   if(act==='submit'||act==='approval'){capture();const problem=controlProblem();if(problem){notify(problem);return;}if(!draft.date||draft.date<BUSINESS_START){notify('Choose a date on or after the business start.');return;}if(draft.date>BUSINESS_TODAY){notify('Do not post a future-dated journal.');return;}if(!OPEN_PERIODS.some(([f,t])=>draft.date>=f&&draft.date<=t)){notify('The posting date is outside the open period.');return;}try{reviewJournal(draft,accounts);}catch(error){notify(error.message);return;}const state=act==='submit'?'posted':'returned';if(draft.editingId){screens.updateJournalDoc(draft.editingId,{...patch(),state});notify(act==='submit'?'Submitted and posted.':'Submitted for approval.');navigate({module:'accounting',tab:'journals'});return;}const id=takeJournalNumber();draft.number=id;screens.addJournalDoc({...patch(),id,state,subtype:draft.entrySubtype||'journal',source:'Journal',party:(draft.lines.find(l=>l.party)||{}).party||'',evidence:[]});notify(act==='submit'?'Submitted and posted.':'Submitted for approval.');navigate({module:'accounting',tab:'journals'});return;}
    if(act==='duplicate'){capture();const id=draft.editingId?screens.duplicateJournalDoc(draft.editingId):'';if(id){notify('Duplicated into a new draft.');navigate({module:'accounting',tab:'journals',mode:'editor',code:id});return;}draft={...draft,editingId:'',state:'draft',locked:false,number:nextJournalNumber(),reference:'',lines:draft.lines.map(l=>({...l}))};notify('Duplicated into a new draft.');render();return;}
    if(act==='reversal'){if(!draft.editingId)return;const id=screens.reverseJournalDoc(draft.editingId);if(id){notify('Reversal drafted with the debits and credits swapped. Review and submit it.');navigate({module:'accounting',tab:'journals',mode:'editor',code:id});}return;}
    if(act==='cancel'){if(!draft.editingId)return;capture();screens.cancelJournalDoc(draft.editingId);notify('Entry cancelled: removed from the ledger, kept in the register. Delete removes it from the register.');navigate({module:'accounting',tab:'journals'});return;}

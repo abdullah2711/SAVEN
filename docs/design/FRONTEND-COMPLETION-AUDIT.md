@@ -294,7 +294,14 @@ Every phase must pass all five before it is called complete:
 - Inventory recording moved to Inventory → Inventory ledger; partial invoice-linked
   movements and a manual new-entry form exist.
 - Shared stock-movement ledger used by invoices and Inventory.
+- Shared posting-period state: locked periods block invoices, bills, payments, returns,
+  journals and stock, and the fixture business date is 30 November 2026.
+- Purchase/production batch model: optional or required per item, opening batches for
+  existing stock, FIFO/FEFO issue allocation, batch register, expiry and blocked status,
+  and batch references on every movement. Seeded stock no longer starts negative.
 - Invoice/bill activity and inventory movement audit logs are shown in their registers.
+- Journal submit now validates the draft and adds a posted session journal; cancelled/deleted
+  journals are excluded from the accounting trial/COA/statements data source.
 - Fixed the asset dashboard header/row column mismatch found during the audit.
 - Return-register rows open their return; inventory-ledger rows open a read-only movement record.
 - Cancelled payments no longer settle invoices; cancelled/draft invoices are excluded from

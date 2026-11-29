@@ -21,18 +21,24 @@ const day = (i) => String(1 + Math.floor(i * 26 / 40)).padStart(2, '0');
 export const STOCK_MOVES = (() => {
   const tracked = ['ITM-PACK', 'ITM-INK'];
   const out = [];
+  const balance = new Map();
   let n = 0;
   for (let i = 0; i < 40; i++) {
     const item = tracked[i % tracked.length];
     const warehouse = WAREHOUSES[i % WAREHOUSES.length].code;
-    const type = i % 3 === 0 ? 'receipt' : 'issue';
-    const qty = type === 'receipt' ? 20 + Math.floor(seeded() * 60) : 5 + Math.floor(seeded() * 25);
+    const key = item + '|' + warehouse;
+    const available = balance.get(key) || 0;
+    const type = i % 4 === 0 || available < 35 ? 'receipt' : 'issue';
+    const wanted = type === 'receipt' ? 20 + Math.floor(seeded() * 60) : 5 + Math.floor(seeded() * 25);
+    const qty = type === 'receipt' ? wanted : Math.min(wanted, Math.floor(available - 5));
+    if (qty <= 0) continue;
+    balance.set(key, available + (type === 'receipt' ? qty : -qty));
     const cost = item === 'ITM-PACK' ? r2(18 + seeded() * 10) : r2(420 + seeded() * 120);
     out.push({
       id: 'MV-' + String(1001 + n++), date: '2026-11-' + day(i), type, item, warehouse,
       qty: type === 'receipt' ? qty : -qty, unitCost: cost, value: r2(cost * (type === 'receipt' ? qty : -qty)),
       source: type === 'receipt' ? 'Goods receipt' : 'Delivery note', reference: (type === 'receipt' ? 'GRN-' : 'DN-') + String(2001 + i),
-      project: PROJECTS[i % PROJECTS.length].code, location: WAREHOUSES[i % WAREHOUSES.length].location, reason: '',
+      project: PROJECTS[i % PROJECTS.length].code, location: WAREHOUSES[i % WAREHOUSES.length].location, reason: '', batch: '',
     });
   }
   return out;
@@ -58,6 +64,77 @@ export function averageCost(item) {
 }
 export function stockOf(item) { return r2(stockBalances().filter((r) => r.item === item).reduce((n, r) => n + r.qty, 0)); }
 export function itemValue(item) { return r2(averageCost(item) * stockOf(item)); }
+
+/* Purchase / production batches. A batch is owned quantity in one warehouse.
+   Existing stock is captured once as an opening batch when tracking is enabled. */
+export const BATCHES = [];
+let batchSeq = 1;
+export const batchId = () => 'BAT-' + String(7001 + batchSeq++);
+
+export function batchPolicyOf(item) {
+  const rec = ITEMS.find((i) => i.code === item);
+  return (rec && rec.batchPolicy) || 'none';
+}
+export function batchMethodOf(item) {
+  const rec = ITEMS.find((i) => i.code === item);
+  return (rec && rec.batchMethod) || 'fifo';
+}
+export function addBatch({item, warehouse, qty, unitCost, source = 'Purchase receipt', reference = '', received = '', expiry = '', status = 'open', notes = ''}) {
+  const batch = {id: batchId(), item, warehouse, qty: r2(Number(qty) || 0), remaining: r2(Number(qty) || 0), unitCost: r2(Number(unitCost) || 0), source, reference, received: received || '2026-11-01', expiry: expiry || '', status, notes};
+  BATCHES.push(batch);
+  return batch;
+}
+export function ensureOpeningBatches(item) {
+  const rec = ITEMS.find((i) => i.code === item);
+  if (!rec || !rec.tracked || batchPolicyOf(item) === 'none' || rec.batchOpeningDone) return [];
+  const created = [];
+  for (const row of stockBalances().filter((r) => r.item === item && r.qty > 0.005)) {
+    created.push(addBatch({item, warehouse: row.warehouse, qty: row.qty, unitCost: row.avg, source: 'Opening batch', reference: 'OPEN-' + item + '-' + row.warehouse, received: '2026-07-01', notes: 'Existing stock captured when batch tracking was enabled.'}));
+  }
+  rec.batchOpeningDone = true;
+  return created;
+}
+export function ensureAllOpeningBatches() {
+  for (const rec of ITEMS) if (rec.tracked && batchPolicyOf(rec.code) !== 'none') ensureOpeningBatches(rec.code);
+}
+export function openBatches(item, warehouse = '') {
+  return BATCHES.filter((b) => b.item === item && (!warehouse || b.warehouse === warehouse) && b.remaining > 0.005 && b.status === 'open');
+}
+export function allocateBatches(item, warehouse, qty, method = '') {
+  ensureOpeningBatches(item);
+  const need = r2(Number(qty) || 0);
+  if (need <= 0) return [];
+  const use = method || batchMethodOf(item);
+  const rows = openBatches(item, warehouse).sort((a, b) => use === 'fefo'
+    ? String(a.expiry || '9999-12-31').localeCompare(String(b.expiry || '9999-12-31')) || a.received.localeCompare(b.received) || a.id.localeCompare(b.id)
+    : a.received.localeCompare(b.received) || a.id.localeCompare(b.id));
+  const available = r2(rows.reduce((n, b) => n + b.remaining, 0));
+  if (available + 0.005 < need) {
+    throw new Error(`Only ${available} batch-tracked ${item} is available in ${warehouse}; ${need} was requested.`);
+  }
+  const picks = [];
+  let left = need;
+  for (const b of rows) {
+    if (left <= 0.005) break;
+    const take = r2(Math.min(left, b.remaining));
+    b.remaining = r2(b.remaining - take);
+    if (b.remaining <= 0.005) b.status = 'depleted';
+    picks.push({batch: b.id, qty: take, unitCost: b.unitCost, expiry: b.expiry, warehouse: b.warehouse});
+    left = r2(left - take);
+  }
+  return picks;
+}
+export function returnToBatch(batchIdValue, qty) {
+  const b = BATCHES.find((x) => x.id === batchIdValue);
+  if (!b) return false;
+  b.remaining = r2(b.remaining + Number(qty || 0));
+  if (b.remaining > 0.005 && b.status === 'depleted') b.status = 'open';
+  return true;
+}
+export function batchValue(item, warehouse = '') {
+  return r2(BATCHES.filter((b) => b.item === item && (!warehouse || b.warehouse === warehouse) && b.remaining > 0.005)
+    .reduce((n, b) => n + b.remaining * b.unitCost, 0));
+}
 
 export const BOMS = [
   {code: 'BOM-PACK-1', item: 'ITM-PACK', version: 1, outputQty: 100, components: [{item: 'ITM-INK', qty: 0.5}], operations: [{centre: 'WC-PRINT', minutes: 30}, {centre: 'WC-PACK', minutes: 45}], active: true},

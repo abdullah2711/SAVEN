@@ -26,6 +26,7 @@ export const PAGE_MAP = {
     ['warehouses', 'Warehouses & locations', 'Stores and bins with their balances, branch mapping and accounts.', 'built'],
     ['balances', 'Stock balances', 'Quantity and value per item and warehouse, last movement, average cost.', 'built'],
     ['movements', 'Inventory ledger', 'Every inventory movement with item, warehouse, quantity, source document and reason. New inventory entry form plus invoice-linked partial receipts/issues; balances derive from these lines.', 'built'],
+    ['batches', 'Batches', 'Purchase and production batches with received and remaining quantity, expiry, source, warehouse and blocked status. Opening batches capture existing stock when tracking is enabled.', 'built'],
     ['receipts', 'Goods receipt', 'Receive against a bill or order; posts movement and clearing entry.', 'built'],
     ['delivery', 'Delivery note', 'Issue against an invoice; cost leaves at the item method.', 'built'],
     ['transfers', 'Transfers', 'Move quantity between warehouses at unchanged total value.', 'built'],

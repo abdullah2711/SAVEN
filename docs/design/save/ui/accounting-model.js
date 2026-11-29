@@ -126,10 +126,10 @@ export const ITEM_GROUPS = [
 ];
 
 export const ITEMS = [
-  {code: 'SRV-CONSULT', name: 'Consulting hour', unit: 'hour', income: '402001', expense: '502001', tax: 'TAX-0001', tracked: false},
-  {code: 'SRV-SUPPORT', name: 'Support retainer', unit: 'month', income: '402001', expense: '502001', tax: 'TAX-0001', tracked: false},
-  {code: 'ITM-PACK', name: 'Packaging carton', unit: 'piece', income: '402001', expense: '502001', tax: 'TAX-0002', tracked: true},
-  {code: 'ITM-INK', name: 'Printing ink', unit: 'litre', income: '402001', expense: '502001', tax: 'TAX-0002', tracked: true},
+  {code: 'SRV-CONSULT', name: 'Consulting hour', group: 'Services', unit: 'hour', description: 'Professional consulting time', income: '402001', expense: '502001', tax: 'TAX-0001', salesTax: 'TAX-0001', purchaseTax: '', tracked: false, salePrice: 8500, purchasePrice: 0, reorder: 0, leadTime: 0, status: 'Active', batchPolicy: 'none', batchMethod: 'fifo'},
+  {code: 'SRV-SUPPORT', name: 'Support retainer', group: 'Services', unit: 'month', description: 'Monthly support retainer', income: '402001', expense: '502001', tax: 'TAX-0001', salesTax: 'TAX-0001', purchaseTax: '', tracked: false, salePrice: 45000, purchasePrice: 0, reorder: 0, leadTime: 0, status: 'Active', batchPolicy: 'none', batchMethod: 'fifo'},
+  {code: 'ITM-PACK', name: 'Packaging carton', group: 'Packaging', unit: 'piece', description: 'Printed shipping carton', income: '402001', expense: '502001', tax: 'TAX-0002', salesTax: 'TAX-0002', purchaseTax: 'TAX-0002', tracked: true, salePrice: 42, purchasePrice: 24, reorder: 200, leadTime: 7, status: 'Active', batchPolicy: 'optional', batchMethod: 'fifo'},
+  {code: 'ITM-INK', name: 'Printing ink', group: 'Printing', unit: 'litre', description: 'Offset printing ink', income: '402001', expense: '502001', tax: 'TAX-0002', salesTax: 'TAX-0002', purchaseTax: 'TAX-0002', tracked: true, salePrice: 620, purchasePrice: 460, reorder: 20, leadTime: 10, status: 'Active', batchPolicy: 'optional', batchMethod: 'fifo'},
 ];
 
 export const CUSTOMER_NAMES = ['Atlas Studio','Linden Design','Harbor Workshop','Crescent Textiles','Meridian Pharma','Orion Logistics','Sapphire Retail','Indus Packaging','Kestrel Engineering','Marina Hospitality','Zenith Electrical','Falcon Chemicals'];
