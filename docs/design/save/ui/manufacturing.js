@@ -146,7 +146,9 @@ function orderRecord(o) {
 export function editor(form, code) {
   if (form === 'order-record') { const o = WORK_ORDERS.find((x) => x.id === code); return o ? orderRecord(o) : `<section class="panel"><div class="panel-body"><p>Work order not found.</p></div></section>`; }
   if (form === 'bom') {
-    const b = code ? BOMS.find((x) => x.code === code) : DRAFT.bom;
+    const found = code ? BOMS.find((x) => x.code === code) : null;
+    if (code && !found) return `<section class="panel"><div class="panel-body"><p>Bill of material not found.</p><div class="related"><button class="button" data-action="back-register">Back to register</button></div></div></section>`;
+    const b = found || DRAFT.bom;
     return `<section class="panel"><div class="panel-head"><h2>${b.code ? esc(b.code) : 'New bill of material'}</h2><span class="badge">Recipe</span></div>
       <form data-mf-form="bom" class="panel-body form-grid"><input type="hidden" name="editingCode" value="${esc(b.code || '')}">
         <label>Code<input name="code" required value="${esc(b.code || '')}" ${b.code ? 'readonly' : ''}></label>
@@ -157,7 +159,9 @@ export function editor(form, code) {
         <div class="related"><button class="button primary">Save BOM</button><button type="button" class="button" data-mf-cancel>Cancel</button></div></form></section>`;
   }
   if (form === 'centre') {
-    const c = code ? WORK_CENTRES.find((x) => x.code === code) : DRAFT.centre;
+    const found = code ? WORK_CENTRES.find((x) => x.code === code) : null;
+    if (code && !found) return `<section class="panel"><div class="panel-body"><p>Work centre not found.</p><div class="related"><button class="button" data-action="back-register">Back to register</button></div></div></section>`;
+    const c = found || DRAFT.centre;
     return `<section class="panel"><div class="panel-head"><h2>${c.code ? esc(c.name) : 'New work centre'}</h2></div>
       <form data-mf-form="centre" class="panel-body form-grid"><input type="hidden" name="editingCode" value="${esc(c.code || '')}">
         <label>Code<input name="code" required value="${esc(c.code || '')}" ${c.code ? 'readonly' : ''}></label><label>Name<input name="name" required value="${esc(c.name || '')}"></label>

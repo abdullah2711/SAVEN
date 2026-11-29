@@ -101,7 +101,9 @@ export function view(tab) {
 
 export function editor(form, code) {
   if (form === 'asset') {
-    const a = code ? ASSETS.find((x) => x.code === code) : {code: '', name: '', category: 'CAT-FF', location: 'HQ', custodian: '', date: '2026-11-30', cost: 0, residual: 0, accum: 0, status: 'in use'};
+    const found = code ? ASSETS.find((x) => x.code === code) : null;
+    if (code && !found) return `<section class="panel"><div class="panel-body"><p>Asset not found.</p><div class="related"><button class="button" data-action="back-register">Back to register</button></div></div></section>`;
+    const a = found || {code: '', name: '', category: 'CAT-FF', location: 'HQ', custodian: '', date: '2026-11-30', cost: 0, residual: 0, accum: 0, status: 'in use'};
     return `<section class="panel"><div class="panel-head"><h2>${a.code ? esc(a.name) : 'New asset'}</h2><span class="badge">${a.code ? 'Editing' : 'Capitalise'}</span></div>
       <form data-as-form="asset" class="panel-body form-grid"><input type="hidden" name="editingCode" value="${esc(a.code || '')}">
         <label>Code<input name="code" required value="${esc(a.code || '')}" ${a.code ? 'readonly' : ''}></label>
