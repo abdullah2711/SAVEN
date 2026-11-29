@@ -141,17 +141,19 @@ function computePayslip(employee, contract, period) {
     earnings.push({code: comp.code, name: comp.name, amount, account: comp.account, taxable: comp.taxable});
     gross = round2(gross + amount);
   }
-  for (const comp of components.filter((c) => c.type === 'deduction')) {
-    const amount = componentAmount(comp, {salary, basic, gross, days: 30});
-    if (amount) deductions.push({code: comp.code, name: comp.name, amount, account: comp.account, taxable: comp.taxable});
-  }
   const periodBounds = periodRange(period);
-  const unpaidDays = LEAVE_REQUESTS.filter((r) => r.employee === employee.code && r.type === 'UNPAID' && r.status === 'approved' && r.from <= periodBounds.to && r.to >= periodBounds.from).reduce((n, r) => n + r.days, 0);
-  if (unpaidDays) deductions.push({code: 'UNPAID', name: 'Unpaid leave', amount: round2((salary / 30) * unpaidDays), account: '502001', taxable: false, days: unpaidDays});
   const benefits = BENEFITS.filter((b) => b.employee === employee.code && b.status === 'Active' && b.from <= periodBounds.to && (!b.to || b.to >= periodBounds.from));
   for (const b of benefits) {
     if (b.taxable) { earnings.push({code: b.id, name: b.type, amount: round2(b.amount), account: '502001', taxable: true, benefit: true}); gross = round2(gross + b.amount); }
   }
+  const unpaidDays = LEAVE_REQUESTS.filter((r) => r.employee === employee.code && r.type === 'UNPAID' && r.status === 'approved' && r.from <= periodBounds.to && r.to >= periodBounds.from).reduce((n, r) => n + r.days, 0);
+  const unpaidAmount = round2((salary / 30) * unpaidDays);
+  const taxableGross = round2(Math.max(0, gross - unpaidAmount));
+  for (const comp of components.filter((c) => c.type === 'deduction')) {
+    const amount = componentAmount(comp, {salary, basic, gross: taxableGross, days: 30});
+    if (amount) deductions.push({code: comp.code, name: comp.name, amount, account: comp.account, taxable: comp.taxable});
+  }
+  if (unpaidAmount) deductions.push({code: 'UNPAID', name: 'Unpaid leave', amount: unpaidAmount, account: '502001', taxable: false, days: unpaidDays});
   const deductionTotal = round2(deductions.reduce((n, d) => n + d.amount, 0));
   const snapshot = {contractId: contract.id, contractVersion: contract.version, salary, structure: structure.code, components: JSON.parse(JSON.stringify(components)), benefits: JSON.parse(JSON.stringify(benefits)), unpaidDays};
   return {employee: employee.code, name: employee.name, department: employee.department, contract: contract.id, contractVersion: contract.version, structure: structure.code, period, salary, basic, earnings, deductions, gross, deductionsTotal: deductionTotal, net: round2(gross - deductionTotal), status: 'calculated', snapshot};
@@ -427,7 +429,7 @@ function recordView(form, code) {
   return editor(form, code);
 }
 
-export function bind(render, notify, navigate) {
+export function bind(render, notify, navigate, dirty) {
   document.querySelectorAll('[data-hrm-filter]').forEach((form) => {
     form.addEventListener('input', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; clearTimeout(form._t); form._t = setTimeout(() => render(), 160); });
     form.addEventListener('change', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; F.status = v.status || ''; render(); });
@@ -439,11 +441,12 @@ export function bind(render, notify, navigate) {
   document.querySelectorAll('[data-hrm-edit]').forEach((b) => b.addEventListener('click', () => { const [form, code] = b.dataset.hrmEdit.split(':'); navigate({module: 'people', tab: F.tab, mode: 'editor', form, code}); }));
   document.querySelector('[data-hrm-cancel]')?.addEventListener('click', () => navigate({module: 'people', tab: F.tab}));
   const form = document.querySelector('[data-hrm-form]');
-  if (form) form.addEventListener('submit', (ev) => { ev.preventDefault(); save(form, notify, navigate, render); });
+  if (form) { form.addEventListener('input', () => dirty && dirty(true)); form.addEventListener('submit', (ev) => { ev.preventDefault(); save(form, notify, navigate, render, dirty); }); }
+  document.querySelector('[data-hrm-cancel]')?.addEventListener('click', () => dirty && dirty(false));
   document.querySelectorAll('[data-hrm-action]').forEach((b) => b.addEventListener('click', () => action(b.dataset.hrmAction, notify, navigate, render)));
 }
 
-function save(form, notify, navigate, render) {
+function save(form, notify, navigate, render, dirty) {
   if (!form.reportValidity()) return;
   const kind = form.dataset.hrmForm;
   const v = Object.fromEntries(new FormData(form));
@@ -457,6 +460,7 @@ function save(form, notify, navigate, render) {
     const employeeRecord = v.editingCode ? EMPLOYEES.find((x) => x.code === v.editingCode) : null;
     if (employeeRecord) { Object.assign(employeeRecord, rec); notify('Employee updated.'); }
     else { EMPLOYEES.push(rec); notify('Employee added.'); }
+    if (dirty) dirty(false);
     navigate({module: 'people', tab: 'employees'}); return;
   }
   if (kind === 'contract') {
@@ -475,6 +479,7 @@ function save(form, notify, navigate, render) {
       notify(`Contract ${contractRecord.id} ended; new version ${next.id} created.`);
     } else if (contractRecord) { Object.assign(contractRecord, rec); notify('Contract updated.'); }
     else { if (CONTRACTS.some((c) => c.id === v.id)) { notify('That contract number already exists.'); return; } CONTRACTS.push(rec); notify('Contract added.'); }
+    if (dirty) dirty(false);
     navigate({module: 'people', tab: 'contracts'}); return;
   }
   if (kind === 'structure') {
@@ -483,6 +488,7 @@ function save(form, notify, navigate, render) {
     const rec = {code: v.code, name: v.name, description: v.description || '', components, active: v.active !== 'no'};
     if (v.editingCode) { Object.assign(structureOf(v.editingCode), rec); notify('Structure updated.'); }
     else { if (STRUCTURES.some((s) => s.code === v.code)) { notify('That structure code already exists.'); return; } STRUCTURES.push(rec); notify('Structure added.'); }
+    if (dirty) dirty(false);
     navigate({module: 'people', tab: 'structures'}); return;
   }
   if (kind === 'component') {
@@ -506,6 +512,7 @@ function save(form, notify, navigate, render) {
     const rec = {id: v.id, employee: v.employee, type: v.type, from: v.from, to: v.to, days, reason: v.reason || '', status: 'submitted', approver: '', notes: v.notes || ''};
     if (v.editingCode) { Object.assign(LEAVE_REQUESTS.find((r) => r.id === v.editingCode), rec); notify('Leave request updated.'); }
     else { LEAVE_REQUESTS.push(rec); notify('Leave request submitted.'); }
+    if (dirty) dirty(false);
     navigate({module: 'people', tab: 'leave'}); return;
   }
   if (kind === 'run') {
@@ -514,6 +521,7 @@ function save(form, notify, navigate, render) {
     const rec = {id: v.id, period: v.period, date: v.date, status: 'draft', payslips: [], approvedBy: '', paidOn: '', notes: v.notes || ''};
     if (v.editingCode) { Object.assign(PAYROLL_RUNS.find((r) => r.id === v.editingCode), rec); notify('Payroll draft updated.'); }
     else { PAYROLL_RUNS.push(rec); notify('Payroll run created as a draft.'); }
+    if (dirty) dirty(false);
     navigate({module: 'people', tab: 'payroll'}); return;
   }
   if (kind === 'benefit') {
@@ -522,6 +530,7 @@ function save(form, notify, navigate, render) {
     const rec = {id: v.id, employee: v.employee, contract: v.contract, type: v.type, amount: round2(Number(v.amount) || 0), taxable: v.taxable === 'yes', from: v.from, to: v.to || '', status: v.status};
     if (v.editingCode) { Object.assign(BENEFITS.find((b) => b.id === v.editingCode), rec); notify('Benefit updated.'); }
     else { BENEFITS.push(rec); notify('Benefit added.'); }
+    if (dirty) dirty(false);
     navigate({module: 'people', tab: 'benefits'}); return;
   }
 }

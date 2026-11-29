@@ -139,7 +139,16 @@ function valuationPage() {
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Item</th><th>Method</th><th class="numeric">Quantity</th><th class="numeric">Average cost</th><th class="numeric">Value</th><th class="numeric">Last purchase</th></tr></thead>
     <tbody>${rows.map((i) => `<tr><td class="mono">${esc(i.code)} · ${esc(i.name)}</td><td>Weighted average</td><td class="numeric">${i.qty}</td><td class="numeric">${money(i.cost)}</td><td class="numeric">${money(i.value)}</td><td class="numeric">${money(i.purchasePrice || 0)}</td></tr>`).join('')}</tbody>
     <tfoot><tr><td colspan="4">Total</td><td class="numeric">${money(rows.reduce((n, r) => n + r.value, 0))}</td><td></td></tr></tfoot></table></div>
-    <div class="table-footer">Weighted average is the method in this build. Revaluation, NRV write-down and landed cost will extend this page; nothing here posts to the ledger yet.</div></section>`;
+    <div class="table-footer">Weighted average is the method in this build. A value adjustment changes the carrying value without changing quantity; use a negative amount for an NRV write-down. The adjustment is recorded as a movement and does not post a general-ledger journal.</div>
+    <div class="panel-body"><div class="section-title">Value adjustment / NRV write-down</div>
+      <form data-ops-form="reval" class="form-grid">
+        <label>Item<select name="item" class="inline-input">${tracked().map((i) => `<option value="${esc(i.code)}">${esc(i.code)} · ${esc(i.name)}</option>`).join('')}</select></label>
+        <label>Warehouse<select name="warehouse" class="inline-input">${WAREHOUSES.map((w) => `<option value="${w.code}">${esc(w.name)}</option>`).join('')}</select></label>
+        <label>Value change<input name="amount" inputmode="decimal" required placeholder="Negative for write-down"></label>
+        <label>Date<input name="date" type="date" value="2026-11-30" required></label>
+        <label class="wide">Reason<input name="reason" required maxlength="120" placeholder="NRV evidence or revaluation basis"></label>
+        <div class="related"><button class="button primary">Record value adjustment</button></div>
+      </form></div></section>`;
 }
 function reorderPage() {
   const rows = tracked().filter((i) => stockOf(i.code) < (i.reorder || 50));
@@ -437,6 +446,17 @@ export function bind(render, notify, navigate, invoiceRows) {
       notify('Stock adjustment saved. Balances are updated from the movement line.');
       navigate({module: 'inventory', tab: 'adjustments'});
       return;
+    }
+    if (kind === 'reval') {
+      const amount = Number(v.amount);
+      if (!ITEMS.some((i) => i.code === v.item && i.tracked)) { notify('Choose a tracked item.'); return; }
+      if (!Number.isFinite(amount) || amount === 0) { notify('Enter a non-zero value change.'); return; }
+      if (!String(v.reason || '').trim()) { notify('Give the revaluation or NRV reason.'); return; }
+      const ref = 'REV-' + (9000 + STOCK_MOVES.length);
+      STOCK_MOVES.push({id: 'MV-' + String(9001 + STOCK_MOVES.length), date: v.date, type: 'revaluation', item: v.item, warehouse: v.warehouse, qty: 0, unitCost: averageCost(v.item), value: round2(amount), source: 'Revaluation', reference: ref, project: '', location: v.warehouse, reason: v.reason, batch: ''});
+      auditStock('revaluation', ref, `${v.item}: value change ${round2(amount)}; ${v.reason}`);
+      notify('Value adjustment recorded. Quantity is unchanged.');
+      navigate({module: 'inventory', tab: 'valuation'}); return;
     }
     if (kind === 'warehouse') {
       const editing = v.editingCode || '';

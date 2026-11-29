@@ -50,17 +50,20 @@ export function stockBalances() {
     const key = m.item + '|' + m.warehouse;
     const row = map.get(key) || {item: m.item, warehouse: m.warehouse, qty: 0, value: 0, last: ''};
     row.qty += m.qty;
-    row.value = r2(row.value + (m.type === 'receipt' ? m.unitCost * m.qty : m.unitCost * m.qty));
+    row.value = r2(row.value + (Number(m.value) || 0));
     row.last = m.date > row.last ? m.date : row.last;
     map.set(key, row);
   }
   return [...map.values()].map((r) => ({...r, avg: r.qty ? r2(Math.abs(r.value / r.qty)) : 0}));
 }
 export function averageCost(item) {
+  const rows = stockBalances().filter((r) => r.item === item);
+  const qty = rows.reduce((n, r) => n + r.qty, 0);
+  const value = rows.reduce((n, r) => n + r.value, 0);
+  if (qty > 0.005) return r2(Math.abs(value / qty));
   const ins = STOCK_MOVES.filter((m) => m.item === item && m.type === 'receipt');
-  const qty = ins.reduce((n, m) => n + m.qty, 0);
-  const value = ins.reduce((n, m) => n + m.qty * m.unitCost, 0);
-  return qty ? r2(value / qty) : 0;
+  const inQty = ins.reduce((n, m) => n + m.qty, 0);
+  return inQty ? r2(ins.reduce((n, m) => n + m.qty * m.unitCost, 0) / inQty) : 0;
 }
 export function stockOf(item) { return r2(stockBalances().filter((r) => r.item === item).reduce((n, r) => n + r.qty, 0)); }
 export function itemValue(item) { return r2(averageCost(item) * stockOf(item)); }

@@ -62,7 +62,7 @@ function reconcileInvoices(rec, invoiceRows) {
   });
   rec.invoiceIds = rec.billed.map((b) => b.id);
   rec.invoiceId = rec.invoiceIds[rec.invoiceIds.length - 1] || '';
-  if (!rec.billed.length && rec.status === 'converted') rec.status = 'accepted';
+  if (!rec.billed.length && rec.status === 'converted' && !rec.convertedOrder) rec.status = 'accepted';
 }
 
 function newLine(kind) {
@@ -234,7 +234,7 @@ function fulfilEditor(module, code) {
 
 function goBack(navigate, module, tab) { navigate({module, tab}); }
 
-export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
+export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, dirty) {
   document.querySelectorAll('[data-ord-filter]').forEach((form) => {
     form.addEventListener('input', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; clearTimeout(form._t); form._t = setTimeout(() => render(), 160); });
     form.addEventListener('change', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; F.status = v.status || ''; render(); });
@@ -295,8 +295,10 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
       tr.querySelector('[data-ord-field=price]').value = String(item.salePrice || item.purchasePrice || 0);
       tr.querySelector('[data-ord-field=tax]').value = String(rateFor(item.code, module));
     });
-    form.addEventListener('submit', (ev) => { ev.preventDefault(); save(form, module, kind, render, notify, navigate); });
-    form.querySelector('[data-ord-confirm]')?.addEventListener('click', () => save(form, module, kind, render, notify, navigate, kind === 'order' ? 'confirmed' : 'sent'));
+    form.addEventListener('input', () => dirty && dirty(true));
+    form.addEventListener('submit', (ev) => { ev.preventDefault(); save(form, module, kind, render, notify, navigate, '', dirty); });
+    form.querySelector('[data-ord-confirm]')?.addEventListener('click', () => save(form, module, kind, render, notify, navigate, kind === 'order' ? 'confirmed' : 'sent', dirty));
+    form.querySelector('[data-ord-cancel]')?.addEventListener('click', () => dirty && dirty(false));
   }
   const recCode = document.querySelector('[data-ord-form]')?.querySelector('[name=editingCode]')?.value || document.querySelector('.form-menu')?.closest('section')?.querySelector('.panel-head h2')?.textContent.trim() || '';
   document.querySelectorAll('[data-ord-action]').forEach((b) => b.addEventListener('click', () => {
@@ -441,7 +443,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows) {
   document.querySelector('[data-ord-cancel]')?.addEventListener('click', () => navigate({module: F.module, tab: 'orders'}));
 }
 
-function save(form, module, kind, render, notify, navigate, statusOverride = '') {
+function save(form, module, kind, render, notify, navigate, statusOverride = '', dirty) {
   if (!form.reportValidity()) return;
   const v = Object.fromEntries(new FormData(form));
   const lines = [...form.querySelectorAll('[data-ord-line]')].map((tr) => ({
@@ -480,6 +482,7 @@ function save(form, module, kind, render, notify, navigate, statusOverride = '')
     audit('create', id, 'Draft created');
     notify(`${id} saved as a draft.`);
   }
+  if (dirty) dirty(false);
   navigate({module, tab: kind === 'quote' ? 'quotations' : kind === 'rfq' ? 'rfqs' : 'orders'});
 }
 
