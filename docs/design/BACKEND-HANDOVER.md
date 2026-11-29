@@ -586,6 +586,21 @@ postings, not copy the derivation. Rules:
 - Every posting is atomic with its source document and outbox event. Reversal/cancel writes
   linked records; posted rows are immutable.
 
+### 13D.1 Tax vouchers, stock costs and dimensions
+
+Posted tax adjustments and tax closings are first-class balanced vouchers. A tax adjustment
+debits or credits its configured tax control account against the selected offset account;
+a closing applies the authority allocation and either the final payable/receivable account
+or the selected bank/cash sub-account. They must appear in the general ledger and trial
+balance, not only in the tax register, and remain linked to the tax record and approval.
+
+Invoice and bill postings carry project and location dimensions on line-level ledger rows.
+A sales invoice stock issue posts COGS against inventory at the actual issue cost; a
+purchase bill for a tracked item debits inventory (not the selected expense account) at the
+net line cost. Partial invoice-linked movements keep source references. Sales/purchase
+returns reverse inventory and COGS at the original issue/receipt cost, not merely the latest
+average cost.
+
 ## 14. API and integration requirements
 
 Commands use `POST` with `Idempotency-Key`; reads use scoped query parameters

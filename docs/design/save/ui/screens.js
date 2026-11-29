@@ -328,6 +328,7 @@ const PRINT_TEMPLATES = PRINT_DOCUMENTS.map((doc) => ({document: doc, name: doc 
 let ITEM_IMAGE_DRAFT = '';
 let ITEM_IMAGE_FILE_DRAFT = '';
 let ITEM_IMAGE_CONTEXT = '';
+let ITEM_IMAGE_META = null;
 let PAY_FORM = {direction: 'receive', party: '', date: '2026-11-30', notes: '', lines: [{doc: '', method: 'bank', account: '', amount: ''}]};
 const PAYMENTS = [];
 const INVOICES = [];
@@ -568,8 +569,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             <div class="quiet-row"><div><strong>${money(overdueAr)} receivable overdue</strong><small>${arB.parts.filter((p) => p.overdue > 0).length} customers past due</small></div><button class="text-button" data-module="reports" data-tab="ageing">Open</button></div>
             <div class="quiet-row"><div><strong>${money(over60)} over 60 days</strong><small>Escalate or provide for</small></div><button class="text-button" data-module="reports" data-tab="ageing">Open</button></div>
             <div class="quiet-row"><div><strong>${money(overdueAp)} payable overdue</strong><small>${apB.parts.filter((p) => p.overdue > 0).length} suppliers past due</small></div><button class="text-button" data-module="reports" data-tab="ageing">Open</button></div>
-            <div class="quiet-row"><div><strong>${pendingApprovals} waiting for review</strong><small>Invoices, tax vouchers and journals</small></div><button class="text-button" data-module="accounting" data-tab="approvals">Open</button></div>
-            <div class="quiet-row"><div><strong>Trial balance ${balanced ? 'agrees' : 'does not agree'}</strong><small>Closing debits against credits</small></div><button class="text-button" data-module="accounting" data-tab="trial">Open</button></div>
+            <div class="quiet-row"><div><strong>${pendingApprovals} waiting for review</strong><small>Invoices, tax vouchers and journals</small></div><button class="text-button" data-module="approvals" data-tab="pending">Open</button></div>
+            <div class="quiet-row"><div><strong>Trial balance ${balanced ? 'agrees' : 'does not agree'}</strong><small>Closing debits against credits</small></div><button class="text-button" data-module="reports" data-tab="trial">Open</button></div>
           </div>
         </section>
       </div>
@@ -3009,28 +3010,34 @@ const ITEM_ACCOUNT_RULES = [
   function invoiceEntryLines(kind, draft, totals, withholding) {
     const isSales = kind === 'sales';
     const lines = [];
-    const byAccount = {};
-    (draft.lines || []).forEach((l) => { if (!l.account) return; byAccount[l.account] = round2((byAccount[l.account] || 0) + invLineNet(l)); });
-    Object.entries(byAccount).forEach(([account, amount]) => lines.push({account, party: '', debit: isSales ? 0 : amount, credit: isSales ? amount : 0}));
+    const location = draft.location || '';
+    (draft.lines || []).forEach((l) => {
+      const item = ITEMS.find((i) => i.code === l.item);
+      const account = (!isSales && item && item.tracked) ? (itemAccountFor('inventory', item) || l.account) : l.account;
+      if (!account) return;
+      const amount = invLineNet(l);
+      if (!amount) return;
+      lines.push({account, party: '', project: l.project || '', location: l.location || location, debit: isSales ? 0 : amount, credit: isSales ? amount : 0});
+    });
     if (totals.tax) {
       const taxAuth = (draft.taxAuthority && TAX_AUTHORITIES.find((a) => a.id === draft.taxAuthority)) || defaultAuthorityFor(isSales ? 'output' : 'input');
-      lines.push({account: isSales ? TAX_DEFAULTS.output : TAX_DEFAULTS.input, party: '', authority: taxAuth.name, debit: isSales ? 0 : totals.tax, credit: isSales ? totals.tax : 0});
+      lines.push({account: isSales ? TAX_DEFAULTS.output : TAX_DEFAULTS.input, party: '', authority: taxAuth.name, project: '', location, debit: isSales ? 0 : totals.tax, credit: isSales ? totals.tax : 0});
     }
     const wht = invoiceWhtTotal(withholding, totals);
     const due = invoiceNetDue(totals, withholding);
-    lines.push({account: isSales ? '102001' : '201001', party: draft.party, debit: isSales ? due : 0, credit: isSales ? 0 : due});
+    lines.push({account: isSales ? '102001' : '201001', party: draft.party, project: '', location, debit: isSales ? due : 0, credit: isSales ? 0 : due});
     const byWht = {};
     (withholding || []).forEach((w) => {
       if (!w.rate) return;
       const account = w.type === 'advance' || w.type === 'advance_income' ? TAX_DEFAULTS.advanceIncome : w.type === 'advance_sales' ? TAX_DEFAULTS.advanceSales : w.type === 'sales' || w.type === 'withholding_sales' ? TAX_DEFAULTS.withholdingSales : TAX_DEFAULTS.withholdingIncome;
       byWht[account] = round2((byWht[account] || 0) + whtAmount(w, totals));
     });
-    Object.entries(byWht).forEach(([account, amount]) => lines.push({account, party: draft.party, debit: isSales ? amount : 0, credit: isSales ? 0 : amount}));
+    Object.entries(byWht).forEach(([account, amount]) => lines.push({account, party: draft.party, project: '', location, debit: isSales ? amount : 0, credit: isSales ? 0 : amount}));
     const grouped = [];
     const byKey = {};
     lines.forEach((l) => {
-      const key = l.account + '|' + (l.party || '');
-      if (!byKey[key]) { byKey[key] = {account: l.account, party: l.party || '', debit: 0, credit: 0}; grouped.push(byKey[key]); }
+      const key = l.account + '|' + (l.party || '') + '|' + (l.project || '') + '|' + (l.location || '');
+      if (!byKey[key]) { byKey[key] = {account: l.account, party: l.party || '', project: l.project || '', location: l.location || '', debit: 0, credit: 0}; grouped.push(byKey[key]); }
       byKey[key].debit = round2(byKey[key].debit + Number(l.debit || 0));
       byKey[key].credit = round2(byKey[key].credit + Number(l.credit || 0));
     });
@@ -3052,8 +3059,8 @@ const ITEM_ACCOUNT_RULES = [
           const item = ITEMS.find((i) => i.code === mv.item) || {};
           const cost = round2(Math.abs(Number(mv.value) || 0));
           if (!cost) continue;
-          lines.push({account: itemAccountFor('cogs', item), party: '', debit: cost, credit: 0});
-          lines.push({account: itemAccountFor('inventory', item), party: '', debit: 0, credit: cost});
+          lines.push({account: itemAccountFor('cogs', item), party: '', project: mv.project || '', location: mv.location || '', debit: cost, credit: 0});
+          lines.push({account: itemAccountFor('inventory', item), party: '', project: mv.project || '', location: mv.location || '', debit: 0, credit: cost});
         }
       }
       if (lines.length) docs.push({id: 'GL-' + inv.id, date: inv.date, narrative: inv.description || inv.reference || `Invoice ${inv.id}`, party: inv.party, source: inv.kind === 'sales' ? 'Sales invoice' : 'Supplier bill', subtype: inv.kind === 'sales' ? 'Invoice' : 'Bill', lines: serialise(lines), reference: inv.id, location: inv.location || '', project: '', session: true});
@@ -3114,6 +3121,14 @@ const ITEM_ACCOUNT_RULES = [
         if (cost) { lines[2].credit = round2(lines[2].credit - cost); if (lines[2].credit < 0) { lines[2].debit = round2(-lines[2].credit); lines[2].credit = 0; } lines.push({account: '103001', party: '', debit: 0, credit: cost}); }
       }
       docs.push({id: 'GL-' + ret.id, date: ret.date, narrative: `Return against ${ret.invoiceId}`, party: ret.party, source: 'Return', subtype: sale ? 'Sales return' : 'Purchase return', lines: serialise(lines), reference: ret.id, location: ret.warehouse || '', project: '', session: true});
+    }
+    for (const r of TAX_ADJUSTMENTS.filter((x) => (x.status || 'posted') === 'posted')) {
+      const lines = (r.entry && r.entry.length) ? r.entry : taxAdjustmentEntry(r.kind, r.party, r.direction, r.amount, r.offsetAccount, r.authority, r.offsetSub);
+      if (lines && lines.length) docs.push({id: 'GL-' + r.id, date: r.date, narrative: r.reason || `Tax adjustment ${r.id}`, party: r.party || '', source: 'Tax', subtype: 'Tax adjustment', lines: serialise(lines), reference: r.id, location: '', project: '', session: true});
+    }
+    for (const r of TAX_CLOSINGS.filter((x) => (x.status || 'posted') === 'posted')) {
+      if (!r.entry || !r.entry.length) continue;
+      docs.push({id: 'GL-' + r.id, date: r.effectiveDate, narrative: r.reason || `Tax closing ${r.id}`, party: '', source: 'Tax', subtype: 'Tax closing', lines: serialise(r.entry), reference: r.id, location: '', project: '', session: true});
     }
     return docs;
   }
@@ -3928,6 +3943,12 @@ const ITEM_ACCOUNT_RULES = [
         const editingForReview = document.querySelector('[data-invoice-form="' + kind + '"] [name="editingCode"]')?.value || '';
         const openApproval = editingForReview ? approvalForDoc(editingForReview) : null;
         const needsReview = (reviewThreshold > 0 && netDue > reviewThreshold + 0.005) || Boolean(openApproval && ['pending', 'returned', 'rejected'].includes(openApproval.status));
+        if (INV_PAY[kind]) {
+          const tendered = round2(INV_TENDERS[kind].reduce((n, t) => n + (Number(t.amount) || 0), 0));
+          if (tendered > netDue + 0.005) { notify('The tender is more than the net due. Record the excess as a customer advance instead of overpaying this document.'); return; }
+          const badTender = INV_TENDERS[kind].filter((t) => Number(t.amount) > 0).find((t) => !CASH_BANK.some((c) => c.name === t.account && (t.method === 'cash' ? c.kind === 'cash' : c.kind === 'bank')));
+          if (badTender) { notify('Choose a cash or bank sub-account that matches each tender method.'); return; }
+        }
         const partyRecord = PARTIES.find((p) => p.name === draft.party);
         if (partyRecord && partyRecord.status === 'Hold') { notify(`${draft.party} is on credit hold. Release the hold in Accounting → Parties before posting.`); return; }
         if (isSales && partyRecord && Number(partyRecord.limit) > 0) {
@@ -4116,7 +4137,13 @@ const ITEM_ACCOUNT_RULES = [
         for (const l of trackedBack) {
           const item = ITEMS.find((x) => x.code === l.item) || {};
           const qty = Number(l.returnQty) || 0;
-          const unitCost = kind === 'sales' ? (averageCost(l.item) || Number(item.purchasePrice) || 0) : round2(retLineCalc(l).net / qty);
+          let unitCost = kind === 'sales' ? (averageCost(l.item) || Number(item.purchasePrice) || 0) : round2(retLineCalc(l).net / qty);
+          if (kind === 'sales') {
+            const sold = STOCK_MOVES.filter((m) => m.invoice === inv.id && m.item === l.item && Number(m.qty) < 0);
+            const soldQty = sold.reduce((n, m) => n + Math.abs(Number(m.qty) || 0), 0);
+            const soldValue = sold.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0);
+            if (soldQty > 0) unitCost = round2(soldValue / soldQty);
+          }
           const picks = kind === 'purchase' && batchPolicyOf(l.item) !== 'none' ? allocateBatches(l.item, warehouse, qty) : null;
           prepared.push({...l, qty, unitCost, picks});
         }
@@ -4230,13 +4257,14 @@ const ITEM_ACCOUNT_RULES = [
     const goBack = () => navigate({module: 'inventory', tab: 'items'});
     const formNow = document.querySelector('[data-item-form]');
     const context = formNow?.querySelector('[name="editingCode"]')?.value || '';
-    if (formNow && context !== ITEM_IMAGE_CONTEXT) { ITEM_IMAGE_CONTEXT = context; ITEM_IMAGE_DRAFT = ''; ITEM_IMAGE_FILE_DRAFT = ''; }
+    if (!formNow) { ITEM_IMAGE_CONTEXT = '__list__'; ITEM_IMAGE_DRAFT = ''; ITEM_IMAGE_FILE_DRAFT = ''; ITEM_IMAGE_META = null; }
+    else if (context !== ITEM_IMAGE_CONTEXT) { ITEM_IMAGE_CONTEXT = context; ITEM_IMAGE_DRAFT = ''; ITEM_IMAGE_FILE_DRAFT = ''; ITEM_IMAGE_META = null; }
     document.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
       const [type, code] = b.dataset.edit.split(':');
       if (type !== 'item') return;
       navigate({module: 'inventory', tab: 'items', mode: 'editor', code});
     }));
-    document.querySelector('[data-item-form] [data-form-cancel]')?.addEventListener('click', () => { ITEM_IMAGE_DRAFT = ''; ITEM_IMAGE_FILE_DRAFT = ''; goBack(); });
+    document.querySelector('[data-item-form] [data-form-cancel]')?.addEventListener('click', () => { ITEM_IMAGE_DRAFT = ''; ITEM_IMAGE_FILE_DRAFT = ''; ITEM_IMAGE_META = null; goBack(); });
     document.querySelector('[data-item-image]')?.addEventListener('change', (ev) => {
       const file = ev.target.files?.[0];
       if (!file) return;
@@ -4245,15 +4273,15 @@ const ITEM_ACCOUNT_RULES = [
       const editingCode = document.querySelector('[data-item-form] [name="editingCode"]')?.value || '';
       const reader = new FileReader();
       reader.onload = () => {
-        const record = addDriveFile({name: file.name, folder: 'FLD-ITEMS', type: file.type, size: file.size, system: true, linkedType: 'item', linkedId: editingCode || 'new', dataUrl: String(reader.result || '')});
-        ITEM_IMAGE_DRAFT = record.dataUrl; ITEM_IMAGE_FILE_DRAFT = record.id;
+        ITEM_IMAGE_META = {name: file.name, type: file.type, size: file.size, dataUrl: String(reader.result || '')};
+        ITEM_IMAGE_DRAFT = ITEM_IMAGE_META.dataUrl; ITEM_IMAGE_FILE_DRAFT = '';
         const section = document.querySelector('[data-item-image]')?.closest('.wide');
         const related = section?.querySelector('.related');
         if (related) {
           related.querySelector('.badge')?.remove();
           let preview = related.querySelector('img');
           if (!preview) { preview = document.createElement('img'); preview.alt = 'Item image preview'; preview.width = 72; preview.height = 72; related.prepend(preview); }
-          preview.src = record.dataUrl;
+          preview.src = ITEM_IMAGE_META.dataUrl;
         }
         notify('Item image attached. It will be stored with the item when you save.');
       };
@@ -4272,6 +4300,10 @@ const ITEM_ACCOUNT_RULES = [
       if (!Number.isFinite(reorder) || reorder < 0 || !Number.isInteger(leadTime) || leadTime < 0) { notify('Reorder point and lead time must be zero or more.'); return; }
       const tracked = v2.tracked === 'yes';
       const batchPolicy = tracked && ['optional', 'required'].includes(v2.batchPolicy) ? v2.batchPolicy : 'none';
+      if (ITEM_IMAGE_META) {
+        const file = addDriveFile({name: ITEM_IMAGE_META.name, folder: 'FLD-ITEMS', type: ITEM_IMAGE_META.type, size: ITEM_IMAGE_META.size, system: true, linkedType: 'item', linkedId: v2.code, dataUrl: ITEM_IMAGE_META.dataUrl});
+        ITEM_IMAGE_DRAFT = file.dataUrl; ITEM_IMAGE_FILE_DRAFT = file.id;
+      }
       const record = {code: v2.code, name: v2.name, barcode: v2.barcode || '', group: v2.group || 'General', unit: v2.unit, description: v2.description || '', income: v2.income, expense: v2.expense, tax: v2.salesTax || v2.tax, salesTax: v2.salesTax || '', purchaseTax: v2.purchaseTax || '', tracked, salePrice: round2(salePrice), purchasePrice: round2(purchasePrice), reorder: round2(reorder), leadTime, batchPolicy, batchMethod: v2.batchMethod === 'fefo' ? 'fefo' : 'fifo', status: v2.status || 'Active', image: ITEM_IMAGE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.image || '') : ''), imageFileId: ITEM_IMAGE_FILE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.imageFileId || '') : '')};
       if (editingCode) {
         const target = ITEMS.find((i) => i.code === editingCode);
@@ -4286,7 +4318,7 @@ const ITEM_ACCOUNT_RULES = [
         notify('Item added for this session. Its accounts and tax default are ready for invoices.');
       }
       if (record.imageFileId) { const file = fileById(record.imageFileId); if (file) file.linkedId = v2.code; }
-      ITEM_IMAGE_DRAFT = ''; ITEM_IMAGE_FILE_DRAFT = '';
+      ITEM_IMAGE_DRAFT = ''; ITEM_IMAGE_FILE_DRAFT = ''; ITEM_IMAGE_META = null;
       navigate({module: 'inventory', tab: 'items', mode: 'editor', code: v2.code});
     });
   }
@@ -6901,7 +6933,7 @@ const ITEM_ACCOUNT_RULES = [
         const v = Object.fromEntries(new FormData(f));
         const box = f.querySelector('.ms');
         const chosen = box ? [...box.querySelectorAll('input[type=checkbox]:checked')].map((b) => b.value) : CURRENCIES.allowed;
-        Object.assign(SETTINGS_STATE.company, {legalName: v.legalName || SETTINGS_STATE.company.legalName, tradingName: v.tradingName || SETTINGS_STATE.company.tradingName, taxId: v.taxId || '', registration: v.registration || '', fiscalYear: v.fiscalYear || '', currentPeriod: v.currentPeriod || '', weekStart: v.weekStart || 'Monday', timezone: v.timezone || 'Asia/Karachi', dateFormat: v.dateFormat || 'DD MMM YYYY', address: v.address || '', city: v.city || '', country: v.country || '', phone: v.phone || '', email: v.email || '', website: v.website || ''});
+        Object.assign(SETTINGS_STATE.company, {legalName: v.legalName || SETTINGS_STATE.company.legalName, tradingName: v.tradingName || SETTINGS_STATE.company.tradingName, taxId: v.taxId || '', registration: v.registration || '', fiscalYear: v.fiscalYear || '', currentPeriod: v.currentPeriod || '', currency: v.currency || SETTINGS_STATE.company.currency, weekStart: v.weekStart || 'Monday', timezone: v.timezone || 'Asia/Karachi', dateFormat: v.dateFormat || 'DD MMM YYYY', address: v.address || '', city: v.city || '', country: v.country || '', phone: v.phone || '', email: v.email || '', website: v.website || ''});
         CURRENCIES.primary = v.currency || CURRENCIES.primary;
         CURRENCIES.allowed = chosen.length ? [...new Set([CURRENCIES.primary, ...chosen])] : [CURRENCIES.primary];
         notify('Company settings saved for this session.');
@@ -7127,12 +7159,12 @@ const ITEM_ACCOUNT_RULES = [
     const inv = INVOICES.find((i) => i.id === invoiceId);
     if (!inv || inv.kind !== 'sales') throw new Error('Choose a completed POS sale.');
     if ((inv.state || 'posted') !== 'posted') throw new Error('Only a posted sale can be returned.');
-    const clean = lines.map((l) => ({item: l.item, account: l.account, qty: l.qty, returnQty: l.returnQty, price: l.price, tax: l.tax, discountType: '', discountValue: '', added: false})).filter((l) => Number(l.returnQty) > 0);
+    const clean = lines.map((l) => ({item: l.item, account: l.account, qty: l.qty, returnQty: l.returnQty, price: l.price, tax: l.tax, discount: Number(l.discount) || 0, discountType: '', discountValue: '', added: false})).filter((l) => Number(l.returnQty) > 0);
     if (!clean.length) throw new Error('Choose at least one line and quantity to return.');
     let net = 0, tax = 0;
     for (const l of clean) {
       if (Number(l.returnQty) > Number(l.qty) + 0.005) throw new Error(`Return quantity for ${l.item} exceeds the original quantity.`);
-      const lineNet = round2(Number(l.returnQty) * Number(l.price));
+      const lineNet = round2(Number(l.returnQty) * Number(l.price) * (1 - (Number(l.discount) || 0) / 100));
       net = round2(net + lineNet);
       tax = round2(tax + round2(lineNet * (Number(l.tax) || 0) / 100));
     }
@@ -7142,6 +7174,7 @@ const ITEM_ACCOUNT_RULES = [
     const retId = 'SR-2026-' + String(RET_SEQ.sales++);
     RETURNS.sales.push({id: retId, invoiceId: inv.id, date, party: inv.party, net, tax, gross, reason, notes: `POS return${till ? ' · ' + till : ''}`, lines: clean, session: true, source: 'POS', taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES.output, warehouse, restock, cost: round2(Number(cost) || 0)});
     let refundId = '';
+    if (refund && refund.method && Math.abs(round2(Number(refund.amount) || 0) - gross) > 0.005) throw new Error(`The refund ${round2(Number(refund.amount) || 0).toFixed(2)} does not equal the return value ${gross.toFixed(2)}.`);
     if (refund && refund.method && refund.amount > 0) {
       const number = nextDocNumber('payment', date);
       NUMBERING.payment.next = (NUMBERING.payment.next || 1) + 1;

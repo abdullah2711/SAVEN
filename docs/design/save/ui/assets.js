@@ -192,15 +192,15 @@ export function bind(render, notify, navigate, dirty) {
       if (!a.code || !(amount > 0)) { notify('Choose an asset and a positive amount.'); return; }
       if (v.type === 'impairment' && amount > Math.max(0, assetCarrying(a) - a.residual)) { notify('Impairment would take carrying below residual.'); return; }
       if (v.type === 'impairment-reversal' && amount > assetImpairment(a) + 0.005) { notify(`Reversal cannot exceed the ${money(assetImpairment(a))} impairment currently carried.`); return; }
+      const priorSurplus = Math.max(0, assetRevaluation(a));
       const movement = addMovement({asset: a.code, date: v.date, type: v.type === 'impairment' ? 'impairment' : v.type === 'impairment-reversal' ? 'impairment reversal' : 'revaluation', amount: v.type === 'impairment-reversal' || v.type === 'revaluation-down' ? -amount : amount, source: 'Manual valuation', reference: '', notes: v.reason});
       const c = cat(a.category);
-      const surplus = Math.max(0, assetRevaluation(a) - amount);
       const lines = v.type === 'impairment'
         ? [{account: '503003', party: '', debit: amount, credit: 0}, {account: c.impairAccount || '107001', party: '', debit: 0, credit: amount}]
         : v.type === 'impairment-reversal'
           ? [{account: c.impairAccount || '107001', party: '', debit: amount, credit: 0}, {account: '503003', party: '', debit: 0, credit: amount}]
           : v.type === 'revaluation-down'
-            ? (() => { const applied = Math.min(amount, Math.max(0, assetRevaluation(a))); const excess = round2(amount - applied); const rows = [{account: c.assetAccount, party: '', debit: 0, credit: amount}]; if (applied) rows.push({account: '302001', party: '', debit: applied, credit: 0}); if (excess) rows.push({account: '503003', party: '', debit: excess, credit: 0}); return rows; })()
+            ? (() => { const applied = Math.min(amount, priorSurplus); const excess = round2(amount - applied); const rows = [{account: c.assetAccount, party: '', debit: 0, credit: amount}]; if (applied) rows.push({account: '302001', party: '', debit: applied, credit: 0}); if (excess) rows.push({account: '503003', party: '', debit: excess, credit: 0}); return rows; })()
             : [{account: c.assetAccount, party: '', debit: amount, credit: 0}, {account: '302001', party: '', debit: 0, credit: amount}];
       const result = postAssetJournal('GL-' + movement.id, v.date, `${v.type === 'impairment' ? 'Impairment' : 'Revaluation'} · ${a.name}`, '', lines, 'Asset valuation', movement.id);
       if (result.error) { notify(`Movement recorded but the journal failed: ${result.error}`); return; }

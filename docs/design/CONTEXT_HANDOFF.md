@@ -23,23 +23,90 @@ Run locally: `node /home/esc/saven-preview/server.mjs`, then
 `http://savenuitest.localhost:8795/`. Host routing picks the root: `Host:
 savenuitest.localhost` → `docs/design/save`.
 
-## Latest checkpoint — 30 November 2026
+## Current continuation checkpoint — 30 November 2026
 
-The approved frontend reconstruction is materially implemented in `docs/design/save`.
-Read, in this order:
+**Authoritative entry point for continuation.** Read `AGENTS.md` and
+`docs/ENGINEERING-STANDARDS.md` first, then this checkpoint, then the documents below.
+Reconcile this checkpoint with the actual repository before acting.
 
-1. `FRONTEND-COMPLETION-2026-11-30.md` — what was rebuilt and how it was verified.
-2. `SCOPE-RECONCILIATION-2026-11-30.md` — requirement status, retained scope and limits.
-3. `AUDIT-2026-11-30.md` — three audit cycles, defects found/fixed and interaction evidence.
-4. `BACKEND-HANDOVER.md` — corrected functional/data/API/consistency contract, with
-   `../contracts/frontend-command-contract-v1.json`.
+### Assignment and scope
 
-The session ledger now joins invoices, bills, settlements, returns, POS, assets,
-production and payroll to the same trial/P&L/position/cash-flow data. Selling owns
-invoices/returns; Buying owns bills/returns; Approvals is standalone; Reports owns
-statements. Drive, item images, attendance/calendars and simple manufacturing are
-implemented. The build remains a browser-session prototype: reload resets state and the
-server must enforce authorization, persistence, idempotency and audit.
+The owner's functional-reconstruction mandate (POS, assets, manufacturing, HR/payroll,
+Drive, Approvals, module ownership, reports, settings, universal forms, handover and three
+audit cycles) is implemented for the current MVP modules on this branch. The latest owner
+direction still defers Finance and broader BI while retaining all approved scope. The
+system remains a browser-session functional prototype; backend/database authority is not
+claimed.
+
+### Repository state
+
+- Branch: `opencode/design-theme-v1`. Never merge or deploy from this session.
+- Base commit: `26a1eab` (`feat(frontend): unify transactions, rebuild POS/assets/HR and handover`).
+- Working tree: the post-implementation audit corrections are **uncommitted** at the time
+  of writing. Inspect `git status` before editing; they are expected to become the next
+  coherent commit.
+- Live preview is served locally at `savenuitest.localhost:8795`; no production change.
+
+### Governing documents
+
+- `AGENTS.md` — owner rules plus permanent engineering standards.
+- `docs/ENGINEERING-STANDARDS.md` — unified logic, authoritative information, transactional
+  integrity, traceability, historical preservation, controlled flexibility, mandatory
+  self-audit, documentation, handover and continuity.
+- `docs/design/BACKEND-HANDOVER.md` and `contracts/frontend-command-contract-v1.json` —
+  integration contract.
+- `docs/design/SCOPE-RECONCILIATION-2026-11-30.md` — current scope status.
+- `docs/design/FRONTEND-COMPLETION-2026-11-30.md` — implementation checkpoint.
+- `docs/design/AUDIT-2026-11-30.md` and `docs/design/REAUDIT-2026-11-30.md` — audit evidence.
+- `docs/design/DECISIONS-2026-11-21.md` and `SYSTEM_LOGIC_MAP.md` — decision/history map.
+
+### Completed and verified
+
+- Unified session ledger joins posted invoices, bills, settlements, returns, POS, assets,
+  production, payroll and tax vouchers to trial/P&L/position/cash flow.
+- POS methods/profiles/sessions, split tender/change, receipts, partial returns, original
+  cost, discount rules/applications, damaged write-off and transaction register.
+- Assets movement register, generated/register-only postings, depreciation runs,
+  impairment/reversal, revaluation, transfers, disposal and opening import.
+- BOM-free manufacturing with input aggregation, cost-account validation, output valuation
+  and balanced journals.
+- Attendance/calendars/leave/overtime, contract revisions and per-day contract resolution,
+  proration, exceptions, immutable payslips and payroll journals.
+- Drive personal/system attachments, item images shared with POS, Approvals module,
+  Selling/Buying/Reports ownership, settings effects, responsive/dark checks.
+- Fixes found in the fresh audit: stock-issue message crash, invoice/purchase stock and
+  COGS, tax postings in the GL, revaluation prior surplus, discount/return arithmetic,
+  ledger dimensions, item-image deferred attachment, payroll contract gaps/negative net,
+  manufacturing input/account controls, session-id reuse and stale module links.
+
+### Verification evidence
+
+- Native suite: 71/71.
+- Plan validation: 269 requirements / 20 families.
+- JavaScript parse: 175 files.
+- Browser crawl: 122 built destinations, 0 rendered undefined/NaN/object/error findings.
+- WebDriver journeys: POS split discounted sale/return; invoice stock/return; purchase
+  bill stock; approvals return/resubmit/approve; tax approval; asset revaluation;
+  payroll; item image in POS; Drive upload/remove/protection; settings and permission
+  checks.
+
+### Outstanding work in execution order
+
+1. Re-run the final check/native/plan/crawl verification against the exact working tree.
+2. Update/verify `AUDIT-2026-11-30.md` / `REAUDIT-2026-11-30.md` and this checkpoint with
+   the final commit hash.
+3. Commit the audit corrections and documentation to `opencode/design-theme-v1`; push
+   without merging or deploying.
+4. Then resume the separate native Accounting/Inventory operational work against the
+   corrected handover, preserving data and the design preview.
+
+### Boundaries and dependencies
+
+Browser state resets on reload. Server authorization, persistence, object storage,
+idempotency, concurrency, statutory payroll, full IFRS component asset accounting,
+automated bank reconciliation, BOM standard costing and print-designer depth remain
+backend/subsequent work. Finance and broader BI remain deferred by the latest owner
+direction. No owner acceptance is asserted.
 
 ## Previous checkpoint — 28 November 2026
 

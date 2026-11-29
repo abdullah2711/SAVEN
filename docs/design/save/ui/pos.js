@@ -252,7 +252,7 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
     const change = round2(Math.max(paid - gross, 0));
     const sale = {id: saleResult.id, date: today, profile: CART.profile, till: CART.till, operator: (profileOf(CART.profile).users || [])[0] || 'A. Khan', customer: 'Walk-in customer', lines: CART.lines.slice(), net: t.net, tax: t.tax, gross, tenders, paid, change, status: 'completed', reference: v.reference || '', paymentId: saleResult.paymentId};
     POS_SALES.push(sale);
-    CART.lines.filter((l) => Number(l.discount) > 0).forEach((l, i) => { const rule = discountRuleFor(itemOf(l.item), CART.profile, Number(l.discount)); POS_DISCOUNT_APPLICATIONS.push({id: 'DAP-' + String(POS_DISCOUNT_APPLICATIONS.length + 1).padStart(3, '0'), sale: sale.id, line: i + 1, item: l.item, percent: l.discount, rule: rule ? rule.code : 'Manual override', amount: round2(saleNet(l) * Number(l.discount) / 100), operator: 'A. Khan', date: today}); if (!rule) POS_DISCOUNT_OVERRIDES.push({id: 'DOV-' + String(POS_DISCOUNT_OVERRIDES.length + 1).padStart(3, '0'), sale: sale.id, item: l.item, percent: l.discount, reason: profileOf(CART.profile).allowPriceOverride ? 'Profile price-override permission' : 'Manual override', operator: 'A. Khan', date: today}); });
+    CART.lines.filter((l) => Number(l.discount) > 0).forEach((l, i) => { const rule = discountRuleFor(itemOf(l.item), CART.profile, Number(l.discount)); POS_DISCOUNT_APPLICATIONS.push({id: 'DAP-' + String(POS_DISCOUNT_APPLICATIONS.length + 1).padStart(3, '0'), sale: sale.id, line: i + 1, item: l.item, percent: l.discount, rule: rule ? rule.code : 'Manual override', amount: round2((Number(l.qty) || 0) * (Number(l.price) || 0) * Number(l.discount) / 100), operator: 'A. Khan', date: today}); if (!rule) POS_DISCOUNT_OVERRIDES.push({id: 'DOV-' + String(POS_DISCOUNT_OVERRIDES.length + 1).padStart(3, '0'), sale: sale.id, item: l.item, percent: l.discount, reason: profileOf(CART.profile).allowPriceOverride ? 'Profile price-override permission' : 'Manual override', operator: 'A. Khan', date: today}); });
     const cashPaid = round2(CART.payments.reduce((n, p) => n + (POS_METHODS.find((m) => m.id === p.methodId)?.type === 'cash' ? p.amount : 0), 0));
     till.cash = round2(till.cash + Math.max(cashPaid - change, 0));
     till.card = round2(till.card + (paid - cashPaid));
@@ -264,7 +264,9 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
   till?.addEventListener('submit', (ev) => {
     ev.preventDefault(); if (!till.reportValidity()) return; const v = Object.fromEntries(new FormData(till));
     if (v.action === 'open') {
-      if (TILLS.some((t) => t.id === v.id && t.status === 'open')) { notify('That till is already open.'); return; }
+      if (!String(v.id || '').trim()) { notify('Enter a session id.'); return; }
+      if (TILLS.some((t) => t.id === v.id)) { notify('That session id has already been used; choose a new id.'); return; }
+      if (!POS_PROFILES.some((p) => p.code === v.profile && p.active)) { notify('Choose an active POS profile.'); return; }
       TILLS.push({id: v.id, profile: v.profile, opened: `${today} 09:00`, closed: '', openingFloat: Number(v.amount) || 0, cash: 0, card: 0, status: 'open', counted: null, variance: 0}); notify('Till opened.');
     } else {
       const row = TILLS.find((t) => t.id === v.id && t.status === 'open'); if (!row) { notify('Choose an open till.'); return; }
@@ -299,7 +301,7 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
     const cost = item.tracked ? round2(unitCost * qty) : 0;
     let result;
     try {
-      result = posReturn({invoiceId: sale.id, date: today, lines: [{item: l.item, account: l.account, qty: l.qty, returnQty: qty, price: l.price, tax: l.tax}], reason: v.reason, refund: method ? {method: method.type, methodId: method.id, methodName: method.name, account: method.account, accountCode: method.accountCode, amount: refund} : null, till: sale.till, warehouse: profileOf(sale.profile).warehouse, restock, cost});
+      result = posReturn({invoiceId: sale.id, date: today, lines: [{item: l.item, account: l.account, qty: l.qty, returnQty: qty, price: l.price, tax: l.tax, discount: l.discount}], reason: v.reason, refund: method ? {method: method.type, methodId: method.id, methodName: method.name, account: method.account, accountCode: method.accountCode, amount: refund} : null, till: sale.till, warehouse: profileOf(sale.profile).warehouse, restock, cost});
     } catch (error) { notify(error.message); return; }
     try {
       if (item.tracked && restock) {

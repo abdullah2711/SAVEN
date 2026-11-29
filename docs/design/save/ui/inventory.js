@@ -386,7 +386,7 @@ export function bind(render, notify, navigate, invoiceRows) {
     if (over) { notify(`The quantity for ${over.item} is more than the remaining ${over.remaining}.`); return; }
     if (kind === 'sales') {
       const short = moving.find((r) => r.qty > availableAt(r.item, warehouse) + 0.005);
-      if (stockIssueBlocked(short, `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, warehouse)} is on hand in ${warehouse}.`, notify)) return;
+      if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, warehouse)} is on hand in ${warehouse}.` : '', notify)) return;
     }
     const batchSnapshot = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
     const moveStart = STOCK_MOVES.length;
@@ -489,7 +489,7 @@ export function bind(render, notify, navigate, invoiceRows) {
     const date = v.date;
     if (kind === 'ledger') {
       const direction = v.direction;
-      if (direction === 'issue') { const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005); if (stockIssueBlocked(short, `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.`, notify)) return; }
+      if (direction === 'issue') { const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005); if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.` : '', notify)) return; }
       try {
         for (const l of lines) {
           const cost = Number(l.cost) || averageCost(l.item);
@@ -506,7 +506,7 @@ export function bind(render, notify, navigate, invoiceRows) {
     }
     if (kind === 'issue') {
       const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005);
-      if (stockIssueBlocked(short, `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.`, notify)) return;
+      if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.` : '', notify)) return;
       const snap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status})); const start = STOCK_MOVES.length;
       try { lines.forEach((l) => pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: averageCost(l.item), source: 'Delivery note', reference: v.reference || '—', project: '', location: '', allowNegative: setting('inventory', 'negative', 'Not allowed') !== 'Not allowed'})); }
       catch (error) { STOCK_MOVES.splice(start); for (const b of BATCHES) { const s2 = snap.find((x) => x.id === b.id); if (s2) { b.remaining = s2.remaining; b.status = s2.status; } } notify(error.message); return; }
@@ -514,7 +514,7 @@ export function bind(render, notify, navigate, invoiceRows) {
     if (kind === 'transfer') {
       if (v.from === v.to) { notify('Choose two different warehouses.'); return; }
       const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.from) + 0.005);
-      if (stockIssueBlocked(short, `Cannot transfer ${short.qty} of ${short.item}: only ${availableAt(short.item, v.from)} is in ${v.from}.`, notify)) return;
+      if (stockIssueBlocked(short, short ? `Cannot transfer ${short.qty} of ${short.item}: only ${availableAt(short.item, v.from)} is in ${v.from}.` : '', notify)) return;
       const snap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status})); const start = STOCK_MOVES.length;
       try { lines.forEach((l, i) => pushTransfer({date, item: l.item, from: v.from, to: v.to, qty: Number(l.qty), cost: averageCost(l.item), reference: 'TR-' + (5000 + i), project: ''})); }
       catch (error) { STOCK_MOVES.splice(start); for (const b of BATCHES) { const s2 = snap.find((x) => x.id === b.id); if (s2) { b.remaining = s2.remaining; b.status = s2.status; } } notify(error.message); return; }

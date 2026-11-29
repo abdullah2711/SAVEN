@@ -24,7 +24,6 @@ export const SETTINGS_STATE = {
     wipAccount: '103002 · Work in progress',
     autoClose: 'No, close manually',
   },
-  approvals: {reviewAbove: '100000.00', selfApproval: 'Not permitted'},
 };
 
 export function setting(section, key, fallback = '') {

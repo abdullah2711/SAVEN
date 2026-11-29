@@ -54,3 +54,73 @@ Read docs/CURRENT_HANDOFF.md, docs/48-accounting-first-owner-revision.md, docs/4
 ## Latest continuation - 15 November 2026
 
 Read docs50, docs51 and docs52 (full filenames in CURRENT_HANDOFF). Accounting now lands on a dashboard; Journal entries is a mixed-state register and New journal opens its editor. Approvals is standalone. Remove decorative subpage lines, support collapsed rail/mobile drawer, and expose planned MVP1 pages honestly. MVP1 managed-client readiness precedes broader market MVP2 without removing old scope. Follow the precise WIP defect/release queue in CURRENT_HANDOFF before deploying. The owner requested a complete GitHub/CLI checkpoint first. Project-local skills live under .agents/skills, provenance in .agents/skill-sources.json; read relevant guides before use and do not assume account-wide installation or a new UI framework. The owner selected optional OpenRouter inference; server-side secrets only, no credentials or complete private database in prompts/logs. Core storage and controls remain on the owner server. Practical cross-account engineering/release process is documented in docs51; keep it current with actual evidence.
+
+## Permanent engineering standards — all future increments
+
+These standards apply to every agent, session, model and assigned responsibility. They do
+not override the owner's newest explicit direction, established financial controls or the
+retained requirement catalogue; they govern how work is understood, implemented, verified
+and handed over. Read `docs/ENGINEERING-STANDARDS.md` for the detailed rules.
+
+### Unified business logic and authoritative information
+
+- Treat SA7EN as one interconnected business information system. A business operation must
+  distinguish the user-facing document, the underlying economic event, accounting effects,
+  operational effects and retained history.
+- Every balance, quantity, status and financial figure must originate from an authoritative
+  record. Interfaces must derive the same value consistently rather than maintain duplicate
+  balances.
+- Related effects must succeed together or fail safely together. The frontend must
+  demonstrate this; the backend contract must define the durable transaction boundary.
+- Preserve traceability between documents, lines, journals, settlements, stock movements,
+  approvals, evidence and corrections.
+- Preserve historical information and source relationships. Posted financial information is
+  immutable; corrections are linked cancellations, returns, reversals or replacement
+  documents.
+- Share business validation, permissions, approvals and posting rules across forms, APIs,
+  imports, exports and AI. Hiding a control is never authorization.
+- Accommodate legitimate business variation through configuration without compromising
+  accounting accuracy, essential controls or information integrity.
+- Do not force users to perform internal transaction processing. A normal action should
+  produce its coherent consequences without unnecessary vouchers or duplicate entry.
+- Keep frontend simulation, functional rules, backend authority and database responsibility
+  explicitly separated.
+
+### Mandatory self-audit before review
+
+- Do not treat previous completion claims, passing tests, page counts, parsed files or audit
+  reports as conclusive proof.
+- Before presenting work, conduct at least three fresh, independent self-audit cycles across
+  the whole affected system, not only the latest change. Use different scenarios, data,
+  roles, failure paths and viewport/theme conditions.
+- Examine accounting accuracy, financial integrity, auditability, workflow and inter-module
+  consistency, operational flexibility, information completeness, historical preservation,
+  permissions, validations, configuration, internal controls, UI quality, usability and
+  backend/database readiness.
+- When a defect is found, correct it, examine its wider consequences and repeat the affected
+  verification. Three cycles are a minimum, not an automatic stopping condition.
+- Do not use the owner or independent reviewer as the primary defect-discovery mechanism.
+  Present work only after reasonably available means of finding deficiencies have been used
+  and the completion claim is supported by reproducible evidence.
+
+### Documentation, handover and continuity
+
+- Documentation is part of implementation. Record what was implemented, why it was chosen,
+  what was superseded, what remains authorized and what evidence verifies it.
+- Maintain the decision history without erasing prior decisions. Distinguish historical
+  decisions, superseded requirements, current authoritative specifications, proposed changes
+  and verified implementation.
+- Maintain continuously updated handover for frontend, backend, database, integration and
+  maintenance agents. A receiving agent must understand requirements, behaviour,
+  dependencies, prior decisions and current status without the original conversation.
+- Keep a designated current handover/checkpoint with the original assignment, scope,
+  governing documents, branch/commit/working state, completed work and evidence, outstanding
+  work in order, unresolved dependencies and the exact next action.
+- After compaction, interruption or reassignment, reread governing instructions, the current
+  checkpoint and relevant source documents; reconcile them against the actual repository
+  before deciding. Never restart completed work, silently reduce scope or stop because
+  context is limited. Context exhaustion is a continuity-management problem.
+- Before release or review, ensure implementation, governing instructions, decision records,
+  test evidence and handover are mutually consistent.
+- A deadline or passing test suite is not release evidence. State unsupported workflows and
+  residual boundaries honestly.

@@ -1,6 +1,6 @@
 // Manufacturing: BOMs, routings, work centres, planning, work orders, scrap,
 // subcontracting, costing and reports. Session documents on stock movements.
-import {ITEMS} from './accounting-model.js';
+import {ITEMS, chart} from './accounting-model.js';
 import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking} from './ops-model.js';
 import {postJournal} from './ledger-store.js';
 import {setting, accountSetting} from './settings-store.js';
@@ -409,9 +409,13 @@ export function bind(render, notify, navigate) {
       if (!(qty > 0)) { notify('Produced quantity must be greater than zero.'); return; }
       const inputs = [...form.querySelectorAll('[data-prod-input]')].map((tr) => ({item: tr.querySelector('[data-prod-input-field=item]').value, qty: Number(tr.querySelector('[data-prod-input-field=qty]').value) || 0})).filter((x) => x.qty > 0);
       if (!inputs.length) { notify('Add at least one material input.'); return; }
-      const short = inputs.find((x) => x.qty > stockBalancesAt(x.item, warehouse) + 0.005);
-      if (short) { notify(`Only ${stockBalancesAt(short.item, warehouse)} of ${short.item} is in ${warehouse}.`); return; }
+      const inputTotals = new Map();
+      inputs.forEach((x) => inputTotals.set(x.item, round2((inputTotals.get(x.item) || 0) + x.qty)));
+      const short = [...inputTotals].find(([item, qty]) => qty > stockBalancesAt(item, warehouse) + 0.005);
+      if (short) { notify(`Only ${stockBalancesAt(short[0], warehouse)} of ${short[0]} is in ${warehouse}; ${short[1]} is required across the input lines.`); return; }
       const costs = [...form.querySelectorAll('[data-prod-cost]')].map((tr) => ({account: tr.querySelector('[data-prod-cost-field=account]').value, amount: Number(tr.querySelector('[data-prod-cost-field=amount]').value) || 0, treatment: tr.querySelector('[data-prod-cost-field=treatment]').value, source: tr.querySelector('[data-prod-cost-field=source]').value || ''})).filter((x) => x.amount > 0);
+      const badCost = costs.find((c) => !chart.some((a) => a.code === c.account && a.active !== false));
+      if (badCost) { notify(`Cost account ${badCost.account || '(blank)'} is not an active chart account.`); return; }
       const prodId = 'PROD-2026-' + String(PRODUCTIONS.length + 1).padStart(3, '0');
       const provisional = round2(inputs.reduce((n, i) => n + averageCost(i.item) * i.qty, 0) + costs.reduce((n, c) => n + c.amount, 0));
       if (!(provisional > 0)) { notify('Production has no material or absorbed cost; add an input or cost line.'); return; }

@@ -98,3 +98,13 @@ server permissions, hold real customer data, run statutory payroll or claim full
 asset accounting. Finance and broader BI remain deferred by the latest owner direction;
 other approved scope stays in the catalogue and handover. The owner and independent
 reviewer must still accept the result.
+
+## Post-implementation re-audit corrections
+
+A fresh three-cycle audit after this checkpoint is recorded in
+`REAUDIT-2026-11-30.md`. It corrected the stock-issue crash, invoice/purchase stock and
+COGS linkage, tax GL postings, asset revaluation ordering, discount/return arithmetic,
+ledger dimensions, item-image attachment lifecycle, invoice tender validation,
+manufacturing input/account controls, payroll working-day/contract-gap controls and stale
+module links. The verification evidence in that record supersedes the earlier checkpoint
+where they differ.

@@ -581,3 +581,23 @@ posting. Finance and broader BI remain deferred by the owner; all other approved
 stays catalogued. Do not describe this as a production ERP release or owner acceptance.
 Next: commit/push the coherent increment, then resume native Accounting/Inventory work
 against the corrected handover, preserving existing data and the design preview.
+
+## Post-implementation frontend re-audit - 30 November 2026
+
+Fresh three-cycle audit of the design frontend found and corrected: the stock-issue
+message crash that blocked every successful issue, invoice-linked COGS/inventory linkage,
+purchase tracked-item account treatment, missing tax adjustment/closing GL vouchers,
+asset revaluation prior-surplus ordering, POS return/discount arithmetic, lost ledger
+dimensions, item-image deferred attachment/cancel handling, invoice tender/account guards,
+manufacturing input aggregation/account validation, payroll working-day leave and
+contract-gap/negative-net exceptions, POS session-id reuse and stale dashboard ownership
+links. Permanent engineering standards were added to AGENTS.md and
+docs/ENGINEERING-STANDARDS.md; continuity is maintained in
+docs/design/CONTEXT_HANDOFF.md and docs/design/REAUDIT-2026-11-30.md.
+
+Re-verification: native 71/71, plan 269 requirements/20 families, JavaScript 175 files,
+122 built routes with no rendered undefined/NaN/object/error findings, plus WebDriver
+journeys for POS, invoice stock/return, purchase stock, approvals/tax approval, payroll,
+Drive/images and settings. Browser state remains session-only; backend authority,
+persistence, object storage, concurrency, statutory payroll and full asset/IFRS depth
+remain outside this branch's claim.

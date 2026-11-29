@@ -1,0 +1,185 @@
+# Permanent engineering standards — SAVEN
+
+**Status:** governing engineering standard for every agent, session, model and increment.
+Newest explicit owner direction still governs scope and business policy; this document
+governs how work is modelled, verified, documented and handed over.
+
+## 1. System model
+
+SA7EN is one interconnected business information system, not a set of independent modules.
+For every operation, identify and preserve:
+
+1. the user-facing document or interaction;
+2. the economic event;
+3. accounting consequences;
+4. inventory, operational and workflow consequences;
+5. settlement and party effects;
+6. source relationships, approvals, evidence and correction history.
+
+A straightforward user action should produce its intended consequences automatically. Do
+not expose internal vouchers or duplicate entry as a substitute for coherent processing.
+
+## 2. Authoritative information
+
+- Every balance, quantity, status and financial figure originates from an authoritative
+  record.
+- Multiple interfaces must derive the same value from those records. Dashboards, reports,
+  subledgers and documents must not maintain contradictory copies.
+- Capture information once at its source and reference it elsewhere.
+- Distinguish ledger authority, operational authority, configuration authority, approval
+  authority and document state. Do not collapse them into one mutable field.
+- Do not invent duplicate balances or recalculate a second truth merely to populate a screen.
+
+## 3. Transactional integrity
+
+- Related effects are atomic. A completed operation commits all required document,
+  accounting, inventory, settlement, approval and audit/outbox effects; otherwise it leaves
+  no contradictory partial effects.
+- Use exact decimal arithmetic for money and scaled quantities. Binary floating point is not
+  the authoritative financial calculation.
+- Use idempotency keys and expected versions. Replays return the original result; concurrent
+  or stale writes are refused, not silently overwritten.
+- Respect company, branch, period, resource, permission and approval boundaries before any
+  count, total, export or write.
+- Define reversal/cancellation/correction behaviour for every posting document.
+
+## 4. Traceability and history
+
+Preserve, where applicable:
+
+- party balances and the exact invoice, bill, contract, order or obligation supporting them;
+- due dates, settlement history and outstanding amounts;
+- taxes, authorities, rates and source lines;
+- inventory quantities, batches, valuation layers and movements;
+- projects, locations, cost centres and other dimensions;
+- accounting vouchers and source documents;
+- approvals, remarks, versions and timestamps;
+- evidence, attachments and retention links;
+- corrections, returns, reversals and their original records.
+
+Posted financial information is immutable. Corrections are linked cancellations, returns,
+credit notes, reversals, replacement documents or adjustment runs. Numbers are never reused
+after deletion or cancellation.
+
+## 5. Controlled flexibility
+
+Configuration may change defaults, permissions, approval thresholds, numbering, accounts,
+warehouses, calendars, discount authority, print templates and similar policy. Configuration
+must:
+
+- be versioned and effective-dated;
+- be audited with actor, reason and timestamp;
+- apply consistently to forms, APIs, imports, exports and AI tools;
+- not rewrite history when changed;
+- fail closed when a required setting is missing or invalid.
+
+Legitimate business variation is accommodated without allowing inconsistent accounting,
+unauthorized exceptions or loss of information.
+
+## 6. Separation of responsibilities
+
+- Frontend: interaction, draft UX, validation feedback, previews, local simulation and
+  explicit state communication.
+- Functional rules: shared domain logic, calculations, workflow transitions and controls.
+- Backend: authoritative authorization, persistence, transaction boundaries, idempotency,
+  concurrency, audit, outbox and posting.
+- Database: integrity constraints, company boundaries, immutable posted records,
+  relationships and retention.
+
+A browser fixture must never be described as production persistence or authorization. A
+backend implementation must not have to guess or reconstruct approved frontend behaviour.
+
+## 7. Mandatory audit
+
+Before owner or independent review:
+
+1. Conduct at least three fresh audit cycles across the entire affected system, not just the
+   latest change.
+2. Use accounting, internal-control, ERP, data-integrity, UX, accessibility, security and
+   maintenance perspectives.
+3. Exercise different scenarios, data combinations, failure paths, roles, periods,
+   viewports and themes.
+4. Record every deficiency, correction and re-verification. Correcting one defect requires
+   checking its wider consequences.
+5. Do not rely on page counts, parsed files, commit counts or previous passing tests as
+   acceptance. Use requirement-to-implementation-to-test-to-handover evidence.
+6. Do not stop merely because three cycles completed. Stop only when reasonably available
+   means of finding defects have been exhausted and completion is reproducible.
+
+Independent reviewers verify quality; they are not the primary defect-discovery mechanism.
+
+## 8. Documentation and decisions
+
+Maintain, in the repository:
+
+- owner instructions, decisions, revisions and supersessions;
+- business rules and their reasoning;
+- workflows, configurations, permissions and dependencies;
+- architecture and component relationships;
+- implementation changes and wider consequences;
+- defects, root causes, corrections and evidence;
+- data/API/integration contracts;
+- current status, retained scope, deferrals and open owner-policy decisions.
+
+Record **why** a decision was made, not only what changed. Distinguish:
+
+- historical decisions (retained);
+- superseded requirements (linked, not erased);
+- current authoritative specifications;
+- proposed changes not yet approved;
+- verified implementation;
+- known limitations.
+
+Do not allow important knowledge to exist only in conversation history or temporary context.
+
+## 9. Handover
+
+Maintain current handover documents for:
+
+- frontend;
+- backend;
+- database;
+- integration;
+- future maintenance/continuity.
+
+Each must let a competent receiving agent understand requirements, behaviour, dependencies,
+decisions, data contracts, test evidence, boundaries and next actions without the original
+conversation.
+
+The designated current handover is the authoritative entry point. It must state branch,
+commit, working-tree state, completed work, outstanding work in execution order, recent
+findings and the exact next action.
+
+## 10. Continuity and compaction
+
+Context exhaustion is a continuity-management problem, not a reason to stop or reduce scope.
+Before context loss and regularly during implementation:
+
+- persist the original assignment and authorized scope;
+- record governing instructions and document locations;
+- record branch, commit and working state;
+- record completed work and evidence;
+- record outstanding work in order;
+- record unresolved dependencies and important decisions;
+- record the exact next action.
+
+After compaction or reassignment, reread governing instructions, the current checkpoint and
+relevant source documentation, then reconcile the checkpoint against actual repository state.
+Do not assume the summary is complete, restart completed work, silently reduce scope or
+declare completion prematurely.
+
+## 11. Completion standard
+
+Work is complete only when:
+
+- the implementation works under representative business conditions;
+- its logic, financial treatment and data relationships are understood and documented;
+- accounting and operational consequences are consistent;
+- controls and configuration actually affect their workflows;
+- defects and corrections have evidence;
+- handover allows another agent to continue without losing knowledge or compromising
+  integrity;
+- implementation, governing instructions, decisions, tests and handover are mutually
+  consistent.
+
+A deadline, passing suite, page count or commit is not completion evidence.

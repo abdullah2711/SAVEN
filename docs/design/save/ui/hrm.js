@@ -72,7 +72,7 @@ export const ATTENDANCE = (() => {
 })();
 export const LEAVE_REQUESTS = [
   {id: 'LV-2026-001', employee: 'EMP-002', type: 'ANNUAL', from: '2026-11-10', to: '2026-11-12', days: 3, reason: 'Family event', status: 'approved', approver: 'A. Rehman', notes: ''},
-  {id: 'LV-2026-002', employee: 'EMP-003', type: 'SICK', from: '2026-11-20', to: '2026-11-21', days: 2, reason: 'Flu', status: 'submitted', approver: '', notes: ''},
+  {id: 'LV-2026-002', employee: 'EMP-003', type: 'SICK', from: '2026-11-19', to: '2026-11-20', days: 2, reason: 'Flu', status: 'submitted', approver: '', notes: ''},
 ];
 
 export const PAYROLL_RUNS = [
@@ -116,6 +116,9 @@ function entitlementFor(employeeCode, type) {
     if (contract && Number.isFinite(Number(contract.leaveEntitlement))) return Number(contract.leaveEntitlement);
   }
   return Number(type.days) || 0;
+}
+function leaveConflicts(employeeCode, from, to, excludeId = '') {
+  return LEAVE_REQUESTS.filter((r) => r.employee === employeeCode && r.id !== excludeId && ['submitted', 'approved'].includes(r.status) && r.from <= to && r.to >= from);
 }
 function leaveUsed(employeeCode, type, year = '2026', excludeId = '') {
   return LEAVE_REQUESTS.filter((r) => r.employee === employeeCode && r.type === type && ['submitted', 'approved'].includes(r.status) && r.id !== excludeId && r.from.startsWith(year)).reduce((n, r) => n + r.days, 0);
@@ -163,7 +166,7 @@ function computePayslip(employee, contract, period) {
   const employmentEnd = employmentTo > bounds.to ? bounds.to : employmentTo;
   const periodContracts = CONTRACTS.filter((c) => c.employee === employee.code && ['Active', 'Ended'].includes(c.status) && c.start <= bounds.to && (!c.end || c.end >= bounds.from)).sort((a, b) => a.start.localeCompare(b.start));
   const periodContract = periodContracts.slice().sort((a, b) => b.start.localeCompare(a.start))[0] || contract;
-  let proratedSalary = 0;
+  let proratedSalary = 0, missingContractDays = 0;
   const attendance = ATTENDANCE.filter((a) => a.employee === employee.code && a.date >= bounds.from && a.date <= bounds.to);
   const approvedLeave = LEAVE_REQUESTS.filter((r) => r.employee === employee.code && r.status === 'approved' && r.from <= bounds.to && r.to >= bounds.from);
   let presentDays = 0, paidLeaveDays = 0, unpaidLeaveDays = 0, absentDays = 0, conflicts = 0;
@@ -172,6 +175,7 @@ function computePayslip(employee, contract, period) {
     if (!calendar.workdays.includes(new Date(t).getUTCDay())) continue;
     const dayContract = periodContracts.filter((c) => c.start <= date && (!c.end || c.end >= date)).sort((a, b) => b.start.localeCompare(a.start))[0];
     if (dayContract) proratedSalary += Number(dayContract.salary || 0) / Math.max(1, fullWorkingDays);
+    else missingContractDays += 1;
     const leave = approvedLeave.find((r) => r.from <= date && r.to >= date);
     const record = attendance.find((a) => a.date === date);
     const paid = leave && (LEAVE_TYPES.find((x) => x.code === leave.type) || {}).paid;
@@ -215,7 +219,7 @@ function computePayslip(employee, contract, period) {
   }
   if (unpaidAmount) deductions.push({code: 'UNPAID', name: 'Unpaid leave / absence', amount: unpaidAmount, account: '502001', taxable: false, days: unpaidDays});
   const deductionTotal = round2(deductions.reduce((n, d) => n + d.amount, 0));
-  const snapshot = {contractId: periodContract.id, contractVersion: periodContract.version, contractSegments: periodContracts.map((c) => ({id: c.id, version: c.version, start: c.start, end: c.end, salary: round2(c.salary)})), monthlySalary, salary, structure: structure.code, components: JSON.parse(JSON.stringify(components)), benefits: JSON.parse(JSON.stringify(benefits)), fullWorkingDays, payableWorkingDays, presentDays, paidLeaveDays, unpaidLeaveDays, absentDays, unpaidDays, overtimeHours, conflicts};
+  const snapshot = {contractId: periodContract.id, contractVersion: periodContract.version, contractSegments: periodContracts.map((c) => ({id: c.id, version: c.version, start: c.start, end: c.end, salary: round2(c.salary)})), monthlySalary, salary, structure: structure.code, components: JSON.parse(JSON.stringify(components)), benefits: JSON.parse(JSON.stringify(benefits)), fullWorkingDays, payableWorkingDays, presentDays, paidLeaveDays, unpaidLeaveDays, absentDays, unpaidDays, overtimeHours, conflicts, missingContractDays, attendance: attendance.map((a) => ({date: a.date, status: a.status, hours: a.hours, overtime: a.overtime, source: a.source})), leave: approvedLeave.map((r) => ({id: r.id, type: r.type, from: r.from, to: r.to, days: r.days}))};
   return {employee: employee.code, name: employee.name, department: employee.department, contract: periodContract.id, contractVersion: periodContract.version, structure: structure.code, period, salary, basic, earnings, benefits: benefits.map((b) => ({id: b.id, type: b.type, amount: round2(b.amount), taxable: !!b.taxable})), deductions, gross, deductionsTotal: deductionTotal, net: round2(gross - deductionTotal), status: 'calculated', snapshot};
 }
 
@@ -229,6 +233,8 @@ function calculateRun(run) {
       const slip = computePayslip(emp, contract, run.period);
       if (!slip) { run.exceptions.push(`${emp.code} ${emp.name}: not employed during ${run.period}`); return null; }
       if (slip.gross <= 0) run.exceptions.push(`${emp.code} ${emp.name}: calculated gross is zero; review contract, salary and attendance`);
+      if (slip.net < 0) run.exceptions.push(`${emp.code} ${emp.name}: calculated net pay is negative (${slip.net.toFixed(2)}); review deductions, unpaid days and contract terms`);
+      if (slip.snapshot && slip.snapshot.missingContractDays) run.exceptions.push(`${emp.code} ${emp.name}: no contract covers ${slip.snapshot.missingContractDays} working day(s) in ${run.period}; salary was prorated only for covered days`);
       return slip;
     }).filter(Boolean);
   run.status = 'calculated';
@@ -596,6 +602,7 @@ function save(form, notify, navigate, render, dirty) {
     if (!v.code || !v.name) { notify('Employee code and name are required.'); return; }
     if (!v.join) { notify('Choose the join date.'); return; }
     if (v.separation && v.separation < v.join) { notify('Separation cannot be before the join date.'); return; }
+    if (v.status === 'Separated' && !v.separation) { notify('Choose the separation date for a separated employee.'); return; }
     if (!Number.isFinite(Number(v.salary)) || Number(v.salary) < 0) { notify('Salary must be zero or more.'); return; }
     if (!v.editingCode && EMPLOYEES.some((x) => x.code === v.code)) { notify('That employee code already exists.'); return; }
     const rec = {code: v.code, name: v.name, department: v.department, position: v.position, manager: v.manager || '', join: v.join, separation: v.separation || '', status: v.status, email: v.email || '', phone: v.phone || '', address: v.address || '', bank: v.bank || '', taxId: v.taxId || '', salary: round2(Number(v.salary) || 0), structure: v.structure, calendar: v.calendar || 'CAL-MON-FRI', notes: v.notes || ''};
@@ -647,7 +654,10 @@ function save(form, notify, navigate, render, dirty) {
   if (kind === 'leave') {
     if (!v.employee || !v.from || !v.to) { notify('Employee and leave dates are required.'); return; }
     if (v.to < v.from) { notify('Leave end cannot be before its start.'); return; }
-    const days = daysBetween(v.from, v.to);
+    const employeeRecord = EMPLOYEES.find((x) => x.code === v.employee);
+    if (!employeeRecord) { notify('Choose an employee.'); return; }
+    const days = workingDays(calendarOf(employeeRecord), v.from, v.to);
+    if (!(days > 0)) { notify('The selected dates contain no working days for this employee calendar.'); return; }
     const type = LEAVE_TYPES.find((t) => t.code === v.type) || {};
     if (LEAVE_REQUESTS.some((r) => r.id !== v.editingCode && r.employee === v.employee && ['submitted', 'approved'].includes(r.status) && r.from <= v.to && r.to >= v.from)) { notify('This employee already has an active leave request in that period.'); return; }
     const entitlement = entitlementFor(v.employee, type);
@@ -716,6 +726,10 @@ function action(name, notify, navigate, render) {
       if (req.status !== 'submitted') { notify('Only a submitted leave request can be approved.'); return; }
       const type = LEAVE_TYPES.find((t) => t.code === req.type) || {};
       const entitlement = entitlementFor(req.employee, type);
+      const emp = EMPLOYEES.find((x) => x.code === req.employee);
+      if (!emp || emp.status === 'Separated') { notify('A separated employee cannot take new leave.'); return; }
+      const clash = leaveConflicts(req.employee, req.from, req.to, req.id);
+      if (clash.length) { notify(`This request overlaps ${clash.map((r) => r.id).join(', ')}.`); return; }
       if (entitlement && leaveUsed(req.employee, req.type, req.from.slice(0, 4), req.id) + req.days > entitlement) { notify('The remaining entitlement is insufficient.'); return; }
       req.status = 'approved'; req.approver = 'A. Rehman'; audit('approve-leave', req.id, 'Approved'); notify('Leave approved.'); render(); return;
     }
