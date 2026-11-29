@@ -13,6 +13,16 @@ const hit = (...p) => !F.q || p.join(' ').toLowerCase().includes(F.q.toLowerCase
 const filterBar = (ph, extra = '') => `<form class="filterbar" data-as-filter><label>Search<input type="search" name="q" value="${esc(F.q)}" placeholder="${esc(ph)}"></label>${extra}<button class="button" type="button" data-as-reset>Reset</button></form>`;
 const exportBtn = '<button class="button" data-export-table>Export CSV</button>';
 const DEP_RUNS = [];
+const ASSET_EVENTS = [
+  {at: '2026-07-05', action: 'Acquisition', asset: 'AST-001', detail: 'Capitalised from supplier invoice', amount: 486000, actor: 'A. Rehman'},
+  {at: '2026-07-12', action: 'Acquisition', asset: 'AST-002', detail: 'Capitalised from supplier invoice', amount: 1240000, actor: 'A. Rehman'},
+  {at: '2026-11-01', action: 'Depreciation', asset: 'AST-001', detail: 'October 2026 charge', amount: -6075, actor: 'A. Rehman'},
+];
+const assetEvent = (action, asset, detail, amount = 0) => ASSET_EVENTS.push({at: '2026-11-30', action, asset, detail, amount, actor: 'A. Rehman'});
+function historyPanel(code) {
+  const rows = ASSET_EVENTS.filter((e) => e.asset === code).slice().reverse();
+  return `<div class="panel-body"><div class="section-title">Asset history</div><div class="table-scroll"><table><thead><tr><th>Date</th><th>Action</th><th>Detail</th><th class="numeric">Amount</th><th>Actor</th></tr></thead><tbody>${rows.map((e) => `<tr><td>${esc(e.at)}</td><td>${esc(e.action)}</td><td>${esc(e.detail)}</td><td class="numeric">${money(e.amount)}</td><td>${esc(e.actor)}</td></tr>`).join('') || '<tr><td colspan="5">No history yet.</td></tr>'}</tbody></table></div></div>`;
+}
 
 function dashboard() {
   const nbv = ASSETS.filter((a) => a.status !== 'disposed').reduce((n, a) => n + assetNbv(a), 0);
@@ -26,7 +36,8 @@ function dashboard() {
       ${kpi('Monthly charge', money(charge), 'Straight line')}
     </div>
     <section class="panel"><div class="panel-head"><h2>Assets</h2><button class="text-button" data-module="assets" data-tab="register">Open register ↗</button></div>
-      <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Asset</th><th>Serial</th><th>Category</th><th>Location</th><th class="numeric">Cost</th><th class="numeric">NBV</th><th>Status</th></tr></thead><tbody>${ASSETS.slice(0, 6).map((a) => `<tr><td class="mono">${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(a.serial || '—')}</td><td>${esc(cat(a.category).name)}</td><td>${esc(a.location)}</td><td class="numeric">${money(a.cost)}</td><td class="numeric">${money(assetNbv(a))}</td><td>${badge(a.status, a.status === 'disposed' ? 'warn' : 'good')}</td></tr>`).join('')}</tbody></table></div></section>`;
+      <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Asset</th><th>Serial</th><th>Category</th><th>Location</th><th class="numeric">Cost</th><th class="numeric">NBV</th><th>Status</th></tr></thead><tbody>${ASSETS.slice(0, 6).map((a) => `<tr><td class="mono">${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(a.serial || '—')}</td><td>${esc(cat(a.category).name)}</td><td>${esc(a.location)}</td><td class="numeric">${money(a.cost)}</td><td class="numeric">${money(assetNbv(a))}</td><td>${badge(a.status, a.status === 'disposed' ? 'warn' : 'good')}</td></tr>`).join('')}</tbody></table></div></section>
+    <section class="panel"><div class="panel-head"><h2>Recent asset events</h2><span class="badge">${ASSET_EVENTS.length}</span></div><div class="table-scroll"><table><thead><tr><th>Date</th><th>Action</th><th>Asset</th><th>Detail</th><th class="numeric">Amount</th></tr></thead><tbody>${ASSET_EVENTS.slice(-6).reverse().map((x) => `<tr><td>${esc(x.at)}</td><td>${esc(x.action)}</td><td class="mono">${esc(x.asset)}</td><td>${esc(x.detail)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('')}</tbody></table></div></section>`;
 }
 function registerPage() {
   const rows = ASSETS.filter((a) => hit(a.code, a.name, a.custodian, a.location, cat(a.category).name) && (!F.category || a.category === F.category) && (!F.status || a.status === F.status));
@@ -92,6 +103,9 @@ export function editor(form, code) {
         <label>Serial number<input name="serial" value="${esc(a.serial || '')}"></label>
         <label>Supplier<input name="supplier" value="${esc(a.supplier || '')}"></label>
         <label>Purchase document<input name="invoiceRef" value="${esc(a.invoiceRef || '')}"></label>
+        <label>Warranty until<input name="warrantyUntil" type="date" value="${esc(a.warrantyUntil || '')}"></label>
+        <label>Insurance policy<input name="insurancePolicy" value="${esc(a.insurancePolicy || '')}"></label>
+        <label>Insurance expiry<input name="insuranceExpiry" type="date" value="${esc(a.insuranceExpiry || '')}"></label>
         <label>Category<select name="category" class="inline-input">${ASSET_CATEGORIES.map((c) => `<option value="${esc(c.code)}" ${c.code === a.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
         <label>Location<select name="location" class="inline-input">${LOCATIONS.map((l) => `<option value="${esc(l.code)}" ${l.code === a.location ? 'selected' : ''}>${esc(l.code)} · ${esc(l.name)}</option>`).join('')}</select></label>
         <label>Custodian<input name="custodian" value="${esc(a.custodian || '')}"></label>
@@ -99,8 +113,10 @@ export function editor(form, code) {
         <label>Cost<input name="cost" value="${a.cost || 0}" inputmode="decimal"></label>
         <label>Residual<input name="residual" value="${a.residual || 0}" inputmode="decimal"></label>
         <label>Accumulated depreciation<input name="accum" value="${a.accum || 0}" inputmode="decimal"></label>
-        <label>Status<select name="status" class="inline-input"><option ${a.status === 'in use' ? 'selected' : ''}>in use</option><option ${a.status === 'disposed' ? 'selected' : ''}>disposed</option></select></label>
-        <div class="related"><button class="button primary">Save asset</button><button type="button" class="button" data-as-cancel>Cancel</button></div></form></section>`;
+        <label>Condition<select name="condition" class="inline-input"><option ${a.condition !== 'needs repair' ? 'selected' : ''}>good</option><option ${a.condition === 'needs repair' ? 'selected' : ''}>needs repair</option><option ${a.condition === 'damaged' ? 'selected' : ''}>damaged</option></select></label>
+        <label>Status<select name="status" class="inline-input"><option ${a.status !== 'disposed' ? 'selected' : ''}>in use</option><option ${a.status === 'disposed' ? 'selected' : ''}>disposed</option></select></label>
+        <label class="wide">Notes<textarea name="notes" maxlength="300">${esc(a.notes || '')}</textarea></label>
+        <div class="related"><button class="button primary">Save asset</button><button type="button" class="button" data-as-cancel>Cancel</button></div></form>${a.code ? historyPanel(a.code) : ''}</section>`;
   }
   if (form === 'category') {
     const c = code ? cat(code) : {code: '', name: '', method: 'straight line', rate: 15, life: 7, assetAccount: '', depAccount: '', expenseAccount: ''};
@@ -129,8 +145,13 @@ export function bind(render, notify, navigate) {
   document.querySelectorAll('[data-as-edit]').forEach((tr) => tr.addEventListener('click', () => { const [form, code] = tr.dataset.asEdit.split(':'); navigate({module: 'assets', tab: tabFor(form), mode: 'editor', form, code}); }));
   document.querySelector('[data-as-cancel]')?.addEventListener('click', () => navigate({module: 'assets', tab: 'register'}));
   document.querySelector('[data-as-run]')?.addEventListener('click', () => {
+    if (DEP_RUNS.some((r) => r.period === '2026-11')) { notify('November depreciation has already been run. Reverse it before running again.'); return; }
     const charge = ASSETS.filter((a) => a.status !== 'disposed').reduce((n, a) => n + monthlyDepreciation(a), 0);
-    ASSETS.filter((a) => a.status !== 'disposed').forEach((a) => { a.accum = Math.round((a.accum + monthlyDepreciation(a)) * 100) / 100; });
+    ASSETS.filter((a) => a.status !== 'disposed').forEach((a) => {
+      const amount = Math.min(monthlyDepreciation(a), Math.max(0, a.cost - a.residual - a.accum));
+      a.accum = Math.round((a.accum + amount) * 100) / 100;
+      if (amount) assetEvent('Depreciation', a.code, 'November 2026 charge', -amount);
+    });
     DEP_RUNS.push({period: '2026-11', charge: Math.round(charge * 100) / 100});
     notify(`November depreciation run: ${charge.toFixed(2)}. Accumulated values updated.`);
     render();
@@ -143,9 +164,14 @@ export function bind(render, notify, navigate) {
     if (kind === 'asset') {
       const editing = v.editingCode || '';
       if (!editing && ASSETS.some((a) => a.code === v.code)) { notify('That asset code already exists.'); return; }
-      const rec = {code: v.code, name: v.name, serial: v.serial || '', supplier: v.supplier || '', invoiceRef: v.invoiceRef || '', category: v.category, location: v.location, custodian: v.custodian || '', date: v.date, cost: Number(v.cost) || 0, residual: Number(v.residual) || 0, accum: Number(v.accum) || 0, status: v.status};
+      const cost = Number(v.cost), residual = Number(v.residual), accum = Number(v.accum);
+      if (!Number.isFinite(cost) || cost <= 0) { notify('Cost must be greater than zero.'); return; }
+      if (!Number.isFinite(residual) || residual < 0 || residual >= cost) { notify('Residual must be zero or more and less than cost.'); return; }
+      if (!Number.isFinite(accum) || accum < 0 || accum > cost - residual) { notify('Accumulated depreciation cannot exceed cost less residual.'); return; }
+      if (v.status === 'disposed' && !editing) { notify('Use the disposal form to dispose of an asset.'); return; }
+      const rec = {code: v.code, name: v.name, serial: v.serial || '', supplier: v.supplier || '', invoiceRef: v.invoiceRef || '', warrantyUntil: v.warrantyUntil || '', insurancePolicy: v.insurancePolicy || '', insuranceExpiry: v.insuranceExpiry || '', category: v.category, location: v.location, custodian: v.custodian || '', date: v.date, cost: cost || 0, residual: residual || 0, accum: accum || 0, condition: v.condition || 'good', notes: v.notes || '', status: v.status};
       if (editing) { Object.assign(ASSETS.find((a) => a.code === editing), rec); notify('Asset updated.'); }
-      else { ASSETS.push(rec); notify('Asset capitalised for this session.'); }
+      else { ASSETS.push(rec); assetEvent('Acquisition', rec.code, `Capitalised at ${money(rec.cost)}`, rec.cost); notify('Asset capitalised for this session.'); }
       navigate({module: 'assets', tab: 'register'}); return;
     }
     if (kind === 'category') {
@@ -158,17 +184,36 @@ export function bind(render, notify, navigate) {
     if (kind === 'impair') {
       const a = ASSETS.find((x) => x.code === v.asset);
       const amount = Number(v.amount) || 0;
-      if (a && amount > 0) { a.accum = Math.round((a.accum + amount) * 100) / 100; a.impairment = v.reason || ''; notify(`Impairment of ${amount.toFixed(2)} recorded against ${a.code}.`); }
+      if (!a) { notify('Choose an asset.'); return; }
+      if (!(amount > 0)) { notify('Enter an impairment amount greater than zero.'); return; }
+      if (!String(v.reason || '').trim()) { notify('Give the impairment reason and evidence reference.'); return; }
+      if (amount > a.cost - a.accum - a.residual) { notify('The impairment would take the asset below its residual value.'); return; }
+      a.accum = Math.round((a.accum + amount) * 100) / 100; a.impairment = v.reason || '';
+      assetEvent('Impairment', a.code, v.reason, -amount);
+      notify(`Impairment of ${amount.toFixed(2)} recorded against ${a.code}.`);
       navigate({module: 'assets', tab: 'impairment'}); return;
     }
     if (kind === 'transfer') {
       const a = ASSETS.find((x) => x.code === v.asset);
-      if (a) { a.location = v.location; a.custodian = v.custodian || a.custodian; notify('Transfer recorded.'); }
-      navigate({module: 'assets', tab: 'transfers'}); return;
+      if (!a) { notify('Choose an asset.'); return; }
+      if (a.status === 'disposed') { notify('A disposed asset cannot be transferred.'); return; }
+      if (v.location === a.location && (v.custodian || '') === (a.custodian || '')) { notify('Choose a different location or custodian.'); return; }
+      const before = `${a.location} · ${a.custodian}`;
+      a.location = v.location; a.custodian = v.custodian || a.custodian;
+      assetEvent('Transfer', a.code, `${before} → ${a.location} · ${a.custodian}`);
+      notify('Transfer recorded.'); navigate({module: 'assets', tab: 'transfers'}); return;
     }
     if (kind === 'dispose') {
       const a = ASSETS.find((x) => x.code === v.asset);
-      if (a) { a.status = 'disposed'; a.disposedOn = v.date; a.proceeds = Number(v.proceeds) || 0; notify(`Disposed. Gain or loss ${((a.proceeds || 0) - assetNbv(a)).toFixed(2)}.`); }
+      if (!a) { notify('Choose an asset.'); return; }
+      if (a.status === 'disposed') { notify('This asset is already disposed.'); return; }
+      if (!v.date || v.date < a.date) { notify('The disposal date cannot be before the acquisition date.'); return; }
+      const proceeds = Number(v.proceeds) || 0;
+      if (proceeds < 0) { notify('Proceeds cannot be negative.'); return; }
+      const gain = Math.round((proceeds - assetNbv(a)) * 100) / 100;
+      a.status = 'disposed'; a.disposedOn = v.date; a.proceeds = proceeds;
+      assetEvent('Disposal', a.code, `${gain >= 0 ? 'Gain' : 'Loss'} ${money(Math.abs(gain))}; proceeds ${money(proceeds)}`, gain);
+      notify(`Disposed. ${gain >= 0 ? 'Gain' : 'Loss'} ${Math.abs(gain).toFixed(2)}.`);
       navigate({module: 'assets', tab: 'disposals'});
     }
   }));

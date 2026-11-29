@@ -127,7 +127,21 @@ These apply to every module and every register. A screen that breaks them is inc
 | Payslips and benefits | Built | Earnings, deductions, gross/net; dated contract benefits |
 | Statutory payroll | Not claimed | No country pack, filing or statutory correctness claim |
 
-### 2.8 Missing modules
+### 2.8 Assets and manufacturing depth
+
+| Area | State | Notes |
+|---|---|---|
+| Asset register | Built | Serial, supplier, purchase document, warranty, insurance, condition, custodian and history |
+| Depreciation | Built | Monthly charge guarded once per period; updates accumulated depreciation and event history |
+| Impairment, transfer, disposal | Built | Validation, residual guard, gain/loss, transfer history and disposal lock |
+| Asset controls | Partial | No general-ledger posting, component accounting or approval identity |
+| BOM/routing | Built | Multi-line components and operations; no destructive single-line overwrite |
+| Work orders | Built | Release, guarded material issue, batch output, close; material and absorbed cost |
+| Cost absorption | Built | Expense account, amount and reason move into production cost |
+| Subcontracting | Built | Send components, receive finished item into a batch, close |
+| Manufacturing controls | Partial | No GL/WIP journal, capacity scheduling or approval identity |
+
+### 2.9 Missing modules
 
 | Module | Current state | Required minimum |
 |---|---|---|
