@@ -2971,7 +2971,7 @@ const ITEM_ACCOUNT_RULES = [
         });
         return {id: d.id, kind, sourceOrder: '', date: d.date, party: d.party, due, net, tax, gross, project: d.project || '', returned: returnedFor(kind, d.id), paid: paidFor(kind, d.id), session: false, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
       });
-    const session = INVOICES.filter((x) => x.kind === kind).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id), paid: paidFor(kind, x.id), state: x.state || 'posted', session: true, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
+    const session = INVOICES.filter((x) => x.kind === kind).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id), paid: paidFor(kind, x.id), state: x.state || 'posted', session: true, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
     return session.concat(fromFixture)
       .map((r) => ({...r, balance: round2(Math.max((r.netDue ?? r.gross) - r.returned - (r.paid || 0), 0))}))
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
@@ -4577,6 +4577,7 @@ const ITEM_ACCOUNT_RULES = [
         <div class="table-footer">Net, tax and gross come from the invoice register; Paid and Balance follow receipts and returns. Fixture invoices are included by customer even though they carry no item codes.</div></section>`}`;
   }
   function reportPage(id) {
+    if (id === 'library') return `<section class="panel"><div class="panel-head"><h2>Report library</h2><span class="badge">${REPORT_TABS.length + 3} reports</span></div><div class="panel-body"><div class="grid">${[['Ageing','Ageing by party and bucket','ageing'],['Trial balance','Debit, credit and closing balance by account','trial'],['Profit & loss','Income and expenses for the selected period','profit'],['Financial position','Assets, liabilities and equity at the end date','position'],['Cash flow','Opening cash, receipts, payments and closing cash','cashflow'],['Equity','Opening equity, result and movements','equity'],['Revenue','Invoice and item revenue with party detail','revenue'],['Tax ledger','Tax entries by nature, authority and period','taxes/entries'],['Stock balances','Item and warehouse quantity/value','inventory/balances'],['Asset register','Cost, accumulated depreciation and NBV','assets/register'],['Payroll cost','Gross, deductions and net by run','people/payroll']].map(([title, detail, target]) => `<button type="button" class="button" data-report-open="${e(target)}" style="text-align:left"><strong>${e(title)}</strong><small>${e(detail)}</small></button>`).join('')}</div></div></section>`;
     if (id === 'revenue') return revenuePage();
     if (id === 'trial') return trialView ? trialView() : '';
     if (id === 'profit') return reportProfit();
@@ -5963,7 +5964,8 @@ const ITEM_ACCOUNT_RULES = [
       <div id="report-panel">${body}</div>`;
   }
 
-  function bindReports(rerender) {
+  function bindReports(rerender, navigate) {
+    document.querySelectorAll('[data-report-open]').forEach((b) => b.addEventListener('click', () => { const parts = b.dataset.reportOpen.includes('/') ? b.dataset.reportOpen.split('/') : ['reports', b.dataset.reportOpen]; const module = parts[0] === 'taxes' ? 'tax' : parts[0]; navigate({module, tab: parts[1]}); }));
     document.querySelectorAll('[data-report-tab]').forEach((b) => b.addEventListener('click', () => {
       REPORT_TAB = b.dataset.reportTab;
       rerender();
@@ -6837,7 +6839,21 @@ const ITEM_ACCOUNT_RULES = [
     return id;
   }
 
+  function addPosSale({party = 'Walk-in customer', date, lines = [], tenders = [], profile = '', reference = ''}) {
+    const totals = invoiceTotals('sales', lines);
+    const id = 'SI-2026-' + String(300 + INV_SEQ++);
+    INVOICES.push({id, kind: 'sales', state: 'posted', party, date, due: date, terms: '0', reference: reference || profile || 'POS', location: 'HQ', description: `POS sale ${profile || ''}`.trim(), lines, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: round2(totals.net + totals.tax), session: true, source: 'POS', files: []});
+    const paid = round2((tenders || []).reduce((n, t) => n + (Number(t.amount) || 0), 0));
+    const applied = round2(Math.min(paid, totals.net + totals.tax));
+    const number = nextDocNumber('receipt', date);
+    NUMBERING.receipt.next = (NUMBERING.receipt.next || 1) + 1;
+    const allocations = applied > 0 ? [{id, amount: applied, method: tenders[0]?.method || 'cash', account: tenders[0]?.account || ''}] : [];
+    PAYMENTS.push({id: number, date, party, account: tenders.length > 1 ? `${tenders.length} tenders` : (tenders[0]?.account || ''), amount: paid, direction: 'receive', method: tenders.length > 1 ? 'Split tender' : (tenders[0]?.method || 'cash'), reference: reference || '', notes: `POS sale ${profile || ''}`.trim(), against: id, allocations, advance: round2(Math.max(paid - applied, 0)), tenders, session: true});
+    auditDoc('pos-sale', id, `${profile || 'POS'} · ${money(totals.net + totals.tax)}`, 'sales');
+    return {id, paymentId: number, totals, change: round2(Math.max(paid - totals.net - totals.tax, 0))};
+  }
+
   const overview = dashboard;
-  return {addInvoiceFromOrder, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => journalDocs().filter((d) => !CANCELLED.has(d.id) && !DELETED.has(d.id) && (d.state || 'posted') === 'posted'), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  return {addPosSale, addInvoiceFromOrder, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => journalDocs().filter((d) => !CANCELLED.has(d.id) && !DELETED.has(d.id) && (d.state || 'posted') === 'posted'), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }

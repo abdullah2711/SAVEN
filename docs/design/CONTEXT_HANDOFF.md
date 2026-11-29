@@ -364,8 +364,8 @@ Known traps:
 
 The completion program and its evidence are in `FRONTEND-COMPLETION-AUDIT.md`,
 `AUDIT-2026-11-29.md`, the fresh three-cycle `REAUDIT-2026-11-29.md`, the
-frontend completion audit `FRONTEND-COMPLETION-2026-11-29.md` and the integration
-contract `BACKEND-HANDOVER.md`. Latest commits: `fbd56c5`, `7143ec1`, `0cf40fb`, `e073dee`.
+frontend completion audit `FRONTEND-COMPLETION-2026-11-29.md`, the scope reconciliation
+`SCOPE-RECONCILIATION-2026-11-29.md` and the integration contract `BACKEND-HANDOVER.md`. Latest commits: `fbd56c5`, `7143ec1`, `0cf40fb`, `e073dee`.
 The working tree and `origin/opencode/design-theme-v1` should be clean and equal.
 
 Completed frontend increments:

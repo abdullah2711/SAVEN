@@ -89,14 +89,14 @@ States: **built** working screen · **partial** working, covers part of the page
 
 | # | Page | State | Specification |
 |---|---|---|---|
-| 1 | Dashboard `dashboard` | planned | Sales today, till status, top items, voids and discounts. |
-| 2 | Checkout `checkout` | planned | Fast sale: items, quantity, price, tender, receipt. |
-| 3 | Till sessions `tills` | planned | Open, count, close and reconcile a till against its sales. |
-| 4 | Tenders `tenders` | planned | Cash, card and mixed tender handling with change. |
-| 5 | Discounts & overrides `discounts` | planned | Rules, limits and who may approve an override. |
-| 6 | Returns `returns` | planned | Return a sale line, refund or credit, with receipt reference. |
-| 7 | Cash counts `counts` | planned | Physical count per till, variance and sign-off. |
-| 8 | Profiles `profiles` | planned | Receipt identity, tax defaults, price list and permitted actions. |
+| 1 | Dashboard `dashboard` | built | Sales today, till status, top items, voids and discounts. |
+| 2 | Checkout `checkout` | built | Fast sale: items, quantity, price, tender, receipt. |
+| 3 | Till sessions `tills` | built | Open, count, close and reconcile a till against its sales. |
+| 4 | Tenders `tenders` | built | Cash, card and mixed tender handling with change. |
+| 5 | Discounts & overrides `discounts` | built | Rules, limits and who may approve an override. |
+| 6 | Returns `returns` | built | Return a sale line, refund or credit, with receipt reference. |
+| 7 | Cash counts `counts` | built | Physical count per till, variance and sign-off. |
+| 8 | Profiles `profiles` | built | Receipt identity, tax defaults, price list and permitted actions. |
 
 ## Fixed assets (assets)
 
@@ -180,7 +180,7 @@ States: **built** working screen · **partial** working, covers part of the page
 | 5 | Financial position `position` | built | Assets, liabilities and equity with the balance check. |
 | 6 | Cash flow `cashflow` | built | Direct cash movement from the cash and bank accounts. |
 | 7 | Equity `equity` | built | Capital and accumulated result. |
-| 8 | Report library `library` | planned | Saved reports and scheduled jobs; the report builder is a later increment. |
+| 8 | Report library `library` | built | All implemented reports with direct drill-through to their registers and schedules. |
 
 ## Documents (drive)
 
@@ -234,12 +234,12 @@ States: **built** working screen · **partial** working, covers part of the page
 
 | # | Page | State | Specification |
 |---|---|---|---|
-| 1 | Dashboard `dashboard` | planned | Sign-ins, failures, sessions, open incidents. |
-| 2 | Authentication `auth` | planned | Password policy, sessions and second factor. |
-| 3 | Audit log `audit` | planned | Every state change with actor, before and after. |
-| 4 | Data export `export` | planned | Export a company or the tenant, with scope and evidence. |
-| 5 | Backups `backups` | planned | Schedule, verify and restore. |
-| 6 | Security `security` | planned | Tenant isolation proof, key handling, incidents. |
+| 1 | Dashboard `dashboard` | built | Sign-ins, failures, sessions, open incidents. |
+| 2 | Authentication `auth` | built | Password policy, sessions and second factor. |
+| 3 | Audit log `audit` | built | Every state change with actor, before and after. |
+| 4 | Data export `export` | built | Export a company or the tenant, with scope and evidence. |
+| 5 | Backups `backups` | built | Schedule, verify and restore. |
+| 6 | Security `security` | built | Tenant isolation proof, key handling, incidents. |
 
 ## Subscription (subscription)
 
@@ -294,4 +294,4 @@ States: **built** working screen · **partial** working, covers part of the page
 
 ---
 
-**23 modules · 169 pages · 93 built · 0 partial · 76 planned.**
+**23 modules · 169 pages · 108 built · 0 partial · 61 planned.**

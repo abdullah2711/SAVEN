@@ -1,74 +1,6 @@
 {
   "version": 1,
   "coverage": 269,
-  "screenCount": 282,
-  "requirementCount": 269,
-  "moduleCount": 25,
-  "statusLegend": {
-    "PLANNED": "No working screen exists beyond the requirement brief.",
-    "IN_BUILD": "A working screen exists in docs/design/ui; design is not finished or reviewed.",
-    "DONE": "Designed, reviewed and accepted by the owner. Requires dated owner acceptance."
-  },
-  "statusCounts": {
-    "PLANNED": 267,
-    "IN_BUILD": 15,
-    "DONE": 0
-  },
-  "grouping": [
-    {
-      "id": "accounting",
-      "label": "Accounting",
-      "modules": [
-        "accounting",
-        "banking",
-        "payments",
-        "tax",
-        "assets",
-        "finance",
-        "reports"
-      ],
-      "screenCount": 65
-    },
-    {
-      "id": "trading",
-      "label": "Trading",
-      "modules": [
-        "sales",
-        "purchases",
-        "inventory",
-        "pos",
-        "manufacturing"
-      ],
-      "screenCount": 58
-    },
-    {
-      "id": "people",
-      "label": "People & work",
-      "modules": [
-        "people",
-        "projects",
-        "crm"
-      ],
-      "screenCount": 24
-    },
-    {
-      "id": "platform",
-      "label": "Platform",
-      "modules": [
-        "drive",
-        "apps",
-        "assistant",
-        "settings",
-        "admin",
-        "subscription",
-        "commerce",
-        "operator",
-        "offline",
-        "design"
-      ],
-      "screenCount": 135
-    }
-  ],
   "screens": [
     {
       "id": "accounting/ACC-001",
@@ -97,8 +29,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-002",
@@ -127,8 +58,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-003",
@@ -157,8 +87,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-004",
@@ -187,8 +116,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-005",
@@ -217,8 +145,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-006",
@@ -247,8 +174,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-007",
@@ -277,8 +203,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-008",
@@ -307,8 +232,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-009",
@@ -337,8 +261,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-010",
@@ -367,8 +290,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-011",
@@ -397,8 +319,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-012",
@@ -427,8 +348,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-013",
@@ -457,8 +377,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-014",
@@ -487,8 +406,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-015",
@@ -517,8 +435,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-016",
@@ -547,8 +464,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-017",
@@ -577,8 +493,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-018",
@@ -607,8 +522,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "accounting/ACC-019",
@@ -637,8 +551,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "banking/ACC-006",
@@ -667,8 +580,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "banking/ACC-007",
@@ -697,8 +609,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "payments/ACC-006",
@@ -727,8 +638,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "payments/SAL-007",
@@ -757,8 +667,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "payments/PUR-007",
@@ -787,8 +696,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-001",
@@ -817,8 +725,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-002",
@@ -847,8 +754,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-003",
@@ -877,8 +783,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-004",
@@ -907,8 +812,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-005",
@@ -937,8 +841,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-006",
@@ -967,8 +870,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-007",
@@ -997,8 +899,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-008",
@@ -1027,8 +928,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-009",
@@ -1057,8 +957,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "sales/SAL-010",
@@ -1087,8 +986,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "purchases/PUR-001",
@@ -1117,8 +1015,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "purchases/PUR-002",
@@ -1147,8 +1044,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "purchases/PUR-003",
@@ -1177,8 +1073,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "purchases/PUR-004",
@@ -1207,8 +1102,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "purchases/PUR-005",
@@ -1237,8 +1131,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "purchases/PUR-006",
@@ -1267,8 +1160,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "purchases/PUR-007",
@@ -1297,8 +1189,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "purchases/PUR-008",
@@ -1327,8 +1218,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "purchases/PUR-009",
@@ -1357,8 +1247,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "tax/TAX-001",
@@ -1387,8 +1276,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "tax/TAX-002",
@@ -1417,8 +1305,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "tax/TAX-003",
@@ -1447,8 +1334,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "tax/TAX-004",
@@ -1477,8 +1363,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "tax/TAX-005",
@@ -1507,8 +1392,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "tax/TAX-006",
@@ -1537,8 +1421,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "tax/TAX-007",
@@ -1567,8 +1450,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "tax/TAX-008",
@@ -1597,8 +1479,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "tax/TAX-009",
@@ -1627,8 +1508,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-001",
@@ -1657,8 +1537,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-002",
@@ -1687,8 +1566,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-003",
@@ -1717,8 +1595,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-004",
@@ -1747,8 +1624,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-005",
@@ -1777,8 +1653,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-006",
@@ -1807,8 +1682,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-007",
@@ -1837,8 +1711,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-008",
@@ -1867,8 +1740,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-009",
@@ -1897,8 +1769,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-010",
@@ -1927,8 +1798,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-011",
@@ -1957,8 +1827,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-012",
@@ -1987,8 +1856,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-013",
@@ -2017,8 +1885,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-014",
@@ -2047,8 +1914,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-015",
@@ -2077,8 +1943,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "inventory/INV-016",
@@ -2107,8 +1972,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-001",
@@ -2137,8 +2001,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-002",
@@ -2167,8 +2030,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-003",
@@ -2197,8 +2059,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-004",
@@ -2227,8 +2088,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-005",
@@ -2257,8 +2117,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-006",
@@ -2287,8 +2146,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-007",
@@ -2317,8 +2175,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-008",
@@ -2347,8 +2204,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-009",
@@ -2377,8 +2233,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-010",
@@ -2407,8 +2262,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-011",
@@ -2437,8 +2291,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "manufacturing/MFG-012",
@@ -2467,8 +2320,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-001",
@@ -2497,8 +2349,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-002",
@@ -2527,8 +2378,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-003",
@@ -2557,8 +2407,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-004",
@@ -2587,8 +2436,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-005",
@@ -2617,8 +2465,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-006",
@@ -2647,8 +2494,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-007",
@@ -2677,8 +2523,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-008",
@@ -2707,8 +2552,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-009",
@@ -2737,8 +2581,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-010",
@@ -2767,8 +2610,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "pos/POS-011",
@@ -2797,8 +2639,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assets/AST-001",
@@ -2827,8 +2668,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assets/AST-002",
@@ -2857,8 +2697,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assets/AST-003",
@@ -2887,8 +2726,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "IN_BUILD"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assets/AST-004",
@@ -2917,8 +2755,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assets/AST-005",
@@ -2947,8 +2784,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assets/AST-006",
@@ -2977,8 +2813,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assets/AST-007",
@@ -3007,8 +2842,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assets/AST-008",
@@ -3037,8 +2871,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-001",
@@ -3067,8 +2900,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-002",
@@ -3097,8 +2929,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-003",
@@ -3127,8 +2958,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-004",
@@ -3157,8 +2987,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-005",
@@ -3187,8 +3016,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-006",
@@ -3217,8 +3045,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-007",
@@ -3247,8 +3074,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-008",
@@ -3277,8 +3103,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-009",
@@ -3307,8 +3132,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-010",
@@ -3337,8 +3161,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-011",
@@ -3367,8 +3190,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-012",
@@ -3397,8 +3219,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-013",
@@ -3427,8 +3248,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-014",
@@ -3457,8 +3277,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-015",
@@ -3487,8 +3306,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-016",
@@ -3517,8 +3335,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-017",
@@ -3547,8 +3364,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "people/HR-018",
@@ -3577,8 +3393,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "projects/PRJ-002",
@@ -3607,8 +3422,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "projects/PRJ-003",
@@ -3637,8 +3451,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "projects/PRJ-004",
@@ -3667,8 +3480,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "projects/PRJ-005",
@@ -3697,8 +3509,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "projects/PRJ-006",
@@ -3727,8 +3538,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "crm/PRJ-001",
@@ -3757,8 +3567,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-001",
@@ -3787,8 +3596,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-002",
@@ -3817,8 +3625,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-003",
@@ -3847,8 +3654,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-004",
@@ -3877,8 +3683,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-005",
@@ -3907,8 +3712,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-006",
@@ -3937,8 +3741,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-007",
@@ -3967,8 +3770,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-008",
@@ -3997,8 +3799,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-009",
@@ -4027,8 +3828,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-010",
@@ -4057,8 +3857,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-011",
@@ -4087,8 +3886,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "finance/FIN-012",
@@ -4117,8 +3915,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-001",
@@ -4147,8 +3944,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-002",
@@ -4177,8 +3973,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-003",
@@ -4207,8 +4002,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-004",
@@ -4237,8 +4031,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-005",
@@ -4267,8 +4060,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-006",
@@ -4297,8 +4089,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-007",
@@ -4327,8 +4118,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-008",
@@ -4357,8 +4147,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-009",
@@ -4387,8 +4176,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-010",
@@ -4417,8 +4205,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-011",
@@ -4447,8 +4234,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "reports/RPT-012",
@@ -4477,8 +4263,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-001",
@@ -4507,8 +4292,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-002",
@@ -4537,8 +4321,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-003",
@@ -4567,8 +4350,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-004",
@@ -4597,8 +4379,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-005",
@@ -4627,8 +4408,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-006",
@@ -4657,8 +4437,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-007",
@@ -4687,8 +4466,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-008",
@@ -4717,8 +4495,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-009",
@@ -4747,8 +4524,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-010",
@@ -4777,8 +4553,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "drive/DOC-011",
@@ -4807,8 +4582,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-001",
@@ -4837,8 +4611,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-002",
@@ -4867,8 +4640,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-003",
@@ -4897,8 +4669,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-004",
@@ -4927,8 +4698,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-005",
@@ -4957,8 +4727,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-006",
@@ -4987,8 +4756,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-007",
@@ -5017,8 +4785,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-008",
@@ -5047,8 +4814,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-009",
@@ -5077,8 +4843,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "apps/APP-010",
@@ -5107,8 +4872,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-001",
@@ -5137,8 +4901,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-002",
@@ -5167,8 +4930,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-003",
@@ -5197,8 +4959,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-004",
@@ -5227,8 +4988,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-005",
@@ -5257,8 +5017,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-006",
@@ -5287,8 +5046,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-007",
@@ -5317,8 +5075,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-008",
@@ -5347,8 +5104,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-009",
@@ -5377,8 +5133,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-010",
@@ -5407,8 +5162,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-011",
@@ -5437,8 +5191,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-012",
@@ -5467,8 +5220,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-013",
@@ -5497,8 +5249,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-014",
@@ -5527,8 +5278,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-015",
@@ -5557,8 +5307,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-016",
@@ -5587,8 +5336,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-017",
@@ -5617,8 +5365,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-018",
@@ -5647,8 +5394,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-019",
@@ -5677,8 +5423,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-020",
@@ -5707,8 +5452,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-021",
@@ -5737,8 +5481,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-022",
@@ -5767,8 +5510,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-023",
@@ -5797,8 +5539,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-024",
@@ -5827,8 +5568,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-025",
@@ -5857,8 +5597,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-026",
@@ -5887,8 +5626,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-027",
@@ -5917,8 +5655,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-028",
@@ -5947,8 +5684,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-029",
@@ -5977,8 +5713,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-030",
@@ -6007,8 +5742,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "assistant/AI-031",
@@ -6037,8 +5771,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-001",
@@ -6067,8 +5800,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-002",
@@ -6097,8 +5829,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-003",
@@ -6127,8 +5858,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-004",
@@ -6157,8 +5887,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-005",
@@ -6187,8 +5916,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-006",
@@ -6217,8 +5945,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-007",
@@ -6247,8 +5974,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-008",
@@ -6277,8 +6003,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-009",
@@ -6307,8 +6032,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-010",
@@ -6337,8 +6061,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-011",
@@ -6367,8 +6090,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-012",
@@ -6397,8 +6119,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-013",
@@ -6427,8 +6148,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/FND-014",
@@ -6457,8 +6177,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-001",
@@ -6487,8 +6206,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-002",
@@ -6517,8 +6235,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-003",
@@ -6547,8 +6264,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-004",
@@ -6577,8 +6293,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-005",
@@ -6607,8 +6322,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-006",
@@ -6637,8 +6351,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-007",
@@ -6667,8 +6380,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-008",
@@ -6697,8 +6409,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-009",
@@ -6727,8 +6438,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "settings/CFG-010",
@@ -6757,8 +6467,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-001",
@@ -6787,8 +6496,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-002",
@@ -6817,8 +6525,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-003",
@@ -6847,8 +6554,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-004",
@@ -6877,8 +6583,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-005",
@@ -6907,8 +6612,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-006",
@@ -6937,8 +6641,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-007",
@@ -6967,8 +6670,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-008",
@@ -6997,8 +6699,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-009",
@@ -7027,8 +6728,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-010",
@@ -7057,8 +6757,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-011",
@@ -7087,8 +6786,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-012",
@@ -7117,8 +6815,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "admin/SEC-013",
@@ -7147,8 +6844,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "subscription/OPS-004",
@@ -7177,8 +6873,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "subscription/OPS-012",
@@ -7207,8 +6902,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "subscription/OPS-013",
@@ -7237,8 +6931,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "subscription/OPS-023",
@@ -7267,8 +6960,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "commerce/OPS-001",
@@ -7297,8 +6989,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "commerce/OPS-002",
@@ -7327,8 +7018,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "commerce/OPS-004",
@@ -7357,8 +7047,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "commerce/OPS-011",
@@ -7387,8 +7076,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "commerce/OPS-012",
@@ -7417,8 +7105,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "commerce/OPS-013",
@@ -7447,8 +7134,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "commerce/OPS-014",
@@ -7477,8 +7163,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "commerce/OPS-019",
@@ -7507,8 +7192,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "commerce/OPS-023",
@@ -7537,8 +7221,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-003",
@@ -7567,8 +7250,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-005",
@@ -7597,8 +7279,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-006",
@@ -7627,8 +7308,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-007",
@@ -7657,8 +7337,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-008",
@@ -7687,8 +7366,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-009",
@@ -7717,8 +7395,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-010",
@@ -7747,8 +7424,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-015",
@@ -7777,8 +7453,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-016",
@@ -7807,8 +7482,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-017",
@@ -7837,8 +7511,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-018",
@@ -7867,8 +7540,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-019",
@@ -7897,8 +7569,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-020",
@@ -7927,8 +7598,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-021",
@@ -7957,8 +7627,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-022",
@@ -7987,8 +7656,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-024",
@@ -8017,8 +7685,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-025",
@@ -8047,8 +7714,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-026",
@@ -8077,8 +7743,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "operator/OPS-027",
@@ -8107,8 +7772,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "offline/POS-007",
@@ -8137,8 +7801,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "offline/POS-008",
@@ -8167,8 +7830,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "offline/OPS-018",
@@ -8197,8 +7859,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-001",
@@ -8227,8 +7888,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-002",
@@ -8257,8 +7917,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-003",
@@ -8287,8 +7946,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-004",
@@ -8317,8 +7975,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-005",
@@ -8347,8 +8004,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-006",
@@ -8377,8 +8033,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-007",
@@ -8407,8 +8062,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-008",
@@ -8437,8 +8091,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-009",
@@ -8467,8 +8120,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-010",
@@ -8497,8 +8149,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     },
     {
       "id": "design/UX-011",
@@ -8527,8 +8178,7 @@
         "partial-failure"
       ],
       "permissionContract": "authority.v1",
-      "financialContract": "posting.v1",
-      "status": "PLANNED"
+      "financialContract": "posting.v1"
     }
   ]
 }

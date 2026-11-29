@@ -20,6 +20,7 @@ Companion documents:
 | `REAUDIT-2026-11-29.md` | fresh three-cycle re-audit: cycle findings, regressions and production-oriented acceptance |
 | `FRONTEND-COMPLETION-2026-11-29.md` | settings/roles/access, approval visibility, conversion and form-behaviour completion audit |
 | `BACKEND-HANDOVER.md` | complete frontend-to-backend functional specification, data, permissions, postings and API contract |
+| `SCOPE-RECONCILIATION-2026-11-29.md` | planned-destination reconciliation and acceptance withholding for remaining module scope |
 | `MODULE_MAP.md` | module and page descriptions |
 | `MODULE_PAGES.md` | generated page register with states |
 | `ACCOUNTING_WORKFLOWS.md` | workflow detail |

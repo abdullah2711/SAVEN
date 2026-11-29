@@ -6,9 +6,11 @@ backend and database must provide. It is the single functional reference for the
 present in the active rail. Where the frontend is a fixture, the rule below is the target,
 not evidence that persistence exists.
 
-**Scope:** Accounting, Tax, Inventory/Items/Batches, Selling, Buying, Assets,
-Manufacturing, HR/Payroll, Settings/Roles/Access and Approvals. POS, broader finance/BI,
-Drive, Apps, CRM, Projects and AI are outside this handover.
+**Scope of this contract:** implemented frontend modules — Accounting, Tax,
+Inventory/Items/Batches, Selling, Buying, Assets, Manufacturing, HR/Payroll, POS,
+Settings/Roles/Access, Approvals, Administration and the report library. Projects, CRM, Finance, Drive,
+Apps, Assistant, Admin, Subscription, Commerce, Operator, Offline and Design remain
+planned destinations and are not represented as implemented here.
 
 ---
 
@@ -266,6 +268,26 @@ cost by BOM version; variance split material price/usage, labour rate/efficiency
 overhead. Close only when produced + scrapped = ordered or short-close reason with
 authority.
 
+## 11A. Point of sale
+
+POS profile: code, name, warehouse, cash account, card account, active. Till session:
+profile, opened/closed timestamps, opening float, cash/card totals, counted cash, variance,
+status. Sale: profile, till, date, receipt reference, lines (item, qty, price, discount,
+tax), net/tax/gross, tender lines (cash/card/account/amount), change, status, linked
+invoice/payment. Return: original sale/line, qty, refund net/tax, reason, stock receipt.
+Discount rule: code, name, percent/fixed, scope, active. Cash count: till, expected,
+counted, variance, reason.
+
+Checkout rules: item active and available at the profile warehouse; quantity > 0;
+batch-tracked items allocate FIFO/FEFO; price ≥ 0; discount within policy; tax from the
+item/rule; tender must cover the gross before completion (no credit sale in the fixture);
+till must be open; date must be in an open period. Completion creates a posted invoice,
+a receipt allocated to it, and the stock issue atomically. Returns are line-capped,
+receive stock back into a batch and refund from the till; the target backend must also
+create a credit note/refund settlement rather than only a POS record. Cash counts never
+change the ledger; closing a till records variance and requires a supervisor reason when
+non-zero.
+
 ## 12. HR and payroll
 
 Employee: code, name, legal name, ID/CNIC, contacts, address, department, position,
@@ -307,6 +329,21 @@ policy, period policy, people, roles, assignments and access.
 Every setting is versioned with effective date, actor, reason and audit. Document defaults
 must actually drive forms (accounts, tax, warehouse, terms, print). Changing a default
 does not rewrite history.
+
+## 13A. Administration controls
+
+Session record: user, realm, device, started/last-seen, status and revocation actor/time.
+Sign-in event: user/identity attempt, event, result, source address, time. Audit event:
+actor, action, aggregate/record, before/after, reason, correlation. Export request: scope,
+requester, reason, status, row count, expiry and secure download. Backup: id, time, size,
+integrity result, foreign-key result, restore rehearsal and retention. Security policy:
+session timeout, MFA requirement, password policy, IP allowlist, lockout threshold/window,
+owner recovery and support consent; versioned, audited and enforced server-side.
+
+Only owner/authorized administrators may revoke sessions, request a full export, create
+or restore a backup, change security policy or view cross-business audit. Every action is
+audited. A backup is not valid until integrity, foreign keys and an independent restore
+are verified. A browser export is not a complete data export.
 
 ## 14. API and integration requirements
 
