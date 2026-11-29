@@ -54,9 +54,9 @@ const filterBar = (placeholder, extra = '') => `<form class="filterbar" data-inv
 const exportBtn = '<button class="button" data-export-table>Export CSV</button>';
 const hit = (...parts) => !F.q || parts.join(' ').toLowerCase().includes(F.q.toLowerCase());
 
-function rowsForMovements() {
+function rowsForMovements(typeOverride = '') {
   return STOCK_MOVES.filter((m) => hit(m.id, m.reference, itemName(m.item), whName(m.warehouse), m.source, m.reason)
-    && (!F.warehouse || m.warehouse === F.warehouse) && (!F.type || m.type === F.type))
+    && (!F.warehouse || m.warehouse === F.warehouse) && (!typeOverride || m.type === typeOverride) && (!F.type || m.type === F.type))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 }
 
@@ -124,9 +124,9 @@ function balancesPage() {
     <tbody>${rows.map((r) => `<tr><td class="mono">${esc(r.item)} · ${esc(itemName(r.item))}</td><td>${esc(whName(r.warehouse))}</td><td class="numeric">${r.qty}</td><td class="numeric">${money(r.avg)}</td><td class="numeric">${money(Math.abs(r.value))}</td><td>${esc(r.last)}</td></tr>`).join('') || '<tr><td colspan="6">No stock matches these filters.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="4">Total value</td><td class="numeric">${money(rows.reduce((n, r) => n + Math.abs(r.value), 0))}</td><td></td></tr></tfoot></table></div></section>`;
 }
-function movementsPage() {
-  const rows = rowsForMovements().slice(0, 120);
-  return filterBar('Reference, item, source', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label><label>Direction<select name="type"><option value="">In and out</option><option value="receipt" ${F.type === 'receipt' ? 'selected' : ''}>In</option><option value="issue" ${F.type === 'issue' ? 'selected' : ''}>Out</option></select></label>`) + `<section class="panel"><div class="panel-head"><h2>Inventory ledger</h2><div class="related"><span class="badge">${rowsForMovements().length} movements</span>${exportBtn}</div></div>
+function movementsPage(typeOverride = '') {
+  const rows = rowsForMovements(typeOverride).slice(0, 120);
+  return filterBar('Reference, item, source', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label><label>Direction<select name="type"><option value="">In and out</option><option value="receipt" ${F.type === 'receipt' ? 'selected' : ''}>In</option><option value="issue" ${F.type === 'issue' ? 'selected' : ''}>Out</option></select></label>`) + `<section class="panel"><div class="panel-head"><h2>Inventory ledger</h2><div class="related"><span class="badge">${rowsForMovements(typeOverride).length} movements</span>${exportBtn}</div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Movement</th><th>Source</th><th>Item</th><th>Warehouse</th><th>Batch</th><th class="numeric">Qty</th><th class="numeric">Unit cost</th><th class="numeric">Value</th><th>Project</th><th>Reason</th></tr></thead>
     <tbody>${rows.map((m) => `<tr class="row-link" data-mv-open="${esc(m.id)}"><td>${m.date}</td><td class="mono">${esc(m.id)}</td><td>${esc(m.source)}<small class="secondary">${esc(m.reference)}</small></td><td>${esc(itemName(m.item))}</td><td>${esc(whName(m.warehouse))}</td><td class="mono">${esc(m.batch || '—')}</td><td class="numeric">${m.qty}</td><td class="numeric">${money(m.unitCost)}</td><td class="numeric">${money(m.value)}</td><td>${esc(m.project || '—')}</td><td>${esc(m.reason || '—')}</td></tr>`).join('')}</tbody></table></div>
     <div class="table-footer">Every quantity that moves is a movement line with its source document. Balances are derived from these lines only.</div>
@@ -190,11 +190,11 @@ export function view(tab) {
   if (tab === 'warehouses') return warehousesPage();
   if (tab === 'balances') return balancesPage();
   if (tab === 'movements') return movementsPage() + newNote('inventory-entry');
-  if (tab === 'receipts') return movementsPage().replace('Inventory ledger', 'Goods receipts') + newNote('receipts');
-  if (tab === 'delivery') return movementsPage().replace('Inventory ledger', 'Delivery notes') + newNote('issue');
-  if (tab === 'transfers') return movementsPage().replace('Inventory ledger', 'Transfers') + newNote('transfer');
-  if (tab === 'counts') return movementsPage().replace('Inventory ledger', 'Stock counts') + newNote('count');
-  if (tab === 'adjustments') return movementsPage().replace('Inventory ledger', 'Adjustments') + newNote('adjust');
+  if (tab === 'receipts') return movementsPage('receipt').replace('Inventory ledger', 'Goods receipts') + newNote('receipts');
+  if (tab === 'delivery') return movementsPage('issue').replace('Inventory ledger', 'Delivery notes') + newNote('issue');
+  if (tab === 'transfers') return movementsPage('transfer').replace('Inventory ledger', 'Transfers') + newNote('transfer');
+  if (tab === 'counts') return movementsPage('adjustment').replace('Inventory ledger', 'Stock counts') + newNote('count');
+  if (tab === 'adjustments') return movementsPage('adjustment').replace('Inventory ledger', 'Adjustments') + newNote('adjust');
   if (tab === 'valuation') return valuationPage();
   if (tab === 'reorder') return reorderPage();
   if (tab === 'reports') return reportsPage();

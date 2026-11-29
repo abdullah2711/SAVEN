@@ -1,7 +1,7 @@
 // Manufacturing: BOMs, routings, work centres, planning, work orders, scrap,
 // subcontracting, costing and reports. Session documents on stock movements.
 import {ITEMS} from './accounting-model.js';
-import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches} from './ops-model.js';
+import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking} from './ops-model.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -14,6 +14,7 @@ const kpi = (l, v, b) => `<section class="stat"><span class="stat-label">${esc(l
 const hit = (...p) => !F.q || p.join(' ').toLowerCase().includes(F.q.toLowerCase());
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 function issueComponent({date, item, warehouse, qty, cost, reference, reason = ''}) {
+  forceBatchTracking(item);
   if (batchPolicyOf(item) !== 'none') {
     const picks = allocateBatches(item, warehouse, qty);
     picks.forEach((pick) => STOCK_MOVES.push({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Work order issue', reference, project: '', location: warehouse, reason, batch: pick.batch}));
@@ -24,6 +25,7 @@ function issueComponent({date, item, warehouse, qty, cost, reference, reason = '
   return round2(unit * qty);
 }
 function receiveOutput({date, item, warehouse, qty, unitCost, reference, source = 'Production receipt'}) {
+  forceBatchTracking(item);
   ensureOpeningBatches(item);
   const batch = addBatch({item, warehouse, qty, unitCost, source, reference, received: date}).id;
   STOCK_MOVES.push({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'receipt', item, warehouse, qty, unitCost, value: round2(unitCost * qty), source, reference, project: '', location: warehouse, reason: '', batch});

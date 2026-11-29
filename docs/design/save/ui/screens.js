@@ -5617,6 +5617,9 @@ const ITEM_ACCOUNT_RULES = [
           if (v.filedOn && v.filedOn > todayISO()) { notify('The filed-on date cannot be in the future.'); return; }
         }
         if (type === 'withholding' && v.date > todayISO()) { notify('The payment date cannot be in the future.'); return; }
+        const taxLockDate = type === 'closing' ? v.periodEnd : v.date;
+        const taxLockProblem = postingProblem(taxLockDate);
+        if (taxLockProblem) { notify(taxLockProblem); return; }
         if (!entryForm.reportValidity()) return;
         const nextStatus = action === 'approval' ? 'pending' : 'posted';
         if (type === 'adjustment') {
@@ -6382,7 +6385,8 @@ const ITEM_ACCOUNT_RULES = [
         const table = panel.querySelector('table');
         if (!table) return;
         const rows = [...table.querySelectorAll('tr')].map((tr) => [...tr.children].map((td) => td.textContent.replace(/\s+/g, ' ').trim()));
-        const csv = rows.map((r) => r.map((c) => `"${String(c ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
+        const safe = (c) => { const text = String(c ?? ''); return /^[=+\-@]/.test(text) ? "'" + text : text; };
+        const csv = rows.map((r) => r.map((c) => `"${safe(c).replaceAll('"', '""')}"`).join(',')).join('\r\n');
         const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
         const a = document.createElement('a');
         a.href = url;

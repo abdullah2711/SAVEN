@@ -362,19 +362,27 @@ Known traps:
 
 ## Next
 
-The completion program is recorded in `FRONTEND-COMPLETION-AUDIT.md`:
+The completion program and its evidence are in `FRONTEND-COMPLETION-AUDIT.md` and
+`AUDIT-2026-11-29.md`.
 
-1. **P0 correctness** — item validation (done), linked cancellation/payment guards
-   (done), negative-stock guard (done), audit panels (done), dead-row/form audit.
-2. **Items and batches** — expand item master, batch policy, opening batches, batch
-   register, FEFO/FIFO issue, expiry/blocked controls.
+Completed frontend increments:
+
+1. **P0 correctness** — item validation, linked cancellation/payment guards,
+   negative-stock guard, audit panels, dead-row/form audit.
+2. **Items and batches** — item master, batch policy, opening batches, batch register,
+   FEFO/FIFO issue, expiry/blocked controls.
 3. **Selling and buying** — quotations/RFQs, orders, partial fulfilment, conversion to
-   invoice/bill and receipt/delivery, linked cancellation.
+   invoice/bill and receipt/delivery.
 4. **HRM** — employees, contracts, pay structures/components, leave, payroll runs,
-   payslips, benefits, separation.
-5. **Assets and manufacturing depth** — schedules, component accounting, custody,
-   batch consumption/output, cost absorption, WIP, actual vs standard.
-6. **POS/finance/drive/apps/AI** — only after the above.
+   payslips, benefits.
+5. **Assets and manufacturing** — asset history, guarded depreciation, impairment,
+   transfer, disposal; multi-line BOM/routing, batch issues/output, cost absorption,
+   subcontract send/receive.
 
-Do not call a module complete because a page exists. Each phase must pass the five
-checks in the audit: static, data, workflow, UI/accessibility and regression.
+Remaining broader market modules are POS, broader finance/reporting, Drive, Apps and AI.
+They are not part of the completed frontend increment and must not be described as
+complete.
+
+The fixture remains browser-session only. Production requires the server contract,
+durable audit, permissions, database transactions and migration/restore evidence. Do
+not call a module production-complete because a page exists.
