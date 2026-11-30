@@ -601,3 +601,21 @@ journeys for POS, invoice stock/return, purchase stock, approvals/tax approval, 
 Drive/images and settings. Browser state remains session-only; backend authority,
 persistence, object storage, concurrency, statutory payroll and full asset/IFRS depth
 remain outside this branch's claim.
+
+## Independent review correction pass - 30 November 2026
+
+Added a shared simulated transaction boundary (`ui/transaction.js`) that registers all
+mutable stores, snapshots them and restores all on error. Wrapped POS sale/return, invoice
+posting, returns, asset movements, production, payroll approval/payment and approval
+decisions. Added frozen posting snapshots for invoices/bills, returns, payment/refund
+controls, advances, assets, payroll, production and tax; later master-data changes no
+longer rewrite posted accounting. Added advance and stock-adjustment GL coverage, opening
+stock and opening fixed-asset reconciliation to the trial/position, shared item-account
+rules, period checks for assets/production/payroll, approval assignment/history and a
+retained regression suite.
+
+Verification: `npm run design:test` 10/10 Node domain tests; `npm run design:browser`
+passes POS sale/return, invoice stock/return, approval return/resubmit/approve and failed
+stock issue rollback; plan 269 requirements; 177 JavaScript files; native 71/71; 122
+built routes no rendered errors. The fixture remains session-only; backend transactions,
+idempotency, authorization, object storage and statutory depth remain external.

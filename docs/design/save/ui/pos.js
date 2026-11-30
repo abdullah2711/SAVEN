@@ -5,6 +5,8 @@ import {escape as e} from './model.js';
 import {ITEMS, TAX_RULES, PARTIES, CASH_BANK, LOCATIONS} from './accounting-model.js';
 import {WAREHOUSES, STOCK_MOVES, stockBalances, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, openBatches} from './ops-model.js';
 import {postingProblem} from './periods.js';
+import {itemAccountFor} from './item-accounts.js';
+import {registerArray, registerObject, runTransaction} from './transaction.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -47,6 +49,16 @@ function discountRuleFor(item, profile, percent, date = today) {
 }
 
 const CART = {profile: 'POS-01', till: 'TILL-2026-001', lines: [], payments: []};
+registerObject(CART, 'pos-cart');
+registerArray(POS_METHODS, 'pos-methods');
+registerArray(POS_PROFILES, 'pos-profiles');
+registerArray(TILLS, 'pos-sessions');
+registerArray(POS_SALES, 'pos-sales');
+registerArray(POS_RETURNS, 'pos-returns');
+registerArray(CASH_COUNTS, 'pos-cash-counts');
+registerArray(POS_DISCOUNTS, 'pos-discount-rules');
+registerArray(POS_DISCOUNT_OVERRIDES, 'pos-discount-overrides');
+registerArray(POS_DISCOUNT_APPLICATIONS, 'pos-discount-applications');
 let METHOD_EDIT = '';
 let PROFILE_EDIT = '';
 const F = {q: '', category: '', sale: '', line: '0', qty: '1', reason: 'Customer return'};
@@ -239,25 +251,27 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
     if (batchShort) { notify(`Not enough available batch quantity for ${batchShort.item}.`); return; }
     const lines = CART.lines.map((l) => ({item: l.item, account: itemOf(l.item).income || '402001', qty: String(l.qty), price: String(l.price), discountType: l.discount ? 'customPct' : '', discountValue: l.discount ? String(l.discount) : '', tax: String(l.tax)}));
     const tenders = CART.payments.map((p) => { const m = POS_METHODS.find((x) => x.id === p.methodId); return {method: m.type, methodId: m.id, methodName: m.name, amount: p.amount, account: m.account, accountCode: m.accountCode, changeAllowed: !!m.changeAllowed}; });
-    let saleResult;
-    try { saleResult = posSale({party: 'Walk-in customer', date: today, lines, tenders, profile: CART.profile, reference: v.reference, location: profileOf(CART.profile).location || 'HQ'}); }
-    catch (error) { notify(error.message); return; }
+    let sale;
     try {
-      for (const l of CART.lines) {
-        const item = itemOf(l.item); if (!item.tracked) continue;
-        if (batchPolicyOf(l.item) !== 'none') { for (const pick of allocateBatches(l.item, warehouse, l.qty)) STOCK_MOVES.push({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'POS sale', reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: pick.batch}); }
-        else { const cost = averageCost(l.item); STOCK_MOVES.push({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'issue', item: l.item, warehouse, qty: -l.qty, unitCost: cost, value: round2(-cost * l.qty), source: 'POS sale', reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: ''}); }
-      }
-    } catch (error) { if (posAbort) posAbort(saleResult.id, saleResult.paymentId); notify(`Sale was not completed and was reversed: ${error.message}`); return; }
-    const change = round2(Math.max(paid - gross, 0));
-    const sale = {id: saleResult.id, date: today, profile: CART.profile, till: CART.till, operator: (profileOf(CART.profile).users || [])[0] || 'A. Khan', customer: 'Walk-in customer', lines: CART.lines.slice(), net: t.net, tax: t.tax, gross, tenders, paid, change, status: 'completed', reference: v.reference || '', paymentId: saleResult.paymentId};
-    POS_SALES.push(sale);
-    CART.lines.filter((l) => Number(l.discount) > 0).forEach((l, i) => { const rule = discountRuleFor(itemOf(l.item), CART.profile, Number(l.discount)); POS_DISCOUNT_APPLICATIONS.push({id: 'DAP-' + String(POS_DISCOUNT_APPLICATIONS.length + 1).padStart(3, '0'), sale: sale.id, line: i + 1, item: l.item, percent: l.discount, rule: rule ? rule.code : 'Manual override', amount: round2((Number(l.qty) || 0) * (Number(l.price) || 0) * Number(l.discount) / 100), operator: 'A. Khan', date: today}); if (!rule) POS_DISCOUNT_OVERRIDES.push({id: 'DOV-' + String(POS_DISCOUNT_OVERRIDES.length + 1).padStart(3, '0'), sale: sale.id, item: l.item, percent: l.discount, reason: profileOf(CART.profile).allowPriceOverride ? 'Profile price-override permission' : 'Manual override', operator: 'A. Khan', date: today}); });
-    const cashPaid = round2(CART.payments.reduce((n, p) => n + (POS_METHODS.find((m) => m.id === p.methodId)?.type === 'cash' ? p.amount : 0), 0));
-    till.cash = round2(till.cash + Math.max(cashPaid - change, 0));
-    till.card = round2(till.card + (paid - cashPaid));
+      sale = runTransaction(() => {
+        const saleResult = posSale({party: 'Walk-in customer', date: today, lines, tenders, profile: CART.profile, reference: v.reference, location: profileOf(CART.profile).location || 'HQ'});
+        for (const l of CART.lines) {
+          const item = itemOf(l.item); if (!item.tracked) continue;
+          if (batchPolicyOf(l.item) !== 'none') { for (const pick of allocateBatches(l.item, warehouse, l.qty)) STOCK_MOVES.push({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'POS sale', reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: pick.batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)}); }
+          else { const cost = averageCost(l.item); STOCK_MOVES.push({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'issue', item: l.item, warehouse, qty: -l.qty, unitCost: cost, value: round2(-cost * l.qty), source: 'POS sale', reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)}); }
+        }
+        const change = round2(Math.max(paid - gross, 0));
+        const completed = {id: saleResult.id, date: today, profile: CART.profile, till: CART.till, operator: (profileOf(CART.profile).users || [])[0] || 'A. Khan', customer: 'Walk-in customer', lines: CART.lines.slice(), net: t.net, tax: t.tax, gross, tenders, paid, change, status: 'completed', reference: v.reference || '', paymentId: saleResult.paymentId};
+        POS_SALES.push(completed);
+        CART.lines.filter((l) => Number(l.discount) > 0).forEach((l, i) => { const rule = discountRuleFor(itemOf(l.item), CART.profile, Number(l.discount)); POS_DISCOUNT_APPLICATIONS.push({id: 'DAP-' + String(POS_DISCOUNT_APPLICATIONS.length + 1).padStart(3, '0'), sale: completed.id, line: i + 1, item: l.item, percent: l.discount, rule: rule ? rule.code : 'Manual override', amount: round2((Number(l.qty) || 0) * (Number(l.price) || 0) * Number(l.discount) / 100), operator: 'A. Khan', date: today}); if (!rule) POS_DISCOUNT_OVERRIDES.push({id: 'DOV-' + String(POS_DISCOUNT_OVERRIDES.length + 1).padStart(3, '0'), sale: completed.id, item: l.item, percent: l.discount, reason: profileOf(CART.profile).allowPriceOverride ? 'Profile price-override permission' : 'Manual override', operator: 'A. Khan', date: today}); });
+        const cashPaid = round2(CART.payments.reduce((n, p) => n + (POS_METHODS.find((m) => m.id === p.methodId)?.type === 'cash' ? p.amount : 0), 0));
+        till.cash = round2(till.cash + Math.max(cashPaid - change, 0));
+        till.card = round2(till.card + (paid - cashPaid));
+        return completed;
+      }, 'pos-sale');
+    } catch (error) { notify(`Sale was not completed: ${error.message}`); return; }
     CART.lines = []; CART.payments = [];
-    notify(`Sale ${sale.id} completed. Change ${money(change)}.`);
+    notify(`Sale ${sale.id} completed. Change ${money(sale.change)}.`);
     navigate({module: 'pos', tab: 'checkout'});
   });
   const till = document.querySelector('[data-pos-till]');
@@ -301,16 +315,17 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
     const cost = item.tracked ? round2(unitCost * qty) : 0;
     let result;
     try {
-      result = posReturn({invoiceId: sale.id, date: today, lines: [{item: l.item, account: l.account, qty: l.qty, returnQty: qty, price: l.price, tax: l.tax, discount: l.discount}], reason: v.reason, refund: method ? {method: method.type, methodId: method.id, methodName: method.name, account: method.account, accountCode: method.accountCode, amount: refund} : null, till: sale.till, warehouse: profileOf(sale.profile).warehouse, restock, cost});
-    } catch (error) { notify(error.message); return; }
-    try {
-      if (item.tracked && restock) {
-        if (batchPolicyOf(l.item) !== 'none') { ensureOpeningBatches(l.item); const batch = addBatch({item: l.item, warehouse: profileOf(sale.profile).warehouse, qty, unitCost, source: 'POS return', reference: result.id, received: today}).id; STOCK_MOVES.push({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'receipt', item: l.item, warehouse: profileOf(sale.profile).warehouse, qty, unitCost, value: round2(unitCost * qty), source: 'POS return', reference: result.id, invoice: sale.id, project: '', location: '', reason: v.reason, batch}); }
-        else STOCK_MOVES.push({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'receipt', item: l.item, warehouse: profileOf(sale.profile).warehouse, qty, unitCost, value: round2(unitCost * qty), source: 'POS return', reference: result.id, invoice: sale.id, project: '', location: '', reason: v.reason, batch: ''});
-      }
-    } catch (error) { notify(`Return recorded but stock could not be received: ${error.message}`); return; }
-    if (cashTill) cashTill.cash = round2(cashTill.cash - refund);
-    POS_RETURNS.push({id: result.id, sale: sale.id, line: index, date: today, qty, net, tax, refund, reason: v.reason, methodId: method ? method.id : 'credit', methodName: method ? method.name : 'Customer credit', refundId: result.refundId || '', till: cashTill ? cashTill.id : '', restocked: restock, cost, status: method ? 'refunded' : 'credited'});
+      result = runTransaction(() => {
+        const created = posReturn({invoiceId: sale.id, date: today, lines: [{item: l.item, account: l.account, qty: l.qty, returnQty: qty, price: l.price, tax: l.tax, discount: l.discount}], reason: v.reason, refund: method ? {method: method.type, methodId: method.id, methodName: method.name, account: method.account, accountCode: method.accountCode, amount: refund} : null, till: sale.till, warehouse: profileOf(sale.profile).warehouse, restock, cost});
+        if (item.tracked && restock) {
+          if (batchPolicyOf(l.item) !== 'none') { ensureOpeningBatches(l.item); const batch = addBatch({item: l.item, warehouse: profileOf(sale.profile).warehouse, qty, unitCost, source: 'POS return', reference: created.id, received: today}).id; STOCK_MOVES.push({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'receipt', item: l.item, warehouse: profileOf(sale.profile).warehouse, qty, unitCost, value: round2(unitCost * qty), source: 'POS return', reference: created.id, invoice: sale.id, project: '', location: '', reason: v.reason, batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)}); }
+          else STOCK_MOVES.push({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'receipt', item: l.item, warehouse: profileOf(sale.profile).warehouse, qty, unitCost, value: round2(unitCost * qty), source: 'POS return', reference: created.id, invoice: sale.id, project: '', location: '', reason: v.reason, batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+        }
+        if (cashTill) cashTill.cash = round2(cashTill.cash - refund);
+        POS_RETURNS.push({id: created.id, sale: sale.id, line: index, date: today, qty, net, tax, refund, reason: v.reason, methodId: method ? method.id : 'credit', methodName: method ? method.name : 'Customer credit', refundId: created.refundId || '', till: cashTill ? cashTill.id : '', restocked: restock, cost, status: method ? 'refunded' : 'credited'});
+        return created;
+      }, 'pos-return');
+    } catch (error) { notify(`Return was not completed: ${error.message}`); return; }
     notify(`Return ${result.id}: ${money(refund)} ${method ? `refunded via ${method.name}` : 'credited to the customer'}; ${restock ? 'stock received' : 'not restocked'}.`);
     render();
   });

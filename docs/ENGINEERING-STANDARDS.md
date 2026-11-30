@@ -105,6 +105,9 @@ Before owner or independent review:
    acceptance. Use requirement-to-implementation-to-test-to-handover evidence.
 6. Do not stop merely because three cycles completed. Stop only when reasonably available
    means of finding defects have been exhausted and completion is reproducible.
+7. Convert critical journeys and every corrected defect into retained repository regression
+   tests. Assert expected accounting/operational outcomes and failure rollback, not only
+   page execution or balanced totals. Temporary scripts and audit narratives are supplementary.
 
 Independent reviewers verify quality; they are not the primary defect-discovery mechanism.
 

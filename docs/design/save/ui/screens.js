@@ -6,10 +6,12 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 import {escape as e} from './model.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart} from './accounting-model.js';
 import {icon} from './icons.js';
-import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement} from './ops-model.js';
+import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE} from './settings-store.js';
+import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
+import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
 import {SESSION_JOURNALS} from './ledger-store.js';
 import {PAGE} from './pages-map.js';
 
@@ -261,9 +263,9 @@ let ADV_TAB = 'balances';
 let ADV_APPLY_PARTY = '';
 let ADV_FILTER_PARTY = '';
 const ADVANCES = [
-  {id: 'ADV-2026-0001', party: 'Atlas Studio', direction: 'receive', date: '2026-11-10', amount: 25000, applied: 5000, method: 'Bank transfer', account: 'Standard Bank — current 0123456789', notes: 'Advance against the November programme'},
-  {id: 'ADV-2026-0002', party: 'Willow Supplies', direction: 'pay', date: '2026-11-11', amount: 10000, applied: 0, method: 'Bank transfer', account: 'Meezan Bank — current 0987654321', notes: 'Advance for packaging materials'},
-  {id: 'ADV-2026-0003', party: 'Sapphire Retail', direction: 'receive', date: '2026-11-14', amount: 4000, applied: 0, method: 'Cash', account: 'Front desk — A. Khan', notes: 'Counter advance'},
+  {id: 'ADV-2026-0001', party: 'Atlas Studio', direction: 'receive', date: '2026-11-10', amount: 25000, applied: 5000, method: 'Bank transfer', account: 'Standard Bank — current 0123456789', accountControl: '101002', notes: 'Advance against the November programme'},
+  {id: 'ADV-2026-0002', party: 'Willow Supplies', direction: 'pay', date: '2026-11-11', amount: 10000, applied: 0, method: 'Bank transfer', account: 'Meezan Bank — current 0987654321', accountControl: '101002', notes: 'Advance for packaging materials'},
+  {id: 'ADV-2026-0003', party: 'Sapphire Retail', direction: 'receive', date: '2026-11-14', amount: 4000, applied: 0, method: 'Cash', account: 'Front desk — A. Khan', accountControl: '101001', notes: 'Counter advance'},
 ];
 const ADVANCE_APPLIED = [
   {id: 'ADVA-2026-0001', advanceId: 'ADV-2026-0001', docId: 'DEMO-SI-291', party: 'Atlas Studio', amount: 5000, date: '2026-11-12'},
@@ -356,7 +358,7 @@ function approvalRequest(inv, kind) {
     }
     return existing;
   }
-  const request = {id: 'APR-2026-' + String(++APPROVAL_SEQ).padStart(3, '0'), docType: kind === 'sales' ? 'Sales invoice' : 'Purchase bill', docId: inv.id, party: inv.party, amount: round2(inv.netDue ?? inv.gross), lines: (inv.lines || []).map((l) => ({item: l.item || '', description: (ITEMS.find((i) => i.code === l.item) || {}).name || l.description || l.item || '', qty: Number(l.qty) || 0, price: Number(l.price) || 0, tax: Number(l.tax) || 0})), docModule: kind === 'sales' ? 'sales' : 'purchases', docTab: kind === 'sales' ? 'invoices' : 'bills', form: 'invoice', status: 'pending', submittedBy: 'S. Ali', submittedAt: approvalStamp(), postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: 'S. Ali', at: approvalStamp(), action: 'submitted', text: 'Submitted for approval'}]};
+  const request = {id: 'APR-2026-' + String(++APPROVAL_SEQ).padStart(3, '0'), docType: kind === 'sales' ? 'Sales invoice' : 'Purchase bill', docId: inv.id, party: inv.party, amount: round2(inv.netDue ?? inv.gross), lines: (inv.lines || []).map((l) => ({item: l.item || '', description: (ITEMS.find((i) => i.code === l.item) || {}).name || l.description || l.item || '', qty: Number(l.qty) || 0, price: Number(l.price) || 0, tax: Number(l.tax) || 0})), docModule: kind === 'sales' ? 'sales' : 'purchases', docTab: kind === 'sales' ? 'invoices' : 'bills', form: 'invoice', status: 'pending', assignedTo: 'A. Rehman', submittedBy: 'S. Ali', submittedAt: approvalStamp(), postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: 'S. Ali', at: approvalStamp(), action: 'submitted', text: 'Submitted for approval'}]};
   APPROVAL_REQUESTS.push(request);
   inv.submittedBy = 'S. Ali';
   inv.submittedOn = approvalStamp();
@@ -365,7 +367,7 @@ function approvalRequest(inv, kind) {
 function createApprovalRequest({docType, docId, party = '', amount = 0, lines = [], docModule = 'tax', docTab = 'adjustments', form = 'entry-detail', submittedBy = 'S. Ali'}) {
   const existing = APPROVAL_REQUESTS.find((r) => r.docId === docId && !['approved', 'rejected'].includes(r.status));
   if (existing) return existing;
-  const request = {id: 'APR-2026-' + String(++APPROVAL_SEQ).padStart(3, '0'), docType, docId, party, amount: round2(amount), lines, docModule, docTab, form, status: 'pending', submittedBy, submittedAt: approvalStamp(), postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: submittedBy, at: approvalStamp(), action: 'submitted', text: 'Submitted for approval'}]};
+  const request = {id: 'APR-2026-' + String(++APPROVAL_SEQ).padStart(3, '0'), docType, docId, party, amount: round2(amount), lines, docModule, docTab, form, status: 'pending', assignedTo: 'A. Rehman', submittedBy, submittedAt: approvalStamp(), postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: submittedBy, at: approvalStamp(), action: 'submitted', text: 'Submitted for approval'}]};
   APPROVAL_REQUESTS.push(request);
   return request;
 }
@@ -395,6 +397,25 @@ const RET_DRAFT = {
   purchase: {invoice: '', date: '2026-11-30', reason: 'Damaged goods', notes: '', lines: []},
 };
 let INV_SEQ = 1;
+registerArray(INVOICES, 'invoices');
+registerArray(PAYMENTS, 'payments');
+registerArray(RETURNS.sales, 'sales-returns');
+registerArray(RETURNS.purchase, 'purchase-returns');
+registerArray(ADVANCES, 'advances');
+registerArray(ADVANCE_APPLIED, 'advance-applications');
+registerArray(APPROVAL_REQUESTS, 'approval-requests');
+registerArray(TAX_ADJUSTMENTS, 'tax-adjustments');
+registerArray(TAX_CLOSINGS, 'tax-closings');
+registerArray(TAX_SETTLEMENTS, 'tax-settlements');
+registerObject(RET_SEQ, 'return-sequences');
+registerObject(NUMBERING, 'numbering');
+registerValue(() => INV_SEQ, (v) => { INV_SEQ = v; }, 'invoice-sequence');
+registerValue(() => APPROVAL_SEQ, (v) => { APPROVAL_SEQ = v; }, 'approval-sequence');
+registerValue(() => ADV_SEQ, (v) => { ADV_SEQ = v; }, 'advance-sequence');
+registerValue(() => ADV_APP_SEQ, (v) => { ADV_APP_SEQ = v; }, 'advance-application-sequence');
+registerValue(() => TAX_ADJUSTMENT_SEQ, (v) => { TAX_ADJUSTMENT_SEQ = v; }, 'tax-adjustment-sequence');
+registerValue(() => TAX_CLOSING_SEQ, (v) => { TAX_CLOSING_SEQ = v; }, 'tax-closing-sequence');
+registerValue(() => TAX_SETTLEMENT_SEQ, (v) => { TAX_SETTLEMENT_SEQ = v; }, 'tax-settlement-sequence');
 let REPORT_TAB = 'ageing';
 
 /** Generic "being built" page for any module in the page map. */
@@ -698,7 +719,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       <div class="statement-line total"><span>Evidence</span><strong>Required for manual journals</strong></div>
       <p class="form-note">Policy changes are made in Accounting settings and apply to subsequent submissions. A draft is never a pending approval; a returned request is not awaiting a decision.</p><div class="related"><button class="button" data-apr-policy>Open approval settings</button></div></div></section>
       <section class="panel"><div class="panel-head"><h2>Queue health</h2></div><div class="panel-body">${Object.entries(counts).map(([k, v]) => `<div class="statement-line"><span>${e(k)}</span><strong>${v}</strong></div>`).join('')}<div class="statement-line total"><span>My submissions</span><strong>${APPROVAL_REQUESTS.filter((r) => r.submittedBy === APPROVAL_USER).length}</strong></div></div></section></div>`;
-    const rows = APPROVAL_REQUESTS.filter((r) => current === 'pending' ? r.status === 'pending' : current === 'mine' ? r.submittedBy === APPROVAL_USER : current === 'completed' ? r.status === 'approved' : r.status === current).slice().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+    const rows = APPROVAL_REQUESTS.filter((r) => current === 'pending' ? r.status === 'pending' && (r.assignedTo || APPROVAL_USER) === APPROVAL_USER : current === 'mine' ? r.submittedBy === APPROVAL_USER : current === 'completed' ? r.status === 'approved' : r.status === current).slice().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
     return `<div class="stats">
       <section class="stat"><span class="stat-label">Pending</span><strong class="value numeric">${counts.pending}</strong><small>Waiting for a decision</small></section>
       <section class="stat"><span class="stat-label">Returned</span><strong class="value numeric">${counts.returned}</strong><small>With the submitter</small></section>
@@ -717,7 +738,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const canDecide = r.status === 'pending';
     const canResubmit = ['returned', 'rejected'].includes(r.status);
     return `<section class="panel"><div class="panel-head"><h2>${e(r.id)} · ${e(r.docId)}</h2><div class="related"><span class="badge ${r.status === 'approved' ? 'good' : r.status === 'rejected' || r.status === 'returned' ? 'warn' : ''}">${e(r.status)}</span><span class="badge">Version ${r.version}</span></div></div>
-      <div class="panel-body"><div class="record-summary"><div><small>Type</small>${e(r.docType)}</div><div><small>Party</small>${e(r.party)}</div><div><small>Amount</small>${money(r.amount)}</div><div><small>Submitted by</small>${e(r.submittedBy)}</div><div><small>Submitted</small>${e(r.submittedAt)}</div><div><small>Approval</small>${e(r.status)}</div><div><small>Posting</small>${e(r.postingStatus)}</div><div><small>Operational</small>${e(r.operationalStatus)}</div>${linkInfo ? `<div><small>Linked records</small>${linkInfo.total} payment/inventory/return/advance</div>` : ''}</div></div>
+      <div class="panel-body"><div class="record-summary"><div><small>Type</small>${e(r.docType)}</div><div><small>Party</small>${e(r.party)}</div><div><small>Amount</small>${money(r.amount)}</div><div><small>Submitted by</small>${e(r.submittedBy)}</div><div><small>Submitted</small>${e(r.submittedAt)}</div><div><small>Assigned to</small>${e(r.assignedTo || APPROVAL_USER)}</div><div><small>Approval</small>${e(r.status)}</div><div><small>Posting</small>${e(r.postingStatus)}</div><div><small>Operational</small>${e(r.operationalStatus)}</div>${linkInfo ? `<div><small>Linked records</small>${linkInfo.total} payment/inventory/return/advance</div>` : ''}</div></div>
       <div class="table-scroll"><table><thead><tr><th>Description</th><th class="numeric">Qty</th><th class="numeric">Price</th><th class="numeric">Tax %</th><th class="numeric">Gross</th></tr></thead><tbody>${(r.lines || []).map((l) => `<tr><td>${e(l.description || l.item || '—')}</td><td class="numeric">${l.qty}</td><td class="numeric">${money(l.price)}</td><td class="numeric">${l.tax}</td><td class="numeric">${money(Number(l.qty) * Number(l.price) * (1 + Number(l.tax) / 100))}</td></tr>`).join('') || '<tr><td colspan="5">No line detail captured.</td></tr>'}</tbody></table></div>
       <div class="panel-body"><div class="section-title">Decision</div><form data-apr-form="${e(r.id)}" class="form-grid"><label class="wide">Remarks<textarea name="remark" maxlength="300" placeholder="Required to return or reject; optional when approving"></textarea></label><div class="related">${canDecide ? `<button type="button" class="button primary" data-apr-action="approve">Approve</button><button type="button" class="button" data-apr-action="return">Return for correction</button><button type="button" class="button" data-apr-action="reject">Reject</button>` : ''}${canResubmit ? `<button type="button" class="button primary" data-apr-action="resubmit">Resubmit</button>` : ''}${inv ? `<button type="button" class="button" data-apr-source>Open source document</button>` : ''}<button type="button" class="button" data-apr-back>Back</button></div></form><p class="form-note">A decision records the reviewer, timestamp and remarks. Returning or rejecting preserves the request and its history. Resubmitting creates a new version with the same source reference.</p></div>
       <div class="panel-body"><div class="section-title">History</div><div class="table-scroll"><table><thead><tr><th>When</th><th>By</th><th>Action</th><th>Remarks</th></tr></thead><tbody>${r.history.slice().reverse().map((h) => `<tr><td>${e(h.at)}</td><td>${e(h.by)}</td><td>${e(h.action)}</td><td>${e(h.text || '—')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
@@ -737,6 +758,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const form = document.querySelector('[data-apr-form]'); const r = approvalRequestById(form?.dataset.aprForm); if (!r) return;
       const remark = form.querySelector('[name="remark"]')?.value.trim() || '';
       const action = b.dataset.aprAction;
+      if (r.assignedTo && r.assignedTo !== APPROVAL_USER) { notify(`This request is assigned to ${r.assignedTo}.`); return; }
       if (['return', 'reject'].includes(action) && !remark) { notify('Enter remarks before returning or rejecting.'); return; }
       if (action === 'approve' && r.submittedBy === APPROVAL_USER) {
         const threshold = Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0;
@@ -744,10 +766,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         if (APPROVAL_POLICY.selfApproval === 'Allowed below the threshold' && r.amount > threshold + 0.005) { notify('Self-approval is only allowed below the configured threshold.'); return; }
         if (APPROVAL_POLICY.selfApproval === 'Allowed with reason' && !remark) { notify('Enter a reason for self-approval.'); return; }
       }
-      if (action === 'approve') { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; approvalHistory(r, 'approved', remark || 'Approved.'); approvalSyncInvoice(r, 'approved'); approvalSyncExternal(r, 'approved'); notify(`${r.id} approved.`); }
-      else if (action === 'return') { r.status = 'returned'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'returned', remark); approvalSyncInvoice(r, 'returned'); approvalSyncExternal(r, 'returned'); notify(`${r.id} returned for correction.`); }
-      else if (action === 'reject') { r.status = 'rejected'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'rejected', remark); approvalSyncInvoice(r, 'rejected'); approvalSyncExternal(r, 'rejected'); notify(`${r.id} rejected.`); }
-      else if (action === 'resubmit') { r.status = 'pending'; r.version += 1; r.submittedAt = approvalStamp(); r.operationalStatus = 'Awaiting review'; approvalHistory(r, 'submitted', remark || `Resubmitted as version ${r.version}`); approvalSyncInvoice(r, 'submitted'); approvalSyncExternal(r, 'submitted'); notify(`${r.id} resubmitted as version ${r.version}.`); }
+      try {
+        runTransaction(() => {
+          if (action === 'approve') { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; approvalHistory(r, 'approved', remark || 'Approved.'); approvalSyncInvoice(r, 'approved'); approvalSyncExternal(r, 'approved'); { const inv = approvalInvoice(r.docId); if (inv) freezeInvoicePosting(inv, inv.kind); } }
+          else if (action === 'return') { r.status = 'returned'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'returned', remark); approvalSyncInvoice(r, 'returned'); approvalSyncExternal(r, 'returned'); }
+          else if (action === 'reject') { r.status = 'rejected'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'rejected', remark); approvalSyncInvoice(r, 'rejected'); approvalSyncExternal(r, 'rejected'); }
+          else if (action === 'resubmit') { r.status = 'pending'; r.assignedTo = 'A. Rehman'; r.version += 1; r.submittedAt = approvalStamp(); r.operationalStatus = 'Awaiting review'; approvalHistory(r, 'submitted', remark || `Resubmitted as version ${r.version}`); approvalSyncInvoice(r, 'submitted'); approvalSyncExternal(r, 'submitted'); }
+        }, 'approval-decision');
+      } catch (error) { notify(`Approval decision failed: ${error.message}`); return; }
+      notify(action === 'approve' ? `${r.id} approved.` : action === 'return' ? `${r.id} returned for correction.` : action === 'reject' ? `${r.id} rejected.` : `${r.id} resubmitted as version ${r.version}.`);
       render();
     }));
   }
@@ -1269,12 +1296,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   /* --------------------------------------------------------- journal register */
   const CANCELLED = new Set();
   const DELETED = new Set();
+  registerSet(CANCELLED, 'cancelled-journals');
+  registerSet(DELETED, 'deleted-journals');
 
   const J = {
     parties: [], projects: [], locations: [], centres: [], subtypes: [], q: '', from: '2026-11-01', to: '2026-11-30',
     sort: {key: 'date', dir: 'desc'}, record: '', session: [], removed: new Set(), cf: {}, openFilter: '',
     extras: new Set(['subtype', 'project', 'location', 'centre', 'party']),
   };
+  registerObject(J, 'journal-state');
 
   function journalDocs() {
     return fixture(getCompany()).filter((d) => !J.removed.has(d.id) && !DELETED.has(d.id)).concat(J.session).concat(sessionDocs()).concat(SESSION_JOURNALS);
@@ -2860,6 +2890,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       ev.preventDefault();
       if (!form.reportValidity()) return;
       const v = capturePay(form);
+      const lockProblem = postingProblem(v.date);
+      if (lockProblem) { notify(lockProblem); return; }
       const party = PARTIES.find((p) => p.name === v.party);
       if (!party) { notify('Choose a party first.'); return; }
       const items = openItems(party);
@@ -2885,9 +2917,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         method: (() => { const ids = [...new Set(lines.map((l) => l.doc))]; return ids.length === 1 && lines.length > 1 ? 'Split across methods' : lines.length > 1 ? `${ids.length} documents` : methodLabel(lines[0].method); })(),
         reference: '', notes: v.notes || '',
         against: [...new Set(lines.map((l) => l.doc))].join(', '),
-        allocations: lines.map((l) => ({id: l.doc, amount: round2(Number(l.amount)), method: l.method, account: l.account})),
+        allocations: lines.map((l) => ({id: l.doc, amount: round2(Number(l.amount)), method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || ''})),
         advance: 0,
-        tenders: lines.map((l) => ({method: l.method, account: l.account, reference: '', amount: l.amount})),
+        tenders: lines.map((l) => ({method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || '', reference: '', amount: l.amount})),
         files: PAY_FILES.slice(),
         session: true,
       });
@@ -2907,13 +2939,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       lines: [{item: '', account: '502001', project: '', qty: '1', price: '0.00', discountType: '', discountValue: '', tax: '10'}], withholding: [{type: 'withholding_income', rate: '', basis: 'net', custom: ''}], taxAuthority: '', stockMove: 'no', warehouse: 'HQ', advances: []},
   };
   const INV_FILES = {sales: [], purchase: []};
-const ITEM_ACCOUNT_RULES = [
-  {event: 'inventory', group: '', account: '103001'},
-  {event: 'cogs', group: '', account: '501001'},
-  {event: 'income', group: '', account: '402001'},
-  {event: 'expense', group: '', account: '502001'},
-  {event: 'clearing', group: '', account: '204001'},
-];
   const PAY_FILES = [];
   if (!PAY_FORM.pay) PAY_FORM.pay = {enabled: false, lines: [{method: 'bank', account: '', amount: ''}]};
 
@@ -3053,14 +3078,15 @@ const ITEM_ACCOUNT_RULES = [
     for (const inv of INVOICES) {
       if ((inv.state || 'posted') !== 'posted') continue;
       const totals = invoiceTotals(inv.kind, inv.lines || []);
-      const lines = invoiceEntryLines(inv.kind, inv, totals, inv.withholding || []);
+      if (!inv.postingLines) freezeInvoicePosting(inv, inv.kind);
+      const lines = (inv.postingLines && inv.postingLines.length) ? inv.postingLines.map((l) => ({...l})) : invoiceEntryLines(inv.kind, inv, totals, inv.withholding || []);
       if (inv.kind === 'sales') {
         for (const mv of STOCK_MOVES.filter((m) => m.invoice === inv.id && Number(m.qty) < 0 && !m.reversed)) {
           const item = ITEMS.find((i) => i.code === mv.item) || {};
           const cost = round2(Math.abs(Number(mv.value) || 0));
           if (!cost) continue;
-          lines.push({account: itemAccountFor('cogs', item), party: '', project: mv.project || '', location: mv.location || '', debit: cost, credit: 0});
-          lines.push({account: itemAccountFor('inventory', item), party: '', project: mv.project || '', location: mv.location || '', debit: 0, credit: cost});
+          lines.push({account: mv.cogsAccount || itemAccountFor('cogs', item), party: '', project: mv.project || '', location: mv.location || '', debit: cost, credit: 0});
+          lines.push({account: mv.inventoryAccount || itemAccountFor('inventory', item), party: '', project: mv.project || '', location: mv.location || '', debit: 0, credit: cost});
         }
       }
       if (lines.length) docs.push({id: 'GL-' + inv.id, date: inv.date, narrative: inv.description || inv.reference || `Invoice ${inv.id}`, party: inv.party, source: inv.kind === 'sales' ? 'Sales invoice' : 'Supplier bill', subtype: inv.kind === 'sales' ? 'Invoice' : 'Bill', lines: serialise(lines), reference: inv.id, location: inv.location || '', project: '', session: true});
@@ -3071,6 +3097,7 @@ const ITEM_ACCOUNT_RULES = [
       if (!allocations.length && !(Number(pay.amount) > 0)) continue;
       const lines = [];
       const cashFor = (a) => {
+        if (a.accountControl) return a.accountControl;
         const sub = CASH_BANK.find((c) => c.code === a.accountCode || c.name === a.account);
         return sub ? sub.control : (a.method === 'cash' ? '101001' : '101002');
       };
@@ -3108,20 +3135,83 @@ const ITEM_ACCOUNT_RULES = [
     for (const ret of RETURNS.sales.concat(RETURNS.purchase)) {
       if ((ret.state || 'posted') !== 'posted') continue;
       const sale = ret.id.startsWith('SR-');
-      const lines = sale
-        ? [{account: '404001', party: '', debit: ret.net, credit: 0}, {account: '202001', party: '', debit: ret.tax, credit: 0}, {account: '102001', party: ret.party, debit: 0, credit: ret.gross}]
-        : [{account: '201001', party: ret.party, debit: ret.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: ret.tax}, {account: '505001', party: '', debit: 0, credit: ret.net}];
+      const lines = ret.postingLines
+        ? ret.postingLines.map((l) => ({...l}))
+        : sale
+          ? [{account: '404001', party: '', debit: ret.net, credit: 0}, {account: '202001', party: '', debit: ret.tax, credit: 0}, {account: '102001', party: ret.party, debit: 0, credit: ret.gross}]
+          : [{account: '201001', party: ret.party, debit: ret.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: ret.tax}, {account: '505001', party: '', debit: 0, credit: ret.net}];
       const moves = STOCK_MOVES.filter((m) => m.reference === ret.id && !m.reversed);
       if (sale) {
-        const cost = round2(moves.filter((m) => Number(m.qty) > 0).reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0));
-        if (cost) { lines.push({account: '103001', party: '', debit: cost, credit: 0}); lines.push({account: '501001', party: '', debit: 0, credit: cost}); }
+        for (const m of moves.filter((x) => Number(x.qty) > 0)) {
+          const cost = round2(Math.abs(Number(m.value) || 0));
+          if (!cost) continue;
+          const item = ITEMS.find((i) => i.code === m.item) || {};
+          lines.push({account: m.inventoryAccount || itemAccountFor('inventory', item) || '103001', party: '', project: m.project || '', location: m.location || '', debit: cost, credit: 0});
+          lines.push({account: m.cogsAccount || itemAccountFor('cogs', item) || '501001', party: '', project: m.project || '', location: m.location || '', debit: 0, credit: cost});
+        }
         // A non-restockable return does not reverse inventory/COGS: the sale issue
         // already removed the cost, and the damaged unit remains expensed.
       } else {
         const cost = round2(moves.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0));
-        if (cost) { lines[2].credit = round2(lines[2].credit - cost); if (lines[2].credit < 0) { lines[2].debit = round2(-lines[2].credit); lines[2].credit = 0; } lines.push({account: '103001', party: '', debit: 0, credit: cost}); }
+        if (cost) {
+          lines[2].credit = round2(lines[2].credit - cost);
+          if (lines[2].credit < 0) { lines[2].debit = round2(-lines[2].credit); lines[2].credit = 0; }
+          const account = moves[0]?.inventoryAccount || '103001';
+          lines.push({account, party: '', project: moves[0]?.project || '', location: moves[0]?.location || '', debit: 0, credit: cost});
+        }
       }
       docs.push({id: 'GL-' + ret.id, date: ret.date, narrative: `Return against ${ret.invoiceId}`, party: ret.party, source: 'Return', subtype: sale ? 'Sales return' : 'Purchase return', lines: serialise(lines), reference: ret.id, location: ret.warehouse || '', project: '', session: true});
+    }
+    for (const m of STOCK_MOVES.filter((x) => !x.invoice && ['Adjustment', 'Revaluation', 'Manual receipt', 'Delivery note', 'Goods receipt', 'Stock count'].includes(x.source))) {
+      const value = round2(Math.abs(Number(m.value) || 0));
+      if (!value) continue;
+      const item = ITEMS.find((i) => i.code === m.item) || {};
+      const inv = m.inventoryAccount || itemAccountFor('inventory', item) || '103001';
+      let lines;
+      if (m.source === 'Revaluation') {
+        lines = Number(m.value) < 0
+          ? [{account: '503002', party: '', debit: value, credit: 0}, {account: inv, party: '', debit: 0, credit: value}]
+          : [{account: inv, party: '', debit: value, credit: 0}, {account: '503002', party: '', debit: 0, credit: value}];
+      } else if (Number(m.qty) > 0) {
+        lines = [{account: inv, party: '', debit: value, credit: 0}, {account: '204001', party: '', debit: 0, credit: value}];
+      } else {
+        lines = [{account: m.cogsAccount || '502001', party: '', debit: value, credit: 0}, {account: inv, party: '', debit: 0, credit: value}];
+      }
+      docs.push({id: 'GL-' + m.id, date: m.date, narrative: `${m.source} · ${item.name || m.item}`, party: '', source: 'Inventory', subtype: m.source, lines: serialise(lines.map((l) => ({...l, project: m.project || '', location: m.location || ''}))), reference: m.reference || m.id, location: m.location || '', project: m.project || '', session: true});
+    }
+    for (const asset of ASSETS) {
+      if (asset.openingImported || asset.registerOnly) continue;
+      const moves = ASSET_MOVEMENTS.filter((m) => m.asset === asset.code && ['acquisition', 'opening depreciation', 'revaluation', 'impairment'].includes(m.type) && m.source === 'Opening register');
+      if (!moves.length) continue;
+      const cost = round2(moves.filter((m) => m.type === 'acquisition').reduce((n, m) => n + Number(m.amount || 0), 0));
+      const dep = round2(moves.filter((m) => m.type === 'opening depreciation').reduce((n, m) => n + Number(m.amount || 0), 0));
+      const reval = round2(moves.filter((m) => m.type === 'revaluation').reduce((n, m) => n + Number(m.amount || 0), 0));
+      const impair = round2(moves.filter((m) => m.type === 'impairment').reduce((n, m) => n + Number(m.amount || 0), 0));
+      const carrying = round2(cost + reval - dep - impair);
+      const category = ASSET_CATEGORIES.find((c) => c.code === asset.category) || {assetAccount: '105001', depAccount: '106001', impairAccount: '107001'};
+      const lines = [{account: category.assetAccount, party: '', debit: round2(cost + reval), credit: 0}];
+      if (dep) lines.push({account: category.depAccount, party: '', debit: 0, credit: dep});
+      if (impair) lines.push({account: category.impairAccount || '107001', party: '', debit: 0, credit: impair});
+      lines.push({account: '301002', party: '', debit: 0, credit: carrying});
+      docs.push({id: 'GL-' + asset.code + '-OPEN', date: moves[0].date, narrative: `Opening asset ${asset.name}`, party: '', source: 'Asset', subtype: 'Opening asset', lines: serialise(lines), reference: asset.code, location: asset.location || '', project: '', session: true});
+    }
+    for (const a of ADVANCES) {
+      const sub = CASH_BANK.find((c) => c.name === a.account);
+      const control = a.accountControl || (sub ? sub.control : (a.method === 'Cash' ? '101001' : '101002'));
+      if (a.direction === 'receive') {
+        docs.push({id: 'GL-' + a.id, date: a.date, narrative: a.notes || `Advance received from ${a.party}`, party: a.party, source: 'Advance', subtype: 'Customer advance', lines: serialise([{account: control, party: a.account || '', debit: a.amount, credit: 0}, {account: '203001', party: a.party, debit: 0, credit: a.amount}]), reference: a.id, location: '', project: '', session: true});
+      } else {
+        docs.push({id: 'GL-' + a.id, date: a.date, narrative: a.notes || `Advance paid to ${a.party}`, party: a.party, source: 'Advance', subtype: 'Supplier advance', lines: serialise([{account: '102005', party: a.party, debit: a.amount, credit: 0}, {account: control, party: a.account || '', debit: 0, credit: a.amount}]), reference: a.id, location: '', project: '', session: true});
+      }
+    }
+    for (const x of ADVANCE_APPLIED) {
+      const a = ADVANCES.find((y) => y.id === x.advanceId);
+      if (!a) continue;
+      const sales = /^SI/i.test(x.docId) || /^SR/i.test(x.docId);
+      const lines = sales
+        ? [{account: '203001', party: x.party || a.party, debit: x.amount, credit: 0}, {account: '102001', party: x.party || a.party, debit: 0, credit: x.amount}]
+        : [{account: '201001', party: x.party || a.party, debit: x.amount, credit: 0}, {account: '102005', party: x.party || a.party, debit: 0, credit: x.amount}];
+      docs.push({id: 'GL-' + x.id, date: x.date, narrative: `Advance ${x.advanceId} applied to ${x.docId}`, party: x.party || a.party, source: 'Advance', subtype: 'Advance application', lines: serialise(lines), reference: x.id, location: '', project: '', session: true});
     }
     for (const r of TAX_ADJUSTMENTS.filter((x) => (x.status || 'posted') === 'posted')) {
       const lines = (r.entry && r.entry.length) ? r.entry : taxAdjustmentEntry(r.kind, r.party, r.direction, r.amount, r.offsetAccount, r.authority, r.offsetSub);
@@ -3132,6 +3222,13 @@ const ITEM_ACCOUNT_RULES = [
       docs.push({id: 'GL-' + r.id, date: r.effectiveDate, narrative: r.reason || `Tax closing ${r.id}`, party: '', source: 'Tax', subtype: 'Tax closing', lines: serialise(r.entry), reference: r.id, location: '', project: '', session: true});
     }
     return docs;
+  }
+
+  function freezeInvoicePosting(inv, kind) {
+    if (!inv || (inv.state || 'posted') !== 'posted') return;
+    const totals = invoiceTotals(kind, inv.lines || []);
+    inv.postingLines = invoiceEntryLines(kind, inv, totals, inv.withholding || []).map((l) => ({...l}));
+    inv.posting = {at: '2026-11-30', taxAccount: kind === 'sales' ? TAX_DEFAULTS.output : TAX_DEFAULTS.input, controlAccount: kind === 'sales' ? '102001' : '201001', taxRate: inv.lines?.length ? round2(totals.tax / Math.max(1, totals.net) * 100) : 0};
   }
 
   function returnedFor(kind, id) {
@@ -3959,9 +4056,11 @@ const ITEM_ACCOUNT_RULES = [
         const editing = form.querySelector('[name="editingCode"]')?.value || '';
         if (!isSales && draft.reference && INVOICES.some((x) => x.kind === 'purchase' && x.reference === draft.reference && x.id !== editing)) { notify('That supplier invoice number is already recorded.'); return; }
         let invId = editing;
+        try {
+          runTransaction(() => {
         if (editing) {
           const links = invoiceLinks(editing, kind);
-          if (links.total) { notify('This document has linked payments, inventory, returns or advances. Cancel and remove them before editing it.'); return; }
+          if (links.total) throw new Error('This document has linked payments, inventory, returns or advances. Cancel and remove them before editing it.');
         }
         if (editing) {
           const target = INVOICES.find((x) => x.id === editing);
@@ -3987,7 +4086,8 @@ const ITEM_ACCOUNT_RULES = [
             const allocations = tenders.map((t) => {
               const amount = round2(Math.min(Number(t.amount) || 0, left));
               left = round2(left - amount);
-              return {id: invId, amount, method: t.method, account: t.account || ''};
+              const sub = CASH_BANK.find((c) => c.name === t.account);
+              return {id: invId, amount, method: t.method, account: t.account || '', accountControl: sub ? sub.control : ''};
             }).filter((a) => a.amount > 0);
             PAYMENTS.push({id: number, date: draft.date, party: draft.party, account: tenders.length > 1 ? `${tenders.length} accounts` : (tenders[0].account || ''), amount: total, direction: kind === 'sales' ? 'receive' : 'pay', method: tenders.length > 1 ? `${tenders.length} rows` : tenders[0].method, reference: '', notes: '', against: invId, allocations, advance: round2(total - applied), tenders, session: true});
           }
@@ -4002,26 +4102,19 @@ const ITEM_ACCOUNT_RULES = [
           }
           const paidByCash = Math.min(round2(INV_TENDERS[kind].reduce((n, t) => n + (Number(t.amount) || 0), 0)), netDue);
           const advTotal = round2(advLines.reduce((n, a) => n + Number(a.amount), 0));
-          if (paidByCash + advTotal > netDue + 0.005) { notify('Payments and advances together are more than the net due.'); return; }
+          if (paidByCash + advTotal > netDue + 0.005) throw new Error('Payments and advances together are more than the net due.');
           for (const row of advLines) {
             const advance = ADVANCES.find((a) => a.id === row.advance);
-            if (!advance) { notify('Choose a valid advance.'); return; }
-            if (Number(row.amount) > advanceOpen(advance) + 0.005) { notify(`The amount is more than ${advance.id} has available.`); return; }
+            if (!advance) throw new Error('Choose a valid advance.');
+            if (Number(row.amount) > advanceOpen(advance) + 0.005) throw new Error(`The amount is more than ${advance.id} has available.`);
             advance.applied = round2(advance.applied + Number(row.amount));
             ADVANCE_APPLIED.push({id: nextAdvanceAppId(), advanceId: advance.id, docId: invId, party: draft.party, amount: round2(Number(row.amount)), date: draft.date});
           }
         }
-        if (draft.stockMove === 'yes' && !needsReview) {
-          const tracked = (draft.lines || []).filter((l) => (ITEMS.find((i) => i.code === l.item) || {}).tracked);
-          for (let i = STOCK_MOVES.length - 1; i >= 0; i--) if (STOCK_MOVES[i].invoice === invId) STOCK_MOVES.splice(i, 1);
-          tracked.forEach((l, i) => {
-            const item = ITEMS.find((x) => x.code === l.item) || {};
-            const qty = Number(l.qty) || 0;
-            if (!qty) return;
-            const unitCost = kind === 'sales' ? (Number(item.purchasePrice) || Number(l.price) || 0) : round2(invLineNet(l) / qty);
-            STOCK_MOVES.push({id: 'MV-' + String(3001 + STOCK_MOVES.length + i), date: draft.date, type: kind === 'sales' ? 'issue' : 'receipt', item: l.item, warehouse: draft.warehouse || 'HQ', qty: kind === 'sales' ? -qty : qty, unitCost, value: round2(unitCost * qty), source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', reference: invId, invoice: invId, project: l.project || '', location: draft.warehouse || 'HQ', reason: ''});
-          });
-        }
+          }, 'invoice-post');
+        } catch (error) { notify(`Invoice was not posted: ${error.message}`); return; }
+        const postedInvoice = INVOICES.find((x) => x.id === invId);
+        if (postedInvoice && (postedInvoice.state || 'posted') === 'posted') freezeInvoicePosting(postedInvoice, kind);
         INV_FILES[kind] = [];
         INV_DRAFT[invKey(kind)] = {...INV_DRAFT[invKey(kind)], party: '', description: kind === 'sales' ? 'Service invoiced' : 'Supplier bill',
           lines: [{item: '', account: kind === 'sales' ? '402001' : '502001', project: '', qty: '1', price: '0.00', discountType: '', discountValue: '', tax: '10'}],
@@ -4132,7 +4225,11 @@ const ITEM_ACCOUNT_RULES = [
       if (totals.gross > inv.gross - inv.returned + 0.005) { notify('The return is more than the document still carries.'); return; }
       const retId = (kind === 'sales' ? 'SR-2026-' : 'PR-2026-') + String(RET_SEQ[kind]++);
       const warehouse = ((WAREHOUSES.find((w) => w.location === inv.location) || {}).code) || 'WH-KHI';
-      const trackedBack = (lines || []).filter((l) => (ITEMS.find((i) => i.code === l.item) || {}).tracked && Number(l.returnQty) > 0);
+      const trackedBack = (lines || []).filter((l) => {
+        const item = ITEMS.find((i) => i.code === l.item) || {};
+        if (!item.tracked || Number(l.returnQty) <= 0) return false;
+        return STOCK_MOVES.some((m) => m.invoice === inv.id && m.item === l.item && (kind === 'sales' ? Number(m.qty) < 0 : Number(m.qty) > 0));
+      });
       const prepared = [];
       try {
         for (const l of trackedBack) {
@@ -4149,18 +4246,23 @@ const ITEM_ACCOUNT_RULES = [
           prepared.push({...l, qty, unitCost, picks});
         }
       } catch (error) { notify(error.message); return; }
-      auditDoc('return', retId, `Return against ${inv.id}`, kind);
-      RETURNS[kind].push({id: retId, invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse});
-      for (const l of prepared) {
-        if (kind === 'sales') {
-          let batch = '';
-          if (batchPolicyOf(l.item) !== 'none') { ensureOpeningBatches(l.item); batch = addBatch({item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, source: 'Sales return', reference: retId, received: v.date}).id; }
-          STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), date: v.date, type: 'receipt', item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, value: round2(l.unitCost * l.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch});
-        } else {
-          const picks = l.picks || [{batch: '', qty: l.qty, unitCost: l.unitCost}];
-          for (const pick of picks) STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), date: v.date, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch: pick.batch || ''});
+      try {
+        runTransaction(() => {
+        auditDoc('return', retId, `Return against ${inv.id}`, kind);
+        RETURNS[kind].push({id: retId, invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, postingLines: kind === 'sales' ? [{account: '404001', party: '', debit: totals.net, credit: 0}, {account: '202001', party: '', debit: totals.tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross}] : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: totals.tax}, {account: '505001', party: '', debit: 0, credit: totals.net}]});
+        for (const l of prepared) {
+          const item = ITEMS.find((i) => i.code === l.item) || {};
+          if (kind === 'sales') {
+            let batch = '';
+            if (batchPolicyOf(l.item) !== 'none') { ensureOpeningBatches(l.item); batch = addBatch({item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, source: 'Sales return', reference: retId, received: v.date}).id; }
+            STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), date: v.date, type: 'receipt', item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, value: round2(l.unitCost * l.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+          } else {
+            const picks = l.picks || [{batch: '', qty: l.qty, unitCost: l.unitCost}];
+            for (const pick of picks) STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), date: v.date, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch: pick.batch || '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+          }
         }
-      }
+        }, 'return-post');
+      } catch (error) { notify(`Return was not saved: ${error.message}`); return; }
       INV_TAB[kind] = 'returns';
       notify(`Return saved: ${inv.id} · ${totals.gross.toFixed(2)}. Its balance is now ${round2(inv.balance - totals.gross).toFixed(2)}.`);
       goBack();
@@ -4168,11 +4270,6 @@ const ITEM_ACCOUNT_RULES = [
   }
 
   /* ------------------------------------------------------------- items */
-  function itemAccountFor(event, item) {
-    const rules = ITEM_ACCOUNT_RULES.filter((r) => r.event === event && (!r.group || r.group === (item ? item.group : '')));
-    const specific = rules.find((r) => r.group);
-    return (specific || rules[0] || {}).account || '';
-  }
   function itemDefaultsView() {
     const events = [['inventory', 'Inventory asset'], ['cogs', 'Cost of sales'], ['income', 'Sales income'], ['expense', 'Purchase expense'], ['clearing', 'Goods received clearing']];
     const groups = [...new Set([...ITEM_GROUPS.map((g) => g.name), ...ITEMS.map((i) => i.group).filter(Boolean)])];
@@ -4700,7 +4797,7 @@ const ITEM_ACCOUNT_RULES = [
         <label>Date<input name="date" type="date" value="2026-11-30" required></label>
         <label>Amount<input name="amount" inputmode="decimal" placeholder="0.00" required></label>
         <label>Method<select name="method" class="inline-input"><option value="bank">Bank transfer</option><option value="cash">Cash</option></select></label>
-        <label>Cash / bank sub-account<select name="account" class="inline-input"><option value="">Choose sub-account</option>${CASH_BANK.filter((c) => (method0 === 'cash' ? c.kind === 'cash' : c.kind === 'bank')).map((c) => `<option value="${e(c.name)}">${e(c.name)} · ${c.control}</option>`).join('')}</select></label>
+        <label>Cash / bank sub-account<select name="account" class="inline-input"><option value="">Choose sub-account</option>${CASH_BANK.map((c) => `<option value="${e(c.name)}">${e(c.name)} · ${c.control} · ${c.kind}</option>`).join('')}</select></label>
         <label class="wide">Notes<input name="notes" maxlength="100" placeholder="What this advance is for"></label>
         <div class="related"><button class="button primary">Record advance</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
       </form>
@@ -4734,8 +4831,10 @@ const ITEM_ACCOUNT_RULES = [
       const v = Object.fromEntries(new FormData(form));
       const amount = round2(Number(v.amount) || 0);
       if (amount <= 0) { notify('Enter an amount greater than zero.'); return; }
-      if (!v.account) { notify('Choose the cash or bank sub-account.'); return; }
-      ADVANCES.push({id: 'ADV-2026-' + String(ADV_SEQ++).padStart(4, '0'), party: v.party, direction: v.direction, date: v.date, amount, applied: 0, method: v.method === 'cash' ? 'Cash' : 'Bank transfer', account: v.account, notes: v.notes || ''});
+      const advLock = postingProblem(v.date); if (advLock) { notify(advLock); return; }
+      const sub = CASH_BANK.find((c) => c.name === v.account);
+      if (!sub || (v.method === 'cash' ? sub.kind !== 'cash' : sub.kind !== 'bank')) { notify('Choose a cash or bank sub-account that matches the method.'); return; }
+      ADVANCES.push({id: 'ADV-2026-' + String(ADV_SEQ++).padStart(4, '0'), party: v.party, direction: v.direction, date: v.date, amount, applied: 0, method: v.method === 'cash' ? 'Cash' : 'Bank transfer', account: v.account, accountControl: sub.control, notes: v.notes || ''});
       notify('Advance recorded.');
       goBack();
     });
@@ -4775,6 +4874,7 @@ const ITEM_ACCOUNT_RULES = [
       if (!advance) { notify('Choose an advance.'); return; }
       if (!v.doc) { notify('Choose an open document.'); return; }
       if (amount <= 0) { notify('Enter an amount greater than zero.'); return; }
+      const applyLock = postingProblem(v.date || advance.date); if (applyLock) { notify(applyLock); return; }
       if (amount > advanceOpen(advance) + 0.005) { notify('The amount is more than the advance available.'); return; }
       const party = PARTIES.find((p) => p.name === advance.party);
       const doc = openItems(party).find((d) => d.id === v.doc);
@@ -7130,7 +7230,8 @@ const ITEM_ACCOUNT_RULES = [
     for (const t of tenders || []) {
       const amount = round2(Number(t.amount) || 0);
       if (!(amount > 0)) continue;
-      settlement.push({amount, method: t.method || 'cash', methodId: t.methodId || '', account: t.account || '', accountCode: t.accountCode || '', changeAllowed: !!t.changeAllowed || t.method === 'cash'});
+      const sub = CASH_BANK.find((c) => c.code === t.accountCode || c.name === t.account);
+      settlement.push({amount, method: t.method || 'cash', methodId: t.methodId || '', account: t.account || '', accountCode: t.accountCode || '', accountControl: sub ? sub.control : '', changeAllowed: !!t.changeAllowed || t.method === 'cash'});
     }
     let changeLeft = change;
     for (let i = settlement.length - 1; i >= 0 && changeLeft > 0.005; i--) {
@@ -7145,10 +7246,12 @@ const ITEM_ACCOUNT_RULES = [
       remaining = round2(Math.max(0, remaining - s.amount));
     }
     if (changeLeft > 0.005) throw new Error('Change can only be returned through a cash or change-enabled payment method.');
-    const allocations = settlement.filter((a) => a.amount > 0).map((a) => ({id: '', amount: a.amount, method: a.method, methodId: a.methodId, account: a.account, accountCode: a.accountCode}));
+    const allocations = settlement.filter((a) => a.amount > 0).map((a) => ({id: '', amount: a.amount, method: a.method, methodId: a.methodId, account: a.account, accountCode: a.accountCode, accountControl: a.accountControl}));
     const id = nextInvoiceNumber('sales');
     allocations.forEach((a) => { a.id = id; });
-    INVOICES.push({id, kind: 'sales', state: 'posted', party, date, due: date, terms: '0', reference: reference || profile || 'POS', location, description: `POS sale ${profile || ''}`.trim(), lines, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: gross, session: true, source: 'POS', files: []});
+    const invoice = {id, kind: 'sales', state: 'posted', party, date, due: date, terms: '0', reference: reference || profile || 'POS', location, description: `POS sale ${profile || ''}`.trim(), lines, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: gross, session: true, source: 'POS', files: []};
+    INVOICES.push(invoice);
+    freezeInvoicePosting(invoice, 'sales');
     const number = nextDocNumber('receipt', date);
     NUMBERING.receipt.next = (NUMBERING.receipt.next || 1) + 1;
     PAYMENTS.push({id: number, date, party, account: allocations.length > 1 ? `${allocations.length} accounts` : (allocations[0]?.account || ''), amount: gross, direction: 'receive', method: allocations.length > 1 ? 'Split tender' : (allocations[0]?.method || 'cash'), reference: reference || '', notes: `POS sale ${profile || ''}`.trim(), against: id, allocations, advance: 0, tenders: (tenders || []).map((t) => ({...t, amount: round2(Number(t.amount) || 0)})), change, session: true});
@@ -7173,13 +7276,14 @@ const ITEM_ACCOUNT_RULES = [
     if (gross <= 0) throw new Error('The return has no value.');
     if (gross > inv.gross - returnedFor('sales', inv.id) + 0.005) throw new Error('The return is more than the sale still carries.');
     const retId = 'SR-2026-' + String(RET_SEQ.sales++);
-    RETURNS.sales.push({id: retId, invoiceId: inv.id, date, party: inv.party, net, tax, gross, reason, notes: `POS return${till ? ' · ' + till : ''}`, lines: clean, session: true, source: 'POS', taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES.output, warehouse, restock, cost: round2(Number(cost) || 0)});
+    RETURNS.sales.push({id: retId, invoiceId: inv.id, date, party: inv.party, net, tax, gross, reason, notes: `POS return${till ? ' · ' + till : ''}`, lines: clean, session: true, source: 'POS', taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES.output, warehouse, restock, cost: round2(Number(cost) || 0), postingLines: [{account: '404001', party: '', debit: net, credit: 0}, {account: '202001', party: '', debit: tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: gross}]});
     let refundId = '';
     if (refund && refund.method && Math.abs(round2(Number(refund.amount) || 0) - gross) > 0.005) throw new Error(`The refund ${round2(Number(refund.amount) || 0).toFixed(2)} does not equal the return value ${gross.toFixed(2)}.`);
     if (refund && refund.method && refund.amount > 0) {
       const number = nextDocNumber('payment', date);
       NUMBERING.payment.next = (NUMBERING.payment.next || 1) + 1;
-      PAYMENTS.push({id: number, date, party: inv.party, account: refund.account || '', amount: round2(refund.amount), direction: 'pay', method: refund.method, reference: till, notes: `POS refund ${retId}`, against: retId, allocations: [], advance: 0, tenders: [refund], refundKind: 'sales', session: true});
+      const refundSub = CASH_BANK.find((c) => c.code === refund.accountCode || c.name === refund.account);
+      PAYMENTS.push({id: number, date, party: inv.party, account: refund.account || '', amount: round2(refund.amount), direction: 'pay', method: refund.method, reference: till, notes: `POS refund ${retId}`, against: retId, allocations: [], advance: 0, tenders: [{...refund, accountControl: refundSub ? refundSub.control : ''}], refundKind: 'sales', session: true});
       refundId = number;
     }
     auditDoc('pos-return', retId, `${inv.id} · ${money(gross)}`, 'sales');

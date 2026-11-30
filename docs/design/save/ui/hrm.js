@@ -3,6 +3,8 @@
 import {escape as e} from './model.js';
 import {NUMBERING, CASH_BANK} from './accounting-model.js';
 import {postJournal, removeJournals} from './ledger-store.js';
+import {registerArray, runTransaction} from './transaction.js';
+import {postingProblem} from './periods.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -84,6 +86,16 @@ export const BENEFITS = [
   {id: 'BEN-002', employee: 'EMP-001', contract: 'CON-2026-001', type: 'Provident fund', amount: 9000, taxable: false, from: '2026-07-01', to: '', status: 'Active'},
   {id: 'BEN-003', employee: 'EMP-004', contract: 'CON-2026-004', type: 'Transport', amount: 5000, taxable: true, from: '2026-09-01', to: '', status: 'Active'},
 ];
+registerArray(EMPLOYEES, 'employees');
+registerArray(CONTRACTS, 'contracts');
+registerArray(PAY_COMPONENTS, 'pay-components');
+registerArray(STRUCTURES, 'pay-structures');
+registerArray(WORK_CALENDARS, 'work-calendars');
+registerArray(ATTENDANCE, 'attendance');
+registerArray(LEAVE_REQUESTS, 'leave-requests');
+registerArray(PAYROLL_RUNS, 'payroll-runs');
+registerArray(BENEFITS, 'benefits');
+
 
 const employeeOf = (code) => EMPLOYEES.find((x) => x.code === code) || {};
 const componentOf = (code) => PAY_COMPONENTS.find((x) => x.code === code) || null;
@@ -697,6 +709,7 @@ function action(name, notify, navigate, render) {
     if (name === 'approve') {
       if (run.status !== 'calculated') { notify('Calculate the run before approving it.'); return; }
       if (run.exceptions && run.exceptions.length) { notify(`Resolve ${run.exceptions.length} calculation exception(s) before approving this run.`); return; }
+      const lockProblem = postingProblem(run.date); if (lockProblem) { notify(lockProblem); return; }
       const gross = round2(run.payslips.reduce((n, p) => n + p.gross, 0));
       const net = round2(run.payslips.reduce((n, p) => n + p.net, 0));
       const deductions = {};
@@ -704,19 +717,27 @@ function action(name, notify, navigate, render) {
       const lines = [{account: '502001', party: '', debit: gross, credit: 0}];
       Object.entries(deductions).forEach(([account, amount]) => lines.push({account, party: '', debit: 0, credit: amount}));
       lines.push({account: '205001', party: '', debit: 0, credit: net});
-      try { postJournal({id: 'GL-' + run.id + '-SAL', date: run.date, narrative: `Payroll ${run.period}`, party: '', source: 'Payroll', subtype: 'Payroll', lines, reference: run.id}); }
-      catch (error) { notify(`Payroll was not approved: ${error.message}`); return; }
-      run.status = 'approved'; run.approvedBy = 'A. Rehman'; run.approvedOn = today; audit('approve', run.id, 'Payroll approved and posted'); notify('Payroll approved and posted to salaries payable.'); render(); return;
+      try {
+        runTransaction(() => {
+          postJournal({id: 'GL-' + run.id + '-SAL', date: run.date, narrative: `Payroll ${run.period}`, party: '', source: 'Payroll', subtype: 'Payroll', lines, reference: run.id});
+          run.status = 'approved'; run.approvedBy = 'A. Rehman'; run.approvedOn = today; audit('approve', run.id, 'Payroll approved and posted');
+        }, 'payroll-approve');
+      } catch (error) { notify(`Payroll was not approved: ${error.message}`); return; }
+      notify('Payroll approved and posted to salaries payable.'); render(); return;
     }
     if (name === 'pay') {
       if (run.status !== 'approved') { notify('Approve the run before marking it paid.'); return; }
       const net = round2(run.payslips.reduce((n, p) => n + p.net, 0));
       const bank = CASH_BANK.find((c) => c.code === (run.bankAccount || 'CB-0001')) || CASH_BANK[0];
-      try { postJournal({id: 'GL-' + run.id + '-PAY', date: run.paidOn || today, narrative: `Payroll payment ${run.period}`, party: bank.name, source: 'Payroll', subtype: 'Payroll payment', lines: [{account: '205001', party: '', debit: net, credit: 0}, {account: bank.control, party: bank.name, debit: 0, credit: net}], reference: run.id}); }
-      catch (error) { notify(`Payroll payment failed: ${error.message}`); return; }
-      run.status = 'paid'; run.paidOn = today; audit('pay', run.id, 'Marked paid and settled from ' + bank.name); notify(`Payroll paid from ${bank.name}.`); render(); return;
+      try {
+        runTransaction(() => {
+          postJournal({id: 'GL-' + run.id + '-PAY', date: run.paidOn || today, narrative: `Payroll payment ${run.period}`, party: bank.name, source: 'Payroll', subtype: 'Payroll payment', lines: [{account: '205001', party: '', debit: net, credit: 0}, {account: bank.control, party: bank.name, debit: 0, credit: net}], reference: run.id});
+          run.status = 'paid'; run.paidOn = today; audit('pay', run.id, 'Marked paid and settled from ' + bank.name);
+        }, 'payroll-pay');
+      } catch (error) { notify(`Payroll payment failed: ${error.message}`); return; }
+      notify(`Payroll paid from ${bank.name}.`); render(); return;
     }
-    if (name === 'cancel') { if (run.status === 'paid') { notify('A paid run cannot be cancelled; use a correcting run.'); return; } removeJournals((d) => d.reference === run.id); run.status = 'cancelled'; audit('cancel', run.id, 'Run cancelled and payroll journals reversed'); notify('Payroll run cancelled; its journals were reversed.'); render(); return; }
+    if (name === 'cancel') { if (run.status === 'paid') { notify('A paid run cannot be cancelled; use a correcting run.'); return; } runTransaction(() => { removeJournals((d) => d.reference === run.id); run.status = 'cancelled'; audit('cancel', run.id, 'Run cancelled and payroll journals reversed'); }, 'payroll-cancel'); notify('Payroll run cancelled; its journals were reversed.'); render(); return; }
     if (name === 'delete') { if (run.status !== 'cancelled') { notify('Cancel the payroll run before deleting it.'); return; } removeJournals((d) => d.reference === run.id); const i = PAYROLL_RUNS.findIndex((r) => r.id === run.id); if (i >= 0) PAYROLL_RUNS.splice(i, 1); audit('delete', run.id, 'Deleted; audit retained'); notify('Payroll run deleted.'); navigate({module: 'people', tab: 'payroll'}); return; }
   }
   if (name === 'approve-leave' || name === 'reject-leave' || name === 'cancel-leave' || name === 'delete-leave') {

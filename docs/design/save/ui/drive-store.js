@@ -1,5 +1,7 @@
 // Shared Drive store. Personal files are user-managed; system files are linked
 // to business records and may not be independently removed.
+import {registerArray} from './transaction.js';
+
 export const DRIVE_FOLDERS = [
   {id: 'FLD-ROOT', name: 'My Drive', parent: '', owner: 'A. Rehman', system: false, access: 'Private'},
   {id: 'FLD-ACCT', name: 'Accounting evidence', parent: 'FLD-ROOT', owner: 'A. Rehman', system: false, access: 'Finance team'},
@@ -10,6 +12,9 @@ export const DRIVE_FILES = [
   {id: 'FILE-001', name: 'November close checklist.txt', folder: 'FLD-ACCT', owner: 'A. Rehman', type: 'text/plain', size: 1840, added: '2026-11-29', system: false, linkedType: '', linkedId: '', sharedWith: ['Finance team'], dataUrl: 'data:text/plain;base64,U0FWRU4gY2xvc2UgY2hlY2tsaXN0'},
   {id: 'FILE-002', name: 'Bank confirmation.pdf', folder: 'FLD-ACCT', owner: 'A. Rehman', type: 'application/pdf', size: 48210, added: '2026-11-28', system: false, linkedType: '', linkedId: '', sharedWith: [], dataUrl: ''},
 ];
+
+registerArray(DRIVE_FOLDERS, 'drive-folders');
+registerArray(DRIVE_FILES, 'drive-files');
 
 let seq = DRIVE_FILES.length;
 export function addDriveFile({name, folder = 'FLD-ROOT', owner = 'A. Rehman', type = 'application/octet-stream', size = 0, system = false, linkedType = '', linkedId = '', dataUrl = '', sharedWith = []}) {

@@ -1,6 +1,8 @@
 // Inventory module: warehouses, stock, movements, receipts, issues, transfers,
 // counts, adjustments, valuation, reorder and reports. Registers + form pages.
 import {setting} from './settings-store.js';
+import {itemAccountFor} from './item-accounts.js';
+import {runTransaction} from './transaction.js';
 import {ITEMS, LOCATIONS} from './accounting-model.js';
 import {WAREHOUSES, STOCK_MOVES, stockBalances, averageCost, stockOf, itemValue, BATCHES, addBatch, allocateBatches, ensureAllOpeningBatches, ensureOpeningBatches, openBatches, batchPolicyOf, batchValue} from './ops-model.js';
 import {postingProblem} from './periods.js';
@@ -28,20 +30,20 @@ function pushReceipt({date, item, warehouse, qty, cost, source, reference, proje
   if (batchPolicyOf(item) === 'required' && !expiry && ['Manual receipt', 'Goods receipt', 'Purchase order'].includes(source)) throw new Error(`Batch expiry is required for ${item}.`);
   let batch = '';
   if (usesBatches(item)) { ensureOpeningBatches(item); batch = addBatch({item, warehouse, qty, unitCost: cost, source, reference, received: date, expiry, notes: reason}).id; }
-  STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'receipt', item, warehouse, qty, unitCost: cost, value: round2(cost * qty), source, reference, project, location, reason, batch});
+  STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'receipt', item, warehouse, qty, unitCost: cost, value: round2(cost * qty), source, reference, project, location, reason, batch, inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
   return batch;
 }
 function pushIssue({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', allowNegative = false}) {
   if (!usesBatches(item) || allowNegative) {
-    STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -qty, unitCost: cost, value: round2(-cost * qty), source, reference, project, location, reason, batch: ''});
+    STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -qty, unitCost: cost, value: round2(-cost * qty), source, reference, project, location, reason, batch: '', cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
     return [];
   }
   const picks = allocateBatches(item, warehouse, qty);
-  picks.forEach((pick) => STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source, reference, project, location, reason, batch: pick.batch}));
+  picks.forEach((pick) => STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source, reference, project, location, reason, batch: pick.batch, cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))}));
   return picks;
 }
 function pushTransfer({date, item, from, to, qty, cost, reference, project = ''}) {
-  if (!usesBatches(item) || allowNegative) {
+  if (!usesBatches(item)) {
     STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'transfer', item, warehouse: from, qty: -qty, unitCost: cost, value: round2(-cost * qty), source: 'Transfer', reference, project, location: '', reason: '', batch: ''});
     STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'transfer', item, warehouse: to, qty, unitCost: cost, value: round2(cost * qty), source: 'Transfer', reference, project, location: '', reason: '', batch: ''});
     return;
@@ -449,8 +451,10 @@ export function bind(render, notify, navigate, invoiceRows) {
       if (!Number.isFinite(qty) || qty === 0) { notify('Enter a non-zero quantity change.'); return; }
       const ref = 'ADJ-' + (6000 + STOCK_MOVES.length);
       try {
-        if (qty > 0) pushReceipt({date: v.date, item: v.item, warehouse: v.warehouse, qty, cost: averageCost(v.item), source: 'Adjustment', reference: ref, project: '', location: v.warehouse, reason: v.reason || 'Count difference'});
-        else pushIssue({date: v.date, item: v.item, warehouse: v.warehouse, qty: Math.abs(qty), cost: averageCost(v.item), source: 'Adjustment', reference: ref, project: '', location: v.warehouse, reason: v.reason || 'Count difference'});
+        runTransaction(() => {
+          if (qty > 0) pushReceipt({date: v.date, item: v.item, warehouse: v.warehouse, qty, cost: averageCost(v.item), source: 'Adjustment', reference: ref, project: '', location: v.warehouse, reason: v.reason || 'Count difference'});
+          else pushIssue({date: v.date, item: v.item, warehouse: v.warehouse, qty: Math.abs(qty), cost: averageCost(v.item), source: 'Adjustment', reference: ref, project: '', location: v.warehouse, reason: v.reason || 'Count difference'});
+        }, 'stock-adjustment');
       } catch (error) { notify(error.message); return; }
       auditStock('adjustment', v.item, `Quantity ${qty}; ${v.reason || 'Count difference'}`);
       notify('Stock adjustment saved. Balances are updated from the movement line.');
@@ -463,7 +467,7 @@ export function bind(render, notify, navigate, invoiceRows) {
       if (!Number.isFinite(amount) || amount === 0) { notify('Enter a non-zero value change.'); return; }
       if (!String(v.reason || '').trim()) { notify('Give the revaluation or NRV reason.'); return; }
       const ref = 'REV-' + (9000 + STOCK_MOVES.length);
-      STOCK_MOVES.push({id: 'MV-' + String(9001 + STOCK_MOVES.length), date: v.date, type: 'revaluation', item: v.item, warehouse: v.warehouse, qty: 0, unitCost: averageCost(v.item), value: round2(amount), source: 'Revaluation', reference: ref, project: '', location: v.warehouse, reason: v.reason, batch: ''});
+      try { runTransaction(() => { STOCK_MOVES.push({id: 'MV-' + String(9001 + STOCK_MOVES.length), date: v.date, type: 'revaluation', item: v.item, warehouse: v.warehouse, qty: 0, unitCost: averageCost(v.item), value: round2(amount), source: 'Revaluation', reference: ref, project: '', location: v.warehouse, reason: v.reason, batch: '', inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === v.item))}); }, 'stock-revaluation'); } catch (error) { notify(error.message); return; }
       auditStock('revaluation', ref, `${v.item}: value change ${round2(amount)}; ${v.reason}`);
       notify('Value adjustment recorded. Quantity is unchanged.');
       navigate({module: 'inventory', tab: 'valuation'}); return;
@@ -523,12 +527,14 @@ export function bind(render, notify, navigate, invoiceRows) {
       const countSnap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
       const countStart = STOCK_MOVES.length;
       try {
-        lines.forEach((l, i) => {
-          const system = stockBalances().filter((r) => r.item === l.item && r.warehouse === v.warehouse).reduce((n, r) => n + r.qty, 0);
-          const diff = round2(Number(l.counted) - system);
-          if (diff > 0) pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: diff, cost: averageCost(l.item), source: 'Stock count', reference: 'CNT-' + (7000 + i), project: '', location: '', reason: 'Count difference'});
-          else if (diff < 0) pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Math.abs(diff), cost: averageCost(l.item), source: 'Stock count', reference: 'CNT-' + (7000 + i), project: '', location: '', reason: 'Count difference'});
-        });
+        runTransaction(() => {
+          lines.forEach((l, i) => {
+            const system = stockBalances().filter((r) => r.item === l.item && r.warehouse === v.warehouse).reduce((n, r) => n + r.qty, 0);
+            const diff = round2(Number(l.counted) - system);
+            if (diff > 0) pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: diff, cost: averageCost(l.item), source: 'Stock count', reference: 'CNT-' + (7000 + i), project: '', location: '', reason: 'Count difference'});
+            else if (diff < 0) pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Math.abs(diff), cost: averageCost(l.item), source: 'Stock count', reference: 'CNT-' + (7000 + i), project: '', location: '', reason: 'Count difference'});
+          });
+        }, 'stock-count');
       } catch (error) {
         STOCK_MOVES.splice(countStart);
         for (const b of BATCHES) { const snap = countSnap.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }

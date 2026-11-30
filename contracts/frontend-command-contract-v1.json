@@ -18,16 +18,66 @@
     }
   },
   "lifecycles": {
-    "invoice": ["draft", "pending", "returned", "posted", "cancelled"],
-    "approval": ["pending", "returned", "rejected", "approved", "cancelled"],
-    "payment": ["draft", "posted", "cancelled"],
-    "return": ["draft", "posted", "cancelled"],
-    "payroll": ["draft", "calculated", "approved", "paid", "cancelled"],
-    "production": ["draft", "completed", "reversed"],
-    "asset": ["in_use", "idle", "disposed", "written_off"],
-    "depreciation_run": ["draft", "preview", "approved", "posted", "cancelled"],
-    "pos_session": ["open", "closed", "reconciled"],
-    "drive_object": ["quarantine", "clean", "rejected", "deleted"]
+    "invoice": [
+      "draft",
+      "pending",
+      "returned",
+      "posted",
+      "cancelled"
+    ],
+    "approval": [
+      "pending",
+      "returned",
+      "rejected",
+      "approved",
+      "cancelled"
+    ],
+    "payment": [
+      "draft",
+      "posted",
+      "cancelled"
+    ],
+    "return": [
+      "draft",
+      "posted",
+      "cancelled"
+    ],
+    "payroll": [
+      "draft",
+      "calculated",
+      "approved",
+      "paid",
+      "cancelled"
+    ],
+    "production": [
+      "draft",
+      "completed",
+      "reversed"
+    ],
+    "asset": [
+      "in_use",
+      "idle",
+      "disposed",
+      "written_off"
+    ],
+    "depreciation_run": [
+      "draft",
+      "preview",
+      "approved",
+      "posted",
+      "cancelled"
+    ],
+    "pos_session": [
+      "open",
+      "closed",
+      "reconciled"
+    ],
+    "drive_object": [
+      "quarantine",
+      "clean",
+      "rejected",
+      "deleted"
+    ]
   },
   "commands": [
     {
@@ -44,15 +94,38 @@
         "settlement": "none|receipt",
         "idempotencyKey": "uuid"
       },
-      "produces": ["postedInvoice", "journalVoucher", "taxEntries", "receivable", "auditEvent", "outboxEvent"],
-      "invariants": ["debits=credits", "netDue=gross-withholding", "periodOpen", "partyNotOnHold", "creditLimitRespected"]
+      "produces": [
+        "postedInvoice",
+        "journalVoucher",
+        "taxEntries",
+        "receivable",
+        "auditEvent",
+        "outboxEvent"
+      ],
+      "invariants": [
+        "debits=credits",
+        "netDue=gross-withholding",
+        "periodOpen",
+        "partyNotOnHold",
+        "creditLimitRespected"
+      ]
     },
     {
       "name": "postPurchaseBill",
       "method": "POST",
       "path": "/api/bills/{id}/post",
-      "produces": ["postedBill", "journalVoucher", "taxEntries", "payable", "auditEvent"],
-      "invariants": ["supplierReferenceUnique", "debits=credits", "periodOpen"]
+      "produces": [
+        "postedBill",
+        "journalVoucher",
+        "taxEntries",
+        "payable",
+        "auditEvent"
+      ],
+      "invariants": [
+        "supplierReferenceUnique",
+        "debits=credits",
+        "periodOpen"
+      ]
     },
     {
       "name": "postReceiptOrPayment",
@@ -68,8 +141,19 @@
         "refundKind": "sales|purchase|null",
         "idempotencyKey": "uuid"
       },
-      "invariants": ["sum(allocations)<=amount", "sum(tenders)=amount", "cashBankAccountActive", "allocationsOpen", "periodOpen"],
-      "produces": ["paymentDocument", "journalVoucher", "settlementAllocations", "auditEvent"]
+      "invariants": [
+        "sum(allocations)<=amount",
+        "sum(tenders)=amount",
+        "cashBankAccountActive",
+        "allocationsOpen",
+        "periodOpen"
+      ],
+      "produces": [
+        "paymentDocument",
+        "journalVoucher",
+        "settlementAllocations",
+        "auditEvent"
+      ]
     },
     {
       "name": "postSalesReturn",
@@ -84,8 +168,21 @@
         "reason": "string",
         "idempotencyKey": "uuid"
       },
-      "invariants": ["quantity<=original-priorReturns", "refund=returnNet+returnTax", "refundMethodActive", "stockOrWriteOff", "periodOpen"],
-      "produces": ["salesReturn", "creditNote", "refundPayment", "stockMovement", "journalVoucher", "auditEvent"]
+      "invariants": [
+        "quantity<=original-priorReturns",
+        "refund=returnNet+returnTax",
+        "refundMethodActive",
+        "stockOrWriteOff",
+        "periodOpen"
+      ],
+      "produces": [
+        "salesReturn",
+        "creditNote",
+        "refundPayment",
+        "stockMovement",
+        "journalVoucher",
+        "auditEvent"
+      ]
     },
     {
       "name": "completePosSale",
@@ -100,25 +197,71 @@
         "reference": "string",
         "idempotencyKey": "uuid"
       },
-      "invariants": ["sessionOpen", "profileActive", "warehouseAvailable", "tender>=gross", "changeFromAllowedMethod", "discountAuthorized", "periodOpen"],
-      "produces": ["postedInvoice", "receipt", "paymentAllocations", "taxEntries", "stockIssues", "cogsJournal", "posSessionTotals", "discountApplications", "auditEvent"],
+      "invariants": [
+        "sessionOpen",
+        "profileActive",
+        "warehouseAvailable",
+        "tender>=gross",
+        "changeFromAllowedMethod",
+        "discountAuthorized",
+        "periodOpen"
+      ],
+      "produces": [
+        "postedInvoice",
+        "receipt",
+        "paymentAllocations",
+        "taxEntries",
+        "stockIssues",
+        "cogsJournal",
+        "posSessionTotals",
+        "discountApplications",
+        "auditEvent"
+      ],
       "atomic": true
     },
     {
       "name": "runDepreciation",
       "method": "POST",
       "path": "/api/depreciation-runs",
-      "request": {"periodEnd": "date", "assetIds": "array<string>|all", "policyVersion": "string", "idempotencyKey": "uuid"},
-      "invariants": ["oneRunPerAssetPeriod", "charge<=carrying-residual", "previewCurrent", "periodOpen"],
-      "produces": ["depreciationRun", "assetMovements", "journalVouchers", "auditEvent"]
+      "request": {
+        "periodEnd": "date",
+        "assetIds": "array<string>|all",
+        "policyVersion": "string",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "oneRunPerAssetPeriod",
+        "charge<=carrying-residual",
+        "previewCurrent",
+        "periodOpen"
+      ],
+      "produces": [
+        "depreciationRun",
+        "assetMovements",
+        "journalVouchers",
+        "auditEvent"
+      ]
     },
     {
       "name": "importOpeningAssets",
       "method": "POST",
       "path": "/api/opening-assets/import",
-      "request": {"rows": "array<code,name,category,inService,cost,accumulatedDepreciation,revaluation,impairment,life,method,rate,residual>", "idempotencyKey": "uuid"},
-      "invariants": ["registerOnly", "noDuplicateOpeningJournal", "reconcilesToOpeningGl", "uniqueCodes"],
-      "produces": ["assets", "openingMovements", "reconciliationReport", "auditEvent"]
+      "request": {
+        "rows": "array<code,name,category,inService,cost,accumulatedDepreciation,revaluation,impairment,life,method,rate,residual>",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "registerOnly",
+        "noDuplicateOpeningJournal",
+        "reconcilesToOpeningGl",
+        "uniqueCodes"
+      ],
+      "produces": [
+        "assets",
+        "openingMovements",
+        "reconciliationReport",
+        "auditEvent"
+      ]
     },
     {
       "name": "completeProduction",
@@ -133,41 +276,417 @@
         "costs": "array<accountId,amount,sourceType,sourceId,treatment>",
         "idempotencyKey": "uuid"
       },
-      "invariants": ["inputsAvailableOrPolicyAllows", "costsNotDoublePosted", "outputValuation=materials+costs", "periodOpen"],
-      "produces": ["production", "stockIssues", "stockReceipt", "batch", "journalVoucher", "auditEvent"],
+      "invariants": [
+        "inputsAvailableOrPolicyAllows",
+        "costsNotDoublePosted",
+        "outputValuation=materials+costs",
+        "periodOpen"
+      ],
+      "produces": [
+        "production",
+        "stockIssues",
+        "stockReceipt",
+        "batch",
+        "journalVoucher",
+        "auditEvent"
+      ],
       "atomic": true
     },
     {
       "name": "calculatePayroll",
       "method": "POST",
       "path": "/api/payroll/runs/{id}/calculate",
-      "request": {"period": "YYYY-MM", "ruleSetVersion": "string", "idempotencyKey": "uuid"},
-      "invariants": ["contractEffective", "calendarEffective", "attendanceResolved", "formulaSafe", "exceptionsReported", "totalsReconcile"],
-      "produces": ["payslips", "exceptions", "runTotals"]
+      "request": {
+        "period": "YYYY-MM",
+        "ruleSetVersion": "string",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "contractEffective",
+        "calendarEffective",
+        "attendanceResolved",
+        "formulaSafe",
+        "exceptionsReported",
+        "totalsReconcile"
+      ],
+      "produces": [
+        "payslips",
+        "exceptions",
+        "runTotals"
+      ]
     },
     {
       "name": "approvePayroll",
       "method": "POST",
       "path": "/api/payroll/runs/{id}/approve",
-      "request": {"expectedRevision": "integer", "remarks": "string|null", "idempotencyKey": "uuid"},
-      "invariants": ["noUnresolvedExceptions", "separationOfDuties", "immutableSnapshot"],
-      "produces": ["approvedRun", "journalVoucher", "auditEvent"]
+      "request": {
+        "expectedRevision": "integer",
+        "remarks": "string|null",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "noUnresolvedExceptions",
+        "separationOfDuties",
+        "immutableSnapshot"
+      ],
+      "produces": [
+        "approvedRun",
+        "journalVoucher",
+        "auditEvent"
+      ]
     },
     {
       "name": "decideApproval",
       "method": "POST",
       "path": "/api/approvals/{id}/decide",
-      "request": {"decision": "approve|reject|return", "remarks": "string", "expectedVersion": "integer", "idempotencyKey": "uuid"},
-      "invariants": ["requestPending", "approverAssignedOrPermitted", "noSelfApprovalWhenForbidden", "sourceVersionCurrent", "remarksRequiredForReturnOrReject"],
-      "produces": ["approvalRequest", "historyEntry", "sourceState", "postingEffectIfApproved", "auditEvent"]
+      "request": {
+        "decision": "approve|reject|return",
+        "remarks": "string",
+        "expectedVersion": "integer",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "requestPending",
+        "approverAssignedOrPermitted",
+        "noSelfApprovalWhenForbidden",
+        "sourceVersionCurrent",
+        "remarksRequiredForReturnOrReject"
+      ],
+      "produces": [
+        "approvalRequest",
+        "historyEntry",
+        "sourceState",
+        "postingEffectIfApproved",
+        "auditEvent"
+      ]
     },
     {
       "name": "uploadDriveObject",
       "method": "POST",
       "path": "/api/drive/objects",
-      "request": {"folderId": "string", "name": "string", "mimeType": "string", "size": "integer", "checksum": "string", "linkedRecord": "string|null", "purpose": "string|null", "idempotencyKey": "uuid"},
-      "invariants": ["typeAllowlist", "sizeLimit", "quota", "scanBeforeAvailable", "linkedRecordPermission"],
-      "produces": ["uploadUrl", "objectId", "quarantineState"]
+      "request": {
+        "folderId": "string",
+        "name": "string",
+        "mimeType": "string",
+        "size": "integer",
+        "checksum": "string",
+        "linkedRecord": "string|null",
+        "purpose": "string|null",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "typeAllowlist",
+        "sizeLimit",
+        "quota",
+        "scanBeforeAvailable",
+        "linkedRecordPermission"
+      ],
+      "produces": [
+        "uploadUrl",
+        "objectId",
+        "quarantineState"
+      ]
+    },
+    {
+      "name": "postJournal",
+      "method": "POST",
+      "path": "/api/journals/{id}/post",
+      "request": {},
+      "produces": [
+        "postedJournal",
+        "ledgerRows",
+        "auditEvent"
+      ],
+      "invariants": [
+        "balanced",
+        "activeAccounts",
+        "controlPartyRequired",
+        "periodOpen",
+        "evidenceIfRequired"
+      ]
+    },
+    {
+      "name": "postAdvance",
+      "method": "POST",
+      "path": "/api/advances",
+      "request": {
+        "partyId": "string",
+        "direction": "receive|pay",
+        "amount": "money",
+        "method": "cash|bank",
+        "cashBankAccountId": "string",
+        "date": "date",
+        "idempotencyKey": "uuid"
+      },
+      "produces": [
+        "advance",
+        "journalVoucher",
+        "cashBankMovement",
+        "auditEvent"
+      ],
+      "invariants": [
+        "positiveAmount",
+        "partyScope",
+        "cashBankAccountActive",
+        "periodOpen"
+      ]
+    },
+    {
+      "name": "applyAdvance",
+      "method": "POST",
+      "path": "/api/advances/{id}/apply",
+      "request": {
+        "documentId": "string",
+        "amount": "money",
+        "date": "date",
+        "idempotencyKey": "uuid"
+      },
+      "produces": [
+        "advanceBalance",
+        "application",
+        "receivableOrPayableMovement",
+        "documentBalance",
+        "auditEvent"
+      ],
+      "invariants": [
+        "amount<=openAdvance",
+        "amount<=documentOutstanding",
+        "sameParty",
+        "periodOpen"
+      ]
+    },
+    {
+      "name": "adjustStock",
+      "method": "POST",
+      "path": "/api/stock/adjustments",
+      "request": {
+        "itemId": "string",
+        "warehouseId": "string",
+        "quantity": "quantity",
+        "reason": "string",
+        "date": "date"
+      },
+      "produces": [
+        "stockMovement",
+        "inventoryValue",
+        "journalVoucher",
+        "auditEvent"
+      ],
+      "invariants": [
+        "quantityNotZero",
+        "trackedItem",
+        "warehouseActive",
+        "periodOpen",
+        "reason"
+      ]
+    },
+    {
+      "name": "transferStock",
+      "method": "POST",
+      "path": "/api/stock/transfers",
+      "request": {
+        "itemId": "string",
+        "fromWarehouse": "string",
+        "toWarehouse": "string",
+        "quantity": "quantity",
+        "date": "date"
+      },
+      "produces": [
+        "stockMovements",
+        "batchTransfers",
+        "auditEvent"
+      ],
+      "invariants": [
+        "differentWarehouses",
+        "availableQuantity",
+        "sameValuation",
+        "periodOpen"
+      ]
+    },
+    {
+      "name": "postTaxAdjustment",
+      "method": "POST",
+      "path": "/api/tax/adjustments/{id}/post",
+      "request": {},
+      "produces": [
+        "taxEntry",
+        "journalVoucher",
+        "taxControlMovement",
+        "auditEvent"
+      ],
+      "invariants": [
+        "activeAuthority",
+        "activeOffsetAccount",
+        "periodOpen",
+        "balanced",
+        "noDuplicate"
+      ]
+    },
+    {
+      "name": "closeTax",
+      "method": "POST",
+      "path": "/api/tax/closings/{id}/post",
+      "request": {},
+      "produces": [
+        "taxEntries",
+        "journalVoucher",
+        "settlement",
+        "controlReconciliation",
+        "auditEvent"
+      ],
+      "invariants": [
+        "periodEnd<=today",
+        "filedOn>=periodEnd",
+        "allocation<=open",
+        "balanced",
+        "periodOpen"
+      ]
+    },
+    {
+      "name": "recordAssetMovement",
+      "method": "POST",
+      "path": "/api/assets/{id}/movements",
+      "request": {
+        "type": "acquisition|addition|revaluation|impairment|impairment_reversal|depreciation|transfer|disposal",
+        "date": "date",
+        "amount": "money",
+        "accountingMode": "generated|linked_existing|register_only"
+      },
+      "produces": [
+        "assetMovement",
+        "derivedCarryingAmount",
+        "journalVoucherIfGenerated",
+        "auditEvent"
+      ],
+      "invariants": [
+        "effectiveDate>=inService",
+        "amountPolicy",
+        "impairmentAboveResidual",
+        "reversalLimit",
+        "periodOpen"
+      ]
+    },
+    {
+      "name": "disposeAsset",
+      "method": "POST",
+      "path": "/api/assets/{id}/dispose",
+      "request": {},
+      "produces": [
+        "disposalMovement",
+        "derecognitionJournal",
+        "gainLoss",
+        "auditEvent"
+      ],
+      "invariants": [
+        "liveAsset",
+        "date>=inService",
+        "proceeds>=0",
+        "balanced",
+        "periodOpen"
+      ]
+    },
+    {
+      "name": "postOpeningBalances",
+      "method": "POST",
+      "path": "/api/opening-balances/post",
+      "request": {},
+      "produces": [
+        "openingJournal",
+        "receivablePositions",
+        "payablePositions",
+        "inventoryPositions",
+        "controlReconciliation"
+      ],
+      "invariants": [
+        "balancedTrial",
+        "emptyLedgerForNewPost",
+        "uniqueSourceReferences",
+        "noPlug",
+        "periodOpen"
+      ]
+    },
+    {
+      "name": "recordAttendance",
+      "method": "POST",
+      "path": "/api/attendance",
+      "request": {},
+      "produces": [
+        "attendance",
+        "payrollInputs",
+        "auditEvent"
+      ],
+      "invariants": [
+        "employeeEmployed",
+        "uniqueEmployeeDate",
+        "validHours",
+        "leaveOverlapPolicy",
+        "periodOpen"
+      ]
+    },
+    {
+      "name": "payPayroll",
+      "method": "POST",
+      "path": "/api/payroll/runs/{id}/pay",
+      "request": {
+        "bankAccountId": "string",
+        "date": "date",
+        "idempotencyKey": "uuid"
+      },
+      "produces": [
+        "paidRun",
+        "settlementJournal",
+        "bankMovement",
+        "auditEvent"
+      ],
+      "invariants": [
+        "approvedRun",
+        "netWagesPayable=runNet",
+        "bankAccountActive",
+        "periodOpen"
+      ]
+    },
+    {
+      "name": "resubmitApproval",
+      "method": "POST",
+      "path": "/api/approvals/{id}/resubmit",
+      "request": {
+        "expectedVersion": "integer",
+        "remarks": "string",
+        "idempotencyKey": "uuid"
+      },
+      "produces": [
+        "approvalRequest",
+        "approvalHistory",
+        "sourceVersion"
+      ],
+      "invariants": [
+        "returnedOrRejected",
+        "sourceCorrected",
+        "newVersion",
+        "noSelfApprovalBypass"
+      ]
+    },
+    {
+      "name": "reconcileSubledger",
+      "method": "POST",
+      "path": "/api/reconciliation/run",
+      "request": {
+        "kind": "AR|AP|tax|stock|asset|payroll|POS|all",
+        "asOf": "date",
+        "idempotencyKey": "uuid"
+      },
+      "produces": [
+        "reconciliationRun",
+        "differences",
+        "evidence"
+      ],
+      "invariants": [
+        "sameScope",
+        "controlAccountMatch",
+        "stockBatchMatch",
+        "taxControlMatch",
+        "assetDerivedMatch"
+      ]
     }
   ],
   "derivedValues": {
@@ -187,5 +706,33 @@
     "invoice balance = gross - returns - settlements",
     "POS tender allocations = gross; refunds = return value",
     "payroll gross - deductions = net; run totals = payslip totals"
-  ]
+  ],
+  "controlRequirements": {
+    "period": "Every posting/cancel/stock/tax effect checks the business period lock; no module can bypass it.",
+    "lifecycle": "Only transitions listed in lifecycles are accepted; drafts are not approvals and returns are not pending.",
+    "approval": "Requests originate from a submitted document and active policy; decisions require assigned authority, no forbidden self-approval, current source version and remarks for return/reject.",
+    "accountEligibility": "Accounts/subaccounts must be active, belong to the company, match the required control/type and carry a party where a control account is used.",
+    "permissions": "Actor, tenant, company, branch, resource and action are resolved server-side; client payload or hidden buttons never grant authority.",
+    "historicalConfiguration": "Posted documents and movement records retain the account, tax, method and calculation references used at posting; later master-data changes never rewrite them.",
+    "corrections": "Posted records are immutable; cancel/return/reverse/replacement links are mandatory and numbers are never reused."
+  },
+  "transactionBoundary": {
+    "rule": "A command commits document, line, accounting, inventory, settlement, approval, audit/outbox and derived status effects together or restores all of them.",
+    "frontendSimulation": "runTransaction snapshots registered fixture stores and restores them on any thrown error; a successful command commits all stores.",
+    "backend": "Use a database transaction plus idempotency/outbox; validate complete operation before first durable write and reject partial outcomes."
+  },
+  "historicalAccounting": {
+    "ledger": "Posted journals are immutable. Reports read posted journals plus explicit opening balances; derived previews are labelled separately.",
+    "snapshots": [
+      "invoice posting lines and tax/control accounts",
+      "return posting lines and original inventory cost/accounts",
+      "payment method account/control",
+      "advance account/control",
+      "asset movement journal lines",
+      "payroll payslip inputs and journal lines",
+      "production material/cost/journal lines",
+      "tax adjustment/closing entry lines"
+    ],
+    "masterData": "Changes after posting affect only subsequent transactions."
+  }
 }

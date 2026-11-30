@@ -4,6 +4,8 @@
 import {ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, assetCost, assetRevaluation, assetImpairment, assetAccumulated, assetCarrying, assetNbv, monthlyDepreciation} from './ops-model.js';
 import {LOCATIONS, CASH_BANK, chart} from './accounting-model.js';
 import {postJournal, nextSessionJournalId} from './ledger-store.js';
+import {registerArray, registerValue, runTransaction} from './transaction.js';
+import {postingProblem} from './periods.js';
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -14,6 +16,8 @@ const asset = (code) => ASSETS.find((a) => a.code === code) || {};
 const F = {q: '', category: '', status: ''};
 const DEP_RUNS = [];
 let MOVESEQ = ASSET_MOVEMENTS.length;
+registerArray(DEP_RUNS, 'asset-depreciation-runs');
+registerValue(() => MOVESEQ, (v) => { MOVESEQ = v; }, 'asset-movement-sequence');
 const kpi = (l, v, b) => `<section class="stat"><span class="stat-label">${esc(l)}</span><strong class="value numeric">${v}</strong><small>${esc(b)}</small></section>`;
 const hit = (...p) => !F.q || p.join(' ').toLowerCase().includes(F.q.toLowerCase());
 const filterBar = (ph, extra = '') => `<form class="filterbar" data-as-filter><label>Search<input type="search" name="q" value="${esc(F.q)}" placeholder="${esc(ph)}"></label>${extra}<button class="button" type="button" data-as-reset>Reset</button></form>`;
@@ -123,7 +127,12 @@ export function bind(render, notify, navigate, dirty) {
   document.querySelector('[data-as-cancel]')?.addEventListener('click', () => navigate({module: 'assets', tab: 'register'}));
   document.querySelectorAll('[data-as-form]').forEach((form) => form.addEventListener('input', () => { if (dirty) dirty(true); }));
   document.querySelectorAll('[data-as-form]').forEach((form) => form.addEventListener('submit', (ev) => {
-    ev.preventDefault(); if (!form.reportValidity()) return; const v = Object.fromEntries(new FormData(form)), kind = form.dataset.asForm;
+    ev.preventDefault(); if (!form.reportValidity()) return;
+    try {
+      runTransaction(() => {
+    const v = Object.fromEntries(new FormData(form)), kind = form.dataset.asForm;
+    const postingDate = v.date || v.inService;
+    if (postingDate) { const lockProblem = postingProblem(postingDate); if (lockProblem) { notify(lockProblem); return; } }
     if (kind === 'opening') {
       if (ASSETS.some((a) => a.code === v.code)) { notify('That asset code already exists.'); return; }
       const cost = Number(v.cost) || 0; if (!(cost > 0)) { notify('Opening cost must be greater than zero.'); return; }
@@ -152,7 +161,7 @@ export function bind(render, notify, navigate, dirty) {
         if (v.registerOnly !== 'yes') {
           const settle = settlement(v.settleAccount, v.settleParty || v.supplier || '');
           const result = postAssetJournal('GL-' + a.code + '-ACQ', a.date, `Acquisition of ${a.name}`, settle.party, [{account: cat(a.category).assetAccount, party: '', debit: cost, credit: 0}, {account: settle.account, party: settle.party, debit: 0, credit: cost}], 'Asset acquisition', movement.id);
-          if (result.error) { notify(`Asset saved but the journal failed: ${result.error}`); return; }
+          if (result.error) throw new Error(`The asset journal failed: ${result.error}`);
         }
         notify(v.registerOnly === 'yes' ? 'Asset imported register-only.' : 'Asset capitalised with a linked journal.');
       }
@@ -166,7 +175,7 @@ export function bind(render, notify, navigate, dirty) {
       if (v.treatment !== 'register') {
         const settle = settlement(v.settleAccount, v.settleParty || '');
         const result = postAssetJournal('GL-' + movement.id, v.date, `Capital expenditure · ${a.name}`, settle.party, [{account: cat(a.category).assetAccount, party: '', debit: amount, credit: 0}, {account: settle.account, party: settle.party, debit: 0, credit: amount}], 'Asset addition', movement.id);
-        if (result.error) { notify(`Expenditure saved but the journal failed: ${result.error}`); return; }
+        if (result.error) throw new Error(`The capital-expenditure journal failed: ${result.error}`);
       }
       notify(v.treatment === 'register' ? 'Capital expenditure recorded register-only for reconciliation.' : 'Capital expenditure capitalised with a linked journal.');
       if (dirty) dirty(false); navigate({module: 'assets', tab: 'acquisitions'}); return;
@@ -182,7 +191,7 @@ export function bind(render, notify, navigate, dirty) {
         if (result.error) { failed = result.error; break; }
         total = round2(total + charge);
       }
-      if (failed) { notify(`Depreciation stopped: ${failed}`); return; }
+      if (failed) throw new Error(`Depreciation stopped: ${failed}`);
       DEP_RUNS.push({date: v.date, charge: total});
       notify(`Depreciation run ${money(total)} posted as movements and journals.`);
       if (dirty) dirty(false); navigate({module: 'assets', tab: 'depreciation'}); return;
@@ -203,7 +212,7 @@ export function bind(render, notify, navigate, dirty) {
             ? (() => { const applied = Math.min(amount, priorSurplus); const excess = round2(amount - applied); const rows = [{account: c.assetAccount, party: '', debit: 0, credit: amount}]; if (applied) rows.push({account: '302001', party: '', debit: applied, credit: 0}); if (excess) rows.push({account: '503003', party: '', debit: excess, credit: 0}); return rows; })()
             : [{account: c.assetAccount, party: '', debit: amount, credit: 0}, {account: '302001', party: '', debit: 0, credit: amount}];
       const result = postAssetJournal('GL-' + movement.id, v.date, `${v.type === 'impairment' ? 'Impairment' : 'Revaluation'} · ${a.name}`, '', lines, 'Asset valuation', movement.id);
-      if (result.error) { notify(`Movement recorded but the journal failed: ${result.error}`); return; }
+      if (result.error) throw new Error(`The valuation journal failed: ${result.error}`);
       notify('Valuation movement recorded with a linked journal.');
       if (dirty) dirty(false); navigate({module: 'assets', tab: 'impairment'}); return;
     }
@@ -228,10 +237,12 @@ export function bind(render, notify, navigate, dirty) {
       a.status = 'disposed'; a.disposedOn = v.date; a.proceeds = proceeds;
       const movement = addMovement({asset: a.code, date: v.date, type: 'disposal', amount: proceeds, source: 'Manual disposal', reference: v.reference || '', notes: v.reason, carrying, gain});
       const result = postAssetJournal('GL-' + movement.id, v.date, `Disposal of ${a.name}`, settle.party, lines, 'Asset disposal', movement.id);
-      if (result.error) { notify(`Asset disposed but the journal failed: ${result.error}`); return; }
+      if (result.error) throw new Error(`The disposal journal failed: ${result.error}`);
       notify(`Asset disposed. Gain/loss ${money(gain)}.`);
       if (dirty) dirty(false); navigate({module: 'assets', tab: 'disposals'}); return;
     }
+      }, 'asset-operation');
+    } catch (error) { notify(error.message); }
   }));
 }
 function tabFor(form) { return {asset: 'register', category: 'categories', capex: 'acquisitions', depreciation: 'depreciation', impair: 'impairment', transfer: 'transfers', dispose: 'disposals'}[form] || 'register'; }

@@ -1,6 +1,7 @@
 // Operational fixtures: warehouses, stock, manufacturing and assets.
 // Every balance is derived from movements; nothing is stored twice.
 import {ITEMS, COST_CENTRES, PROJECTS, LOCATIONS} from './accounting-model.js';
+import {registerArray} from './transaction.js';
 
 export const WAREHOUSES = [
   {code: 'WH-KHI', name: 'Central warehouse', location: 'WH-KHI', address: 'Korangi Industrial Area', custodian: 'S. Ali', bins: 'A1-A12', active: true},
@@ -202,3 +203,14 @@ export function monthlyDepreciation(asset) {
   return r2(Math.min(remaining, (base * rate) / 100 / 12));
 }
 export function assetNbv(asset) { return assetCarrying(asset); }
+
+// Every stock, batch, asset and work-order store participates in the shared
+// simulated transaction boundary.
+registerArray(ITEMS, 'items');
+registerArray(STOCK_MOVES, 'stock-movements');
+registerArray(BATCHES, 'batches');
+registerArray(BOMS, 'boms');
+registerArray(WORK_ORDERS, 'work-orders');
+registerArray(ASSET_CATEGORIES, 'asset-categories');
+registerArray(ASSETS, 'assets');
+registerArray(ASSET_MOVEMENTS, 'asset-movements');

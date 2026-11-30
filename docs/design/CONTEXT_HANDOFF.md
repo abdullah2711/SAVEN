@@ -41,10 +41,11 @@ claimed.
 ### Repository state
 
 - Branch: `opencode/design-theme-v1`. Never merge or deploy from this session.
-- Base commit: `3bc99d0` (`fix(frontend): preserve damaged-return cost treatment`).
-  Prior checkpoints are `dea2058` and `26a1eab`.
-- Working tree: expected clean after this checkpoint commit. Inspect `git status` before
-  editing; do not discard or overwrite audit corrections.
+- Base commit: `e91199c` (`docs: align continuation checkpoint with final audit commit`).
+  Prior checkpoints are `3bc99d0`, `dea2058` and `26a1eab`.
+- Working tree: the independent-review correction pass is **uncommitted**. It adds the
+  transaction boundary, historical posting snapshots, accounting coverage and regression
+  tests. Inspect `git status` before editing; commit/push this coherent increment.
 - Live preview is served locally at `savenuitest.localhost:8795`; no production change.
 
 ### Governing documents
@@ -74,28 +75,34 @@ claimed.
   proration, exceptions, immutable payslips and payroll journals.
 - Drive personal/system attachments, item images shared with POS, Approvals module,
   Selling/Buying/Reports ownership, settings effects, responsive/dark checks.
-- Fixes found in the fresh audit: stock-issue message crash, invoice/purchase stock and
-  COGS, tax postings in the GL, revaluation prior surplus, discount/return arithmetic,
-  ledger dimensions, item-image deferred attachment, payroll contract gaps/negative net,
+- Fresh audit fixes: stock-issue message crash, invoice/purchase stock and COGS, tax
+  postings in the GL, revaluation prior surplus, discount/return arithmetic, ledger
+  dimensions, item-image deferred attachment, payroll contract gaps/negative net,
   manufacturing input/account controls, session-id reuse and stale module links.
+- Independent-review corrections: shared `transaction.js` rollback boundary across all
+  mutable stores; frozen invoice/bill/return/payment/advance/asset/payroll/production/tax
+  postings; advance and inventory-adjustment GL coverage; opening stock/fixed-asset
+  reconciliation; item-account shared module; period checks for assets/production/payroll;
+  approval assignment/history; retained Node and browser regression tests.
 
 ### Verification evidence
 
 - Native suite: 71/71.
 - Plan validation: 269 requirements / 20 families.
-- JavaScript parse: 175 files.
+- JavaScript parse: 177 files.
 - Browser crawl: 122 built destinations, 0 rendered undefined/NaN/object/error findings.
-- WebDriver journeys: POS split discounted sale/return; invoice stock/return; purchase
-  bill stock; approvals return/resubmit/approve; tax approval; asset revaluation;
-  payroll; item image in POS; Drive upload/remove/protection; settings and permission
+- Domain regressions: `npm run design:test` 10/10.
+- Browser regressions: `npm run design:browser` POS sale/return, invoice stock/return,
+  approval return/resubmit/approve and failed-stock-issue rollback all pass.
+- Additional journeys: purchase bill stock, tax approval, asset revaluation/acquisition,
+  payroll, item image in POS, Drive upload/remove/protection, settings and permission
   checks.
 
 ### Outstanding work in execution order
 
-1. Re-run the final check/native/plan/crawl verification against the exact working tree.
-2. Update/verify `AUDIT-2026-11-30.md` / `REAUDIT-2026-11-30.md` and this checkpoint with
-   the final commit hash.
-3. Commit the audit corrections and documentation to `opencode/design-theme-v1`; push
+1. Run final `npm run design:test`, `npm run design:browser`, check/native/plan/crawl.
+2. Update `REAUDIT-2026-11-30.md` and this checkpoint with the final commit hash.
+3. Commit the correction pass and documentation to `opencode/design-theme-v1`; push
    without merging or deploying.
 4. Then resume the separate native Accounting/Inventory operational work against the
    corrected handover, preserving data and the design preview.

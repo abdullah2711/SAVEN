@@ -4,6 +4,8 @@ import {ITEMS, chart} from './accounting-model.js';
 import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking} from './ops-model.js';
 import {postJournal} from './ledger-store.js';
 import {setting, accountSetting} from './settings-store.js';
+import {registerArray, runTransaction} from './transaction.js';
+import {postingProblem} from './periods.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -12,7 +14,9 @@ const itemName = (c) => (ITEMS.find((i) => i.code === c) || {}).name || c;
 const centreName = (c) => (WORK_CENTRES.find((w) => w.code === c) || {}).name || c;
 const F = {q: '', status: ''};
 export const PRODUCTIONS = [];
+registerArray(PRODUCTIONS, 'productions');
 const SUBCONTRACTS = [{id: 'SC-2026-001', date: '2026-11-18', subcontractor: 'Pak Print House', component: 'ITM-INK', item: 'ITM-PACK', sent: 2, received: 0, sentCost: 952.52, cost: 1500, status: 'sent', warehouse: 'WH-KHI'}];
+registerArray(SUBCONTRACTS, 'subcontracts');
 const kpi = (l, v, b) => `<section class="stat"><span class="stat-label">${esc(l)}</span><strong class="value numeric">${v}</strong><small>${esc(b)}</small></section>`;
 const hit = (...p) => !F.q || p.join(' ').toLowerCase().includes(F.q.toLowerCase());
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -404,6 +408,7 @@ export function bind(render, notify, navigate) {
       navigate({module: 'manufacturing', tab: 'costing'}); return;
     }
     if (kind === 'production') {
+      const lockProblem = postingProblem(v.date); if (lockProblem) { notify(lockProblem); return; }
       const output = ITEMS.find((i) => i.code === v.item); const qty = Number(v.qty); const warehouse = v.warehouse;
       if (!output || !output.tracked || (output.status || 'Active') === 'Archived') { notify('Choose a tracked finished item.'); return; }
       if (!(qty > 0)) { notify('Produced quantity must be greater than zero.'); return; }
@@ -416,20 +421,26 @@ export function bind(render, notify, navigate) {
       const costs = [...form.querySelectorAll('[data-prod-cost]')].map((tr) => ({account: tr.querySelector('[data-prod-cost-field=account]').value, amount: Number(tr.querySelector('[data-prod-cost-field=amount]').value) || 0, treatment: tr.querySelector('[data-prod-cost-field=treatment]').value, source: tr.querySelector('[data-prod-cost-field=source]').value || ''})).filter((x) => x.amount > 0);
       const badCost = costs.find((c) => !chart.some((a) => a.code === c.account && a.active !== false));
       if (badCost) { notify(`Cost account ${badCost.account || '(blank)'} is not an active chart account.`); return; }
-      const prodId = 'PROD-2026-' + String(PRODUCTIONS.length + 1).padStart(3, '0');
-      const provisional = round2(inputs.reduce((n, i) => n + averageCost(i.item) * i.qty, 0) + costs.reduce((n, c) => n + c.amount, 0));
-      if (!(provisional > 0)) { notify('Production has no material or absorbed cost; add an input or cost line.'); return; }
-      let material = 0;
-      try { for (const input of inputs) material += issueComponent({date: v.date, item: input.item, warehouse, qty: input.qty, cost: averageCost(input.item), reference: prodId, reason: v.description || 'Simple production input'}); } catch (error) { notify(error.message); return; }
-      const costTotal = round2(costs.reduce((n, c) => n + c.amount, 0)); const total = round2(material + costTotal); const unitCost = round2(total / qty);
-      if (!(total > 0)) { notify('Production has no material or absorbed cost; add an input or cost line.'); return; }
-      const batch = receiveOutput({date: v.date, item: output.code, warehouse, qty, unitCost, reference: prodId, source: 'Simple production'});
-      const lines = [{account: accountSetting('inventory', 'inventoryAccount', '103001'), party: '', debit: total, credit: 0}, {account: '103003', party: '', debit: 0, credit: round2(material)}];
-      for (const c of costs) lines.push({account: c.treatment === 'recorded' ? accountSetting('manufacturing', 'wipAccount', '103002') : (c.account || '502001'), party: '', debit: 0, credit: round2(c.amount)});
-      try { postJournal({id: 'GL-' + prodId, date: v.date, narrative: `Simple production · ${output.name}`, party: '', source: 'Production', subtype: 'Production', lines: lines.filter((l) => Number(l.debit) || Number(l.credit)), reference: prodId}); }
-      catch (error) { notify(`Production stopped: ${error.message}`); return; }
-      PRODUCTIONS.push({id: prodId, date: v.date, item: output.code, qty, warehouse, inputs, costs, material: round2(material), costs: costTotal, unitCost, batch, status: 'completed', description: v.description || ''});
-      notify(`Production completed. ${qty} × ${output.name} into batch ${batch} at ${money(unitCost)}; material and absorbed costs posted.`);
+      let production;
+      try {
+        production = runTransaction(() => {
+          const prodId = 'PROD-2026-' + String(PRODUCTIONS.length + 1).padStart(3, '0');
+          const provisional = round2(inputs.reduce((n, i) => n + averageCost(i.item) * i.qty, 0) + costs.reduce((n, c) => n + c.amount, 0));
+          if (!(provisional > 0)) throw new Error('Production has no material or absorbed cost; add an input or cost line.');
+          let material = 0;
+          for (const input of inputs) material += issueComponent({date: v.date, item: input.item, warehouse, qty: input.qty, cost: averageCost(input.item), reference: prodId, reason: v.description || 'Simple production input'});
+          const costTotal = round2(costs.reduce((n, c) => n + c.amount, 0)); const total = round2(material + costTotal); const unitCost = round2(total / qty);
+          if (!(total > 0)) throw new Error('Production has no material or absorbed cost; add an input or cost line.');
+          const batch = receiveOutput({date: v.date, item: output.code, warehouse, qty, unitCost, reference: prodId, source: 'Simple production'});
+          const lines = [{account: accountSetting('inventory', 'inventoryAccount', '103001'), party: '', debit: total, credit: 0}, {account: '103003', party: '', debit: 0, credit: round2(material)}];
+          for (const c of costs) lines.push({account: c.treatment === 'recorded' ? accountSetting('manufacturing', 'wipAccount', '103002') : (c.account || '502001'), party: '', debit: 0, credit: round2(c.amount)});
+          postJournal({id: 'GL-' + prodId, date: v.date, narrative: `Simple production · ${output.name}`, party: '', source: 'Production', subtype: 'Production', lines: lines.filter((l) => Number(l.debit) || Number(l.credit)), reference: prodId});
+          const record = {id: prodId, date: v.date, item: output.code, qty, warehouse, inputs, costs, material: round2(material), costs: costTotal, unitCost, batch, status: 'completed', description: v.description || ''};
+          PRODUCTIONS.push(record);
+          return record;
+        }, 'production');
+      } catch (error) { notify(`Production stopped: ${error.message}`); return; }
+      notify(`Production completed. ${qty} × ${output.name} into batch ${production.batch} at ${money(production.unitCost)}; material and absorbed costs posted.`);
       navigate({module: 'manufacturing', tab: 'production'}); return;
     }
     if (kind === 'scrap') {

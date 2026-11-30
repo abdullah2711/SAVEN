@@ -601,6 +601,44 @@ net line cost. Partial invoice-linked movements keep source references. Sales/pu
 returns reverse inventory and COGS at the original issue/receipt cost, not merely the latest
 average cost.
 
+### 13D.2 Historical configuration and shared controls
+
+Authoritative posted history is immutable. Invoice/bill posting lines, return lines,
+payment-method account controls, advance vouchers, asset movement journals, payroll
+snapshots, production journals and tax entries must snapshot the accounts, tax treatment,
+rates, dimensions and source references used at posting. Later changes to item defaults,
+asset categories, tax defaults, payment methods or settings must affect only subsequent
+transactions and explicitly labelled previews.
+
+Every module uses the same period, lifecycle, approval, account-eligibility and permission
+checks. A module may add stricter domain validation but may not implement a weaker local
+version. The machine-readable contract now lists `controlRequirements`,
+`transactionBoundary`, `historicalAccounting` and commands for advances, stock
+adjustments/transfers, tax adjustments/closings, asset movements/disposals, opening
+balances, attendance, payroll approval/payment, approval resubmission and reconciliation.
+
+### 13D.3 Simulated transaction boundary and retained regression tests
+
+The browser fixture uses `ui/transaction.js`. Modules register every mutable store;
+`runTransaction` snapshots all registered stores, executes a complete operation, and
+restores every store if any part throws. POS sale/return, invoice posting, sale/purchase
+returns, asset acquisition/capex/depreciation/valuation/disposal, production, payroll
+approval/payment, approval decisions and stock adjustments/counts use this boundary. Failed
+operations must preserve prior records, cart/session state and numbering.
+
+Retained automated checks in this repository:
+
+```text
+npm run design:test       # Node domain tests: transaction rollback, ledger, assets, stock
+npm run design:browser    # Firefox/geckodriver journeys: POS, invoice stock/return,
+                          # approval return/resubmit/approve, failed stock issue
+```
+
+`tests/design-transaction.test.mjs` and `tests/design-accounting.test.mjs` are retained
+regression tests; `tools/design-regression.mjs` is the browser runner. They exercise
+expected outcomes and failure rollback, not merely page rendering. Backend tests must
+replace fixture snapshots with database transactions and idempotency/outbox.
+
 ## 14. API and integration requirements
 
 Commands use `POST` with `Idempotency-Key`; reads use scoped query parameters

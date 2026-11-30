@@ -102,6 +102,10 @@ and handed over. Read `docs/ENGINEERING-STANDARDS.md` for the detailed rules.
 - Do not use the owner or independent reviewer as the primary defect-discovery mechanism.
   Present work only after reasonably available means of finding deficiencies have been used
   and the completion claim is supported by reproducible evidence.
+- Convert critical interaction journeys and every corrected defect into retained, repeatable
+  regression tests in the repository. Test expected financial/operational outcomes and
+  failure rollback, not merely successful page execution. Temporary scripts and narrative
+  reports are supplementary, never the primary evidence.
 
 ### Documentation, handover and continuity
 

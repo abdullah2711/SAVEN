@@ -1,7 +1,10 @@
 // Session ledger. Modules that are not part of the invoice/payment registers
 // (assets, production, payroll) post balanced journals here. The design fixture
 // keeps every posting in memory and never writes to storage.
+import {registerArray} from './transaction.js';
+
 export const SESSION_JOURNALS = [];
+registerArray(SESSION_JOURNALS, 'session-journals');
 
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
 

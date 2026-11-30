@@ -451,3 +451,21 @@ independent or that POS/assets/manufacturing/HR/Drive/Approvals were only sample
   default accounts and company identity were exercised against their workflows.
 - The build remains session-only and does not claim backend persistence, authorization or
   statutory compliance.
+
+## 13. Independent-review correction pass
+
+- `ui/transaction.js` is the shared simulation boundary. Mutable stores register once;
+  operations snapshot all and restore all on error. No module may commit partial financial
+  or operational effects.
+- Posted history snapshots treatment: invoice/bill lines and accounts, return lines and
+  original cost/accounts, payment/refund and advance controls, asset journals, payroll
+  snapshots, production journals and tax entries. Master-data changes affect only future
+  transactions and explicit previews.
+- Advances, stock adjustments/counts/revaluations and unlinked receipts/issues derive
+  ledger vouchers. Opening stock and fixed assets reconcile to inventory and fixed-asset
+  controls; a balanced trial alone is not treated as proof.
+- Shared item-account rules live in `ui/item-accounts.js`. Period checks apply across
+  purchase/sale, inventory, assets, production, payroll, tax and POS.
+- Approvals carry assignment and retained submitter/approver/version history.
+- Retained regressions: `tests/design-transaction.test.mjs`,
+  `tests/design-accounting.test.mjs`, `tools/design-regression.mjs`.

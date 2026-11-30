@@ -108,3 +108,15 @@ ledger dimensions, item-image attachment lifecycle, invoice tender validation,
 manufacturing input/account controls, payroll working-day/contract-gap controls and stale
 module links. The verification evidence in that record supersedes the earlier checkpoint
 where they differ.
+
+## Independent-review correction pass
+
+Added `ui/transaction.js` with snapshot/rollback registration across mutable stores and
+wrapped POS, invoice, return, asset, production, payroll, approval and stock-adjustment
+operations. Added frozen accounting snapshots so later item/asset/tax/payment-method
+changes cannot rewrite posted history. Advance receipts/applications, stock adjustments,
+counts, revaluations and unlinked receipts/issues now reach the ledger; opening stock and
+fixed assets reconcile to their control accounts. Added shared item-account rules, period
+checks for assets/production/payroll, approval assignment/history, and retained Node and
+browser regression tests (`npm run design:test`, `npm run design:browser`). See
+`REAUDIT-2026-11-30.md` and `BACKEND-HANDOVER.md`.
