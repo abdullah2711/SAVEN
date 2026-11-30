@@ -1,6 +1,7 @@
 // Manufacturing: BOMs, routings, work centres, planning, work orders, scrap,
 // subcontracting, costing and reports. Session documents on stock movements.
 import {ITEMS, chart} from './accounting-model.js';
+import {itemAccountFor} from './item-accounts.js';
 import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking} from './ops-model.js';
 import {postJournal} from './ledger-store.js';
 import {setting, accountSetting} from './settings-store.js';
@@ -17,6 +18,14 @@ export const PRODUCTIONS = [];
 registerArray(PRODUCTIONS, 'productions');
 const SUBCONTRACTS = [{id: 'SC-2026-001', date: '2026-11-18', subcontractor: 'Pak Print House', component: 'ITM-INK', item: 'ITM-PACK', sent: 2, received: 0, sentCost: 952.52, cost: 1500, status: 'sent', warehouse: 'WH-KHI'}];
 registerArray(SUBCONTRACTS, 'subcontracts');
+export function productionPostingLines({outputAccount, materialAccount, total, material, costs = []}) {
+  const lines = [
+    {account: outputAccount, party: '', debit: round2(total), credit: 0},
+    {account: materialAccount, party: '', debit: 0, credit: round2(material)},
+  ];
+  for (const cost of costs) lines.push({account: cost.account || '502001', party: '', debit: 0, credit: round2(cost.amount)});
+  return lines.filter((line) => Number(line.debit) || Number(line.credit));
+}
 const kpi = (l, v, b) => `<section class="stat"><span class="stat-label">${esc(l)}</span><strong class="value numeric">${v}</strong><small>${esc(b)}</small></section>`;
 const hit = (...p) => !F.q || p.join(' ').toLowerCase().includes(F.q.toLowerCase());
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -183,7 +192,7 @@ export function editor(form, code) {
         <div class="related"><button class="button primary">Save</button><button type="button" class="button" data-mf-cancel>Cancel</button></div></form></section>`;
   }
   if (form === 'production') {
-    return `<section class="panel"><div class="panel-head"><h2>New simple production</h2><span class="badge">No BOM required</span></div><form data-mf-form="production" class="panel-body form-grid"><label>Date<input name="date" type="date" value="2026-11-30" required></label><label>Output item<select name="item">${ITEMS.filter((i) => i.tracked && (i.status || 'Active') !== 'Archived').map((i) => `<option value="${esc(i.code)}">${esc(i.code)} · ${esc(i.name)}</option>`).join('')}</select></label><label>Produced quantity<input name="qty" inputmode="decimal" value="1" required></label><label>Warehouse<select name="warehouse">${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${String(setting('inventory', 'warehouse', 'WH-KHI')).includes(w.code) ? 'selected' : ''}>${esc(w.code)} · ${esc(w.name)}</option>`).join('')}</select></label><div class="wide"><div class="section-title">Material inputs</div><div class="table-scroll"><table><thead><tr><th>Item</th><th class="numeric">Quantity</th></tr></thead><tbody>${[0,1,2].map((i) => `<tr data-prod-input="${i}"><td><select data-prod-input-field="item">${ITEMS.filter((x) => x.tracked).map((x) => `<option value="${esc(x.code)}">${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></td><td><input class="numeric" data-prod-input-field="qty" value="0" inputmode="decimal"></td></tr>`).join('')}</tbody></table></div></div><div class="wide"><div class="section-title">Additional costs already incurred or to absorb</div><div class="table-scroll"><table><thead><tr><th>Account</th><th>Amount</th><th>Treatment</th><th>Source / reference</th></tr></thead><tbody>${[0,1].map((i) => `<tr data-prod-cost="${i}"><td><input data-prod-cost-field="account" value="502001" maxlength="6"></td><td><input class="numeric" data-prod-cost-field="amount" value="0" inputmode="decimal"></td><td><select data-prod-cost-field="treatment"><option value="incur">Incur now — credit expense or accrual</option><option value="recorded">Already recorded — absorb from WIP</option></select></td><td><input data-prod-cost-field="source" placeholder="Payroll, expense, payable or cash"></td></tr>`).join('')}</tbody></table></div></div><label class="wide">Description<textarea name="description" maxlength="200">Simple production</textarea></label><div class="related"><button class="button primary">Produce and receive batch</button><button type="button" class="button" data-mf-cancel>Cancel</button></div></form><div class="panel-body"><p class="form-note">Inputs are issued at average/batch cost, declared costs are absorbed, and the output batch is valued at total cost divided by produced quantity. Costs already recorded elsewhere are not double-posted by the fixture.</p></div></section>`;
+    return `<section class="panel"><div class="panel-head"><h2>New simple production</h2><span class="badge">No BOM required</span></div><form data-mf-form="production" class="panel-body form-grid"><label>Date<input name="date" type="date" value="2026-11-30" required></label><label>Output item<select name="item">${ITEMS.filter((i) => i.tracked && (i.status || 'Active') !== 'Archived').map((i) => `<option value="${esc(i.code)}">${esc(i.code)} · ${esc(i.name)}</option>`).join('')}</select></label><label>Produced quantity<input name="qty" inputmode="decimal" value="1" required></label><label>Warehouse<select name="warehouse">${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${String(setting('inventory', 'warehouse', 'WH-KHI')).includes(w.code) ? 'selected' : ''}>${esc(w.code)} · ${esc(w.name)}</option>`).join('')}</select></label><div class="wide"><div class="section-title">Material inputs</div><div class="table-scroll"><table><thead><tr><th>Item</th><th class="numeric">Quantity</th></tr></thead><tbody>${[0,1,2].map((i) => `<tr data-prod-input="${i}"><td><select data-prod-input-field="item">${ITEMS.filter((x) => x.tracked).map((x) => `<option value="${esc(x.code)}">${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></td><td><input class="numeric" data-prod-input-field="qty" value="0" inputmode="decimal"></td></tr>`).join('')}</tbody></table></div></div><div class="wide"><div class="section-title">Production costs — classify the source</div><div class="table-scroll"><table><thead><tr><th>Classification</th><th>Source account to credit</th><th class="numeric">Amount</th><th>Underlying transaction / reference</th></tr></thead><tbody>${[0,1].map((i) => `<tr data-prod-cost="${i}"><td><select data-prod-cost-field="treatment"><option value="incur">Newly incurred — credit selected source</option><option value="recorded">Previously recorded — capitalise selected source</option><option value="wip">Already in WIP — transfer from WIP</option></select></td><td><input data-prod-cost-field="account" value="${i === 0 ? accountSetting('manufacturing', 'labourAccount', '205001') : accountSetting('manufacturing', 'overheadAccount', '504002')}" maxlength="6" aria-label="Source account"></td><td><input class="numeric" data-prod-cost-field="amount" value="0" inputmode="decimal"></td><td><input data-prod-cost-field="source" placeholder="Payroll run, expense, payable or WIP reference"></td></tr>`).join('')}</tbody></table></div><p class="form-note">The selected source account is credited; WIP is never credited automatically. A previously recorded cost needs its underlying transaction so double capitalization can be rejected. Choose “Already in WIP” only when the cost is genuinely accumulated in WIP.</p></div><label class="wide">Description<textarea name="description" maxlength="200">Simple production</textarea></label><div class="related"><button class="button primary">Produce and receive batch</button><button type="button" class="button" data-mf-cancel>Cancel</button></div></form><div class="panel-body"><p class="form-note">Inputs are issued at average/batch cost, the output batch is valued at total cost divided by produced quantity, and each cost line credits the explicitly selected source account. A previously recorded source reference can be capitalized once; repeated capitalization is rejected.</p></div></section>`;
   }
   if (form === 'order') {
     return `<section class="panel"><div class="panel-head"><h2>New work order</h2><span class="badge">Plan</span></div>
@@ -226,15 +235,17 @@ export function editor(form, code) {
       <div class="panel-body"><p class="form-note">Output creates a new batch at accumulated material, labour and absorbed cost. Partial production is allowed; the remainder stays open.</p></div></section>`;
   }
   if (form === 'absorb') {
-    return `<section class="panel"><div class="panel-head"><h2>Absorb cost into production</h2><span class="badge">WIP transfer</span></div>
+    return `<section class="panel"><div class="panel-head"><h2>Absorb previously recorded cost</h2><span class="badge">Explicit source transfer</span></div>
       <form data-mf-form="absorb" class="panel-body form-grid">
         <label>Work order<select name="order" class="inline-input">${WORK_ORDERS.filter((o) => o.status !== 'closed').map((o) => `<option value="${esc(o.id)}">${esc(o.id)} · ${esc(itemName(o.item))}</option>`).join('')}</select></label>
-        <label>Expense account<input name="account" value="502001" maxlength="6" required></label>
+        <label>Date<input name="date" type="date" value="2026-11-30" required></label>
+        <label>Source account<select name="account">${chart.filter((a) => a.active !== false && a.type === 'expense').map((a) => `<option value="${esc(a.code)}">${esc(a.code)} · ${esc(a.name)}</option>`).join('')}</select></label>
         <label>Amount<input name="amount" value="0.00" inputmode="decimal"></label>
+        <label class="wide">Underlying transaction / reference<input name="source" required maxlength="80" placeholder="Payroll run, bill, journal or expense reference"></label>
         <label class="wide">Reason and evidence<input name="reason" required maxlength="120" placeholder="Power, supervision or other absorbed cost"></label>
-        <div class="related"><button class="button primary">Absorb cost</button><button type="button" class="button" data-mf-cancel>Cancel</button></div>
+        <div class="related"><button class="button primary">Absorb from selected source</button><button type="button" class="button" data-mf-cancel>Cancel</button></div>
       </form>
-      <div class="panel-body"><p class="form-note">The cost moves from the chosen expense account into the work order's production cost. This fixture records the transfer; it does not post a general-ledger journal.</p></div></section>`;
+      <div class="panel-body"><p class="form-note">The entry debits WIP and credits the selected source account. It never assumes the cost is already in WIP, and the same source reference cannot be capitalised twice.</p></div></section>`;
   }
   if (form === 'scrap') {
     return `<section class="panel"><div class="panel-head"><h2>Record scrap</h2></div>
@@ -309,6 +320,15 @@ export function bind(render, notify, navigate) {
       o.status = 'closed'; o.closedOn = '2026-11-30'; notify(`${id} closed.`); render(); return;
     }
   }));
+  document.querySelectorAll('[data-prod-cost]').forEach((tr) => {
+    const select = tr.querySelector('[data-prod-cost-field=treatment]');
+    const account = tr.querySelector('[data-prod-cost-field=account]');
+    select?.addEventListener('change', () => {
+      if (!account) return;
+      if (select.value === 'wip') account.value = accountSetting('manufacturing', 'wipAccount', '103002');
+      else account.value = tr.dataset.prodCost === '1' ? accountSetting('manufacturing', 'overheadAccount', '504002') : accountSetting('manufacturing', 'labourAccount', '205001');
+    });
+  });
   document.querySelectorAll('[data-mf-form]').forEach((form) => form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     if (!form.reportValidity()) return;
@@ -403,8 +423,21 @@ export function bind(render, notify, navigate) {
       if (!o) { notify('Choose an open work order.'); return; }
       if (!(amount > 0)) { notify('Enter an amount greater than zero.'); return; }
       if (!String(v.reason || '').trim()) { notify('Give the reason and evidence for the absorbed cost.'); return; }
-      o.absorbedCosts = [...(o.absorbedCosts || []), {account: v.account, amount: round2(amount), reason: v.reason, date: '2026-11-30'}];
-      notify(`${money(amount)} absorbed into ${o.id} from ${v.account}.`);
+      if (!String(v.source || '').trim()) { notify('Enter the underlying transaction reference.'); return; }
+      if (!chart.some((a) => a.code === v.account && a.active !== false)) { notify('Choose an active source account.'); return; }
+      const wipCode = accountSetting('manufacturing', 'wipAccount', '103002');
+      if (v.account === wipCode) { notify('That cost is already in WIP; choose the expenditure account it is being capitalised from.'); return; }
+      const used = WORK_ORDERS.flatMap((x) => x.absorbedCosts || []).some((c) => c.source === v.source);
+      if (used) { notify('That source reference is already capitalised; double capitalization is blocked.'); return; }
+      const lockProblem = postingProblem(v.date); if (lockProblem) { notify(lockProblem); return; }
+      try {
+        runTransaction(() => {
+          const lines = [{account: wipCode, party: '', debit: round2(amount), credit: 0}, {account: v.account, party: '', debit: 0, credit: round2(amount)}];
+          postJournal({id: 'GL-ABS-' + o.id + '-A' + String((o.absorbedCosts || []).length + 1).padStart(3, '0'), date: v.date, narrative: 'Absorb cost into ' + o.id + ' · ' + v.source, party: '', source: 'Production cost', subtype: 'Production', lines, reference: o.id});
+          o.absorbedCosts = [...(o.absorbedCosts || []), {account: v.account, amount: round2(amount), reason: v.reason, source: v.source, date: v.date}];
+        }, 'manufacturing-cost');
+      } catch (error) { notify(error.message); return; }
+      notify(`${money(amount)} absorbed into ${o.id} from ${v.account} (${v.source}).`);
       navigate({module: 'manufacturing', tab: 'costing'}); return;
     }
     if (kind === 'production') {
@@ -419,8 +452,15 @@ export function bind(render, notify, navigate) {
       const short = [...inputTotals].find(([item, qty]) => qty > stockBalancesAt(item, warehouse) + 0.005);
       if (short) { notify(`Only ${stockBalancesAt(short[0], warehouse)} of ${short[0]} is in ${warehouse}; ${short[1]} is required across the input lines.`); return; }
       const costs = [...form.querySelectorAll('[data-prod-cost]')].map((tr) => ({account: tr.querySelector('[data-prod-cost-field=account]').value, amount: Number(tr.querySelector('[data-prod-cost-field=amount]').value) || 0, treatment: tr.querySelector('[data-prod-cost-field=treatment]').value, source: tr.querySelector('[data-prod-cost-field=source]').value || ''})).filter((x) => x.amount > 0);
-      const badCost = costs.find((c) => !chart.some((a) => a.code === c.account && a.active !== false));
-      if (badCost) { notify(`Cost account ${badCost.account || '(blank)'} is not an active chart account.`); return; }
+      const badCost = costs.find((c) => !['incur', 'recorded', 'wip'].includes(c.treatment) || !chart.some((a) => a.code === c.account && a.active !== false));
+      if (badCost) { notify(`Source account ${badCost.account || '(blank)'} is not an active chart account, or its classification is missing.`); return; }
+      const priorRefs = new Set(PRODUCTIONS.flatMap((p) => p.costs || []).filter((c) => c.treatment === 'recorded' && c.source).map((c) => c.source));
+      const batchRefs = new Set();
+      const badRef = costs.find((c) => c.treatment === 'recorded' && (!String(c.source || '').trim() || priorRefs.has(c.source) || batchRefs.has(c.source) || (batchRefs.add(c.source), false)));
+      if (badRef) { notify('A previously recorded cost needs a unique underlying source reference; that source was already capitalised.'); return; }
+      const wipCode = accountSetting('manufacturing', 'wipAccount', '103002');
+      const alreadyWip = costs.find((c) => c.treatment === 'wip' && c.account !== wipCode);
+      if (alreadyWip) { notify(`An “Already in WIP” line must credit the configured WIP account ${wipCode}.`); return; }
       let production;
       try {
         production = runTransaction(() => {
@@ -432,9 +472,9 @@ export function bind(render, notify, navigate) {
           const costTotal = round2(costs.reduce((n, c) => n + c.amount, 0)); const total = round2(material + costTotal); const unitCost = round2(total / qty);
           if (!(total > 0)) throw new Error('Production has no material or absorbed cost; add an input or cost line.');
           const batch = receiveOutput({date: v.date, item: output.code, warehouse, qty, unitCost, reference: prodId, source: 'Simple production'});
-          const lines = [{account: accountSetting('inventory', 'inventoryAccount', '103001'), party: '', debit: total, credit: 0}, {account: '103003', party: '', debit: 0, credit: round2(material)}];
-          for (const c of costs) lines.push({account: c.treatment === 'recorded' ? accountSetting('manufacturing', 'wipAccount', '103002') : (c.account || '502001'), party: '', debit: 0, credit: round2(c.amount)});
-          postJournal({id: 'GL-' + prodId, date: v.date, narrative: `Simple production · ${output.name}`, party: '', source: 'Production', subtype: 'Production', lines: lines.filter((l) => Number(l.debit) || Number(l.credit)), reference: prodId});
+          const rawAccount = inputs.length ? itemAccountFor('inventory', ITEMS.find((x) => x.code === inputs[0].item)) : accountSetting('inventory', 'inventoryAccount', '103001');
+          const lines = productionPostingLines({outputAccount: itemAccountFor('inventory', output) || accountSetting('inventory', 'inventoryAccount', '103001'), materialAccount: rawAccount || '103003', total, material, costs});
+          postJournal({id: 'GL-' + prodId, date: v.date, narrative: `Simple production · ${output.name}`, party: '', source: 'Production', subtype: 'Production', lines, reference: prodId});
           const record = {id: prodId, date: v.date, item: output.code, qty, warehouse, inputs, costs, material: round2(material), costs: costTotal, unitCost, batch, status: 'completed', description: v.description || ''};
           PRODUCTIONS.push(record);
           return record;

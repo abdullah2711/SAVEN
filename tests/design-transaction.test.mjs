@@ -46,11 +46,13 @@ test('nested transaction is part of the outer boundary', () => {
   assert.deepEqual(rows, []);
 });
 
-test('posted journals balance and duplicate ids replace rather than duplicate', () => {
+test('posted journals balance and duplicate ids cannot overwrite historical content', () => {
   const id = 'TEST-JV-001';
   const doc = postJournal({id, date: '2026-11-30', narrative: 'Test', lines: [{account: '101001', debit: 10, credit: 0}, {account: '301001', debit: 0, credit: 10}]});
   assert.equal(doc.id, id);
   assert.equal(SESSION_JOURNALS.filter((d) => d.id === id).length, 1);
+  assert.equal(postJournal({id, date: '2026-11-30', narrative: 'Test', lines: [{account: '101001', debit: 10, credit: 0}, {account: '301001', debit: 0, credit: 10}]}).id, id);
+  assert.throws(() => postJournal({id, date: '2026-11-30', narrative: 'Conflicting retry', lines: [{account: '101001', debit: 10, credit: 0}, {account: '301001', debit: 0, credit: 10}]}), /cannot be overwritten/);
   assert.throws(() => postJournal({id: 'TEST-JV-002', date: '2026-11-30', narrative: 'Bad', lines: [{account: '101001', debit: 10, credit: 0}, {account: '301001', debit: 0, credit: 9}]}), /does not balance/);
   removeJournals((d) => d.id === id);
   assert.equal(SESSION_JOURNALS.some((d) => d.id === id), false);

@@ -619,3 +619,43 @@ passes POS sale/return, invoice stock/return, approval return/resubmit/approve a
 stock issue rollback; plan 269 requirements; 177 JavaScript files; native 71/71; 122
 built routes no rendered errors. The fixture remains session-only; backend transactions,
 idempotency, authorization, object storage and statutory depth remain external.
+
+## Mandatory frontend reconstruction checkpoint - 30 November 2026
+
+Implemented the owner's functional/accounting/interface reconstruction on
+`opencode/design-theme-v1` without changing the backend authority boundary.
+
+- Registers/forms standard: column chooser/search/sort/sticky headers/totals/export/print
+  and direct row access; six-part forms; save retains the saved record; posted fields
+  read-only; unsaved input protected.
+- Trial balance: flat account register with exact mandated columns, one row per account,
+  grand totals, date/head/group filters and row-to-ledger navigation. Full reconciliation
+  is separate from filtered subtotals.
+- Ageing: Receivables/Payables tabs, as-at date, actual open-document and dated allocation
+  derivation, party drill-down, separately identifiable unallocated advances/control
+  differences. Fabricated `spread()` and the depreciation schedule are removed.
+- Assets: 20-column register with column chooser/as-at/reconciliation; original cost,
+  additions, revaluation, component depreciation, total depreciation, impairment and NBV
+  separate; life in years (7 years = 84 months); seven-tab detail; independent movement
+  forms including capitalised borrowing cost; period-end component depreciation with
+  duplicate-run prevention.
+- Import: standalone nav module (New import, history, opening balances, templates,
+  validation/reconciliation) with ten supported types, mapping, row validation, numbered
+  retained batches, duplicate-signature blocking, balanced single-date opening GL and
+  atomic commit. Opening AR/AP flow into ageing and payment allocation.
+- POS: independent payment-method/profile editors; Profiles offers New profile.
+- Manufacturing: classification plus selected source account for production costs; no
+  automatic WIP credit; duplicate source capitalization blocked; work-order absorption
+  posts Dr WIP / Cr selected source.
+- Integrity: posted-only financial dataset; conflicting journal IDs rejected; identical
+  retries return original; event dates remain independent; posting-time snapshots retained.
+- Evidence: `npm run design:test` 28/28, `npm run design:browser` 13/13, JavaScript check
+  180 files, plan 269 requirements, native 71/71, route crawl 182 destinations clean, and
+  mobile light/dark overflow checks clean. Three full verification cycles were run after
+  implementation; cycle findings (disposal-date depreciation, stale import mapping,
+  asset-register sorting) were corrected and re-verified.
+
+Limits unchanged: browser session only; no server persistence/authorization/object storage/
+idempotency/statutory payroll/full IFRS component accounting. Finance and broader BI remain
+deferred. No owner acceptance is asserted. Next: commit/push the reconstruction, then resume
+native Accounting/Inventory work against contract version 2 and the current handoff.

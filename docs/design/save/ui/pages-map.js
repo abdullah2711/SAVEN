@@ -6,6 +6,13 @@
 // state: 'built' | 'partial' | 'planned'
 
 export const PAGE_MAP = {
+  import: [
+    ['new', 'New import', 'Select an import type, upload a CSV, map columns, validate, preview and confirm one numbered batch.', 'built'],
+    ['history', 'Import history', 'Every completed or rejected batch with its source file, mapping, row results, errors and created record references.', 'built'],
+    ['opening', 'Opening balances', 'Opening receivables, payables, ledger, inventory, assets and people, reconciled without repeating a migration.', 'built'],
+    ['templates', 'Data templates', 'Downloadable column templates for every supported master, opening and transaction import.', 'built'],
+    ['validation', 'Validation and reconciliation', 'Retained row-level errors, duplicate-file protection and reconciliation of imported opening information.', 'built'],
+  ],
   sales: [
     ['dashboard', 'Dashboard', 'Open sales orders, quotation pipeline, order value and orders awaiting an invoice.', 'built'],
     ['quotations', 'Quotations', 'Quotations with lines, validity, status and conversion to a sales order.', 'built'],

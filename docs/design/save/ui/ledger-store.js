@@ -16,8 +16,16 @@ export function postJournal({id, date, narrative, party = '', source = 'Journal'
   if (clean.length < 2) throw new Error('A journal needs at least two lines.');
   if (Math.abs(debit - credit) > 0.005) throw new Error(`Journal does not balance: debit ${debit.toFixed(2)}, credit ${credit.toFixed(2)}.`);
   const doc = {id, date, narrative, party, source, subtype, lines: clean.map((l) => ({...l, debit: l.debit.toFixed(2), credit: l.credit.toFixed(2)})), reference, location, project, session: true};
-  const i = SESSION_JOURNALS.findIndex((d) => d.id === id);
-  if (i >= 0) SESSION_JOURNALS[i] = doc; else SESSION_JOURNALS.push(doc);
+  const existing = SESSION_JOURNALS.find((d) => d.id === id);
+  if (existing) {
+    const same = existing.date === doc.date && existing.narrative === doc.narrative && existing.party === doc.party &&
+      existing.source === doc.source && existing.subtype === doc.subtype && existing.reference === doc.reference &&
+      existing.location === doc.location && existing.project === doc.project &&
+      JSON.stringify(existing.lines) === JSON.stringify(doc.lines);
+    if (same) return existing;
+    throw new Error(`Journal ${id} already exists with different content. Use a linked reversal or correction; posted history cannot be overwritten.`);
+  }
+  SESSION_JOURNALS.push(doc);
   return doc;
 }
 

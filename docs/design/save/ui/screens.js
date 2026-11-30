@@ -12,7 +12,7 @@ import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE} from './settings-store.js';
 import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
-import {SESSION_JOURNALS} from './ledger-store.js';
+import {SESSION_JOURNALS, postJournal} from './ledger-store.js';
 import {PAGE} from './pages-map.js';
 
 
@@ -417,6 +417,9 @@ registerValue(() => TAX_ADJUSTMENT_SEQ, (v) => { TAX_ADJUSTMENT_SEQ = v; }, 'tax
 registerValue(() => TAX_CLOSING_SEQ, (v) => { TAX_CLOSING_SEQ = v; }, 'tax-closing-sequence');
 registerValue(() => TAX_SETTLEMENT_SEQ, (v) => { TAX_SETTLEMENT_SEQ = v; }, 'tax-settlement-sequence');
 let REPORT_TAB = 'ageing';
+let AGEING_TAB = 'ar';
+let AGEING_ASOF = '';
+let AGEING_PARTY = '';
 
 /** Generic "being built" page for any module in the page map. */
 export function plannedPage(moduleId, pageId) {
@@ -439,32 +442,11 @@ export function plannedPage(moduleId, pageId) {
 const CUSTOMERS = ['Atlas Studio','Linden Design','Harbor Workshop','Crescent Textiles','Meridian Pharma','Orion Logistics','Sapphire Retail','Indus Packaging','Kestrel Engineering','Marina Hospitality','Zenith Electrical','Falcon Chemicals','Pearl Distributors','Summit Hardware'];
 const SUPPLIERS = ['Willow Supplies','Maple Packaging','Cedar Services','Pak Print House','Al-Noor Freight','Metro Office Supply','Secure Line','Digital Systems','Riverside Maintenance','Gulberg Properties'];
 
-/* Deterministic spread of a control balance across parties. */
-function spread(total, names, kind) {
-  const weights = names.map((_, i) => 0.6 + ((i * 37) % 23) / 20);
-  const sum = weights.reduce((a, b) => a + b, 0);
-  const amounts = weights.map((w) => round2((total * w) / sum));
-  const drift = round2(total - amounts.reduce((a, b) => a + b, 0));
-  amounts[amounts.length - 1] = round2(amounts[amounts.length - 1] + drift);
-  const ages = [12, 38, 5, 61, 96, 22, 47, -8, 15, 73, 31, 3, 54, 27];
-  return names.map((name, i) => {
-    const age = ages[i % ages.length];
-    return {
-      id: (kind === 'ar' ? 'C-' : 'S-') + String(101 + i),
-      name,
-      balance: amounts[i],
-      overdue: age > 0 ? round2(amounts[i] * 0.72) : 0,
-      age,
-      docs: 1 + (i % 3),
-    };
-  }).sort((a, b) => b.balance - a.balance);
-}
-
 const bucketOf = (age) => (age <= 0 ? 'Current' : age <= 30 ? '1–30' : age <= 60 ? '31–60' : age <= 90 ? '61–90' : '90+');
 const BUCKETS = ['Current', '1–30', '31–60', '61–90', '90+'];
 
 export function createScreens({getCompany, range, navigate, notify, accounts, trialView}) {
-  const rows = () => trial(journalDocs(), range());
+  const rows = () => trial(postedDocs(), range());
   const accountBalance = (code) => {
     const row = rows().find((r) => r.code === code);
     if (!row) return 0;
@@ -475,7 +457,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   const AR = () => total('102001');
   const AP = () => total('201001', -1);
   const CASH = () => round2(total('101002') + total('101001') + total('101003'));
-  const s = () => statements(journalDocs(), range(), accounts());
+  const s = () => statements(postedDocs(), range(), accounts());
 
   /* --------------------------------------------------------------- dashboard */
   function cashSeries() {
@@ -523,18 +505,48 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     </svg>`;
   }
 
-  function bucketsOf(value, names, kind) {
-    const parts = spread(value, names, kind);
-    const out = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
-    for (const p of parts) out[bucketOf(p.age)] = round2(out[bucketOf(p.age)] + p.balance);
-    return { parts, out };
+  function openDocuments(kind, asOf = '') {
+    const cutoff = asOf || BUSINESS_TODAY;
+    const invoiceKind = kind === 'ar' ? 'sales' : 'purchase';
+    return invoiceRows(invoiceKind, cutoff)
+      .filter((r) => (r.state || 'posted') === 'posted' && r.date <= cutoff)
+      .map((r) => {
+        const original = round2(r.gross || 0);
+        const allocations = round2(r.paid || 0);
+        const adjustments = round2(r.returned || 0);
+        const outstanding = round2(Math.max(0, (r.netDue ?? original) - adjustments - allocations));
+        const due = r.due || r.date;
+        const days = Math.floor((Date.parse(cutoff) - Date.parse(due)) / 86400000);
+        const party = PARTIES.find((p) => p.name === r.party) || {};
+        return {id: r.id, party: r.party, code: party.code || '', date: r.date, due, original, allocations, adjustments, outstanding, days, age: days};
+      })
+      .filter((r) => r.outstanding > 0.005)
+      .sort((a, b) => a.due.localeCompare(b.due) || a.id.localeCompare(b.id));
+  }
+  function ageingSummary(kind, asOf = '') {
+    const docs = openDocuments(kind, asOf);
+    const map = new Map();
+    for (const d of docs) {
+      const row = map.get(d.party) || {id: d.code, name: d.party, docs: 0, balance: 0, overdue: 0, age: 0, buckets: Object.fromEntries(BUCKETS.map((b) => [b, 0]))};
+      row.docs += 1; row.balance = round2(row.balance + d.outstanding); row.age = Math.max(row.age, d.days);
+      const b = bucketOf(d.days); row.buckets[b] = round2(row.buckets[b] + d.outstanding);
+      if (d.days > 0) row.overdue = round2(row.overdue + d.outstanding);
+      map.set(d.party, row);
+    }
+    const parts = [...map.values()].sort((a, b) => b.balance - a.balance);
+    const out = Object.fromEntries(BUCKETS.map((b) => [b, round2(parts.reduce((n, p) => n + p.buckets[b], 0))]));
+    return {docs, parts, out, total: round2(parts.reduce((n, p) => n + p.balance, 0))};
+  }
+  function bucketsOf(kind, asOf = '') {
+    const summary = ageingSummary(kind, asOf);
+    return {parts: summary.parts, out: summary.out, total: summary.total, docs: summary.docs};
   }
 
   function dashboard() {
     const st = s();
     const ar = AR(), ap = AP();
-    const arB = bucketsOf(ar, CUSTOMERS, 'ar');
-    const apB = bucketsOf(ap, SUPPLIERS, 'ap');
+    const arB = bucketsOf('ar');
+    const apB = bucketsOf('ap');
     const recent = fixture(getCompany()).slice(-6).reverse();
     const overdueAr = round2(arB.parts.reduce((n, p) => n + p.overdue, 0));
     const overdueAp = round2(apB.parts.reduce((n, p) => n + p.overdue, 0));
@@ -630,19 +642,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       </div>`;
   }
 
-  function ageingLines(value, kind) {
-    const parts = spread(value, kind === 'ar' ? CUSTOMERS : SUPPLIERS, kind);
-    const buckets = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
-    for (const p of parts) buckets[bucketOf(p.age)] = round2(buckets[bucketOf(p.age)] + p.balance);
-    return BUCKETS.map((b) => `<div class="statement-line"><span>${b}</span><strong class="numeric">${money(buckets[b])}</strong></div>`).join('')
-      + `<div class="statement-line total"><span>Total</span><strong class="numeric">${money(value)}</strong></div>`;
-  }
-
   /* -------------------------------------------------------------- receivables */
   function partyScreen(kind) {
     const isAr = kind === 'ar';
     const value = isAr ? AR() : AP();
-    const parts = spread(value, isAr ? CUSTOMERS : SUPPLIERS, kind);
+    const parts = ageingSummary(kind).parts;
     const overdue = round2(parts.reduce((n, p) => n + p.overdue, 0));
     const over60 = round2(parts.filter((p) => p.age > 60).reduce((n, p) => n + p.balance, 0));
     return `<div class="stats">
@@ -663,43 +667,33 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <td>${p.age > 60 ? badge(p.age + ' days', 'warn') : p.age > 0 ? badge(p.age + ' days') : badge('Current', 'good')}</td>
           <td class="numeric">${money(p.balance)}</td>
         </tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="5"><strong>Total</strong></td><td class="numeric"><strong>${money(value)}</strong></td></tr></tfoot>
+        <tfoot><tr><td colspan="5"><strong>Total open documents</strong></td><td class="numeric"><strong>${money(parts.reduce((n, p) => n + p.balance, 0))}</strong></td></tr></tfoot>
       </table></div>
-      <div class="table-footer">Party spread is illustrative; the total reconciles to the control account in the trial balance. Nothing here posts or allocates.</div>
+      <div class="table-footer">Derived from open invoices, bills, opening obligations, dated allocations and credit notes. Control account is ${money(value)}; any difference is a separate control or unallocated-advance item, not spread across parties.</div>
     </section>`;
   }
 
   /* ------------------------------------------------------------------- ageing */
   function ageing() {
-    const ar = spread(AR(), CUSTOMERS, 'ar');
-    const ap = spread(AP(), SUPPLIERS, 'ap');
-    const matrix = (parts, label) => {
-      const totals = Object.fromEntries(BUCKETS.map((b) => [b, 0]));
-      for (const p of parts) totals[bucketOf(p.age)] = round2(totals[bucketOf(p.age)] + p.balance);
-      const grand = round2(parts.reduce((n, p) => n + p.balance, 0));
-      return `<section class="panel">
-        <div class="panel-head"><h2>${label}</h2>${badge('Age measured from due date')}</div>
-        <div class="table-scroll" data-hscroll><table>
-          <thead><tr><th>Party</th>${BUCKETS.map((b) => `<th class="numeric">${b}</th>`).join('')}<th class="numeric">Total</th></tr></thead>
-          <tbody>${parts.map((p) => `<tr><td>${e(p.name)}</td>${BUCKETS.map((b) => `<td class="numeric">${bucketOf(p.age) === b ? money(p.balance) : '—'}</td>`).join('')}<td class="numeric">${money(p.balance)}</td></tr>`).join('')}</tbody>
-          <tfoot><tr><td><strong>Total</strong></td>${BUCKETS.map((b) => `<td class="numeric"><strong>${money(totals[b])}</strong></td>`).join('')}<td class="numeric"><strong>${money(grand)}</strong></td></tr></tfoot>
-        </table></div>
-      </section>`;
-    };
-    return matrix(ar, 'Receivables ageing') + matrix(ap, 'Payables ageing')
-      + `<section class="panel">
-        <div class="panel-head"><h2>Depreciation schedule</h2>${badge('November charge drafted')}</div>
-        <div class="table-scroll" data-hscroll><table>
-          <thead><tr><th>Asset</th><th class="numeric">Cost</th><th class="numeric">Rate</th><th class="numeric">Monthly</th><th class="numeric">Accumulated</th><th class="numeric">Net book value</th></tr></thead>
-          <tbody>${[
-            ['Furniture & fixtures', 486000, '15.0%', 6075, 128400],
-            ['Motor vehicles', 1240000, '20.0%', 20666.67, 396800],
-            ['Computer equipment', 268400, '25.0%', 5591.67, 104600],
-          ].map(([name, cost, rate, monthly, acc]) => `<tr><td>${e(name)}</td><td class="numeric">${money(cost)}</td><td class="numeric">${rate}</td><td class="numeric">${money(monthly)}</td><td class="numeric">${money(acc)}</td><td class="numeric">${money(cost - acc)}</td></tr>`).join('')}</tbody>
-          <tfoot><tr><td><strong>Total</strong></td><td class="numeric"><strong>${money(1994400)}</strong></td><td></td><td class="numeric"><strong>${money(32333.34)}</strong></td><td class="numeric"><strong>${money(629800)}</strong></td><td class="numeric"><strong>${money(1364600)}</strong></td></tr></tfoot>
-        </table></div>
-        <div class="table-footer">Schedule is illustrative. Posting depreciation requires the asset register, effective dates and approval.</div>
-      </section>`;
+    const kind = AGEING_TAB === 'ap' ? 'ap' : 'ar';
+    const asOf = AGEING_ASOF || BUSINESS_TODAY;
+    const summary = ageingSummary(kind, asOf);
+    const control = kind === 'ar' ? AR() : AP();
+    const label = kind === 'ar' ? 'Receivables' : 'Payables';
+    const party = AGEING_PARTY && summary.parts.some((p) => p.name === AGEING_PARTY) ? AGEING_PARTY : '';
+    const detail = party ? summary.docs.filter((d) => d.party === party) : [];
+    const unallocated = round2(ADVANCES.filter((a) => a.direction === (kind === 'ar' ? 'receive' : 'pay')).reduce((n, a) => n + advanceOpen(a), 0));
+    const buckets = [['Current', 'Not due'], ['1–30', '1–30 days'], ['31–60', '31–60'], ['61–90', '61–90'], ['90+', '91+']];
+    const summaryTable = `<section class="panel"><div class="panel-head"><h2>${label} ageing</h2><div class="related"><span class="badge">${summary.parts.length} parties</span><span class="badge">${summary.docs.length} open documents</span><button type="button" class="button" data-ageing-export>Export CSV</button><button type="button" class="button" data-ageing-print>Print</button></div></div>
+      <div class="table-scroll" data-hscroll><table><thead><tr><th>Party code</th><th>Party name</th>${buckets.map(([, l]) => `<th class="numeric">${l}</th>`).join('')}<th class="numeric">Total outstanding</th></tr></thead>
+      <tbody>${summary.parts.map((p) => `<tr class="row-link" data-ageing-party="${e(p.name)}"><td class="mono">${e(p.id || '—')}</td><td>${e(p.name)}</td>${buckets.map(([k]) => `<td class="numeric">${p.buckets[k] ? money(p.buckets[k]) : '—'}</td>`).join('')}<td class="numeric"><strong>${money(p.balance)}</strong></td></tr>`).join('') || `<tr><td colspan="8">No open ${label.toLowerCase()} as at ${e(asOf)}.</td></tr>`}</tbody>
+      <tfoot><tr><td colspan="2">Grand total</td>${buckets.map(([k]) => `<td class="numeric"><strong>${money(summary.out[k] || 0)}</strong></td>`).join('')}<td class="numeric"><strong>${money(summary.total)}</strong></td></tr></tfoot></table></div>
+      <div class="table-footer">Open documents only, aged from due date. Control account ${kind === 'ar' ? '102001' : '201001'} is ${money(control)}; open-document total is ${money(summary.total)}; difference ${money(round2(control - summary.total))} (unallocated receipts/advances or control differences are shown separately, never distributed across parties).</div></section>`;
+    const detailTable = party ? `<section class="panel"><div class="panel-head"><h2>${e(party)} · underlying records</h2><div class="related"><button type="button" class="text-button" data-ageing-clear>Clear party</button></div></div><div class="table-scroll"><table><thead><tr><th>Reference</th><th>Document date</th><th>Due date</th><th class="numeric">Original amount</th><th class="numeric">Allocations</th><th class="numeric">Adjustments</th><th class="numeric">Outstanding</th><th class="numeric">Days overdue</th></tr></thead><tbody>${detail.map((d) => `<tr><td class="mono">${e(d.id)}</td><td>${e(d.date)}</td><td>${e(d.due)}</td><td class="numeric">${money(d.original)}</td><td class="numeric">${money(d.allocations)}</td><td class="numeric">${money(d.adjustments)}</td><td class="numeric"><strong>${money(d.outstanding)}</strong></td><td class="numeric">${d.days > 0 ? d.days : '—'}</td></tr>`).join('') || '<tr><td colspan="8">No open records.</td></tr>'}</tbody></table></div><div class="table-footer">Each row is an actual simulated invoice, bill or opening obligation. Allocations and adjustments are dated at the selected as-at date; unallocated advances are not attributed to a party without evidence.</div></section>` : '';
+    return `<div class="tabs" role="tablist" aria-label="Ageing views"><button type="button" role="tab" aria-selected="${kind === 'ar'}" data-ageing-tab="ar">Receivables</button><button type="button" role="tab" aria-selected="${kind === 'ap'}" data-ageing-tab="ap">Payables</button></div>
+      <form class="filterbar" data-ageing-filter><label>As at<input type="date" name="asof" value="${e(asOf)}"></label><button class="button" type="button" data-ageing-refresh>Refresh</button><span class="badge">Open documents dated on or before the as-at date</span></form>
+      ${summaryTable}${detailTable}
+      <section class="panel"><div class="panel-head"><h2>Unallocated ${kind === 'ar' ? 'receipts / customer advances' : 'supplier advances'}</h2><span class="badge">${money(unallocated)}</span></div><div class="panel-body"><p class="form-note">These balances are identifiable separately and are not distributed across parties. Control difference: ${money(round2(control - summary.total - (kind === 'ar' ? 0 : 0)))} before this unallocated balance.</p></div></section>`;
   }
 
   /* ---------------------------------------------------------------- approvals */
@@ -799,7 +793,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   const inSet = (list, value) => !list.length || list.includes(value);
 
   function ledgerRows() {
-    const docs = journalDocs().filter((d) => d.date >= GL.from && d.date <= GL.to && !CANCELLED.has(d.id) && !DELETED.has(d.id));
+    const docs = postedDocs().filter((d) => d.date >= GL.from && d.date <= GL.to);
     const out = [];
     for (const d of docs) {
       if (!inSet(GL.types, d.source)) continue;
@@ -854,7 +848,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   function openingBalance(codes) {
     if (!codes.length) return 0;
-    return round2(journalDocs().filter((d) => d.date < GL.from && !CANCELLED.has(d.id) && !DELETED.has(d.id))
+    return round2(postedDocs().filter((d) => d.date < GL.from)
       .reduce((n, d) => n + d.lines.filter((l) => codes.includes(l.account))
         .reduce((m, l) => m + num(l.debit) - num(l.credit), 0), 0));
   }
@@ -1309,6 +1303,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function journalDocs() {
     return fixture(getCompany()).filter((d) => !J.removed.has(d.id) && !DELETED.has(d.id)).concat(J.session).concat(sessionDocs()).concat(SESSION_JOURNALS);
   }
+
+  const postedDocs = () => journalDocs().filter((d) => !CANCELLED.has(d.id) && !DELETED.has(d.id) && (d.state || 'posted') === 'posted');
 
   function journalRows() {
     const rows = [];
@@ -1816,7 +1812,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function cashAccountRows(asOf = '') {
     return CASH_BANK.map((s) => {
       let postings = 0, dr = 0, cr = 0, current = 0;
-      for (const d of journalDocs()) for (const l of d.lines) {
+      for (const d of postedDocs()) for (const l of d.lines) {
         if (l.party !== s.name) continue;
         const movement = num(l.debit) - num(l.credit);
         current += movement;
@@ -2294,7 +2290,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     return PARTIES.map((p) => {
       const code = p.control || partyControl(p.type);
       let debit = 0, credit = 0, count = 0, current = 0;
-      for (const d of journalDocs()) {
+      for (const d of postedDocs()) {
         if (d.party !== p.name) continue;
         for (const l of d.lines) if (l.account === code) {
           const move = p.type === 'customer' ? num(l.debit) - num(l.credit) : num(l.credit) - num(l.debit);
@@ -2310,7 +2306,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const code = partyControl(p.type);
     const lines = [];
     let run = 0;
-    for (const d of journalDocs()) {
+    for (const d of postedDocs()) {
       if (d.party !== p.name) continue;
       for (const l of d.lines) {
         if (l.account !== code) continue;
@@ -2545,26 +2541,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function openItems(party) {
     if (!party) return [];
-    const isCustomer = party.type === 'customer';
-    const code = isCustomer ? '102001' : '201001';
-    const docs = fixture(getCompany());
-    return docs
-      .filter((d) => d.party === party.name && (d.subtype === 'Invoice' || d.subtype === 'Bill'))
-      .map((d) => {
-        const total = round2(d.lines.filter((l) => l.account === code).reduce((n, l) => n + (isCustomer ? num(l.debit) - num(l.credit) : num(l.credit) - num(l.debit)), 0));
-        const fromFixture = round2(docs.filter((x) => x.againstVoucher === d.id).reduce((n, x) => n + x.lines.filter((l) => l.account === code).reduce((m, l) => m + (isCustomer ? num(l.credit) - num(l.debit) : num(l.debit) - num(l.credit)), 0), 0));
-        const fromSession = round2(PAYMENTS.reduce((n, p) => n + (p.allocations || []).filter((a) => a.id === d.id).reduce((m, a) => m + (Number(a.amount) || 0), 0), 0));
-        const fromAdvance = round2(ADVANCE_APPLIED.filter((a) => a.docId === d.id).reduce((n, a) => n + Number(a.amount || 0), 0));
-        const paid = round2(Math.min(total, fromFixture + fromSession + fromAdvance));
-        return {id: d.id, date: d.date, total, paid, outstanding: round2(Math.max(total - paid, 0))};
-      })
-      .concat(INVOICES.filter((i) => i.kind === (isCustomer ? 'sales' : 'purchase') && i.party === party.name).map((i) => {
-        const total = round2((i.netDue ?? i.gross) - returnedFor(i.kind, i.id));
-        const paid = paidFor(i.kind, i.id);
-        return {id: i.id, date: i.date, total, paid: round2(Math.min(paid, total)), outstanding: round2(Math.max(total - paid, 0)), state: i.state || 'posted'};
-      }))
-      .filter((x) => x.outstanding > 0 && (x.state || 'posted') === 'posted')
-      .sort((a, b) => a.date.localeCompare(b.date));
+    const kind = party.type === 'customer' ? 'sales' : 'purchase';
+    return invoiceRows(kind)
+      .filter((r) => r.party === party.name && (r.state || 'posted') === 'posted' && r.balance > 0.005)
+      .map((r) => ({id: r.id, date: r.date, total: round2(r.netDue ?? r.gross), paid: round2(Math.min(r.paid || 0, r.netDue ?? r.gross)), outstanding: round2(r.balance), state: r.state || 'posted'}))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   }
   function paymentRows() {
     const isReceipt = (d) => d.lines.some((l) => ['101002', '101001', '101003'].includes(l.account) && num(l.debit) > 0);
@@ -3241,7 +3222,36 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const fromFixture = fixture(getCompany()).filter((d) => d.againstVoucher === id).reduce((n, d) => n + d.lines.filter((l) => l.account === control).reduce((m, l) => m + (kind === 'sales' ? num(l.credit) - num(l.debit) : num(l.debit) - num(l.credit)), 0), 0);
     return round2(fromSession + fromFixture + fromAdvance);
   }
-  function invoiceRows(kind) {
+  function addImportedInvoice({kind, party, date, due, amount, tax = 0, reference, description = '', opening = false}) {
+    const isSales = kind === 'sales';
+    const partyRec = PARTIES.find((p) => p.code === party || p.name === party);
+    if (!partyRec) throw new Error(`Party ${party || '(blank)'} was not found.`);
+    if (isSales && partyRec.type !== 'customer') throw new Error(`${partyRec.name} is not a customer.`);
+    if (!isSales && partyRec.type !== 'supplier') throw new Error(`${partyRec.name} is not a supplier.`);
+    if (!reference) throw new Error('A document reference is required.');
+    if (INVOICES.some((x) => x.id === reference)) throw new Error(`Document ${reference} already exists.`);
+    const gross = round2(amount), taxAmount = round2(Math.min(Math.max(Number(tax) || 0, 0), gross)), net = round2(gross - taxAmount);
+    if (!(gross > 0)) throw new Error('The document amount must be greater than zero.');
+    if (!date) throw new Error('A document date is required.');
+    const inv = {
+      id: reference, kind, sourceOrder: '', source: opening ? 'Opening import' : 'Transaction import',
+      date, party: partyRec.name, due: due || date, net, tax: taxAmount, gross, netDue: gross,
+      project: '', state: 'posted', session: true,
+      lines: [{item: '', account: isSales ? '401001' : '501001', project: '', qty: '1', price: String(net), discountType: '', discountValue: '', tax: net ? String(round2((taxAmount / net) * 100)) : '0'}],
+      withholding: [], advances: [], taxAuthority: '', description, location: 'HQ', reference: description || (opening ? 'Opening balance' : 'Imported document'), terms: '30',
+    };
+    INVOICES.push(inv);
+    const control = isSales ? '102001' : '201001';
+    const lines = opening
+      ? [{account: control, party: partyRec.name, debit: isSales ? gross : 0, credit: isSales ? 0 : gross}, {account: '301001', party: '', debit: isSales ? 0 : gross, credit: isSales ? gross : 0}]
+      : isSales
+        ? [{account: control, party: partyRec.name, debit: gross, credit: 0}, {account: '401001', party: '', debit: 0, credit: net}, ...(taxAmount ? [{account: '202001', party: '', debit: 0, credit: taxAmount}] : [])]
+        : [{account: '501001', party: '', debit: net, credit: 0}, ...(taxAmount ? [{account: '104001', party: '', debit: taxAmount, credit: 0}] : []), {account: control, party: partyRec.name, debit: 0, credit: gross}];
+    postJournal({id: 'IMP-' + reference, date, narrative: (opening ? 'Opening document · ' : 'Imported document · ') + partyRec.name, party: partyRec.name, source: 'Import', subtype: opening ? 'Opening' : 'Document', lines, reference});
+    return reference;
+  }
+
+  function invoiceRows(kind, asOf = '') {
     const isSales = kind === 'sales';
     const control = isSales ? '102001' : '201001';
     const fromFixture = fixture(getCompany())
@@ -3265,9 +3275,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           if (l.account === TAX_DEFAULTS.withholdingIncome) withholding.push({type: 'withholding_income', rate: 'custom', custom: String(round2(num(l.credit) - num(l.debit))), basis: 'net'});
           if (l.account === TAX_DEFAULTS.withholdingSales) withholding.push({type: 'withholding_sales', rate: 'custom', custom: String(round2(num(l.credit) - num(l.debit))), basis: 'net'});
         });
-        return {id: d.id, kind, sourceOrder: '', date: d.date, party: d.party, due, net, tax, gross, project: d.project || '', returned: returnedFor(kind, d.id), paid: paidFor(kind, d.id), session: false, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
+        return {id: d.id, kind, sourceOrder: '', date: d.date, party: d.party, due, net, tax, gross, project: d.project || '', returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), session: false, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
       });
-    const session = INVOICES.filter((x) => x.kind === kind).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id), paid: paidFor(kind, x.id), state: x.state || 'posted', session: true, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
+    const session = INVOICES.filter((x) => x.kind === kind).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', session: true, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
     return session.concat(fromFixture)
       .map((r) => ({...r, balance: round2(Math.max((r.netDue ?? r.gross) - r.returned - (r.paid || 0), 0))}))
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
@@ -6240,7 +6250,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const assets = tb.filter((a) => a.type === 'asset');
     const liabilities = tb.filter((a) => a.type === 'liability');
     const equity = tb.filter((a) => a.type === 'equity');
-    const st = statements(journalDocs(), range(), accounts());
+    const st = statements(postedDocs(), range(), accounts());
     const totalAssets = round2(assets.reduce((n, a) => n + value(a), 0));
     const totalLiabilities = round2(liabilities.reduce((n, a) => n - value(a), 0));
     const totalCapital = round2(equity.reduce((n, a) => n - value(a), 0));
@@ -6278,7 +6288,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function reportCashflow() {
     const cashSet = new Set(cashFlowAccounts().map((a) => a.code));
-    const docs = journalDocs().filter((d) => !CANCELLED.has(d.id) && !DELETED.has(d.id)).slice().sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    const docs = postedDocs().slice().sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     let opening = 0;
     const flows = {operating: 0, investing: 0, financing: 0};
     const bySource = new Map();
@@ -6317,7 +6327,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const tb = rows();
     const value = (a) => round2(num(a.closingDebit) - num(a.closingCredit));
     const equity = tb.filter((a) => a.type === 'equity');
-    const st = statements(journalDocs(), range(), accounts());
+    const st = statements(postedDocs(), range(), accounts());
     const capital = round2(equity.reduce((n, a) => n - value(a), 0));
     const accumulated = round2(num(st.accumulatedProfit));
     return `<section class="panel">
@@ -6344,14 +6354,39 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelectorAll('[data-report-tab]').forEach((b) => b.addEventListener('click', () => {
       REPORT_TAB = b.dataset.reportTab;
       rerender();
-      document.querySelectorAll('[data-rev-tab]').forEach((b) => b.addEventListener('click', () => {
-      REV_TAB = b.dataset.revTab;
-      rerender();
     }));
-  }));
     document.querySelectorAll('[data-rev-tab]').forEach((b) => b.addEventListener('click', () => {
       REV_TAB = b.dataset.revTab;
       rerender();
+    }));
+    document.querySelectorAll('[data-ageing-tab]').forEach((b) => b.addEventListener('click', () => {
+      AGEING_TAB = b.dataset.ageingTab;
+      AGEING_PARTY = '';
+      rerender();
+    }));
+    document.querySelectorAll('[data-ageing-party]').forEach((row) => row.addEventListener('click', () => {
+      AGEING_PARTY = row.dataset.ageingParty;
+      rerender();
+    }));
+    document.querySelectorAll('[data-ageing-clear]').forEach((b) => b.addEventListener('click', () => {
+      AGEING_PARTY = '';
+      rerender();
+    }));
+    document.querySelectorAll('[data-ageing-refresh]').forEach((b) => b.addEventListener('click', () => {
+      const input = document.querySelector('[data-ageing-filter] input[name="asof"]');
+      AGEING_ASOF = input && input.value ? input.value : '';
+      AGEING_PARTY = '';
+      rerender();
+    }));
+    document.querySelectorAll('[data-ageing-print]').forEach((b) => b.addEventListener('click', () => window.print()));
+    document.querySelectorAll('[data-ageing-export]').forEach((b) => b.addEventListener('click', () => {
+      const kind = AGEING_TAB === 'ap' ? 'ap' : 'ar';
+      const summary = ageingSummary(kind, AGEING_ASOF || BUSINESS_TODAY);
+      const cell = (v) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
+      const rows = [['Party code', 'Party name', 'Not due', '1-30 days', '31-60', '61-90', '91+', 'Total outstanding'], ...summary.parts.map((p) => [p.id, p.name, p.buckets.Current, p.buckets['1–30'], p.buckets['31–60'], p.buckets['61–90'], p.buckets['90+'], p.balance]), ['', 'Grand total', summary.out.Current, summary.out['1–30'], summary.out['31–60'], summary.out['61–90'], summary.out['90+'], summary.total]];
+      const blob = new Blob([rows.map((r) => r.map(cell).join(',')).join('\r\n')], {type: 'text/csv'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'SA7EN-ageing-' + kind + '.csv'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }));
   }
 
@@ -7297,6 +7332,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   const overview = dashboard;
-  return {addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => journalDocs().filter((d) => !CANCELLED.has(d.id) && !DELETED.has(d.id) && (d.state || 'posted') === 'posted'), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  return {addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }

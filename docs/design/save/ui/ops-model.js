@@ -187,20 +187,50 @@ export const ASSET_MOVEMENTS = [];
   ASSET_MOVEMENTS.push({id: 'AM-ACC-' + String(i + 1).padStart(3, '0'), asset, date: '2026-11-29', type: 'opening depreciation', amount: accum, source: 'Opening register', reference: 'OPENING', notes: label});
 });
 export function assetMovements(asset) { const code = typeof asset === 'string' ? asset : asset?.code; return ASSET_MOVEMENTS.filter((m) => m.asset === code); }
-export function assetCost(asset) { return r2(assetMovements(asset).filter((m) => ['acquisition', 'addition'].includes(m.type)).reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetOriginalCost(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'acquisition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetAdditions(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'addition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetCost(asset) { return r2(assetOriginalCost(asset) + assetAdditions(asset)); }
 export function assetRevaluation(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'revaluation').reduce((n, m) => n + Number(m.amount || 0), 0)); }
 export function assetImpairment(asset) { return r2(assetMovements(asset).filter((m) => ['impairment', 'impairment reversal'].includes(m.type)).reduce((n, m) => n + (m.type === 'impairment reversal' ? -Math.abs(Number(m.amount) || 0) : Number(m.amount || 0)), 0)); }
-export function assetAccumulated(asset) { return r2(assetMovements(asset).filter((m) => ['depreciation', 'opening depreciation'].includes(m.type)).reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetDepreciationComponents(asset) {
+  const out = {cost: 0, additions: 0, revaluation: 0};
+  for (const m of assetMovements(asset).filter((x) => ['depreciation', 'opening depreciation'].includes(x.type))) {
+    if (m.components) {
+      for (const component of ['cost', 'additions', 'revaluation']) out[component] = r2(out[component] + Number(m.components[component] || 0));
+    } else {
+      const component = ['cost', 'additions', 'revaluation'].includes(m.component) ? m.component : 'cost';
+      out[component] = r2(out[component] + Number(m.amount || 0));
+    }
+  }
+  return out;
+}
+export function assetAccumulated(asset) { const c = assetDepreciationComponents(asset); return r2(c.cost + c.additions + c.revaluation); }
 export function assetCarrying(asset) { return r2(assetCost(asset) + assetRevaluation(asset) - assetAccumulated(asset) - assetImpairment(asset)); }
 export function monthlyDepreciation(asset) {
   const cost = assetCost(asset) + assetRevaluation(asset);
   const accumulated = assetAccumulated(asset), impairment = assetImpairment(asset);
-  const method = asset.method || (ASSET_CATEGORIES.find((c) => c.code === asset.category) || {}).method || 'straight line';
-  const rate = Number(asset.rate ?? (ASSET_CATEGORIES.find((c) => c.code === asset.category) || {}).rate ?? 0);
+  const category = ASSET_CATEGORIES.find((c) => c.code === asset.category) || {};
+  const method = asset.method || category.method || 'straight line';
+  const life = Number(asset.life || 0);
+  let rate = Number(asset.rate ?? category.rate ?? 0);
+  if (!(rate > 0) && life > 0) rate = 100 / life;
   const residual = Number(asset.residual || 0);
   const remaining = Math.max(0, cost - accumulated - impairment - residual);
   const base = method === 'reducing balance' ? Math.max(0, cost - accumulated - impairment) : Math.max(0, cost - residual);
   return r2(Math.min(remaining, (base * rate) / 100 / 12));
+}
+export function assetLifeMonths(asset) { return Math.max(0, Math.round(Number(asset.life || 0) * 12)); }
+export function monthlyDepreciationForPeriod(asset, periodEnd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(periodEnd || ''))) return 0;
+  const start = asset.inService || asset.date;
+  const finish = asset.disposedOn && asset.disposedOn < periodEnd ? asset.disposedOn : periodEnd;
+  if (!start || start > finish) return 0;
+  const periodStart = periodEnd.slice(0, 8) + '01';
+  const from = start > periodStart ? start : periodStart;
+  const daysInMonth = new Date(Date.UTC(Number(periodEnd.slice(0, 4)), Number(periodEnd.slice(5, 7)), 0)).getUTCDate();
+  const days = Math.max(0, Math.floor((Date.parse(finish) - Date.parse(from)) / 86400000) + 1);
+  if (!days) return 0;
+  return r2((monthlyDepreciation(asset) * days) / daysInMonth);
 }
 export function assetNbv(asset) { return assetCarrying(asset); }
 

@@ -9,8 +9,8 @@ not evidence that persistence exists.
 **Scope of this contract:** implemented frontend modules — Accounting, Tax,
 Inventory/Items/Batches, Selling (quotations, orders, invoices, returns), Buying (RFQs,
 orders, bills, returns), Payments/Receipts, Cash & Bank, Assets, Manufacturing, HR/Payroll,
-POS, Settings/Roles/Access, Approvals, Drive/attachments, Administration and the report
-library. Projects, CRM, Finance, Apps, Assistant, Subscription, Commerce, Operator, Offline
+POS, Import, Settings/Roles/Access, Approvals, Drive/attachments, Administration and the
+report library. Projects, CRM, Finance, Apps, Assistant, Subscription, Commerce, Operator, Offline
 and Design remain planned destinations and are not represented as implemented here.
 
 **Implementation boundary:** the browser fixture is session-only. It demonstrates
@@ -257,7 +257,7 @@ workflow.
 | `acquisition_date`, `in_service_date` | ISO dates; in-service ≥ acquisition |
 | `original_cost` | decimal money, > 0, never overwritten |
 | `residual_value` | ≥ 0 and < original cost for depreciable assets |
-| `useful_life_months`, `method`, `rate` | asset-level, may override category |
+| `useful_life_years`, `method`, `rate` | asset-level, may override category; months are derived as years × 12 and are never used as the stored life unit |
 | `status` | `in_use`, `idle`, `disposed`, `written_off` |
 | `opening_imported` | boolean; register-only provenance |
 
@@ -271,12 +271,23 @@ Types: `acquisition`, `opening_depreciation`, `addition`, `revaluation`, `impair
 Derived values (authoritative query, not editable columns):
 
 ```text
-cost             = sum(acquisition + addition)
+original_cost    = sum(acquisition movements)
+additions        = sum(addition movements)
 revaluation      = sum(revaluation movements, signed)
-accumulated_dep  = sum(depreciation + opening_depreciation)
+gross_carrying   = original_cost + additions + revaluation
+dep_original     = depreciation component attributable to original cost
+dep_additions    = depreciation component attributable to additions
+dep_revaluation  = depreciation component attributable to revaluation
+accumulated_dep  = dep_original + dep_additions + dep_revaluation
 impairment       = sum(impairment) − sum(impairment_reversal)
-carrying_amount  = cost + revaluation − accumulated_dep − impairment
+carrying_amount  = gross_carrying − accumulated_dep − impairment
 ```
+
+Each depreciation movement retains its component split. The register shows original cost,
+additions, revaluation, gross carrying amount, the three accumulated-depreciation
+components, total accumulated depreciation, impairment and net book value separately. It
+supports an as-at date and a column chooser; the default column order is specified in
+`contracts/frontend-command-contract-v1.json` under `reporting.assetRegister`.
 
 Depreciation never takes carrying below residual. A movement is dated; reports select by
 date. Revaluation decrease first reverses prior revaluation surplus for that asset, then
@@ -315,9 +326,9 @@ carry no journal but must be included in the reconciliation schedule.
 
 ### 10.3 Depreciation runs, transfers and disposal
 
-A depreciation run is a document: `run_id`, period start/end or effective date, policy set,
+A depreciation run is a document tied to one accounting period: `run_id`, period start/end or effective date, policy set,
 preview lines per asset, total, status (`draft`, `preview`, `approved`, `posted`,
-`cancelled`), approver and journal links. One run per asset/period; posting is atomic.
+`cancelled`), approver and journal links. One run per accounting period; a run at any other date in the same period cannot duplicate the charge. Charge is prorated for the eligible service days in the period and considers additions, revaluation, impairment, residual and disposal. Posting is atomic and movement components are retained.
 Preview is recalculated server-side against the current movement stream; stale previews
 are rejected. Corrections are a linked adjustment or reversal, not a silent rewrite.
 
@@ -330,7 +341,10 @@ separate movement with the disposed proportion and retained carrying amount.
 
 Opening import accepts rows with cost, opening accumulated depreciation, opening
 revaluation, opening impairment, in-service date, life/method/rate and residual. Import
-creates `register_only` movements and marks each row as opening-imported. The import must
+creates dated opening movements with the same component structure as manual entry and
+marks each row as opening-imported. The centralized Import module may post a balanced
+opening journal where the source already exists; a register-only import never posts a
+second opening journal. The import must
 reconcile to the opening asset control accounts without posting a second opening journal.
 The reconciliation report shows register cost/depreciation/impairment/carrying against the
 GL opening balances and explains each difference. No dedicated Assets report module is
@@ -634,8 +648,12 @@ npm run design:browser    # Firefox/geckodriver journeys: POS, invoice stock/ret
                           # approval return/resubmit/approve, failed stock issue
 ```
 
-`tests/design-transaction.test.mjs` and `tests/design-accounting.test.mjs` are retained
-regression tests; `tools/design-regression.mjs` is the browser runner. They exercise
+`tests/design-transaction.test.mjs`, `design-accounting.test.mjs`, `design-import.test.mjs`,
+`design-assets.test.mjs` and `design-manufacturing.test.mjs` are retained Node regressions.
+`tools/design-regression.mjs` is the browser runner; it covers trial columns, ageing tabs
+and as-at detail, asset register/detail, all import stages and duplicate protection, POS
+profile/method forms, draft exclusion, event dates and the original POS/invoice/approval/
+failure histories. They exercise
 expected outcomes and failure rollback, not merely page rendering. Backend tests must
 replace fixture snapshots with database transactions and idempotency/outbox.
 
@@ -694,9 +712,26 @@ committed/rejected/unknown, and unknown is never retried with a new idempotency 
 
 Individual report destinations: trial balance, profit and loss, balance sheet/financial
 position, cash flow, equity, revenue, ageing, tax ledger, stock, asset movement, payroll
-cost and the report library. Trial balance exposes account head, group, code, name,
-opening debit/credit, period debit/credit and closing debit/credit, with date filters,
-hierarchy/subtotals, totals, export and source drill-through to the ledger.
+cost and the report library.
+
+Trial balance is a flat account-level register with the exact default columns `Head`,
+`Group`, `Account code`, `Account name`, `Opening Dr`, `Opening Cr`, `Period Dr`,
+`Period Cr`, `Closing Dr`, `Closing Cr`. There is one row per account, no default group
+separator or repeated Ledger buttons, a grand total, date selection, and head/group
+filters derived from the chart. Clicking a row opens that account's ledger. Reconciliation
+is established across the full ledger; a filtered subtotal is explicitly labelled and is
+never described as an accounting imbalance. An optional grouped presentation may exist but
+must not replace the flat default.
+
+Ageing is one destination with horizontal Receivables and Payables tabs. The summary
+columns are `Party code`, `Party name`, `Not due`, `1–30 days`, `31–60`, `61–90`, `91+`
+and `Total outstanding`; clicking a party shows `Reference`, `Document date`, `Due date`,
+`Original amount`, `Allocations`, `Adjustments`, `Outstanding` and `Days overdue`. It
+supports an as-at date. Every figure derives from actual invoices, bills, opening
+obligations, dated payments/allocations and credit notes. Unallocated receipts, advances,
+credits and control-account differences are identifiable separately and are never
+distributed across parties. The same dataset feeds party statements, receivable/payable
+registers, payment allocation forms and dashboard balances.
 
 All financial reports read the same posted ledger and scope. Cash flow derives cash/bank
 accounts from the configured chart (cash/bank control or subtype), not hardcoded codes;
@@ -706,7 +741,7 @@ all history through the end date; P&L uses the period.
 
 Reconciliation gates: trial debit=credit; AR/AP subledger=control; tax subledger=control;
 stock quantity=batch total for tracked items; stock value=inventory control; payroll
-gross−deductions=net and run=payslip totals; asset cost+revaluation−accumulated−
+gross−deductions=net and run=payslip totals; asset original cost+additions+revaluation−component accumulated depreciation−
 impairment=carrying; invoice balance=gross−returns−settlements; POS tender allocations=
 gross and refunds=return value; no orphan links; no document posted without balanced
 vouchers.
@@ -748,25 +783,34 @@ behaviour.
 7. POS: configure bank method → add to profile → split cash/bank sale with change → receipt
    → partial return by bank → stock/cost/refund/till effects reconcile; damaged return does
    not restock; cash return uses the sale session.
-8. Asset: acquisition with linked journal → capex → depreciation run → impairment and
-   reversal → transfer without journal → disposal with proceeds/gain-loss; movement totals
-   reconcile; opening import is register-only.
+8. Asset: acquisition with linked journal → capex → capitalised borrowing cost →
+   depreciation run at period end → repeat run in the same period rejected → impairment
+   and reversal → transfer without journal → disposal with proceeds/gain-loss; original
+   cost, additions, revaluation and depreciation components stay separate; as-at changes
+   exclude later movements; opening import is register-only or posts one reconciled
+   opening journal, never both.
 9. Simple production without BOM: issue material → incur labour → receive finished batch →
-   journal balances; declared costs already recorded are absorbed without double posting;
-   partial/scrap/reversal scenarios.
-10. Payroll: employee joins mid-period → contract → attendance/paid and unpaid leave →
+   journal balances. A previously recorded cost credits the explicitly selected source
+   account, not WIP automatically; an already-in-WIP line is allowed only when explicitly
+   classified; the same source reference cannot be capitalised twice.
+10. Import: chart, parties, items, opening AR/AP, opening GL, opening inventory, assets,
+    employees and documents go through select → upload → map → validate → confirm;
+    mapping and row errors are retained; an identical completed signature is rejected;
+    opening GL must balance on one effective date; imported opening receivables appear in
+    ageing and payment allocation.
+11. Payroll: employee joins mid-period → contract → attendance/paid and unpaid leave →
     calculate prorated payroll → run exceptions → approve → payslip snapshot → pay from
     bank; later contract change does not alter approved payslip.
-11. Drive: upload personal file, preview/download/share/remove; upload item image through
+12. Drive: upload personal file, preview/download/share/remove; upload item image through
     the shared item editor, see it in POS, find the protected system attachment in Drive,
     attempt independent removal and be refused.
-12. Settings: change numbering series → next invoice uses it; change approval threshold →
+13. Settings: change numbering series → next invoice uses it; change approval threshold →
     next invoice routes to approval; change negative-stock setting → issue behaves
     accordingly; change company trading name → header/print identity changes; permission
     check shows configured allow/deny.
-13. Role with restricted scope cannot read/post outside it; owner transfer leaves exactly
+14. Role with restricted scope cannot read/post outside it; owner transfer leaves exactly
     one active owner; approval queue separates pending/returned/rejected/completed.
-14. Reports: complete a sale and a purchase; trial, P&L, balance sheet and cash flow reflect
+15. Reports: complete a sale and a purchase; trial, P&L, balance sheet and cash flow reflect
     the same postings; drill-through reaches the source voucher; cash flow uses configured
     cash accounts and classifications.
 

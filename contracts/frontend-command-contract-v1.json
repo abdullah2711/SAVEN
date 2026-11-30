@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Not evidence of production authorization or persistence.",
   "common": {
@@ -233,7 +233,11 @@
         "oneRunPerAssetPeriod",
         "charge<=carrying-residual",
         "previewCurrent",
-        "periodOpen"
+        "periodOpen",
+        "periodEndIsMonthEnd",
+        "oneRunPerAccountingPeriod",
+        "eligibleServiceDateProration",
+        "componentsTracked"
       ],
       "produces": [
         "depreciationRun",
@@ -254,7 +258,9 @@
         "registerOnly",
         "noDuplicateOpeningJournal",
         "reconcilesToOpeningGl",
-        "uniqueCodes"
+        "uniqueCodes",
+        "originalCostAndComponentsRetained",
+        "noDuplicateAccountingEntry"
       ],
       "produces": [
         "assets",
@@ -280,7 +286,10 @@
         "inputsAvailableOrPolicyAllows",
         "costsNotDoublePosted",
         "outputValuation=materials+costs",
-        "periodOpen"
+        "periodOpen",
+        "selectedSourceAccountCredited",
+        "wipCreditedOnlyWhenExplicit",
+        "uniqueCapitalizedSourceReference"
       ],
       "produces": [
         "production",
@@ -402,7 +411,10 @@
         "activeAccounts",
         "controlPartyRequired",
         "periodOpen",
-        "evidenceIfRequired"
+        "evidenceIfRequired",
+        "conflictingJournalIdRejected",
+        "identicalRetryReturnsOriginal",
+        "postedFieldsImmutable"
       ]
     },
     {
@@ -563,7 +575,8 @@
         "amountPolicy",
         "impairmentAboveResidual",
         "reversalLimit",
-        "periodOpen"
+        "periodOpen",
+        "sourceReferenceRequiredWhenLinked"
       ]
     },
     {
@@ -687,6 +700,37 @@
         "taxControlMatch",
         "assetDerivedMatch"
       ]
+    },
+    {
+      "name": "importBatch",
+      "method": "POST",
+      "path": "/api/imports",
+      "request": {
+        "type": "coa|parties|items|opening_receivables|opening_payables|opening_gl|opening_inventory|assets|employees|documents",
+        "filename": "string",
+        "sourceHash": "string",
+        "mapping": "object<canonicalColumn,sourceColumn>",
+        "rows": "array<canonicalValues>",
+        "user": "actorId",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "mappingComplete",
+        "rowValidationUsesLiveMasters",
+        "duplicateSourceHashRejected",
+        "openingGlBalanced",
+        "openingGlSingleEffectiveDate",
+        "oneTransactionForWholeBatch",
+        "createdReferencesRetained"
+      ],
+      "produces": [
+        "importBatch",
+        "rowResults",
+        "createdRecords",
+        "reconciliationReport",
+        "auditEvent"
+      ],
+      "atomic": true
     }
   ],
   "derivedValues": {
@@ -694,7 +738,14 @@
     "invoiceBalance": "netDue - returnedGross - settledAmount",
     "posSessionExpectedCash": "openingFloat + cashReceipts - cashRefunds",
     "payrollNet": "gross - deductions",
-    "trialClosing": "opening + periodDebit - periodCredit"
+    "trialClosing": "opening + periodDebit - periodCredit",
+    "assetOriginalCost": "sum(acquisition movements)",
+    "assetAdditions": "sum(addition movements)",
+    "assetDepreciationComponents": "sum(depreciation movements by cost|additions|revaluation component)",
+    "assetGrossCarrying": "originalCost + additions + revaluation",
+    "assetAccumulated": "component cost + additions + revaluation",
+    "ageingOutstanding": "original amount - dated allocations - dated adjustments; open documents only",
+    "trialFullReconciliation": "all posted accounts: sum(closing debit) = sum(closing credit)"
   },
   "reconciliation": [
     "trial debit = trial credit",
@@ -705,7 +756,10 @@
     "asset cost + revaluation - accumulated depreciation - impairment = carrying",
     "invoice balance = gross - returns - settlements",
     "POS tender allocations = gross; refunds = return value",
-    "payroll gross - deductions = net; run totals = payslip totals"
+    "payroll gross - deductions = net; run totals = payslip totals",
+    "annotated filtered trial-balance subtotal is not an accounting imbalance",
+    "ageing open-document total plus identifiable unallocated advances and control differences reconciles to the AR/AP control account",
+    "asset register gross cost, accumulated depreciation components and impairment reconcile to their ledger control accounts; register-only differences stay visible"
   ],
   "controlRequirements": {
     "period": "Every posting/cancel/stock/tax effect checks the business period lock; no module can bypass it.",
@@ -734,5 +788,179 @@
       "tax adjustment/closing entry lines"
     ],
     "masterData": "Changes after posting affect only subsequent transactions."
+  },
+  "reporting": {
+    "postedOnlyDataset": [
+      "general ledger",
+      "trial balance",
+      "profit or loss",
+      "financial position",
+      "cash flow",
+      "equity",
+      "ageing",
+      "party statements",
+      "dashboards"
+    ],
+    "trialBalance": {
+      "defaultView": "flat account register",
+      "columns": [
+        "Head",
+        "Group",
+        "Account code",
+        "Account name",
+        "Opening Dr",
+        "Opening Cr",
+        "Period Dr",
+        "Period Cr",
+        "Closing Dr",
+        "Closing Cr"
+      ],
+      "oneRowPerAccount": true,
+      "groupSeparators": false,
+      "rowAction": "open ledger",
+      "fullReconciliationSeparateFromFilters": true
+    },
+    "ageing": {
+      "destination": "reports/ageing",
+      "tabs": [
+        "Receivables",
+        "Payables"
+      ],
+      "asAt": true,
+      "columns": [
+        "Party code",
+        "Party name",
+        "Not due",
+        "1–30 days",
+        "31–60",
+        "61–90",
+        "91+",
+        "Total outstanding"
+      ],
+      "detailColumns": [
+        "Reference",
+        "Document date",
+        "Due date",
+        "Original amount",
+        "Allocations",
+        "Adjustments",
+        "Outstanding",
+        "Days overdue"
+      ],
+      "fabricatedDistribution": false
+    },
+    "assetRegister": {
+      "asAt": true,
+      "requiredColumns": [
+        "Asset code",
+        "Asset name",
+        "Asset group",
+        "Acquisition date",
+        "In-service date",
+        "Location",
+        "Useful life",
+        "Depreciation method",
+        "Depreciation rate",
+        "Original cost",
+        "Capitalised additions",
+        "Revaluation",
+        "Gross carrying amount",
+        "Accumulated depreciation — original cost",
+        "Accumulated depreciation — additions",
+        "Accumulated depreciation — revaluation",
+        "Total accumulated depreciation",
+        "Accumulated impairment",
+        "Net book value",
+        "Status"
+      ],
+      "optionalColumns": [
+        "supplier",
+        "source document",
+        "custodian",
+        "serial number",
+        "residual value",
+        "disposal date",
+        "proceeds"
+      ],
+      "detailTabs": [
+        "Overview",
+        "Acquisition and capitalization",
+        "Depreciation",
+        "Revaluation and impairment",
+        "Transfers and custody",
+        "Accounting entries",
+        "Evidence and history"
+      ]
+    }
+  },
+  "imports": {
+    "workflow": [
+      "select import type",
+      "upload file",
+      "map columns",
+      "validate and preview",
+      "correct errors or confirm",
+      "import and reconcile"
+    ],
+    "destinations": [
+      "new import",
+      "import history",
+      "opening balances",
+      "data templates",
+      "validation and reconciliation"
+    ],
+    "supportedTypes": [
+      "chart of accounts",
+      "customers and suppliers",
+      "items and warehouses",
+      "opening receivables",
+      "opening payables",
+      "opening general ledger",
+      "opening inventory and batches",
+      "fixed assets and historical balances",
+      "employees and opening HR data",
+      "supported transaction documents"
+    ],
+    "retained": [
+      "batch number",
+      "source filename",
+      "mapping",
+      "row-level results",
+      "errors",
+      "created record references",
+      "user",
+      "timestamp",
+      "source signature"
+    ],
+    "duplicateProtection": "completed source signature blocks an identical re-import; revised files create a new numbered batch"
+  },
+  "interfaceStandard": {
+    "registers": [
+      "meaningful default columns",
+      "column chooser",
+      "search and filters",
+      "sortable headers",
+      "sticky headers",
+      "totals",
+      "large-record navigation",
+      "CSV export",
+      "print",
+      "direct row access"
+    ],
+    "forms": [
+      "identity and status",
+      "main information",
+      "transaction lines",
+      "calculated totals",
+      "supporting documents",
+      "related transactions and history"
+    ],
+    "documentBehaviour": [
+      "save keeps the saved record open",
+      "posted fields are not directly overwritten",
+      "errors preserve input",
+      "navigation warns before discarding unsaved input",
+      "one primary action per page"
+    ]
   }
 }

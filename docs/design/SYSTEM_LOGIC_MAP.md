@@ -469,3 +469,108 @@ independent or that POS/assets/manufacturing/HR/Drive/Approvals were only sample
 - Approvals carry assignment and retained submitter/approver/version history.
 - Retained regressions: `tests/design-transaction.test.mjs`,
   `tests/design-accounting.test.mjs`, `tools/design-regression.mjs`.
+
+## 14. Mandatory reconstruction corrections — 30 November 2026
+
+The owner's functional, accounting and interface reconstruction mandate supersedes the
+earlier completion claims. This section records the corrected rules now implemented in the
+design fixture. The backend contract remains authoritative for durable behaviour.
+
+### 14.1 Registers and document behaviour
+
+- Every register uses compact rows, meaningful default columns, search/filter, sorting,
+  sticky headers, totals, large-record navigation, CSV/print and direct row access.
+- Every document form follows the six-part order: identity/status, main information,
+  transaction lines, totals/additional information, supporting documents, related
+  transactions/history. Master records use searchable selectors.
+- Save keeps the saved document open. Posted fields are not editable. Errors preserve
+  entered values. Leaving an edited form warns before discarding unsaved work. One primary
+  action exists for the current state.
+
+### 14.2 Trial balance and posted-only reporting
+
+- The default trial balance is a flat account register with exactly `Head`, `Group`,
+  `Account code`, `Account name`, `Opening Dr`, `Opening Cr`, `Period Dr`, `Period Cr`,
+  `Closing Dr`, `Closing Cr`.
+- One row per account; no group separator rows or repeated Ledger buttons; row click opens
+  the ledger; grand totals; date filters; head/group filters from the chart.
+- Full-ledger reconciliation is separate. A filtered subtotal is labelled as such and is
+  never called an imbalance.
+- General ledger, trial balance, statements, ageing, party statements, account balances and
+  dashboards read posted documents only. Drafts, pending approvals, rejected and cancelled
+  documents do not enter financial results.
+
+### 14.3 Ageing
+
+- One Ageing destination with horizontal Receivables and Payables tabs; only the selected
+  table is shown. The depreciation schedule is removed.
+- Summary columns: `Party code`, `Party name`, `Not due`, `1–30 days`, `31–60`,
+  `61–90`, `91+`, `Total outstanding`; drill-down columns: `Reference`, `Document date`,
+  `Due date`, `Original amount`, `Allocations`, `Adjustments`, `Outstanding`,
+  `Days overdue`.
+- Figures derive from actual invoices, bills, opening obligations, dated payments,
+  allocations and credit notes at the selected as-at date. `spread()` and all fabricated
+  party distributions are removed. Unallocated receipts/advances and control differences
+  are separately identifiable.
+- The same open-document data feeds party statements, receivable/payable registers, payment
+  allocation forms and dashboard balances.
+
+### 14.4 Assets
+
+- The register exposes original cost, additions, revaluation, gross carrying amount,
+  accumulated depreciation split by original cost/additions/revaluation, total accumulated
+  depreciation, impairment and NBV separately, plus identification, dates, life, method,
+  rate and status. Supplier, source document, custodian, serial, residual, disposal date and
+  proceeds are available through the column chooser. It supports an as-at date and shows
+  explicit register-to-ledger differences rather than forcing them to zero.
+- Useful life is stored in years; months are derived (7 years = 84 months). The prior
+  seven-months display is corrected.
+- Asset detail has Overview, Acquisition and capitalization, Depreciation, Revaluation and
+  impairment, Transfers and custody, Accounting entries, and Evidence and history tabs.
+- Independent forms cover acquisition, subsequent capital expenditure, capitalised
+  borrowing costs, revaluation, impairment/reversal, depreciation, transfer and disposal.
+  Generated, linked and register-only treatments prevent duplicate journals.
+- Depreciation is tied to one accounting period. A run at any period-end date charges each
+  eligible asset once, prorates from the in-service date, considers additions/revaluation/
+  impairment/residual/disposal (including charging a disposed asset only to its disposal
+  date) and splits the movement across components. Running the same period with another
+  date is refused. Register headers sort by identification, financial or status columns.
+
+### 14.5 Import
+
+- A standalone Import module provides New import, Import history, Opening balances, Data
+  templates, and Validation/reconciliation.
+- Supported types: chart of accounts, customers/suppliers, items/warehouses, opening
+  receivables/payables, opening GL, opening inventory/batches, fixed assets/historical
+  balances, employees/opening HR data and supported transaction documents.
+- The process is select type → upload file → map columns → validate/preview → correct or
+  confirm → import/reconcile. Batch number, source filename, mapping, row results, errors,
+  created record references, user, timestamp and source signature are retained.
+- An identical completed source signature is blocked. Opening GL must balance and share one
+  effective date. Valid rows apply in one transaction; any failure rolls the whole batch
+  back. Imports use the same validation and posting rules as manual entry.
+
+### 14.6 POS, manufacturing and posting integrity
+
+- POS Profiles has a `New profile` action and payment methods have a `New payment method`
+  action; each opens an independent editor page. The profile page no longer offers New Sale.
+- Production cost lines require a classification and selected source account: newly
+  incurred, previously recorded (source transaction required) or already in WIP. The
+  selected source account is credited; WIP is never credited automatically. Repeated
+  capitalization of the same source reference is rejected.
+- A posted journal ID may not be overwritten. An identical retry returns the original
+  journal; conflicting content is rejected and must use a linked correction/reversal.
+- Accounting and operational event dates remain distinct. A later delivery/receipt movement
+  keeps its own date rather than inheriting an earlier invoice date.
+- Configuration history is retained: posting lines, accounts, tax information, dimensions
+  and amounts are frozen at posting time.
+
+### 14.7 Retained evidence
+
+`tests/design-transaction.test.mjs`, `design-accounting.test.mjs`,
+`design-import.test.mjs`, `design-assets.test.mjs` and
+`design-manufacturing.test.mjs` retain Node regressions. `tools/design-regression.mjs`
+retains browser journeys for trial columns, ageing tabs/as-at detail, asset register and
+detail, import mapping/validation/history/duplicate protection, POS profile/method editors,
+draft exclusion, event dates, POS sale/return, invoice stock/return, approval
+return/resubmit/approve and failed-operation rollback.

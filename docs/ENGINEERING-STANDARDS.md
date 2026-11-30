@@ -186,3 +186,31 @@ Work is complete only when:
   consistent.
 
 A deadline, passing suite, page count or commit is not completion evidence.
+
+## 12. Reporting, import and asset-specific integrity
+
+These rules supplement the general standards and apply to every UI, API, import and AI
+path that produces or consumes the affected records.
+
+- Financial reports (general ledger, trial balance, statements, ageing, party statements,
+  balances and dashboards) read posted information only. Draft, pending, rejected and
+  cancelled documents remain visible in their registers but have no financial effect.
+- Trial-balance reconciliation is established across all accounts. A filtered subtotal is
+  labelled as a filtered view and is never presented as an accounting imbalance.
+- Ageing, statements and allocation forms derive from the same actual open documents,
+  dated allocations, credit notes and opening obligations. Unallocated receipts/advances
+  and control differences are identifiable separately; they are never distributed across
+  parties by a fabricated formula.
+- Asset original cost is preserved. Additions, revaluation, depreciation components and
+  impairment are separate dated movements; carrying amount is always derived. Useful life
+  uses one explicit unit (years in the current design; months derived) and depreciation is
+  tied to one accounting period so a second run cannot duplicate the charge.
+- Imported information uses the same validation, permission, posting and duplicate rules as
+  manual entry. A batch retains its source signature, mapping, row results, errors and
+  created references. Confirmation is atomic; a failed row leaves no partial batch.
+- Posted journal identity is immutable. An identical retry may return the original result;
+  conflicting content is rejected and corrected through a linked reversal or replacement.
+- Operational event dates remain independent of accounting document dates. A later receipt,
+  delivery or custody movement keeps its own date and source relationship.
+- Master-data or configuration changes affect future transactions and explicit previews,
+  never the accounts, amounts, tax, dimensions or evidence frozen in posted history.

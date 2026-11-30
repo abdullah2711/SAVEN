@@ -8,6 +8,16 @@ States: **built** working screen · **partial** working, covers part of the page
 **planned** mapped, not built.
 
 
+## import (import)
+
+| # | Page | State | Specification |
+|---|---|---|---|
+| 1 | New import `new` | built | Select an import type, upload a CSV, map columns, validate, preview and confirm one numbered batch. |
+| 2 | Import history `history` | built | Every completed or rejected batch with its source file, mapping, row results, errors and created record references. |
+| 3 | Opening balances `opening` | built | Opening receivables, payables, ledger, inventory, assets and people, reconciled without repeating a migration. |
+| 4 | Data templates `templates` | built | Downloadable column templates for every supported master, opening and transaction import. |
+| 5 | Validation and reconciliation `validation` | built | Retained row-level errors, duplicate-file protection and reconciliation of imported opening information. |
+
 ## Sales (sales)
 
 | # | Page | State | Specification |
@@ -15,8 +25,9 @@ States: **built** working screen · **partial** working, covers part of the page
 | 1 | Dashboard `dashboard` | built | Open sales orders, quotation pipeline, order value and orders awaiting an invoice. |
 | 2 | Quotations `quotations` | built | Quotations with lines, validity, status and conversion to a sales order. |
 | 3 | Sales orders `orders` | built | Confirmed and draft sales orders with partial fulfilment, invoicing and cancellation. |
-| 4 | Deliveries `deliveries` | built | Delivery documents created from confirmed sales orders; stock issues with batch links. |
-| 5 | Customers `parties` | built | Customer master shared with Accounting, with terms and status. |
+| 4 | Sales invoices `invoices` | built | Invoice register and editor with document, payment and inventory status, returns and linked conversions. |
+| 5 | Deliveries `deliveries` | built | Delivery documents created from confirmed sales orders; stock issues with batch links. |
+| 6 | Customers `parties` | built | Customer master shared with Accounting, with terms and status. |
 
 ## Purchases (purchases)
 
@@ -25,8 +36,9 @@ States: **built** working screen · **partial** working, covers part of the page
 | 1 | Dashboard `dashboard` | built | Open purchase orders, RFQs, order value and orders awaiting a bill. |
 | 2 | Requests for quotation `rfqs` | built | RFQs with lines, validity, supplier replies and conversion to a purchase order. |
 | 3 | Purchase orders `orders` | built | Draft and confirmed purchase orders with partial receipts, billing and cancellation. |
-| 4 | Goods receipts `receipts` | built | Receipt documents created from confirmed purchase orders; stock receipts with batch links. |
-| 5 | Suppliers `parties` | built | Supplier master shared with Accounting, with terms and status. |
+| 4 | Purchase bills `bills` | built | Supplier bill register and editor with payment and inventory status, returns and linked conversions. |
+| 5 | Goods receipts `receipts` | built | Receipt documents created from confirmed purchase orders; stock receipts with batch links. |
+| 6 | Suppliers `parties` | built | Supplier master shared with Accounting, with terms and status. |
 
 ## Accounting (accounting)
 
@@ -39,14 +51,10 @@ States: **built** working screen · **partial** working, covers part of the page
 | 5 | Cash & bank `cash` | built | Register of cash and bank sub-accounts with balances, and a form that records the bank reference and the projects and locations each one may be used on. |
 | 6 | Payment / Receipts `payments` | built | Register of receipts and payments with type, party and method filters; a document may use bank, cash or an existing advance, is allocated oldest-first and keeps the remainder as an advance. |
 | 7 | Advances `advances` | built | Customer advances received and supplier advances paid, with balances, vouchers and adjustment against open documents. |
-| 8 | Sales invoices `sales-invoices` | built | Invoice register with document/payment/inventory status columns, a Returns tab, row menu to open or return, linked cancel/delete and a guarded payment action; balances follow partial or complete returns. |
-| 9 | Purchase bills `purchase-invoices` | built | Supplier bills with document/payment/inventory status columns, a Returns tab, row menu open/return, linked cancel/delete, guarded payment action and partial inventory receipts. |
-| 10 | Approvals `approvals` | built | Standalone queue of draft invoices, submitted tax vouchers and journals awaiting review. |
-| 11 | Financial statements `statements` | built | Profit or loss, financial position, notes and source schedules from the live ledger. |
-| 12 | Opening balances `opening` | built | Opening receivables, payables and inventory with reconciliation controls. |
-| 13 | Recurring entries `recurring` | built | Recurring journals and their schedules, preview only. |
-| 14 | Period close `close` | built | Close checklist, sign-off and period lock. |
-| 15 | Chart of accounts `coa` | built | Accounts and accounting groups: 40-account six-digit chart with head, group, control, currency, state and closing balance; six-digit new-account validation; group register and form. |
+| 8 | Opening balances `opening` | built | Opening receivables, payables and inventory with reconciliation controls. |
+| 9 | Recurring entries `recurring` | built | Recurring journals and their schedules, preview only. |
+| 10 | Period close `close` | built | Close checklist, sign-off and period lock. |
+| 11 | Chart of accounts `coa` | built | Accounts and accounting groups: 40-account six-digit chart with head, group, control, currency, state and closing balance; six-digit new-account validation; group register and form. |
 
 ## Inventory (inventory)
 
@@ -79,24 +87,26 @@ States: **built** working screen · **partial** working, covers part of the page
 | 3 | Routings `routings` | built | Operation sequence, work centres and standard times. |
 | 4 | Work centres `work-centres` | built | Capacity, cost rate and calendar per centre. |
 | 5 | Planning `planning` | built | Demand, shortages, suggested production and purchase. |
-| 6 | Work orders `orders` | built | Release, material issue, production receipt, close. |
-| 7 | Scrap & rework `scrap` | built | Loss, rework loops and their cost effect. |
-| 8 | Subcontracting `subcontracting` | built | Send material out, receive the finished item, reconcile cost. |
-| 9 | Costing `costing` | built | Standard versus actual, variance analysis per order. |
-| 10 | Reports `reports` | built | Order status, material consumption, efficiency, yield. |
+| 6 | Simple production `production` | built | Consume stock inputs, absorb eligible costs and receive a finished batch without a mandatory BOM. |
+| 7 | Work orders `orders` | built | Release, material issue, production receipt, close. |
+| 8 | Scrap & rework `scrap` | built | Loss, rework loops and their cost effect. |
+| 9 | Subcontracting `subcontracting` | built | Send material out, receive the finished item, reconcile cost. |
+| 10 | Costing `costing` | built | Standard versus actual, variance analysis per order. |
+| 11 | Reports `reports` | built | Order status, material consumption, efficiency, yield. |
 
 ## Point of sale (pos)
 
 | # | Page | State | Specification |
 |---|---|---|---|
 | 1 | Dashboard `dashboard` | built | Sales today, till status, top items, voids and discounts. |
-| 2 | Checkout `checkout` | built | Fast sale: items, quantity, price, tender, receipt. |
-| 3 | Till sessions `tills` | built | Open, count, close and reconcile a till against its sales. |
-| 4 | Tenders `tenders` | built | Cash, card and mixed tender handling with change. |
-| 5 | Discounts & overrides `discounts` | built | Rules, limits and who may approve an override. |
-| 6 | Returns `returns` | built | Return a sale line, refund or credit, with receipt reference. |
-| 7 | Cash counts `counts` | built | Physical count per till, variance and sign-off. |
-| 8 | Profiles `profiles` | built | Receipt identity, tax defaults, price list and permitted actions. |
+| 2 | Transactions `transactions` | built | One register of completed sales and returns with tender, refund and linked records. |
+| 3 | Checkout `checkout` | built | Fast sale: items, quantity, price, tender, receipt. |
+| 4 | Till sessions `tills` | built | Open, count, close and reconcile a till against its sales. |
+| 5 | Tenders `tenders` | built | Cash, card and mixed tender handling with change. |
+| 6 | Discounts & overrides `discounts` | built | Rules, limits and who may approve an override. |
+| 7 | Returns `returns` | built | Return a sale line, refund or credit, with receipt reference. |
+| 8 | Cash counts `counts` | built | Physical count per till, variance and sign-off. |
+| 9 | Profiles `profiles` | built | Receipt identity, tax defaults, price list and permitted actions. |
 
 ## Fixed assets (assets)
 
@@ -110,7 +120,7 @@ States: **built** working screen · **partial** working, covers part of the page
 | 6 | Impairment & revaluation `impairment` | built | Write down or revalue with evidence and approval. |
 | 7 | Transfers `transfers` | built | Move custody between branches or people. |
 | 8 | Disposals `disposals` | built | Sell or scrap, with gain or loss posted. |
-| 9 | Reports `reports` | built | Register, movement schedule, depreciation forecast. |
+| 9 | Opening assets `opening` | built | Opening asset import and reconciliation without duplicating opening GL balances. |
 
 ## People & payroll (people)
 
@@ -120,10 +130,12 @@ States: **built** working screen · **partial** working, covers part of the page
 | 2 | Employees `employees` | built | Employee master with department, position, manager, join and separation dates, bank and salary package. |
 | 3 | Contracts `contracts` | built | Versioned employment contracts with dates, structure, leave entitlement, benefits and description. |
 | 4 | Pay structures `structures` | built | Pay structures and components with fixed, percent, attendance, units and custom formula rules. |
-| 5 | Leave `leave` | built | Leave types, entitlement, requests, approval and rejection with overlap guards. |
-| 6 | Payroll runs `payroll` | built | Draft, calculate, approve and pay payroll runs with linked payslips. |
-| 7 | Payslips `payslips` | built | Employee payslips with earnings, deductions, gross and net. |
-| 8 | Benefits `benefits` | built | Contract-linked benefits with amount, taxable flag and effective dates. |
+| 5 | Attendance `attendance` | built | Dated attendance register feeding payroll present, absent, leave and overtime inputs. |
+| 6 | Working calendars `calendars` | built | Working-day schedules applied to payroll periods and proration. |
+| 7 | Leave `leave` | built | Leave types, entitlement, requests, approval and rejection with overlap guards. |
+| 8 | Payroll runs `payroll` | built | Draft, calculate, approve and pay payroll runs with linked payslips. |
+| 9 | Payslips `payslips` | built | Employee payslips with earnings, deductions, gross and net. |
+| 10 | Benefits `benefits` | built | Contract-linked benefits with amount, taxable flag and effective dates. |
 
 ## Projects (projects)
 
@@ -169,6 +181,17 @@ States: **built** working screen · **partial** working, covers part of the page
 | 5 | Tax entry `adjustments` | built | Three clear entry types: adjustment, withholding payment and closing. Adjustment covers all six natures; the authority list and offset follow the nature. Closing works at the effective period-end date, rejects a filed-on date before the period end or any future date, and transfers sales tax to final payable or pays it. Status workflow New → Draft → Pending approval → Posted → Cancelled → Deleted. Save draft has no effect; Submit posts; Submit for approval waits; Cancel removes the effect; Delete is available only after cancellation. Header print icon and three-dot menu expose only valid actions. |
 | 6 | Default accounts `defaults` | built | Six tax control accounts, six default authorities, closing accounts and the sales-tax calculation basis. |
 
+## approvals (approvals)
+
+| # | Page | State | Specification |
+|---|---|---|---|
+| 1 | Pending approval `pending` | built | Documents submitted and waiting for a decision. |
+| 2 | My submissions `mine` | built | Requests I submitted, including those returned or rejected. |
+| 3 | Returned for correction `returned` | built | Requests sent back with remarks; correct the source and resubmit. |
+| 4 | Rejected `rejected` | built | Requests declined with a reason; retained for audit. |
+| 5 | Completed `completed` | built | Approved requests and their posting outcome. |
+| 6 | Policy `policy` | built | Approval thresholds, self-approval and direct-posting rules. |
+
 ## Reports & BI (reports)
 
 | # | Page | State | Specification |
@@ -186,12 +209,12 @@ States: **built** working screen · **partial** working, covers part of the page
 
 | # | Page | State | Specification |
 |---|---|---|---|
-| 1 | Dashboard `dashboard` | planned | Storage used, recent files, expiring links. |
-| 2 | Folders `folders` | planned | Folder tree with access rules per folder. |
-| 3 | Files `files` | planned | Upload, version and classify a file. |
-| 4 | Evidence links `evidence` | planned | Attach evidence to a document with hash and type. |
-| 5 | Quotas `quotas` | planned | Space per company and per folder. |
-| 6 | Retention `retention` | planned | How long each class of file is kept and what deletes it. |
+| 1 | Dashboard `dashboard` | built | Storage used, recent files, expiring links. |
+| 2 | Folders `folders` | built | Folder tree with access rules per folder. |
+| 3 | Files `files` | built | Upload, version and classify a file. |
+| 4 | Evidence links `evidence` | built | Attach evidence to a document with hash and type. |
+| 5 | Quotas `quotas` | built | Space per company and per folder. |
+| 6 | Retention `retention` | built | How long each class of file is kept and what deletes it. |
 
 ## Integrations (apps)
 
@@ -294,4 +317,4 @@ States: **built** working screen · **partial** working, covers part of the page
 
 ---
 
-**23 modules · 169 pages · 108 built · 0 partial · 61 planned.**
+**25 modules · 182 pages · 127 built · 0 partial · 55 planned.**

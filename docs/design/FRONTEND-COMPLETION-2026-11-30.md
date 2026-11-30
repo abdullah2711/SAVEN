@@ -120,3 +120,14 @@ fixed assets reconcile to their control accounts. Added shared item-account rule
 checks for assets/production/payroll, approval assignment/history, and retained Node and
 browser regression tests (`npm run design:test`, `npm run design:browser`). See
 `REAUDIT-2026-11-30.md` and `BACKEND-HANDOVER.md`.
+
+
+## Mandatory reconstruction follow-through — 30 November 2026
+
+The owner's functional/accounting/interface reconstruction supersedes the completion scope
+recorded above. The corrected implementation is summarised in
+`SYSTEM_LOGIC_MAP.md` §14 and `CONTEXT_HANDOFF.md`; per-destination acceptance conditions
+are in `INTERFACE-ACCEPTANCE-2026-11-30.md`. Contract version 2 adds import batches,
+posted-only reporting, trial/ageing structure, asset component/life rules and the universal
+register/form standard. Retained evidence is the expanded Node suite and the twelve
+browser journeys, not the earlier narrative audit.

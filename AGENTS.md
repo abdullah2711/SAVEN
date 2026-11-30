@@ -128,3 +128,29 @@ and handed over. Read `docs/ENGINEERING-STANDARDS.md` for the detailed rules.
   test evidence and handover are mutually consistent.
 - A deadline or passing test suite is not release evidence. State unsupported workflows and
   residual boundaries honestly.
+
+## Mandatory reconstruction corrections - 30 November 2026
+
+The owner's functional, accounting and interface reconstruction is the governing
+specification for the current frontend increment. Read
+`docs/design/SYSTEM_LOGIC_MAP.md` §14 and contract version 2 before changing registers,
+reports, assets or imports.
+
+- Trial balance is a flat account register with the exact mandated columns; full-ledger
+  reconciliation is separate from filtered subtotals.
+- Ageing derives only from actual open documents and dated allocations/adjustments.
+  Fabricated party distributions (`spread()`) and the depreciation schedule are removed.
+- Asset life is stored in years (7 years = 84 months). Original cost, additions,
+  revaluation, depreciation components, impairment and NBV remain separate and date-aware.
+  Depreciation is one run per accounting period with component movement detail.
+- Import is a standalone module. Batches retain mapping, validation, row results, errors,
+  created references and source signatures; identical completed imports are blocked and a
+  batch commits atomically.
+- POS methods and profiles use independent editor pages. Profiles primary action is
+  `New profile`, not New Sale.
+- Production cost lines credit the explicitly selected source account; WIP is never
+  credited automatically and repeated source capitalization is blocked.
+- Financial reports read posted documents only. A conflicting posted journal ID cannot
+  overwrite history; identical retries return the original.
+- Retained evidence lives in the Node tests under `tests/design-*.test.mjs` and
+  `tools/design-regression.mjs`. Do not replace these with narrative audit claims.
