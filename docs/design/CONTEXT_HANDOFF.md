@@ -41,8 +41,9 @@ operationally frustrating application must not be presented for owner acceptance
 ### Repository state
 
 - Branch: `opencode/design-theme-v1`. Do not merge or deploy from this session.
-- This visual increment is uncommitted until the checkpoint commit. Previous functional
-  and statutory commits remain intact.
+- Visual/usability implementation commit: `d0eaf8f`
+  (`feat(frontend): complete visual and usability acceptance gate`). Previous
+  functional and statutory commits remain intact.
 - Preview: `http://savenuitest.localhost:8795`; operator at `/operator/`, commercial at
   `/subscriptions/`; geckodriver port 4444.
 - Evidence: `docs/design/evidence/` (32 PNGs plus `route-audit.json`).

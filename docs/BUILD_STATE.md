@@ -773,3 +773,5 @@ a permanent release requirement (`AGENTS.md`, `docs/ENGINEERING-STANDARDS.md` §
   review and owner acceptance remain outstanding.
 - Statutory submissions remain simulated; no authority call, official number or
   verification QR is produced.
+
+Visual/usability implementation commit `d0eaf8f`. Independent visual review and owner acceptance remain outstanding.
