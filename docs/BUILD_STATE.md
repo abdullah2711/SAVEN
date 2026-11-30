@@ -742,4 +742,5 @@ official reference or QR.
 Limits: all statutory submissions in the fixture are simulated. FBR/PRA onboarding,
 licensed-integrator/PRAL and PRA e-IMS/SFD arrangements, credentials, official QR/reference,
 secret management, persistence, concurrency and statutory classification remain production
-backend/authority work. No independent review or owner acceptance is asserted.
+backend/authority work. Statutory integration implementation commit `d07f4c9`. Three comprehensive verification
+cycles passed after final edits. No independent review or owner acceptance is asserted.

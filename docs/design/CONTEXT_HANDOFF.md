@@ -42,8 +42,9 @@ simulation; it never calls FBR/PRA and never fabricates an official reference or
 
 - Branch: `opencode/design-theme-v1`. Never merge or deploy from this session.
 - Previous commits: `5bde83a` (access/POS implementation) and `7298295` (checkpoint docs).
-- Current statutory integration and audit increment is uncommitted until the checkpoint
-  commit.
+- Statutory integration and audit implementation commit: `d07f4c9`
+  (`feat(frontend): add native statutory e-invoicing integrations`). This checkpoint-doc
+  follow-up records the final hash.
 - Preview: `http://savenuitest.localhost:8795`; geckodriver port 4444.
 - Evidence/screenshots: `docs/design/evidence/`.
 
@@ -99,14 +100,15 @@ simulation; it never calls FBR/PRA and never fabricates an official reference or
   missing heading, rendered bad value, JavaScript error or page overflow.
 - `npm run design:evidence` — POS, trial, assets, Import, Integrations overview, FBR setup,
   role matrix and effective-access screenshots.
+- Three comprehensive verification cycles completed after the final implementation edits;
+  all passed the same suites at 1440/768/390 widths with light/dark key-page checks.
 - Generated page register — 26 modules, 193 pages, 138 built.
 
 ### Outstanding work in execution order
 
-1. Run the final three comprehensive verification cycles after the last edit.
-2. Commit and push the verified statutory/audit increment without merging/deploying.
-3. Obtain independent project-supervisor review; do not claim owner acceptance.
-4. Production follow-up: FBR licensed-integrator/PRAL arrangement and current API/QR schema;
+1. Push the verified statutory/audit increment without merging/deploying.
+2. Obtain independent project-supervisor review; do not claim owner acceptance.
+3. Production follow-up: FBR licensed-integrator/PRAL arrangement and current API/QR schema;
    PRA e-IMS/SFD onboarding and exact message schema; secret manager; official
    reconciliation; statutory classification sign-off.
 
