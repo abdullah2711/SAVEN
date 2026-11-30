@@ -699,5 +699,5 @@ Implemented the newest professional ERP/UI acceptance mandate on
 Limits unchanged: browser session only; no production authentication/authorization,
 persistence, concurrency, object storage, card-terminal integration, statutory payroll or
 full IFRS depth. Browser access checks are simulations. No independent review or owner
-acceptance is asserted. Next: commit/push the verified increment, then continue native Accounting/Inventory work
-against contract version 3.
+acceptance is asserted. Implementation commit `5bde83a`. Next: push the verified increment, then continue native
+Accounting/Inventory work against contract version 3.

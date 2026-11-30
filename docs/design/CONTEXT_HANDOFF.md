@@ -40,7 +40,8 @@ The browser fixture remains session-only; backend/database authority is not clai
 
 - Branch: `opencode/design-theme-v1`. Never merge or deploy from this session.
 - Prior reconstruction commits: `97d34de` (implementation) and `35b2d15` (checkpoint docs).
-- Current professional ERP increment is uncommitted until the checkpoint commit.
+- Professional ERP implementation commit: `5bde83a` (`feat(frontend): complete access control
+  and POS workstation`). This checkpoint-doc follow-up records the hash.
 - Live preview: `http://savenuitest.localhost:8795`; geckodriver on port 4444.
 - Design server: `node ~/saven-preview/server.mjs`.
 
