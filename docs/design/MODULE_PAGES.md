@@ -246,12 +246,16 @@ States: **built** working screen · **partial** working, covers part of the page
 | 2 | Accounting `accounting` | built | Tabs of registers with their own forms: numbering, control accounts, projects, locations, cost centres, party groups, item groups, approvals. Tax defaults and authorities live in the Taxes module. Accounting heads are only the five classes; accounts and groups live in the Chart page. |
 | 3 | Inventory `inventory` | built | Costing method, negative stock, default warehouse and the inventory accounts. |
 | 4 | Manufacturing `manufacturing` | built | Material issue policy, BOM requirement, default work centre and the manufacturing accounts. |
-| 5 | People & access `people` | built | Users, role assignment, scope, invitations and suspension for this business. |
-| 6 | Roles & permissions `roles` | built | Role definitions, permission grants, protected owner role and assignment counts. |
-| 7 | Periods `periods` | built | Every period with its state; the lock is the same switch as the close checklist. |
-| 8 | Forms & fields `forms` | built | Standard field counts per form and the custom fields added to them. |
-| 9 | Saved views `views` | built | Named list views with their filters, columns and sorting. |
-| 10 | Print & templates `print` | built | Letterheads, paper sizes and what prints on a document. |
+| 5 | Users `people` | built | Application identities, invitations, status, employee links and assigned roles. |
+| 6 | Roles & permissions `roles` | built | Role definitions and a page/action access matrix with field restrictions and default limits. |
+| 7 | Resource access `resource-access` | built | Per-user company, branch, project, warehouse, item, party, account, employee, POS and Drive scope. |
+| 8 | Approval authority `approval-authority` | built | Preparation, submission, posting and approval limits by configured user. |
+| 9 | Effective access `effective-access` | built | Deterministic review of roles, scopes, limits, field restrictions and proposed-operation decisions. |
+| 10 | Access history `access-history` | built | Retained changes to users, roles, resource scopes and financial authority. |
+| 11 | Periods `periods` | built | Every period with its state; the lock is the same switch as the close checklist. |
+| 12 | Forms & fields `forms` | built | Standard field counts per form and the custom fields added to them. |
+| 13 | Saved views `views` | built | Named list views with their filters, columns and sorting. |
+| 14 | Print & templates `print` | built | Letterheads, paper sizes and what prints on a document. |
 
 ## Administration (admin)
 
@@ -317,4 +321,4 @@ States: **built** working screen · **partial** working, covers part of the page
 
 ---
 
-**25 modules · 182 pages · 127 built · 0 partial · 55 planned.**
+**25 modules · 186 pages · 131 built · 0 partial · 55 planned.**

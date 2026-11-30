@@ -7,6 +7,7 @@ import {postJournal} from './ledger-store.js';
 import {setting, accountSetting} from './settings-store.js';
 import {registerArray, runTransaction} from './transaction.js';
 import {postingProblem} from './periods.js';
+import {can as accessCan, currentUser} from './access-store.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -418,6 +419,7 @@ export function bind(render, notify, navigate) {
       navigate({module: 'manufacturing', tab: 'orders', mode: 'editor', form: 'order-record', code: o.id}); return;
     }
     if (kind === 'absorb') {
+      if (!accessCan('manufacturing', 'costing', 'create')) { notify('The current user is not permitted to absorb production cost.'); return; }
       const o = WORK_ORDERS.find((x) => x.id === v.order);
       const amount = Number(v.amount);
       if (!o) { notify('Choose an open work order.'); return; }
@@ -441,6 +443,7 @@ export function bind(render, notify, navigate) {
       navigate({module: 'manufacturing', tab: 'costing'}); return;
     }
     if (kind === 'production') {
+      if (!accessCan('manufacturing', 'production', 'create')) { notify('The current user is not permitted to record production.'); return; }
       const lockProblem = postingProblem(v.date); if (lockProblem) { notify(lockProblem); return; }
       const output = ITEMS.find((i) => i.code === v.item); const qty = Number(v.qty); const warehouse = v.warehouse;
       if (!output || !output.tracked || (output.status || 'Active') === 'Archived') { notify('Choose a tracked finished item.'); return; }

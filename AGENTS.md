@@ -154,3 +154,38 @@ reports, assets or imports.
   overwrite history; identical retries return the original.
 - Retained evidence lives in the Node tests under `tests/design-*.test.mjs` and
   `tools/design-regression.mjs`. Do not replace these with narrative audit claims.
+
+## Professional ERP access and POS acceptance - 30 November 2026
+
+The newest owner specification requires a professionally usable ERP frontend, not a
+collection of demonstration forms. Read
+`docs/design/PROFESSIONAL-ERP-ACCEPTANCE-2026-11-30.md`, contract version 3 and
+`docs/design/SYSTEM_LOGIC_MAP.md` §15 before changing access, POS, approvals or primary
+actions.
+
+- Users, roles, resource scopes, financial authority, field restrictions, explicit denial
+  and effective access are one coherent simulated model. An empty explicit resource
+  selection denies access; it is not unrestricted. The protected owner definition cannot be
+  acquired by naming a custom role Owner or Administrator.
+- The browser access model is not a production security boundary. Every server command must
+  independently recompute identity, membership, page support, denial, role grants, resource
+  scope, limits, lifecycle, approval and period state.
+- Navigation, records, forms, actions, exports, approvals and search must reflect the
+  selected synthetic user consistently.
+- POS is a focused cashier workstation: visual/searchable catalogue, compact cart,
+  fast tender, split settlement, hold/resume, focus mode, line-based returns, profile/item/
+  authority restrictions and a professional transaction register. It is not primarily an
+  administrative table.
+- Payment methods and profiles use independent editors. Profiles authorise location,
+  warehouse, methods, item scope, discount/refund authority, returns, receipt and session
+  requirements. A user cannot select a profile outside the resource scope.
+- Returns select original sale lines and quantities, use the current authorised session,
+  preserve original price/tax/cost, and never restock damaged goods.
+- Discount rules support percentage or fixed amount, scope, profiles, dates, maximum and
+  approval requirement. Price override and discount authority are separate.
+- Approval policy supports single/two-stage routing, configured approvers and limits. Final
+  approval rechecks the submission before posting.
+- Each page has one appropriate primary action. Avoid duplicating the same creation button in
+  the page heading and register.
+- Keep dated interaction screenshots in `docs/design/evidence/` and retained tests in
+  `tests/design-*.test.mjs` and `tools/design-regression.mjs`.

@@ -96,26 +96,50 @@ transaction as the financial effect.
 
 ## 4. Roles, permissions, approvals and access
 
-### Permission catalogue
+### Permission catalogue and editor
 
-`accounting.view`, `journal.draft`, `journal.post`, `journal.approve`, `sales`,
-`purchases`, `payments`, `inventory`, `inventory.post`, `inventory.approve`, `tax`,
-`assets`, `manufacturing`, `people.view`, `people.manage`, `roles.manage`,
-`settings.manage`, `reports.view`, `reports.export`, `periods.manage`, `audit.view`.
+Page actions are `view`, `create`, `edit draft`, `submit`, `approve`, `cancel`, `delete
+eligible draft`, `export`. A role has `id`, `name`, `description`, page/action grants,
+resource scopes, field restrictions, financial limits, `requires_independent_review` and
+`protected`. The protected owner role is immutable, has exactly one active holder and cannot
+be renamed, deleted, duplicated or granted to a second active person. A custom role named
+Owner or Administrator grants nothing beyond its explicit grants. A role editor is generated
+from the registered page map and only exposes actions the page supports.
 
-A role has `id`, `name`, `description`, `permissions[]`, `scope` (companies/branches/
-accounts/items/warehouses), `max_amount_minor`, `requires_independent_review`, and
-`protected`. The owner role is immutable with exactly one active holder and cannot be
-renamed, deleted, duplicated or granted to a second active person. Custom names grant
-nothing beyond explicit permissions.
+Resource scope covers company, branch/location, project, cost centre, warehouse, item group,
+item, customer, supplier, ledger account, Cash & Bank sub-account, employee/department, POS
+profile and Drive folder. Every scope distinguishes `all_eligible` from `selected[]`. An
+empty selected set denies access; it is never interpreted as unrestricted. Module/page view
+grants do not imply access to every record.
+
+Limits distinguish preparation, submission, direct posting and approval, and include POS
+discount percentage/refund amount. Blank may mean unlimited only where the policy explicitly
+allows it; zero denies. Currency and calculation basis are stored with the policy. An amount
+above the actor's limit is routed to an authorized approval when configured, not silently
+posted or universally rejected.
+
+Field-level restrictions apply to sensitive costs, margins, salary, bank details and payroll
+amounts. They must be enforced on forms, registers, totals, exports, global search previews,
+report drill-through and APIs. Hiding a field in the browser is never sufficient.
+
+### Effective access
+
+The backend must compute effective access from trusted identity, active membership,
+entitlement, assigned roles, page support, explicit denial, resource scope, financial limits,
+field restrictions and period/approval state. Explicit denial wins; protected owner cannot be
+denied. The UI presents the same deterministic explanation for a selected synthetic user and
+a proposed operation. It is a simulation, not the security boundary.
 
 ### Approval policy
 
-Configurable fields: review threshold (amount), self-approval (`not permitted`, `below
-threshold`, `with reason`), period lock policy, reopen authority, closed-period posting,
-correction route. Frontend settings store this session policy; backend must version it by
-effective date and re-evaluate at submission, approval and posting. An approver cannot be
-the preparer. Pending, returned, rejected and approved are distinct durable states.
+Configurable fields: review threshold, self-approval (`not permitted`, `below threshold`,
+`with reason`), approval mode (single or two-stage), second-stage threshold, second approver,
+period-lock policy, reopen authority, closed-period posting and correction route. Frontend
+settings store this session policy; the backend must version it by effective date and
+re-evaluate at submission, each approval stage and final posting. Work is assigned to the
+configured approver, not a hardcoded identity. Pending, returned, rejected, stage-advanced
+and approved are distinct durable states. Final approval rechecks document version, amount,
+limit, self-approval, period and assignment before posting the source.
 
 ### Approval visibility
 
@@ -389,10 +413,13 @@ structured workflows.
 `change_allowed`, active, effective dates. Historical settlements keep the method/account
 identity used at the time; deactivation never deletes it.
 
-`pos_profile`: id/code, name, location, warehouse, `user_ids[]`, permitted
-`payment_method_ids[]`, discount maximum, returns allowed, price-override permission,
-receipt template, tax defaults, active. A session is bound to one profile; stock,
-settlement, receipt identity and permissions cannot be mixed across profiles.
+`pos_profile`: id/code, name, location, warehouse, authorized users/roles,
+permitted `payment_method_ids[]`, item group/item restrictions, discount maximum, refund
+maximum, returns allowed, return approval requirement, price-override permission, receipt
+header/footer, tax defaults, cash-session requirement, hold/resume permission, default
+customer and active state. A session is bound to one profile; stock, settlement, receipt
+identity and permissions cannot be mixed across profiles. A user can only select a profile
+inside the effective resource scope. No separate till master is required.
 
 `pos_session`: id, profile, opened/closed at/by, opening float, expected cash, counted cash,
 variance, status, supervisor note. No separate till master is required; operational tills
@@ -425,8 +452,10 @@ credit arises unless the profile explicitly permits it.
 Return selects the original sale and eligible line quantities. It preserves original price,
 discount, tax rate, tax amount and actual inventory cost. Partial/full returns are allowed
 up to remaining quantity/value. The refund method is chosen from active methods or customer
-credit; a cash refund reduces the sale session's cash (not an arbitrary open till); a bank
-refund settles through the chosen bank account; customer credit leaves a party credit.
+credit using the **current** authorized profile/session, not blindly the original profile.
+A later authorized session may process a legitimate return. A cash refund reduces the
+current session cash; a bank refund settles through the chosen bank account; customer credit
+leaves a party credit. Damaged/non-restockable condition is per line.
 Restocked goods return to available stock in a new/identified batch at original cost.
 Damaged/non-restockable goods are never returned to available stock. Their original cost remains expensed (the sale issue already removed inventory); a separate loss/reclassification entry may be required by policy, but the return must not credit inventory or reverse COGS a second time.
 Return creates a credit note/sales return, tax reversal, receivable/refund settlement,

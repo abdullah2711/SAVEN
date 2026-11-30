@@ -14,6 +14,7 @@ import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
 import {SESSION_JOURNALS, postJournal} from './ledger-store.js';
 import {PAGE} from './pages-map.js';
+import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 
 
 const activeItems = () => ITEMS.filter((i) => (i.status || 'Active') !== 'Archived');
@@ -319,7 +320,7 @@ const ROLES = [
 ];
 let ROLE_EDIT = '';
 let PERSON_EDIT = '';
-const APPROVAL_POLICY = {reviewAbove: '100000.00', selfApproval: 'Not permitted', periodLock: 'Requires checklist and sign-off', reopenAuthority: 'Business administrator only', closedPeriod: 'Administrator, with reason', correction: 'Cancel, then delete; a reversal only when the correction must stay visible'};
+const APPROVAL_POLICY = {reviewAbove: '100000.00', selfApproval: 'Not permitted', stages: '1', secondAbove: '0.00', secondApprover: 'A. Rehman', periodLock: 'Requires checklist and sign-off', reopenAuthority: 'Business administrator only', closedPeriod: 'Administrator, with reason', correction: 'Cancel, then delete; a reversal only when the correction must stay visible'};
 const SAVED_VIEWS = [
   {name: 'November journals', scope: 'Journal entries', detail: 'Period 2026-11 · all states'},
   {name: 'Unposted drafts', scope: 'Journal entries', detail: 'State draft · newest first'},
@@ -334,18 +335,19 @@ let ITEM_IMAGE_META = null;
 let PAY_FORM = {direction: 'receive', party: '', date: '2026-11-30', notes: '', lines: [{doc: '', method: 'bank', account: '', amount: ''}]};
 const PAYMENTS = [];
 const INVOICES = [];
+const approvalUser = () => currentUser().name;
 const APPROVAL_USER = 'A. Rehman';
 let APPROVAL_SEQ = 5;
 const APPROVAL_REQUESTS = [
   {id: 'APR-2026-001', docType: 'Sales invoice', docId: 'SI-2026-021', party: 'Atlas Studio', amount: 198, lines: [{item: 'ITM-PACK', description: 'Packaging carton', qty: 2, price: 90, tax: 10}], docModule: 'sales', docTab: 'invoices', form: 'invoice', status: 'returned', submittedBy: 'S. Ali', submittedAt: '2026-11-26 10:14', postingStatus: 'unposted', operationalStatus: 'Draft', version: 1, remarks: [{by: 'A. Rehman', at: '2026-11-26 15:20', action: 'returned', text: 'Attach the signed delivery note before resubmitting.'}], history: [{by: 'S. Ali', at: '2026-11-26 10:14', action: 'submitted', text: 'Submitted for approval'}, {by: 'A. Rehman', at: '2026-11-26 15:20', action: 'returned', text: 'Attach the signed delivery note before resubmitting.'}]},
-  {id: 'APR-2026-002', docType: 'Purchase bill', docId: 'PI-2026-018', party: 'Willow Supplies', amount: 5500, lines: [{item: 'ITM-PACK', description: 'Printed cartons', qty: 200, price: 25, tax: 10}], docModule: 'purchases', docTab: 'bills', form: 'invoice', status: 'pending', submittedBy: 'S. Ali', submittedAt: '2026-11-28 09:05', postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: 'S. Ali', at: '2026-11-28 09:05', action: 'submitted', text: 'Submitted for approval'}]},
+  {id: 'APR-2026-002', docType: 'Purchase bill', docId: 'PI-2026-018', party: 'Willow Supplies', amount: 5500, lines: [{item: 'ITM-PACK', description: 'Printed cartons', qty: 200, price: 25, tax: 10}], docModule: 'purchases', docTab: 'bills', form: 'invoice', status: 'pending', assignedTo: 'F. Manager', submittedBy: 'S. Ali', submittedAt: '2026-11-28 09:05', postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: 'S. Ali', at: '2026-11-28 09:05', action: 'submitted', text: 'Submitted for approval'}]},
   {id: 'APR-2026-003', docType: 'Sales invoice', docId: 'SI-2026-019', party: 'Linden Design', amount: 1100, lines: [{item: '', description: 'Design services', qty: 1, price: 1000, tax: 10}], docModule: 'sales', docTab: 'invoices', form: 'invoice', status: 'approved', submittedBy: 'A. Rehman', submittedAt: '2026-11-24 11:40', postingStatus: 'posted', operationalStatus: 'Awaiting payment', version: 1, remarks: [{by: 'A. Rehman', at: '2026-11-24 12:02', action: 'approved', text: 'Approved; evidence complete.'}], history: [{by: 'A. Rehman', at: '2026-11-24 11:40', action: 'submitted', text: 'Submitted for approval'}, {by: 'A. Rehman', at: '2026-11-24 12:02', action: 'approved', text: 'Approved; evidence complete.'}]},
   {id: 'APR-2026-004', docType: 'Journal', docId: 'JV-2026-014', party: 'Internal', amount: 250, lines: [{item: '', description: 'Office expenses accrual', qty: 1, price: 250, tax: 0}], docModule: 'accounting', docTab: 'journals', form: '', status: 'rejected', submittedBy: 'H. Malik', submittedAt: '2026-11-25 16:10', postingStatus: 'unposted', operationalStatus: 'Draft', version: 1, remarks: [{by: 'A. Rehman', at: '2026-11-25 17:00', action: 'rejected', text: 'No supporting invoice; reverse the accrual and attach evidence.'}], history: [{by: 'H. Malik', at: '2026-11-25 16:10', action: 'submitted', text: 'Submitted for approval'}, {by: 'A. Rehman', at: '2026-11-25 17:00', action: 'rejected', text: 'No supporting invoice; reverse the accrual and attach evidence.'}]},
 ];
 const approvalRequestById = (id) => APPROVAL_REQUESTS.find((r) => r.id === id) || null;
 const approvalInvoice = (docId) => INVOICES.find((i) => i.id === docId) || null;
 function approvalStamp() { return '2026-11-30 15:20'; }
-function approvalHistory(r, action, text) { r.history.push({by: APPROVAL_USER, at: approvalStamp(), action, text}); if (['returned', 'rejected', 'approved'].includes(action)) r.remarks.push({by: APPROVAL_USER, at: approvalStamp(), action, text}); }
+function approvalHistory(r, action, text) { r.history.push({by: approvalUser(), at: approvalStamp(), action, text}); if (['returned', 'rejected', 'approved'].includes(action)) r.remarks.push({by: approvalUser(), at: approvalStamp(), action, text}); }
 function approvalRequest(inv, kind) {
   const existing = APPROVAL_REQUESTS.find((r) => r.docId === inv.id && !['approved', 'rejected'].includes(r.status));
   if (existing) {
@@ -358,7 +360,7 @@ function approvalRequest(inv, kind) {
     }
     return existing;
   }
-  const request = {id: 'APR-2026-' + String(++APPROVAL_SEQ).padStart(3, '0'), docType: kind === 'sales' ? 'Sales invoice' : 'Purchase bill', docId: inv.id, party: inv.party, amount: round2(inv.netDue ?? inv.gross), lines: (inv.lines || []).map((l) => ({item: l.item || '', description: (ITEMS.find((i) => i.code === l.item) || {}).name || l.description || l.item || '', qty: Number(l.qty) || 0, price: Number(l.price) || 0, tax: Number(l.tax) || 0})), docModule: kind === 'sales' ? 'sales' : 'purchases', docTab: kind === 'sales' ? 'invoices' : 'bills', form: 'invoice', status: 'pending', assignedTo: 'A. Rehman', submittedBy: 'S. Ali', submittedAt: approvalStamp(), postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: 'S. Ali', at: approvalStamp(), action: 'submitted', text: 'Submitted for approval'}]};
+  const request = {id: 'APR-2026-' + String(++APPROVAL_SEQ).padStart(3, '0'), docType: kind === 'sales' ? 'Sales invoice' : 'Purchase bill', docId: inv.id, party: inv.party, amount: round2(inv.netDue ?? inv.gross), lines: (inv.lines || []).map((l) => ({item: l.item || '', description: (ITEMS.find((i) => i.code === l.item) || {}).name || l.description || l.item || '', qty: Number(l.qty) || 0, price: Number(l.price) || 0, tax: Number(l.tax) || 0})), docModule: kind === 'sales' ? 'sales' : 'purchases', docTab: kind === 'sales' ? 'invoices' : 'bills', form: 'invoice', status: 'pending', stage: 1, maxStage: Number(APPROVAL_POLICY.stages) === 2 && Number(inv.netDue ?? inv.gross) > Number(String(APPROVAL_POLICY.secondAbove).replace(/[^0-9.]/g, '') || 0) ? 2 : 1, secondApprover: APPROVAL_POLICY.secondApprover, assignedTo: 'F. Manager', submittedBy: approvalUser(), submittedAt: approvalStamp(), postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: 'S. Ali', at: approvalStamp(), action: 'submitted', text: 'Submitted for approval'}]};
   APPROVAL_REQUESTS.push(request);
   inv.submittedBy = 'S. Ali';
   inv.submittedOn = approvalStamp();
@@ -367,7 +369,7 @@ function approvalRequest(inv, kind) {
 function createApprovalRequest({docType, docId, party = '', amount = 0, lines = [], docModule = 'tax', docTab = 'adjustments', form = 'entry-detail', submittedBy = 'S. Ali'}) {
   const existing = APPROVAL_REQUESTS.find((r) => r.docId === docId && !['approved', 'rejected'].includes(r.status));
   if (existing) return existing;
-  const request = {id: 'APR-2026-' + String(++APPROVAL_SEQ).padStart(3, '0'), docType, docId, party, amount: round2(amount), lines, docModule, docTab, form, status: 'pending', assignedTo: 'A. Rehman', submittedBy, submittedAt: approvalStamp(), postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: submittedBy, at: approvalStamp(), action: 'submitted', text: 'Submitted for approval'}]};
+  const request = {id: 'APR-2026-' + String(++APPROVAL_SEQ).padStart(3, '0'), docType, docId, party, amount: round2(amount), lines, docModule, docTab, form, status: 'pending', stage: 1, maxStage: Number(APPROVAL_POLICY.stages) === 2 && amount > Number(String(APPROVAL_POLICY.secondAbove).replace(/[^0-9.]/g, '') || 0) ? 2 : 1, secondApprover: APPROVAL_POLICY.secondApprover, assignedTo: 'F. Manager', submittedBy: submittedBy || approvalUser(), submittedAt: approvalStamp(), postingStatus: 'unposted', operationalStatus: 'Awaiting review', version: 1, remarks: [], history: [{by: submittedBy, at: approvalStamp(), action: 'submitted', text: 'Submitted for approval'}]};
   APPROVAL_REQUESTS.push(request);
   return request;
 }
@@ -708,12 +710,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (current === 'policy') return `<div class="two-column"><section class="panel"><div class="panel-head"><h2>Review policy</h2>${badge('Configurable')}</div><div class="panel-body">
       <div class="statement-line"><span>Direct posting</span><strong>Allowed when authorised</strong></div>
       <div class="statement-line"><span>Independent review above</span><strong>${money(APPROVAL_POLICY.reviewAbove)}</strong></div>
-      <div class="statement-line"><span>Self approval</span><strong>${e(APPROVAL_POLICY.selfApproval)}</strong></div>
+      <div class="statement-line"><span>Self approval</span><strong>${e(APPROVAL_POLICY.selfApproval)}</strong></div><div class="statement-line"><span>Approval stages</span><strong>${e(APPROVAL_POLICY.stages === '2' ? 'Two-stage above ' + money(APPROVAL_POLICY.secondAbove) : 'Single stage')}</strong></div>
       <div class="statement-line"><span>Period lock</span><strong>${e(APPROVAL_POLICY.periodLock)}</strong></div>
       <div class="statement-line total"><span>Evidence</span><strong>Required for manual journals</strong></div>
       <p class="form-note">Policy changes are made in Accounting settings and apply to subsequent submissions. A draft is never a pending approval; a returned request is not awaiting a decision.</p><div class="related"><button class="button" data-apr-policy>Open approval settings</button></div></div></section>
-      <section class="panel"><div class="panel-head"><h2>Queue health</h2></div><div class="panel-body">${Object.entries(counts).map(([k, v]) => `<div class="statement-line"><span>${e(k)}</span><strong>${v}</strong></div>`).join('')}<div class="statement-line total"><span>My submissions</span><strong>${APPROVAL_REQUESTS.filter((r) => r.submittedBy === APPROVAL_USER).length}</strong></div></div></section></div>`;
-    const rows = APPROVAL_REQUESTS.filter((r) => current === 'pending' ? r.status === 'pending' && (r.assignedTo || APPROVAL_USER) === APPROVAL_USER : current === 'mine' ? r.submittedBy === APPROVAL_USER : current === 'completed' ? r.status === 'approved' : r.status === current).slice().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+      <section class="panel"><div class="panel-head"><h2>Queue health</h2></div><div class="panel-body">${Object.entries(counts).map(([k, v]) => `<div class="statement-line"><span>${e(k)}</span><strong>${v}</strong></div>`).join('')}<div class="statement-line total"><span>My submissions</span><strong>${APPROVAL_REQUESTS.filter((r) => r.submittedBy === approvalUser()).length}</strong></div></div></section></div>`;
+    const owner = currentUser().roleIds.includes('owner'); const rows = APPROVAL_REQUESTS.filter((r) => current === 'pending' ? r.status === 'pending' && (owner || !r.assignedTo || r.assignedTo === approvalUser()) : current === 'mine' ? r.submittedBy === approvalUser() : current === 'completed' ? r.status === 'approved' : r.status === current).slice().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
     return `<div class="stats">
       <section class="stat"><span class="stat-label">Pending</span><strong class="value numeric">${counts.pending}</strong><small>Waiting for a decision</small></section>
       <section class="stat"><span class="stat-label">Returned</span><strong class="value numeric">${counts.returned}</strong><small>With the submitter</small></section>
@@ -732,7 +734,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const canDecide = r.status === 'pending';
     const canResubmit = ['returned', 'rejected'].includes(r.status);
     return `<section class="panel"><div class="panel-head"><h2>${e(r.id)} · ${e(r.docId)}</h2><div class="related"><span class="badge ${r.status === 'approved' ? 'good' : r.status === 'rejected' || r.status === 'returned' ? 'warn' : ''}">${e(r.status)}</span><span class="badge">Version ${r.version}</span></div></div>
-      <div class="panel-body"><div class="record-summary"><div><small>Type</small>${e(r.docType)}</div><div><small>Party</small>${e(r.party)}</div><div><small>Amount</small>${money(r.amount)}</div><div><small>Submitted by</small>${e(r.submittedBy)}</div><div><small>Submitted</small>${e(r.submittedAt)}</div><div><small>Assigned to</small>${e(r.assignedTo || APPROVAL_USER)}</div><div><small>Approval</small>${e(r.status)}</div><div><small>Posting</small>${e(r.postingStatus)}</div><div><small>Operational</small>${e(r.operationalStatus)}</div>${linkInfo ? `<div><small>Linked records</small>${linkInfo.total} payment/inventory/return/advance</div>` : ''}</div></div>
+      <div class="panel-body"><div class="record-summary"><div><small>Type</small>${e(r.docType)}</div><div><small>Party</small>${e(r.party)}</div><div><small>Amount</small>${money(r.amount)}</div><div><small>Submitted by</small>${e(r.submittedBy)}</div><div><small>Submitted</small>${e(r.submittedAt)}</div><div><small>Assigned to</small>${e(r.assignedTo || APPROVAL_USER)}</div><div><small>Approval</small>${e(r.status)}${r.maxStage > 1 ? ` · stage ${r.stage || 1} of ${r.maxStage}` : ''}</div><div><small>Posting</small>${e(r.postingStatus)}</div><div><small>Operational</small>${e(r.operationalStatus)}</div>${linkInfo ? `<div><small>Linked records</small>${linkInfo.total} payment/inventory/return/advance</div>` : ''}</div></div>
       <div class="table-scroll"><table><thead><tr><th>Description</th><th class="numeric">Qty</th><th class="numeric">Price</th><th class="numeric">Tax %</th><th class="numeric">Gross</th></tr></thead><tbody>${(r.lines || []).map((l) => `<tr><td>${e(l.description || l.item || '—')}</td><td class="numeric">${l.qty}</td><td class="numeric">${money(l.price)}</td><td class="numeric">${l.tax}</td><td class="numeric">${money(Number(l.qty) * Number(l.price) * (1 + Number(l.tax) / 100))}</td></tr>`).join('') || '<tr><td colspan="5">No line detail captured.</td></tr>'}</tbody></table></div>
       <div class="panel-body"><div class="section-title">Decision</div><form data-apr-form="${e(r.id)}" class="form-grid"><label class="wide">Remarks<textarea name="remark" maxlength="300" placeholder="Required to return or reject; optional when approving"></textarea></label><div class="related">${canDecide ? `<button type="button" class="button primary" data-apr-action="approve">Approve</button><button type="button" class="button" data-apr-action="return">Return for correction</button><button type="button" class="button" data-apr-action="reject">Reject</button>` : ''}${canResubmit ? `<button type="button" class="button primary" data-apr-action="resubmit">Resubmit</button>` : ''}${inv ? `<button type="button" class="button" data-apr-source>Open source document</button>` : ''}<button type="button" class="button" data-apr-back>Back</button></div></form><p class="form-note">A decision records the reviewer, timestamp and remarks. Returning or rejecting preserves the request and its history. Resubmitting creates a new version with the same source reference.</p></div>
       <div class="panel-body"><div class="section-title">History</div><div class="table-scroll"><table><thead><tr><th>When</th><th>By</th><th>Action</th><th>Remarks</th></tr></thead><tbody>${r.history.slice().reverse().map((h) => `<tr><td>${e(h.at)}</td><td>${e(h.by)}</td><td>${e(h.action)}</td><td>${e(h.text || '—')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
@@ -752,9 +754,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const form = document.querySelector('[data-apr-form]'); const r = approvalRequestById(form?.dataset.aprForm); if (!r) return;
       const remark = form.querySelector('[name="remark"]')?.value.trim() || '';
       const action = b.dataset.aprAction;
-      if (r.assignedTo && r.assignedTo !== APPROVAL_USER) { notify(`This request is assigned to ${r.assignedTo}.`); return; }
+      if (!currentUser().roleIds.includes('owner') && r.assignedTo && r.assignedTo !== approvalUser()) { notify(`This request is assigned to ${r.assignedTo}.`); return; }
+      if (!accessCan('approvals', 'pending', 'approve')) { notify('The current user has no approval authority for this queue.'); return; }
+      if (action === 'approve' && !withinLimit('approve', r.amount)) { notify(`Approval limit for ${currentUser().name} is ${money(limitFor('approve'))}; ${money(r.amount)} exceeds it.`); return; }
       if (['return', 'reject'].includes(action) && !remark) { notify('Enter remarks before returning or rejecting.'); return; }
-      if (action === 'approve' && r.submittedBy === APPROVAL_USER) {
+      if (action === 'approve' && r.submittedBy === approvalUser()) {
         const threshold = Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0;
         if (APPROVAL_POLICY.selfApproval === 'Not permitted') { notify('Self-approval is not permitted by policy. Another approver must decide this request.'); return; }
         if (APPROVAL_POLICY.selfApproval === 'Allowed below the threshold' && r.amount > threshold + 0.005) { notify('Self-approval is only allowed below the configured threshold.'); return; }
@@ -762,13 +766,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       }
       try {
         runTransaction(() => {
-          if (action === 'approve') { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; approvalHistory(r, 'approved', remark || 'Approved.'); approvalSyncInvoice(r, 'approved'); approvalSyncExternal(r, 'approved'); { const inv = approvalInvoice(r.docId); if (inv) freezeInvoicePosting(inv, inv.kind); } }
+          if (action === 'approve') { if ((r.stage || 1) < (r.maxStage || 1)) { r.stage = (r.stage || 1) + 1; r.assignedTo = r.secondApprover || 'A. Rehman'; r.status = 'pending'; r.operationalStatus = `Awaiting stage ${r.stage} approval`; approvalHistory(r, 'stage approved', remark || `Approved at stage ${r.stage - 1}; next approver ${r.assignedTo}.`); } else { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; approvalHistory(r, 'approved', remark || 'Approved.'); approvalSyncInvoice(r, 'approved'); approvalSyncExternal(r, 'approved'); { const inv = approvalInvoice(r.docId); if (inv) freezeInvoicePosting(inv, inv.kind); } } }
           else if (action === 'return') { r.status = 'returned'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'returned', remark); approvalSyncInvoice(r, 'returned'); approvalSyncExternal(r, 'returned'); }
           else if (action === 'reject') { r.status = 'rejected'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'rejected', remark); approvalSyncInvoice(r, 'rejected'); approvalSyncExternal(r, 'rejected'); }
-          else if (action === 'resubmit') { r.status = 'pending'; r.assignedTo = 'A. Rehman'; r.version += 1; r.submittedAt = approvalStamp(); r.operationalStatus = 'Awaiting review'; approvalHistory(r, 'submitted', remark || `Resubmitted as version ${r.version}`); approvalSyncInvoice(r, 'submitted'); approvalSyncExternal(r, 'submitted'); }
+          else if (action === 'resubmit') { r.status = 'pending'; r.assignedTo = 'F. Manager'; r.version += 1; r.submittedAt = approvalStamp(); r.operationalStatus = 'Awaiting review'; approvalHistory(r, 'submitted', remark || `Resubmitted as version ${r.version}`); approvalSyncInvoice(r, 'submitted'); approvalSyncExternal(r, 'submitted'); }
         }, 'approval-decision');
       } catch (error) { notify(`Approval decision failed: ${error.message}`); return; }
-      notify(action === 'approve' ? `${r.id} approved.` : action === 'return' ? `${r.id} returned for correction.` : action === 'reject' ? `${r.id} rejected.` : `${r.id} resubmitted as version ${r.version}.`);
+      notify(action === 'approve' ? (r.status === 'approved' ? `${r.id} approved.` : `${r.id} moved to stage ${r.stage} for ${r.assignedTo}.`) : action === 'return' ? `${r.id} returned for correction.` : action === 'reject' ? `${r.id} rejected.` : `${r.id} resubmitted as version ${r.version}.`);
       render();
     }));
   }
@@ -1057,7 +1061,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
     const accountOpts = accounts().filter((a) => a.active).map((a) => [a.code, `${a.code} ${a.name}`]);
     const partyOpts = [...new Set(fixture(getCompany()).flatMap((d) => [d.party, ...d.lines.map((l) => l.party)]).filter(Boolean))].sort().map((p2) => [p2, p2]);
-    const projectOpts = [['', 'No project'], ...PROJECTS.map((p2) => [p2.code, `${p2.code} · ${p2.name}`])];
+    const projectOpts = [['', 'No project'], ...PROJECTS.filter((p2) => resourceAllowed('projects', p2.code)).map((p2) => [p2.code, `${p2.code} · ${p2.name}`])];
     const locOpts = LOCATIONS.map((l) => [l.code, `${l.code} · ${l.name}`]);
     const centreOpts = COST_CENTRES.map((c) => [c.name, c.name]);
     const typeOpts = [...new Set(fixture(getCompany()).map((d) => d.source))].sort().map((t) => [t, t]);
@@ -1374,7 +1378,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
     const partyOpts = [...new Set(journalDocs().map((d) => d.party))].sort().map((x) => [x, x]);
     const subtypeOpts = [...new Set(journalDocs().map((d) => subtypeOf(d)))].sort().map((x) => [x, x]);
-    const projectOpts = [['', 'No project'], ...PROJECTS.map((p2) => [p2.code, p2.code])];
+    const projectOpts = [['', 'No project'], ...PROJECTS.filter((p2) => resourceAllowed('projects', p2.code)).map((p2) => [p2.code, p2.code])];
     const locOpts = LOCATIONS.map((l) => [l.code, l.code]);
     const centreOpts = COST_CENTRES.map((c) => [c.name, c.name]);
     const extras = [['subtype', 'Subtype'], ['party', 'Party'], ['project', 'Project'], ['location', 'Location'], ['centre', 'Cost centre']];
@@ -1747,6 +1751,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <form class="panel-body form-grid" data-settings-save="approvals">
           ${field('Review required above', APPROVAL_POLICY.reviewAbove, 'Debits above this need an independent reviewer', 'reviewAbove')}
           <label>Self approval<select name="selfApproval" class="inline-input">${['Not permitted','Allowed below the threshold','Allowed with reason'].map((x) => `<option ${APPROVAL_POLICY.selfApproval === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+          <label>Approval stages<select name="stages" class="inline-input"><option value="1" ${APPROVAL_POLICY.stages !== '2' ? 'selected' : ''}>Single stage</option><option value="2" ${APPROVAL_POLICY.stages === '2' ? 'selected' : ''}>Two stages</option></select></label>
+          ${field('Second stage above', APPROVAL_POLICY.secondAbove, 'Amount above which the second approver is required', 'secondAbove')}
+          ${field('Second approver', APPROVAL_POLICY.secondApprover, 'Configured synthetic user', 'secondApprover')}
           <label>Period lock<select name="periodLock" class="inline-input">${['Requires checklist and sign-off','Automatic on close','Manual only'].map((x) => `<option ${APPROVAL_POLICY.periodLock === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
           ${field('Reopen authority', APPROVAL_POLICY.reopenAuthority, '', 'reopenAuthority')}
           ${field('Post into closed period', APPROVAL_POLICY.closedPeriod, '', 'closedPeriod')}
@@ -2337,7 +2344,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const f = FILTERS.parties;
     const pf = f;
     const asOf = f.asof || '';
-    const all = partyRows(asOf);
+    const all = partyRows(asOf).filter((p) => resourceAllowed(p.type === 'customer' ? 'customers' : 'suppliers', p.code));
     let rows = all.filter((p) => hit(f.q, p.code, p.name, p.group, p.contact, p.email, p.phone)
       && (!f.type || p.type === f.type) && (!f.status || p.status === f.status)
       && (!f.balance || (f.balance === 'debit' ? p.balance > 0 : f.balance === 'credit' ? p.balance < 0 : Math.abs(p.balance) < 0.01))
@@ -2671,7 +2678,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function paymentEditor(code) {
     if (code) return paymentRecord(code);
     const isReceipt = PAY_FORM.direction === 'receive';
-    const parties = PARTIES.filter((p) => (isReceipt ? p.type === 'customer' : p.type === 'supplier'));
+    const parties = PARTIES.filter((p) => (isReceipt ? p.type === 'customer' : p.type === 'supplier') && resourceAllowed(isReceipt ? 'customers' : 'suppliers', p.code));
     const party = PARTIES.find((p) => p.name === PAY_FORM.party);
     const items = party ? openItems(party) : [];
     const total = round2(PAY_FORM.lines.reduce((n, l) => n + (Number(l.amount) || 0), 0));
@@ -2679,7 +2686,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const methodOptions = [['bank', 'Bank transfer'], ['cash', 'Cash']];
     const lineHtml = (l, i) => {
       const item = items.find((x) => x.id === l.doc);
-      const accounts = CASH_BANK.filter((c) => (l.method === 'cash' ? c.kind === 'cash' : c.kind === 'bank'));
+      const accounts = CASH_BANK.filter((c) => (l.method === 'cash' ? c.kind === 'cash' : c.kind === 'bank') && resourceAllowed('cashBank', c.code));
       return `<tr data-pay-line="${i}">
         <td><select data-line-field="doc" class="inline-input"><option value="">Choose document</option>${items.map((x) => `<option value="${e(x.id)}" ${x.id === l.doc ? 'selected' : ''} >${e(x.id)} · ${e(x.date)} · ${money(x.outstanding)} due</option>`).join('')}</select></td>
         <td><select data-line-field="method" class="inline-input">${methodOptions.map(([k, label]) => `<option value="${k}" ${l.method === k ? 'selected' : ''}>${label}</option>`).join('')}</select></td>
@@ -2870,6 +2877,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       if (!form.reportValidity()) return;
+      if (!accessCan('accounting', 'payments', 'create')) { notify('The current user is not permitted to record receipts or payments.'); return; }
       const v = capturePay(form);
       const lockProblem = postingProblem(v.date);
       if (lockProblem) { notify(lockProblem); return; }
@@ -3294,7 +3302,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const totals = source ? {net: source.net, tax: source.tax, gross: source.gross, rate: 0} : invoiceTotals(kind, lines);
     const whtTotal = invoiceWhtTotal(withholding, totals);
     const netDue = invoiceNetDue(totals, withholding);
-    const parties = PARTIES.filter((p) => (isSales ? p.type === 'customer' : p.type === 'supplier'));
+    const parties = PARTIES.filter((p) => (isSales ? p.type === 'customer' : p.type === 'supplier') && resourceAllowed(isSales ? 'customers' : 'suppliers', p.code));
     const incomeAccounts = accounts().filter((a) => (isSales ? a.type === 'income' : (a.type === 'expense' || a.code === '204001' || a.code === '103001' || a.subtype === 'clearing')));
     const taxKind = isSales ? 'output' : 'input';
     const taxAuthority = (draft && draft.taxAuthority) || TAX_DEFAULT_AUTHORITIES[taxKind] || '';
@@ -3309,7 +3317,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const lineRows = lines.map((l, i) => `<tr data-inv-line="${i}">
       <td><select data-inv-field="item" class="inline-input"><option value="">Choose item</option>${activeItems().map((it) => `<option value="${e(it.code)}" ${it.code === l.item ? 'selected' : ''}>${e(it.code)} · ${e(it.name)}</option>`).join('')}</select></td>
       <td><select data-inv-field="account" class="inline-input">${incomeAccounts.map((a) => `<option value="${a.code}" ${a.code === l.account ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></td>
-      <td><select data-inv-field="project" class="inline-input">${['', ...PROJECTS.map((p) => p.code)].map((p) => `<option value="${p}" ${p === (l.project || '') ? 'selected' : ''}>${p || 'No project'}</option>`).join('')}</select></td>
+      <td><select data-inv-field="project" class="inline-input">${['', ...PROJECTS.filter((p) => resourceAllowed('projects', p.code)).map((p) => p.code)].map((p) => `<option value="${p}" ${p === (l.project || '') ? 'selected' : ''}>${p || 'No project'}</option>`).join('')}</select></td>
       <td><input class="numeric" data-inv-field="qty" value="${e(l.qty)}" inputmode="decimal" aria-label="Line ${i + 1} quantity"></td>
       <td><input class="numeric" data-inv-field="price" value="${e(l.price)}" inputmode="decimal" aria-label="Line ${i + 1} unit price"></td>
       <td class="discount-cell"><select data-inv-field="discountType" class="inline-input" aria-label="Line ${i + 1} discount">
@@ -4000,6 +4008,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       }));
       form?.addEventListener('input', () => { if (dirty) dirty(true); });
       root.querySelector('[data-inv-draft]')?.addEventListener('click', () => {
+        if (!accessCan(docModule, tabOf, sourceNow ? 'edit' : 'create')) { notify('The current user is not permitted to save this document as a draft.'); return; }
         const draft = captureInvoice(kind, root);
         if (!draft.party) { notify('Choose a party first.'); return; }
         if (!draft.date || !draft.due) { notify('Choose the document date and due date.'); return; }
@@ -4030,6 +4039,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'invoice', code: invId});
       });
       root.querySelector('[data-inv-save]')?.addEventListener('click', () => {
+        if (!accessCan(docModule, tabOf, sourceNow && sourceNow.state === 'draft' ? 'submit' : sourceNow ? 'approve' : 'create')) { notify('The current user is not permitted to post this document.'); return; }
         const draft = captureInvoice(kind, root);
         if (!draft.party) { notify('Choose a party first.'); return; }
         if (!draft.date || !draft.due) { notify('Choose the document date and due date.'); return; }
@@ -4050,7 +4060,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const reviewThreshold = Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0;
         const editingForReview = document.querySelector('[data-invoice-form="' + kind + '"] [name="editingCode"]')?.value || '';
         const openApproval = editingForReview ? approvalForDoc(editingForReview) : null;
-        const needsReview = (reviewThreshold > 0 && netDue > reviewThreshold + 0.005) || Boolean(openApproval && ['pending', 'returned', 'rejected'].includes(openApproval.status));
+        const needsReview = (reviewThreshold > 0 && netDue > reviewThreshold + 0.005) || !withinLimit('submit', netDue) || Boolean(openApproval && ['pending', 'returned', 'rejected'].includes(openApproval.status));
         if (INV_PAY[kind]) {
           const tendered = round2(INV_TENDERS[kind].reduce((n, t) => n + (Number(t.amount) || 0), 0));
           if (tendered > netDue + 0.005) { notify('The tender is more than the net due. Record the excess as a customer advance instead of overpaying this document.'); return; }
@@ -6444,7 +6454,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   /* ----------------------------------------------------------- settings */
-  const SETTINGS_TABS = [['company', 'Company'], ['accounting', 'Accounting'], ['inventory', 'Inventory'], ['manufacturing', 'Manufacturing'], ['people', 'People & access'], ['roles', 'Roles & permissions'], ['periods', 'Periods'], ['forms', 'Forms & fields'], ['views', 'Saved views'], ['print', 'Print & templates']];
+  const SETTINGS_TABS = [['company', 'Company'], ['accounting', 'Accounting'], ['inventory', 'Inventory'], ['manufacturing', 'Manufacturing'], ['people', 'Users'], ['roles', 'Roles'], ['resource-access', 'Resource access'], ['approval-authority', 'Approval authority'], ['effective-access', 'Effective access'], ['access-history', 'Access history'], ['periods', 'Periods'], ['forms', 'Forms & fields'], ['views', 'Saved views'], ['print', 'Print & templates']];
   const field = (label, value, hint = '', name = '') => `<label>${e(label)}<input ${name ? `name="${name}"` : ''} value="${e(value)}">${hint ? `<small class="secondary">${e(hint)}</small>` : ''}</label>`;
   /* -------------------------------------- settings master-data editors */
   function accountEditor(code) {
@@ -7078,7 +7088,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       }
       if (f.dataset.settingsSave === 'approvals') {
         const v = Object.fromEntries(new FormData(f));
-        Object.assign(APPROVAL_POLICY, {reviewAbove: v.reviewAbove || '0.00', selfApproval: v.selfApproval || 'Not permitted', periodLock: v.periodLock || 'Requires checklist and sign-off', reopenAuthority: v.reopenAuthority || 'Business administrator only', closedPeriod: v.closedPeriod || 'Administrator, with reason', correction: v.correction || ''});
+        Object.assign(APPROVAL_POLICY, {reviewAbove: v.reviewAbove || '0.00', selfApproval: v.selfApproval || 'Not permitted', stages: v.stages || '1', secondAbove: v.secondAbove || '0.00', secondApprover: v.secondApprover || 'A. Rehman', periodLock: v.periodLock || 'Requires checklist and sign-off', reopenAuthority: v.reopenAuthority || 'Business administrator only', closedPeriod: v.closedPeriod || 'Administrator, with reason', correction: v.correction || ''});
         notify('Approval and period policy saved for this session.');
         rerender();
         return;

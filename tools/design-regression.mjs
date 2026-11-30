@@ -37,17 +37,45 @@ async function posScenario() {
   await nav('module=pos&tab=checkout');
   await exec(`document.querySelector('[data-pos-quick="ITM-PACK"]').click(); return true;`);
   await sleep(250);
-  await exec(`const f=document.querySelector('[data-pos-payment]'); f.querySelector('[name=method]').value='PM-CASH-01'; f.querySelector('[name=amount]').value='50'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await exec(`document.querySelector('[data-pos-pay]').click(); return true;`);
   await sleep(250);
+  await exec(`document.querySelector('[data-pos-tender="PM-CASH-01"]').click(); return true;`);
+  await sleep(250);
+  assert(await exec(`return document.querySelector('[data-pos-complete] button')?.disabled === false`), 'POS payment did not settle the sale');
   await exec(`document.querySelector('[data-pos-complete]').querySelector('button').click(); return true;`);
   await sleep(600);
   const sale = await exec(`return document.querySelector('#toast')?.textContent || ''`);
   assert(sale.includes('Sale SI-2026-301 completed'), `POS sale did not complete: ${sale}`);
   await nav('module=pos&tab=returns');
-  await exec(`const f=document.querySelector('[data-pos-return]'); f.querySelector('[name=qty]').value='0.5'; f.querySelector('[name=method]').value='PM-BANK-01'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await exec(`const f=document.querySelector('[data-pos-return]'); const box=f.querySelector('[data-pos-return-check]'); box.checked=true; box.dispatchEvent(new Event('change',{bubbles:true})); const qty=f.querySelector('[data-pos-return-qty]'); qty.value='0.5'; f.querySelector('[name=method]').value='PM-CARD-01'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(600);
   const ret = await exec(`return document.querySelector('#toast')?.textContent || ''`);
   assert(ret.includes('SR-2026-301') && ret.includes('23.10'), `POS return result wrong: ${ret}`);
+  await nav('module=pos&tab=checkout');
+  await sleep(350);
+  await exec(`document.querySelector('[data-pos-quick="ITM-PACK"]').click(); return true;`);
+  await sleep(200);
+  await exec(`document.querySelector('[data-pos-hold]').click(); return true;`);
+  await sleep(300);
+  assert(await exec(`return document.querySelector('.pos-held')?.innerText.includes('HOLD-001')`), 'POS hold was not retained');
+  await exec(`document.querySelector('[data-pos-resume="HOLD-001"]').click(); return true;`);
+  await sleep(300);
+  assert(await exec(`return document.querySelectorAll('.pos-cart-line[data-pos-cart]').length === 1`), 'Held POS transaction did not resume');
+  await exec(`document.querySelector('[data-pos-clear]').click(); return true;`);
+  await sleep(250);
+  await nav('module=pos&tab=discounts');
+  await sleep(350);
+  await exec(`[...document.querySelectorAll('.page-heading button')].find((b)=>b.textContent.trim()==='New discount rule').click(); return true;`);
+  await sleep(300);
+  await exec(`const f=document.querySelector('[data-pos-discount]'); f.querySelector('[name=code]').value='DISC-TEST'; f.querySelector('[name=name]').value='Regression rule'; f.querySelector('[name=value]').value='3'; f.querySelector('[name=maxValue]').value='3'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(400);
+  await nav('module=pos&tab=discounts');
+  await sleep(300);
+  assert((await exec(`return document.body.innerText`)).includes('DISC-TEST'), 'Discount rule editor did not retain the new rule');
+  await nav('module=pos&tab=transactions');
+  await sleep(300);
+  const txHeads = await exec(`return [...document.querySelectorAll('table thead th')].map((h)=>h.textContent.trim())`);
+  for (const label of ['Number', 'Date / time', 'Type', 'Profile', 'Operator', 'Customer', 'Net', 'Discount', 'Tax', 'Total', 'Settlement', 'Status']) assert(txHeads.includes(label), `POS register missing ${label}`);
 }
 
 async function invoiceScenario() {
@@ -189,7 +217,7 @@ async function posProfileScenario() {
   assert(newProfile, 'Profiles page has no New profile action');
   const headingNew = await exec(`return [...document.querySelectorAll('.page-heading button')].some((b)=>b.textContent.trim()==='New profile')`);
   assert(headingNew, 'Profiles primary page action is not New profile');
-  await exec(`document.querySelector('[data-pos-profile-new]').click(); return true;`);
+  await exec(`[...document.querySelectorAll('.page-heading button')].find((b)=>b.textContent.trim()==='New profile').click(); return true;`);
   await sleep(350);
   assert(await exec(`return Boolean(document.querySelector('[data-pos-profile]'))`), 'New profile did not open an independent form');
   const body = await exec(`return document.body.innerText`);
@@ -201,7 +229,7 @@ async function posProfileScenario() {
   await nav('module=pos&tab=tenders');
   await sleep(300);
   assert(await exec(`return [...document.querySelectorAll('button')].some((b)=>b.textContent.trim()==='New payment method')`), 'Payment methods have no independent create action');
-  await exec(`document.querySelector('[data-pos-method-new]').click(); return true;`);
+  await exec(`[...document.querySelectorAll('.page-heading button')].find((b)=>b.textContent.trim()==='New payment method').click(); return true;`);
   await sleep(300);
   await exec(`const f=document.querySelector('[data-pos-method]'); f.querySelector('[name=name]').value='Regression cash'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(400);
@@ -268,6 +296,128 @@ async function manufacturingScenario() {
   assert(!wip || Number(wip.credit) !== 100, `WIP was credited automatically: ${JSON.stringify(lines)}`);
 }
 
+
+async function accessScenario() {
+  await nav('module=home&tab=workspace');
+  const switchUser = async (userId) => {
+    await exec(`window.confirm=()=>true; const s=document.querySelector('#demo-user'); s.value=arguments[0]; s.dispatchEvent(new Event('change',{bubbles:true})); return true;`, [userId]);
+    await sleep(450);
+  };
+  await switchUser('u-salesperson');
+  let navs = await exec(`return [...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim())`);
+  assert(navs.includes('Sales') && !navs.includes('Accounting') && !navs.includes('Workspace settings'), `Salesperson navigation leaked modules: ${navs.join(', ')}`);
+  await nav('module=sales&tab=quotations');
+  await sleep(350);
+  assert(await exec(`return [...document.querySelectorAll('.page-heading button')].some((b)=>b.textContent.trim()==='New quotation')`), 'Salesperson cannot create a quotation');
+  await nav('module=sales&tab=invoices');
+  await sleep(350);
+  assert(!(await exec(`return [...document.querySelectorAll('.page-heading button')].some((b)=>b.textContent.trim()==='New sales invoice')`)), 'Salesperson was offered invoice creation');
+  await switchUser('u-storekeeper');
+  await nav('module=inventory&tab=movements');
+  await sleep(400);
+  const movements = await exec(`return {heads:[...document.querySelectorAll('table thead th')].map((x)=>x.textContent.trim()),rows:[...document.querySelectorAll('tbody tr')].map((r)=>r.innerText).join(' ')}`);
+  assert(!movements.heads.some((h)=>/unit cost|value/i.test(h)), `Storekeeper sees inventory cost columns: ${movements.heads.join(', ')}`);
+  assert(movements.rows.includes('Central warehouse') && !movements.rows.includes('Outlet store'), 'Storekeeper saw movements outside the assigned warehouse');
+  await switchUser('u-cashier');
+  await nav('module=pos&tab=checkout');
+  await sleep(450);
+  const cashier = await exec(`return {profiles:[...document.querySelectorAll('[data-pos-context] select[name=profile] option')].map((o)=>o.textContent),body:document.body.innerText}`);
+  assert(cashier.profiles.length === 1 && cashier.profiles[0].includes('Counter 01'), `Cashier profile scope wrong: ${cashier.profiles.join(', ')}`);
+  await nav('module=pos&tab=returns');
+  await sleep(350);
+  assert((await exec(`return document.body.innerText`)).includes('Refund limit 5,000.00'), 'Cashier refund limit is not visible');
+  await switchUser('u-attendance');
+  await nav('module=people&tab=employees');
+  await sleep(400);
+  const salary = await exec(`return [...document.querySelectorAll('table thead th')].map((x)=>x.textContent.trim())`);
+  assert(!salary.includes('Salary'), 'Attendance officer can see salary column');
+  await switchUser('u-auditor');
+  await nav('module=accounting&tab=journals');
+  await sleep(400);
+  assert(!(await exec(`return [...document.querySelectorAll('.page-heading button')].some((b)=>b.textContent.trim()==='New journal')`)), 'Auditor was offered journal creation');
+  await nav('module=reports&tab=trial');
+  await sleep(400);
+  assert(await exec(`return [...document.querySelectorAll('button')].some((b)=>b.textContent.trim()==='Export CSV')`), 'Auditor export permission is not reflected');
+  await switchUser('u-manager');
+  await nav('module=approvals&tab=pending');
+  await sleep(400);
+  const manager = await exec(`return {newInvoice:[...document.querySelectorAll('.page-heading button')].some((b)=>b.textContent.includes('New')),rows:document.querySelectorAll('[data-apr-open]').length}`);
+  assert(manager.rows >= 1, 'Manager has no assigned approval work');
+}
+
+async function accessUiScenario() {
+  await nav('module=settings&tab=people');
+  await sleep(400);
+  assert((await exec(`return document.body.innerText`)).includes('Users') && await exec(`return [...document.querySelectorAll('.page-heading button')].some((b)=>b.textContent.trim()==='New user')`), 'Users destination is missing or has no New user action');
+  await nav('module=settings&tab=roles');
+  await sleep(350);
+  await exec(`document.querySelector('[data-access-role-open="accountant"]').click(); return true;`);
+  await sleep(450);
+  const matrix = await exec(`return {details:document.querySelectorAll('.role-module').length,checks:document.querySelectorAll('input[name=grant]').length,fields:document.querySelectorAll('input[name=fieldDenies]').length}`);
+  assert(matrix.details > 3 && matrix.checks > 50 && matrix.fields > 3, `Role matrix incomplete: ${JSON.stringify(matrix)}`);
+  await nav('module=settings&tab=resource-access');
+  await sleep(350);
+  await exec(`const s=document.querySelector('[data-access-resource-user] select[name=user]'); s.value='u-storekeeper'; s.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(400);
+  const scope = await exec(`return {cards:document.querySelectorAll('[data-resource-card]').length,whKhi:document.querySelector('[data-resource-value=warehouses][value="WH-KHI"]')?.checked,whOut:document.querySelector('[data-resource-value=warehouses][value="WH-OUT"]')?.checked}`);
+  assert(scope.cards >= 10 && scope.whKhi === true && scope.whOut === false, `Resource scope UI wrong: ${JSON.stringify(scope)}`);
+  await nav('module=settings&tab=effective-access');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-access-check]'); f.querySelector('[name=module]').value='approvals'; f.querySelector('[name=module]').dispatchEvent(new Event('change',{bubbles:true})); f.querySelector('[name=user]').value='u-manager'; f.querySelector('[name=page]').value='pending'; f.querySelector('[name=action]').value='approve'; f.querySelector('[name=amount]').value='600000'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(400);
+  const decision = await exec(`return document.body.innerText`);
+  assert(decision.includes('Denied') && decision.includes('exceeds'), 'Above-limit approval decision was not denied with a reason');
+  await nav('module=settings&tab=access-history');
+  await sleep(350);
+  assert((await exec(`return document.body.innerText`)).includes('Access history'), 'Access history destination is missing');
+}
+
+
+async function searchScenario() {
+  await nav('module=home&tab=workspace');
+  await exec(`document.querySelector('[data-action=search]').click(); return true;`);
+  await sleep(250);
+  await exec(`const i=document.querySelector('#global-search'); i.value='DEMO-SI-210'; i.dispatchEvent(new Event('input',{bubbles:true})); return true;`);
+  await sleep(350);
+  const result = await exec(`return [...document.querySelectorAll('[data-search-match]')].map((b)=>b.innerText)`);
+  assert(result.some((x)=>x.includes('DEMO-SI-210') && x.includes('Sales invoice')), `Search did not return the actual invoice: ${result.join(' | ')}`);
+  await exec(`document.querySelector('[data-search-match]').click(); return true;`);
+  await sleep(450);
+  const opened = await exec(`return {hash:location.hash,h1:document.querySelector('h1')?.textContent||''}`);
+  assert(opened.hash.includes('code=DEMO-SI-210') && opened.h1.includes('Sales invoice'), `Search result did not open the complete record: ${JSON.stringify(opened)}`);
+}
+
+
+async function cashierScenario() {
+  await nav('module=home&tab=workspace');
+  await exec(`window.confirm=()=>true; const s=document.querySelector('#demo-user'); s.value='u-cashier'; s.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(450);
+  await nav('module=pos&tab=checkout');
+  await sleep(400);
+  const pages = await exec(`return [...document.querySelectorAll('.nav-child')].map((b)=>b.textContent.trim())`);
+  assert(pages.includes('Checkout') && pages.includes('Returns') && !pages.includes('Profiles'), `Cashier POS pages wrong: ${pages.join(', ')}`);
+  await exec(`document.querySelector('[data-pos-quick="ITM-PACK"]').click(); return true;`);
+  await sleep(250);
+  await exec(`const d=document.querySelector('[data-pos-discount="0"]'); d.value='11'; d.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(350);
+  const limited = await exec(`return document.querySelector('#toast')?.textContent || ''`);
+  assert(limited.includes('between 0 and 10'), `Cashier discount limit not enforced: ${limited}`);
+  await exec(`const d=document.querySelector('[data-pos-discount="0"]'); d.value='5'; d.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(300);
+  await exec(`document.querySelector('[data-pos-pay]').click(); return true;`);
+  await sleep(250);
+  await exec(`document.querySelector('[data-pos-tender="PM-CASH-01"]').click(); return true;`);
+  await sleep(250);
+  await exec(`document.querySelector('[data-pos-complete]').querySelector('button').click(); return true;`);
+  await sleep(600);
+  const sale = await exec(`return document.querySelector('#toast')?.textContent || ''`);
+  assert(sale.includes('completed'), `Cashier sale did not complete: ${sale}`);
+  await nav('module=pos&tab=transactions');
+  await sleep(350);
+  const tx = await exec(`return document.querySelector('tbody tr')?.innerText || ''`);
+  assert(tx.includes('A. Khan') && tx.includes('Walk-in customer') && tx.includes('Counter 01'), `Cashier transaction register wrong: ${tx}`);
+}
+
 async function approvalScenario() {
   await nav('module=settings&tab=accounting');
   await sleep(300);
@@ -282,18 +432,63 @@ async function approvalScenario() {
   await exec(`const f=document.querySelector('[data-invoice-form=sales]'); const set=(n,v)=>{const e=f.querySelector('[name="'+n+'"]'); if(e){e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}}; set('party','Atlas Studio'); const tr=document.querySelector('[data-inv-line]'); const sl=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}; sl('item','ITM-PACK'); sl('qty','1'); sl('price','42'); sl('tax','10'); document.querySelector('[data-inv-save]').click(); return true;`);
   await sleep(500);
   const id = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  const switchUser = async (userId) => {
+    await exec(`window.confirm=()=>true; const s=document.querySelector('#demo-user'); s.value=arguments[0]; s.dispatchEvent(new Event('change',{bubbles:true})); return true;`, [userId]);
+    await sleep(400);
+  };
+  await switchUser('u-manager');
   await nav('module=approvals&tab=pending');
   await sleep(350);
   await exec(`const tr=[...document.querySelectorAll('[data-apr-open]')].find((r)=>r.textContent.includes(arguments[0])); if(!tr) throw new Error('approval row missing'); tr.click(); return true;`, [id]);
   await sleep(300);
   await exec(`const f=document.querySelector('[data-apr-form]'); f.querySelector('[name=remark]').value='Regression correction'; document.querySelector('[data-apr-action="return"]').click(); return true;`);
   await sleep(350);
+  await switchUser('u-owner');
+  await nav('module=approvals&tab=returned');
+  await sleep(350);
+  await exec(`const tr=[...document.querySelectorAll('[data-apr-open]')].find((r)=>r.textContent.includes(arguments[0])); if(!tr) throw new Error('returned row missing'); tr.click(); return true;`, [id]);
+  await sleep(300);
   await exec(`document.querySelector('[data-apr-action="resubmit"]')?.click(); return true;`);
   await sleep(350);
+  await switchUser('u-manager');
+  await nav('module=approvals&tab=pending');
+  await sleep(350);
+  await exec(`const tr=[...document.querySelectorAll('[data-apr-open]')].find((r)=>r.textContent.includes(arguments[0])); if(!tr) throw new Error('resubmitted row missing'); tr.click(); return true;`, [id]);
+  await sleep(300);
   await exec(`document.querySelector('[data-apr-action="approve"]')?.click(); return true;`);
   await sleep(400);
   const approved = await exec(`return document.body.innerText.includes('approved')`);
   assert(approved, 'Approval did not complete after return/resubmit');
+}
+
+
+async function twoStageApprovalScenario() {
+  await nav('module=settings&tab=accounting');
+  await sleep(350);
+  await exec(`document.querySelector('[data-setup-tab="approval"]').click(); return true;`);
+  await sleep(300);
+  await exec(`const f=document.querySelector('[data-settings-save="approvals"]'); f.querySelector('[name=reviewAbove]').value='1'; f.querySelector('[name=stages]').value='2'; f.querySelector('[name=secondAbove]').value='0'; f.querySelector('[name=secondApprover]').value='F. Manager'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(350);
+  await nav('module=sales&tab=invoices');
+  await exec(`[...document.querySelectorAll('.page-heading button')].find((b)=>b.textContent.trim()==='New sales invoice').click(); return true;`);
+  await sleep(300);
+  await exec(`const f=document.querySelector('[data-invoice-form=sales]'); const set=(n,v)=>{const e=f.querySelector('[name="'+n+'"]'); if(e){e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}}; set('party','Atlas Studio'); const tr=document.querySelector('[data-inv-line]'); const sl=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}; sl('item','ITM-PACK'); sl('qty','1'); sl('price','42'); sl('tax','10'); document.querySelector('[data-inv-save]').click(); return true;`);
+  await sleep(600);
+  const id = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  await exec(`window.confirm=()=>true; const s=document.querySelector('#demo-user'); s.value='u-manager'; s.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(450);
+  await nav('module=approvals&tab=pending');
+  await sleep(350);
+  await exec(`const tr=[...document.querySelectorAll('[data-apr-open]')].find((r)=>r.textContent.includes(arguments[0])); if(!tr) throw new Error('two-stage approval row missing'); tr.click(); return true;`, [id]);
+  await sleep(300);
+  await exec(`document.querySelector('[data-apr-action="approve"]').click(); return true;`);
+  await sleep(400);
+  const stage = await exec(`return document.body.innerText`);
+  assert(stage.includes('stage 2 of 2') && stage.includes('pending'), 'First approval did not advance to stage two');
+  await exec(`document.querySelector('[data-apr-action="approve"]').click(); return true;`);
+  await sleep(450);
+  const done = await exec(`return document.body.innerText`);
+  assert(done.includes('approved'), 'Second-stage approval did not complete');
 }
 
 async function failureScenario() {
@@ -325,7 +520,7 @@ async function historicalScenario() {
   assert(before && before === after, `Posted invoice history changed after item default edit: ${before} -> ${after}`);
 }
 
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
 const results = [];
 try {
   for (const [name, run] of scenarios) {

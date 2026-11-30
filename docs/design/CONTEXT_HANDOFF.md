@@ -25,121 +25,103 @@ savenuitest.localhost` → `docs/design/save`.
 
 ## Current continuation checkpoint — 30 November 2026
 
-**Authoritative entry point for continuation.** Read `AGENTS.md` and
-`docs/ENGINEERING-STANDARDS.md` first, then this checkpoint, then the documents below.
-Reconcile this checkpoint with the actual repository before acting.
+**Authoritative entry point for continuation.** Read `AGENTS.md`,
+`docs/ENGINEERING-STANDARDS.md`, the professional ERP acceptance specification, then this
+checkpoint. Reconcile against the repository before acting.
 
 ### Assignment and scope
 
-The owner's mandatory functional, accounting and interface reconstruction is implemented
-on `opencode/design-theme-v1` for the current MVP modules. The deliverable is the corrected
-application and its retained tests/contracts, not another audit narrative. This remains a
-browser-session functional prototype; backend/database authority is not claimed.
+The owner's professional ERP mandate supersedes the prior reconstruction completion claim.
+The current increment implements granular simulated access, the cashier workstation,
+approval routing/limits, primary-action corrections and the associated tests/contracts.
+The browser fixture remains session-only; backend/database authority is not claimed.
 
 ### Repository state
 
 - Branch: `opencode/design-theme-v1`. Never merge or deploy from this session.
-- Previous base: `65f5282` (`docs: align continuation checkpoint with transactional
-  correction commit`). Reconstruction implementation commit: `97d34de`
-  (`feat(frontend): complete accounting and interface reconstruction`).
-- Working tree: clean apart from any subsequent documentation/verification commit; inspect
-  `git status` before editing and do not discard the reconstruction.
-- Live preview is served locally at `savenuitest.localhost:8795`; no production change.
-- Design server: `node ~/saven-preview/server.mjs`; Firefox/geckodriver is needed for the
-  browser suite.
+- Prior reconstruction commits: `97d34de` (implementation) and `35b2d15` (checkpoint docs).
+- Current professional ERP increment is uncommitted until the checkpoint commit.
+- Live preview: `http://savenuitest.localhost:8795`; geckodriver on port 4444.
+- Design server: `node ~/saven-preview/server.mjs`.
 
 ### Governing documents
 
-- `AGENTS.md` — owner rules plus permanent engineering standards.
-- `docs/ENGINEERING-STANDARDS.md` — unified logic, authoritative information, transactional
-  integrity, traceability, historical preservation, controlled flexibility, mandatory
-  self-audit, documentation, handover and continuity.
-- `docs/design/BACKEND-HANDOVER.md` and `contracts/frontend-command-contract-v1.json` —
-  integration contract (contract version 2 adds import batches, reporting structure,
-  interface standard, posted-only rules and asset component/life rules).
-- `docs/design/SYSTEM_LOGIC_MAP.md` §14 — the corrected rules in this increment.
-- `docs/design/FRONTEND-COMPLETION-2026-11-30.md`, `SCOPE-RECONCILIATION-2026-11-30.md`,
-  `AUDIT-2026-11-30.md` and `REAUDIT-2026-11-30.md` — prior scope and audit evidence.
-- `docs/design/DECISIONS-2026-11-21.md` — decision history.
+- `AGENTS.md`, `docs/ENGINEERING-STANDARDS.md` — permanent instructions/standards.
+- `docs/design/PROFESSIONAL-ERP-ACCEPTANCE-2026-11-30.md` — access, POS, approval,
+  primary-action and operational acceptance.
+- `docs/design/INTERFACE-ACCEPTANCE-2026-11-30.md` — prior per-destination acceptance.
+- `docs/design/SYSTEM_LOGIC_MAP.md` §§14–15 — corrected rules.
+- `docs/design/BACKEND-HANDOVER.md` and `contracts/frontend-command-contract-v1.json`
+  (version 3) — integration contract.
+- `docs/design/evidence/2026-11-30-*.png` — dated screenshots.
 
-### Completed and verified in this increment
+### Completed in this increment
 
-- Universal registers/forms: compact registers with chooser/search/filters/totals/export/
-  print/row access; six-part document forms; save keeps the saved record open; posted
-  fields read-only; errors preserve input.
-- Trial balance is a flat account register with the exact mandated column order, one row
-  per account, grand totals, date/head/group filters and row-to-ledger access. Full-ledger
-  reconciliation is separate from a filtered view.
-- Ageing is tabbed Receivables/Payables, as-at dated, derived from actual open documents
-  and dated allocations/adjustments. Party drill-down uses the mandated columns.
-  `spread()` and the depreciation schedule are removed. Unallocated advances/control
-  differences are separate.
-- Assets: mandated 20-column register plus optional chooser columns, as-at date, explicit
-  ledger reconciliation, original cost/additions/revaluation/depreciation components/
-  impairment/NBV separation, years-based life (7 years = 84 months), seven-tab detail page,
-  independent acquisition/capex/borrowing-cost/revaluation/impairment/depreciation/
-  transfer/disposal forms, and one-run-per-period component depreciation.
-- Import: standalone nav module with New import, history, opening balances, templates and
-  validation/reconciliation; ten supported types; mapping, row-level validation, numbered
-  batches, retained errors/created references, duplicate-source blocking, balanced
-  single-date opening GL and all-or-nothing commit. Opening AR/AP create posted documents
-  that flow into ageing/payment allocation. Imported CoA rows add to the live chart.
-- POS: independent payment-method and profile editor pages; Profiles primary action is
-  `New profile`; no inline create form under the registers.
-- Manufacturing: cost rows require newly incurred / previously recorded / already-in-WIP
-  classification and a selected source account; the selected account is credited, WIP is
-  never automatic, and repeated source capitalization is blocked. Work-order absorption
-  posts Dr WIP / Cr selected source.
-- Posted-only financial dataset across ledger/trial/statements/ageing/party statements/
-  balances/dashboards. Posted journal IDs cannot be overwritten; identical retries return
-  the original, conflicting content is rejected. Earlier return/delivery event dates are
-  retained independently.
-- Tests expanded to 28 Node regressions and 13 browser journeys.
+- **Access model** (`ui/access-store.js`, `ui/access.js`): synthetic users and roles,
+  generated page/action matrix, resource scopes (company/branch/project/cost centre/
+  warehouse/item group/item/customer/supplier/account/cash-bank/employee/department/POS/
+  Drive), preparation/submission/post/approval/discount/refund limits, field restrictions,
+  explicit denial, protected owner, retained access history and deterministic effective-
+  access explanations.
+- **Access workspace**: Settings → Users, Roles, Resource access, Approval authority,
+  Effective access and Access history. Role matrix contains only page-supported actions.
+  Resource scope distinguishes all eligible from explicit selected (empty selection denies).
+- **Simulation integration**: topbar synthetic-user switch recalculates navigation, page
+  access, creation actions, exports, approval queues, key posting save handlers, parties,
+  cash/bank accounts, warehouses/items, POS profiles, inventory cost fields and HR salary/
+  bank fields. Salesperson, storekeeper, accountant, cashier, attendance officer, manager
+  and auditor scenarios are retained in the browser suite.
+- **POS workstation**: visual/searchable product catalogue, categories, images, prices and
+  availability; compact stacked cart; quantity ±/direct input; price and percent/fixed
+  discount controls; prominent total; Pay panel with quick/split tender, cash received/
+  change; Hold/Resume; Focus mode; profile/session/customer/operator context; transaction
+  register with mandated columns and export/print.
+- **POS profiles/methods/discounts**: independent editors. Profiles now cover authorized
+  operators, location/warehouse, methods, item restrictions, discount/refund limits,
+  returns/approval, price override, receipt text, session/hold requirements and default
+  customer. Discount rules support percentage/fixed amount, scope, profiles, dates,
+  maximum, active state and approval requirement.
+- **POS returns**: original-sale selection, multiple lines, quantities, per-line condition,
+  reason, current authorized session, bank/cash/customer-credit refund, preserved original
+  price/tax/cost, no numerical line index, damaged goods not restocked.
+- **Approvals**: configured synthetic assignment, user approval limits, single/two-stage
+  routing, second-stage threshold/approver, stage history, final revalidation, self-approval
+  and amount-limit checks.
+- **Primary actions**: page-specific heading actions for assets, POS profiles/methods/
+  discounts, Users/Roles, journals, attendance and Import; duplicate panel creation buttons
+  removed.
+- Retained screenshot evidence for POS workstation/payment, trial, assets, Import, role
+  matrix and effective access.
 
-### Verification evidence (this pass)
+### Verification evidence
 
-- `npm run design:test` — 28/28.
-- `npm run design:browser` — 13/13 journeys: POS, invoice stock/return, trial columns,
-  ageing tabs/as-at/detail, asset register/detail/life, import mapping/validation/history/
-  duplicate, POS profile editor, production source-account treatment, draft exclusion, event dates, approval, failed stock issue
-  and posted-history preservation.
-- `npm run check` — 180 JavaScript files parsed, manifest valid.
-- Generated page register — 25 modules, 182 pages, 127 built; the Import module added five
-  built destinations.
-- Browser route crawl — 182 module destinations, no missing heading or rendered
-  `undefined`/`NaN`/`[object Object]`; key pages checked at 390px dark with no horizontal
-  page overflow.
-- `python3 tools/validate_plan.py` — 269 unique requirements, 20 families, dependencies,
-  scope and links pass.
-- `npm run native:test` — 71/71 (unchanged native baseline; the frontend increment does not
-  modify backend behaviour).
-- Three comprehensive verification cycles completed after implementation. Each cycle ran
-  the Node design suite, all thirteen browser journeys, JavaScript check, plan validation,
-  native suite and the 182-route crawl; the final cycle also checked filtered-trial wording,
-  asset as-at totals and header sorting. Corrections found during the cycles were fixed and
-  re-verified: disposal-date depreciation proration, stale import mapping after a completed
-  batch, and asset-register sortable headers.
-- Full `npm test` remains unusable locally because Node 22 lacks `node:crypto.argon2` and
-  PostgreSQL tests need a disposable cluster; the native suite above is the retained
-  substitute for this environment.
+- `npm run design:test` — 40/40 Node regressions, including the new access model.
+- `npm run design:browser` — 18/18 journeys: original POS/invoice/trial/ageing/assets/
+  import/manufacturing/profile/draft/event-date/failure/historical plus access scenarios, actual-record search, cashier scope/discount limit,
+  access UI, single-stage approval and two-stage approval.
+- `npm run check` — 181 JavaScript files parsed; manifest valid.
+- `python3 tools/validate_plan.py` — 269 requirements / 20 families pass.
+- `npm run native:test` — 71/71.
+- Route crawl — 186 destinations, no missing heading, rendered undefined/NaN/object text or
+  JavaScript errors; key pages checked at 390px light/dark without page overflow.
+- Three comprehensive verification cycles completed after the final edits. All cycles passed
+  the same suites; cashier scope/discount authority, actual-record search and two-stage
+  approval were added between the first and second cycle and re-verified in cycles 2–3.
+- `npm run design:evidence` — screenshots in `docs/design/evidence/`.
 
 ### Outstanding work in execution order
 
-1. Run the three final verification cycles after the last edit: design tests, browser
-   journeys, check, plan validation, native suite where the environment supports it, and
-   route crawl.
-2. Update this checkpoint and `docs/BUILD_STATE.md` with the final commit hash and exact
-   evidence; commit and push without merging or deploying.
-3. Continue the separate native Accounting/Inventory operational work against this
-   corrected handover, preserving existing PostgreSQL code/data/services/tests until the
-   SQLite parity and cutover gates are satisfied.
+1. Commit and push this verified professional ERP increment without merging/deploying.
+2. Update the checkpoint with the final commit hash if a documentation follow-up is needed.
+3. Continue native Accounting/Inventory work against contract version 3 and the corrected
+   handover.
 
-### Boundaries and dependencies
+### Boundaries
 
-Browser state resets on reload. Server authorization, persistence, object storage,
-idempotency/concurrency, statutory payroll, full IFRS component accounting, automated bank
-matching, BOM standard costing and print-designer depth remain backend/subsequent work.
-Finance and broader BI remain deferred by the latest owner direction. No owner acceptance
+Browser state resets on reload. Server authorization, persistence, concurrency, object
+storage, live card-terminal integration, statutory payroll, full IFRS component accounting,
+bank matching and print-designer depth remain backend/subsequent work. Browser access
+checks are simulations, not production security. No independent review or owner acceptance
 is asserted.
 
 ## Previous checkpoint — 28 November 2026

@@ -9,6 +9,8 @@ import {postingProblem} from './periods.js';
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const fieldAllowed = (key) => (globalThis.__SAVEN_CAN_FIELD__ || (() => true))(key);
+const actionAllowed = (module, page, action) => (globalThis.__SAVEN_CAN__ || (() => true))(module, page, action);
 const today = '2026-11-30';
 const AUDIT = [];
 const audit = (action, id, detail = '') => AUDIT.push({at: new Date().toISOString(), action, id, detail, actor: 'A. Rehman'});
@@ -289,9 +291,9 @@ function dashboard() {
 }
 function employeesPage() {
   const rows = EMPLOYEES.filter((x) => (!F.q || [x.code, x.name, x.department, x.position].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || x.status === F.status));
-  return filterBar('Code, name, department or position') + `<section class="panel"><div class="panel-head"><h2>Employees</h2><div class="related"><span class="badge">${rows.length} of ${EMPLOYEES.length}</span><button class="button primary" data-hrm-new="employee">New employee</button><button class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Name</th><th>Department</th><th>Position</th><th>Joined</th><th>Manager</th><th class="numeric">Salary</th><th>Status</th></tr></thead><tbody>${rows.map((x) => `<tr class="row-link" data-hrm-open="employee:${e(x.code)}"><td class="mono">${e(x.code)}</td><td>${e(x.name)}</td><td>${e(x.department)}</td><td>${e(x.position)}</td><td>${e(x.join)}</td><td>${e(employeeOf(x.manager).name || '—')}</td><td class="numeric">${money(x.salary)}</td><td>${badge(x.status, x.status === 'Active' ? 'good' : 'warn')}</td></tr>`).join('') || '<tr><td colspan="8">No employees match these filters.</td></tr>'}</tbody></table></div>
-    <div class="table-footer">Every employee has a contract and a pay structure. Salary and bank details are restricted data; this fixture does not enforce roles.</div></section>`;
+  return filterBar('Code, name, department or position') + `<section class="panel"><div class="panel-head"><h2>Employees</h2><div class="related"><span class="badge">${rows.length} of ${EMPLOYEES.length}</span>${actionAllowed('people', 'employees', 'create') ? '<button class="button primary" data-hrm-new="employee">New employee</button>' : ''}${actionAllowed('people', 'employees', 'export') ? '<button class="button" data-export-table>Export CSV</button>' : ''}</div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Name</th><th>Department</th><th>Position</th><th>Joined</th><th>Manager</th>${fieldAllowed('people.salary') ? '<th class="numeric">Salary</th>' : ''}<th>Status</th></tr></thead><tbody>${rows.map((x) => `<tr class="row-link" data-hrm-open="employee:${e(x.code)}"><td class="mono">${e(x.code)}</td><td>${e(x.name)}</td><td>${e(x.department)}</td><td>${e(x.position)}</td><td>${e(x.join)}</td><td>${e(employeeOf(x.manager).name || '—')}</td>${fieldAllowed('people.salary') ? `<td class="numeric">${money(x.salary)}</td>` : ''}<td>${badge(x.status, x.status === 'Active' ? 'good' : 'warn')}</td></tr>`).join('') || `<tr><td colspan="${7 + (fieldAllowed('people.salary') ? 1 : 0)}">No employees match these filters.</td></tr>`}</tbody></table></div>
+    <div class="table-footer">Every employee has a contract and a pay structure. Salary and bank details follow configured field restrictions; the browser fixture hides them but the server must enforce the same rule on exports, search and APIs.</div></section>`;
 }
 function contractsPage() {
   const rows = CONTRACTS.filter((c) => (!F.q || [c.id, employeeOf(c.employee).name, c.description].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || c.status === F.status));
@@ -395,10 +397,10 @@ function employeeForm(rec) {
     <label>Email<input name="email" type="email" value="${e(rec.email || '')}"></label>
     <label>Phone<input name="phone" maxlength="30" value="${e(rec.phone || '')}"></label>
     <label>Tax / ID number<input name="taxId" maxlength="30" value="${e(rec.taxId || '')}"></label>
-    <label>Salary reference<input name="salary" inputmode="decimal" required value="${e(rec.salary || '0')}"><small class="secondary">Payroll uses the salary on the active contract.</small></label>
+    ${fieldAllowed('people.salary') ? `<label>Salary reference<input name="salary" inputmode="decimal" required value="${e(rec.salary || '0')}"><small class="secondary">Payroll uses the salary on the active contract.</small></label>` : `<input type="hidden" name="salary" value="${e(rec.salary || 0)}">`}
     <label>Pay structure<select name="structure" class="inline-input">${STRUCTURES.map((s) => `<option value="${e(s.code)}" ${s.code === (rec.structure || 'STR-PERM') ? 'selected' : ''}>${e(s.name)}</option>`).join('')}</select></label>
     <label>Working calendar<select name="calendar" class="inline-input">${WORK_CALENDARS.map((c) => `<option value="${e(c.code)}" ${c.code === (rec.calendar || 'CAL-MON-FRI') ? 'selected' : ''}>${e(c.name)}</option>`).join('')}</select></label>
-    <label class="wide">Bank details<input name="bank" maxlength="80" value="${e(rec.bank || '')}"></label>
+    ${fieldAllowed('people.bank') ? `<label class="wide">Bank details<input name="bank" maxlength="80" value="${e(rec.bank || '')}"></label>` : `<input type="hidden" name="bank" value="${e(rec.bank || '')}">`}
     <label class="wide">Address<input name="address" maxlength="120" value="${e(rec.address || '')}"></label>
     <label class="wide">Notes<textarea name="notes" maxlength="300">${e(rec.notes || '')}</textarea></label>
     <div class="related"><button class="button primary">${rec.code ? 'Save employee' : 'Add employee'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>

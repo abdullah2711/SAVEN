@@ -574,3 +574,69 @@ retains browser journeys for trial columns, ageing tabs/as-at detail, asset regi
 detail, import mapping/validation/history/duplicate protection, POS profile/method editors,
 draft exclusion, event dates, POS sale/return, invoice stock/return, approval
 return/resubmit/approve and failed-operation rollback.
+
+## 15. Professional ERP access and POS increment — 30 November 2026
+
+This section supplements §14. The permanent acceptance conditions are in
+`PROFESSIONAL-ERP-ACCEPTANCE-2026-11-30.md`.
+
+### 15.1 Identity and access
+
+- The hardcoded persona is replaced for active navigation and actions by a simulated access
+  model (`ui/access-store.js`) with synthetic users, roles, page/action grants, resource
+  scopes, financial limits, field restrictions, explicit denials and retained history.
+- A role editor is generated from the built page map. It exposes only actions supported by
+  each page and groups pages by module. Module-level convenience controls do not replace
+  the individual grants.
+- Resource scope distinguishes **all eligible** from **explicitly selected**. An empty
+  explicit selection denies access; it is not treated as unrestricted. Scopes cover
+  company, branch, project, cost centre, warehouse, item group/item, customer, supplier,
+  ledger account, cash/bank, employee/department, POS profile and Drive folder.
+- Financial authority distinguishes preparation, submission, posting and approval, plus POS
+  discount and refund authority. Above-limit documents can route to approval.
+- Effective access explains the union of roles, explicit denial, page support, resource
+  scope, limits and field restrictions. The protected owner remains all-powerful and cannot
+  be denied or acquired by naming a custom role Owner/Administrator.
+- Navigation, page rendering, creation actions, exports, approval queues and key posting
+  handlers consult the same model. Global search returns allowed actual invoices, bills and
+  journals and opens the complete record, in addition to module/workflow matches. Search is limited to visible modules. Department or
+  warehouse scopes filter the corresponding registers. Salary/cost field restrictions hide
+  the values and are specified for server enforcement on exports/search/reports.
+- This is a simulation. Server identity, membership, entitlement, resource and period checks
+  are the authoritative boundary.
+
+### 15.2 POS workstation
+
+- Checkout is a purpose-built operating surface: search/barcode, category navigation,
+  product cards with images/prices/availability, compact stacked cart, quantity/price/
+  discount controls, prominent total, Pay, Hold/Resume and Focus mode.
+- Settlement is a distinct interaction. Quick tender allocates the remaining amount; split
+  tender, cash received and change are supported. Methods reference Cash & Bank
+  sub-accounts. Completing a sale generates linked invoice, receipt, tax, settlement and
+  stock/COGS effects.
+- Profiles select location/warehouse, methods, item restrictions, discount/refund limits,
+  returns and approval, receipt text, session requirement, hold permission and default
+  customer. Users only see profiles inside their resource scope.
+- Returns use the original sale and selectable lines/quantities, not a numerical line index.
+  Condition is per line; damaged goods are not restocked. Refunds use the current authorized
+  session/profile; customer credit is available. Returns may occur on a later authorized
+  session and preserve original pricing/tax/cost relationships.
+- Discount rules have a distinct register/editor and support percentage or fixed amount,
+  scope, profiles, effective dates, maximum and approval requirement. Price override and
+  discount authority are separate.
+- The POS transaction register covers sales and returns with number, date/time, type,
+  profile, operator, customer, net, discount, tax, total, settlement, status and linked
+  record, with search/filter/export/print.
+- Approval policy supports one or two stages, second-stage threshold/approver and
+  assignment by configured synthetic user. A first-stage approval advances without posting;
+  final approval rechecks authority and limit.
+
+### 15.3 Primary actions and interface quality
+
+- Page-level primary creation actions are specific to the current page: Asset register →
+  New asset; POS profiles → New profile; payment methods → New payment method; discount
+  rules → New discount rule; Users → New user; Roles → New role; Import history → New
+  import; Journal register → New journal; Attendance → Record attendance.
+- Duplicate primary creation buttons were removed from the corresponding panels where the
+  page header already provides the action.
+- Complex interfaces have dated screenshot evidence under `docs/design/evidence/`.

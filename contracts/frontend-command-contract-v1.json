@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Not evidence of production authorization or persistence.",
   "common": {
@@ -731,6 +731,67 @@
         "auditEvent"
       ],
       "atomic": true
+    },
+    {
+      "name": "saveAccessPolicy",
+      "method": "POST",
+      "path": "/api/access/policies",
+      "request": {
+        "targetUserId": "string",
+        "roleIds": "array<string>",
+        "scope": "object<resource,{mode,selected}>",
+        "limits": "object<action,money|percent|null>",
+        "fieldDenials": "array<string>",
+        "explicitDenies": "object<module,page,action[]>",
+        "expectedVersion": "integer",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "actorMayManageAccess",
+        "protectedOwnerPreserved",
+        "oneActiveOwner",
+        "emptySelectedScopeDenies",
+        "explicitDenialWins",
+        "historicalAccessRetained"
+      ],
+      "produces": [
+        "accessPolicyVersion",
+        "accessHistoryEvent",
+        "effectiveAccessSnapshot",
+        "auditEvent"
+      ],
+      "atomic": true
+    },
+    {
+      "name": "processPosReturn",
+      "method": "POST",
+      "path": "/api/pos/returns",
+      "request": {
+        "saleId": "string",
+        "lines": "array<lineId,returnQty,condition>",
+        "reason": "string",
+        "refundMethodId": "string|customer_credit",
+        "currentSessionId": "string",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "currentUserAuthorized",
+        "currentProfileReturnAllowed",
+        "refundWithinAuthority",
+        "quantityWithinUnreturned",
+        "originalPriceTaxCostPreserved",
+        "damagedNotRestocked",
+        "atomicStockAndSettlement"
+      ],
+      "produces": [
+        "posReturn",
+        "refundOrCredit",
+        "stockMovements",
+        "journalVoucher",
+        "receiptUpdate",
+        "auditEvent"
+      ],
+      "atomic": true
     }
   ],
   "derivedValues": {
@@ -962,5 +1023,218 @@
       "navigation warns before discarding unsaved input",
       "one primary action per page"
     ]
+  },
+  "accessControl": {
+    "identity": "Users are application identities distinct from employees. Invited users cannot act until active.",
+    "role": {
+      "pageActions": [
+        "view",
+        "create",
+        "edit draft",
+        "submit",
+        "approve",
+        "cancel",
+        "delete eligible draft",
+        "export"
+      ],
+      "customNamesGrantNothing": true,
+      "protectedOwner": "Immutable definition with exactly one active holder."
+    },
+    "resourceTypes": [
+      "company",
+      "branch/location",
+      "project",
+      "cost centre",
+      "warehouse",
+      "item group",
+      "item",
+      "customer",
+      "supplier",
+      "ledger account",
+      "cash & bank sub-account",
+      "employee",
+      "department",
+      "POS profile",
+      "Drive folder"
+    ],
+    "scopeRule": "Each resource scope is all_eligible or selected[]. An empty selected set denies access and is not unrestricted.",
+    "limits": [
+      "prepare",
+      "submit",
+      "post",
+      "approve",
+      "POS discount percent",
+      "POS refund amount"
+    ],
+    "fieldRestrictions": [
+      "item purchase cost",
+      "inventory unit cost",
+      "inventory value",
+      "margin/cost of sales",
+      "employee salary",
+      "employee bank",
+      "payroll gross",
+      "payroll net"
+    ],
+    "decisionOrder": [
+      "active identity",
+      "page supports action",
+      "explicit denial",
+      "protected owner",
+      "role page/action union",
+      "resource scope",
+      "financial limit",
+      "period/lifecycle/approval"
+    ],
+    "explicitDenialWins": true,
+    "effectiveAccessReview": [
+      "roles",
+      "membership",
+      "module/page/action",
+      "resource scope",
+      "limits",
+      "field restrictions",
+      "denial reason"
+    ],
+    "simulationBoundary": "Browser model is not production authorization. Server recomputes from trusted identity, membership, entitlement, resource, policy and period state."
+  },
+  "posWorkstation": {
+    "checkoutLayout": {
+      "left": [
+        "barcode/search",
+        "category navigation",
+        "visual product grid with images/prices/availability"
+      ],
+      "right": [
+        "profile/session/customer",
+        "compact cart",
+        "quantity/price/discount",
+        "totals",
+        "Pay/Hold/Focus"
+      ]
+    },
+    "settlement": {
+      "quickTender": true,
+      "splitTender": true,
+      "cashReceived": true,
+      "change": true,
+      "methodsUseCashBankSubaccounts": true,
+      "noHardcodedCardAccount": true
+    },
+    "profiles": {
+      "independentEditor": true,
+      "fields": [
+        "identity",
+        "authorized users/roles",
+        "location/warehouse",
+        "payment methods",
+        "item restrictions",
+        "discount authority",
+        "refund authority",
+        "returns",
+        "return approval",
+        "price override",
+        "receipt configuration",
+        "cash-session requirement",
+        "hold/resume",
+        "default customer"
+      ]
+    },
+    "returns": {
+      "findOriginalSale": true,
+      "selectMultipleLines": true,
+      "noLineIndex": true,
+      "perLineCondition": true,
+      "currentAuthorizedSession": true,
+      "laterDayReturns": true,
+      "preserveOriginalPricingTaxCost": true,
+      "customerCredit": true
+    },
+    "discounts": {
+      "register": true,
+      "editor": true,
+      "percentage": true,
+      "fixedAmount": true,
+      "scope": [
+        "all",
+        "item group",
+        "item"
+      ],
+      "profileScope": true,
+      "effectiveDates": true,
+      "maximum": true,
+      "approvalRequirement": true
+    },
+    "transactionRegister": {
+      "columns": [
+        "Number",
+        "Date/time",
+        "Type",
+        "Profile",
+        "Operator",
+        "Customer",
+        "Net",
+        "Discount",
+        "Tax",
+        "Total",
+        "Settlement",
+        "Status"
+      ],
+      "additionalLinkedRecord": true,
+      "filters": true,
+      "export": true,
+      "print": true
+    }
+  },
+  "approvalPolicy": {
+    "stages": [
+      "single",
+      "two-stage"
+    ],
+    "fields": [
+      "reviewAbove",
+      "selfApproval",
+      "stages",
+      "secondAbove",
+      "secondApprover",
+      "periodLock",
+      "reopenAuthority",
+      "closedPeriod",
+      "correction"
+    ],
+    "assignment": "configured synthetic user, never hardcoded",
+    "stageRule": "first approval advances without posting; final approval rechecks version, amount, limit, self-approval, period and assignment",
+    "states": [
+      "pending",
+      "stage-advanced",
+      "returned",
+      "rejected",
+      "approved"
+    ]
+  },
+  "primaryActions": {
+    "assetRegister": "New asset",
+    "posProfiles": "New profile",
+    "paymentMethods": "New payment method",
+    "discountRules": "New discount rule",
+    "attendance": "Record attendance",
+    "journalRegister": "New journal",
+    "importHistory": "New import",
+    "users": "New user",
+    "roles": "New role",
+    "posTransactions": "New sale"
+  },
+  "evidence": {
+    "nodeTests": [
+      "design-access.test.mjs",
+      "design-transaction.test.mjs",
+      "design-accounting.test.mjs",
+      "design-import.test.mjs",
+      "design-assets.test.mjs",
+      "design-manufacturing.test.mjs"
+    ],
+    "browserRunner": "tools/design-regression.mjs",
+    "screenshots": "docs/design/evidence/2026-11-30-*.png",
+    "status": "self-verified; not independently reviewed or owner accepted"
   }
 }

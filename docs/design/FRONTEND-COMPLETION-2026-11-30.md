@@ -131,3 +131,14 @@ are in `INTERFACE-ACCEPTANCE-2026-11-30.md`. Contract version 2 adds import batc
 posted-only reporting, trial/ageing structure, asset component/life rules and the universal
 register/form standard. Retained evidence is the expanded Node suite and the twelve
 browser journeys, not the earlier narrative audit.
+
+## Professional ERP access and POS increment — 30 November 2026
+
+The newer owner mandate supersedes the access/POS completion claims above. The implemented
+increment is specified in `PROFESSIONAL-ERP-ACCEPTANCE-2026-11-30.md` and
+`SYSTEM_LOGIC_MAP.md` §15: deterministic simulated roles/scopes/limits/field restrictions,
+a complete People & Access workspace, cashier workstation checkout/settlement/hold/focus,
+line-based returns, profile/method/discount editors, POS transaction register and
+single/two-stage approval routing. Contract version 3 is the machine-readable handover.
+Retained evidence is the expanded Node/browser suites and dated screenshots under
+`docs/design/evidence/`.

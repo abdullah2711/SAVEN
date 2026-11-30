@@ -6,13 +6,16 @@ import {runTransaction} from './transaction.js';
 import {ITEMS, LOCATIONS} from './accounting-model.js';
 import {WAREHOUSES, STOCK_MOVES, stockBalances, averageCost, stockOf, itemValue, BATCHES, addBatch, allocateBatches, ensureAllOpeningBatches, ensureOpeningBatches, openBatches, batchPolicyOf, batchValue} from './ops-model.js';
 import {postingProblem} from './periods.js';
+import {can as accessCan, canField, resourceAllowed, currentUser} from './access-store.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const badge = (t, k = '') => `<span class="badge ${k}">${esc(t)}</span>`;
 const itemName = (code) => (ITEMS.find((i) => i.code === code) || {}).name || code;
 const whName = (code) => (WAREHOUSES.find((w) => w.code === code) || {}).name || code;
-const tracked = () => ITEMS.filter((i) => i.tracked);
+const tracked = () => ITEMS.filter((i) => i.tracked && resourceAllowed('items', i.code));
+const showCost = () => canField('inventory.unitCost');
+const showValue = () => canField('inventory.value');
 const F = {q: '', warehouse: '', type: ''};
 const BF = {q: '', warehouse: '', status: ''};
 const STOCK_AUDIT = [];
@@ -66,7 +69,7 @@ const exportBtn = '<button class="button" data-export-table>Export CSV</button>'
 const hit = (...parts) => !F.q || parts.join(' ').toLowerCase().includes(F.q.toLowerCase());
 
 function rowsForMovements(typeOverride = '') {
-  return STOCK_MOVES.filter((m) => hit(m.id, m.reference, itemName(m.item), whName(m.warehouse), m.source, m.reason)
+  return STOCK_MOVES.filter((m) => resourceAllowed('warehouses', m.warehouse) && resourceAllowed('items', m.item) && hit(m.id, m.reference, itemName(m.item), whName(m.warehouse), m.source, m.reason)
     && (!F.warehouse || m.warehouse === F.warehouse) && (!typeOverride || m.type === typeOverride) && (!F.type || m.type === F.type))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 }
@@ -130,17 +133,17 @@ function groupsPage() {
   return `<section class="panel"><div class="panel-head"><h2>Item groups</h2><span class="badge">Managed in Settings</span></div><div class="panel-body"><p class="form-note">Item groups are shared with Accounting and are edited in Settings → Accounting → Item groups. Each group can carry default accounts and tax defaults.</p><div class="related"><button class="text-button" data-module="settings" data-tab="accounting">Open item groups ↗</button></div></div></section>`;
 }
 function balancesPage() {
-  const rows = stockBalances().filter((r) => hit(itemName(r.item), whName(r.warehouse), r.item, r.warehouse) && (!F.warehouse || r.warehouse === F.warehouse));
-  return filterBar('Item or warehouse', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>`) + `<section class="panel"><div class="panel-head"><h2>Stock balances</h2><div class="related"><span class="badge">${rows.length} lines</span>${exportBtn}</div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Item</th><th>Warehouse</th><th class="numeric">Quantity</th><th class="numeric">Average cost</th><th class="numeric">Value</th><th>Last movement</th></tr></thead>
-    <tbody>${rows.map((r) => `<tr class="row-link" data-inv-item-open="${esc(r.item)}"><td class="mono">${esc(r.item)} · ${esc(itemName(r.item))}</td><td>${esc(whName(r.warehouse))}</td><td class="numeric">${r.qty}</td><td class="numeric">${money(r.avg)}</td><td class="numeric">${money(Math.abs(r.value))}</td><td>${esc(r.last)}</td></tr>`).join('') || '<tr><td colspan="6">No stock matches these filters.</td></tr>'}</tbody>
-    <tfoot><tr><td colspan="4">Total value</td><td class="numeric">${money(rows.reduce((n, r) => n + Math.abs(r.value), 0))}</td><td></td></tr></tfoot></table></div></section>`;
+  const rows = stockBalances().filter((r) => resourceAllowed('warehouses', r.warehouse) && resourceAllowed('items', r.item) && hit(itemName(r.item), whName(r.warehouse), r.item, r.warehouse) && (!F.warehouse || r.warehouse === F.warehouse));
+  return filterBar('Item or warehouse', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.filter((w) => resourceAllowed('warehouses', w.code)).map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>`) + `<section class="panel"><div class="panel-head"><h2>Stock balances</h2><div class="related"><span class="badge">${rows.length} lines</span>${exportBtn}</div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Item</th><th>Warehouse</th><th class="numeric">Quantity</th>${showCost() ? '<th class="numeric">Average cost</th>' : ''}${showValue() ? '<th class="numeric">Value</th>' : ''}<th>Last movement</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr class="row-link" data-inv-item-open="${esc(r.item)}"><td class="mono">${esc(r.item)} · ${esc(itemName(r.item))}</td><td>${esc(whName(r.warehouse))}</td><td class="numeric">${r.qty}</td>${showCost() ? `<td class="numeric">${money(r.avg)}</td>` : ''}${showValue() ? `<td class="numeric">${money(Math.abs(r.value))}</td>` : ''}<td>${esc(r.last)}</td></tr>`).join('') || `<tr><td colspan="${3 + (showCost() ? 1 : 0) + (showValue() ? 1 : 0) + 1}">No stock matches these filters.</td></tr>`}</tbody>
+    ${showValue() ? `<tfoot><tr><td colspan="4">Total value</td><td class="numeric">${money(rows.reduce((n, r) => n + Math.abs(r.value), 0))}</td><td></td></tr></tfoot>` : ''}</table></div><p class="form-note">Cost and value fields are restricted by the current user's field access. Quantities remain available for operational work.</p></section>`;
 }
 function movementsPage(typeOverride = '') {
   const rows = rowsForMovements(typeOverride).slice(0, 120);
   return filterBar('Reference, item, source', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label><label>Direction<select name="type"><option value="">In and out</option><option value="receipt" ${F.type === 'receipt' ? 'selected' : ''}>In</option><option value="issue" ${F.type === 'issue' ? 'selected' : ''}>Out</option></select></label>`) + `<section class="panel"><div class="panel-head"><h2>Inventory ledger</h2><div class="related"><span class="badge">${rowsForMovements(typeOverride).length} movements</span>${exportBtn}</div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Movement</th><th>Source</th><th>Item</th><th>Warehouse</th><th>Batch</th><th class="numeric">Qty</th><th class="numeric">Unit cost</th><th class="numeric">Value</th><th>Project</th><th>Reason</th></tr></thead>
-    <tbody>${rows.map((m) => `<tr class="row-link" data-mv-open="${esc(m.id)}"><td>${m.date}</td><td class="mono">${esc(m.id)}</td><td>${esc(m.source)}<small class="secondary">${esc(m.reference)}</small></td><td>${esc(itemName(m.item))}</td><td>${esc(whName(m.warehouse))}</td><td class="mono">${esc(m.batch || '—')}</td><td class="numeric">${m.qty}</td><td class="numeric">${money(m.unitCost)}</td><td class="numeric">${money(m.value)}</td><td>${esc(m.project || '—')}</td><td>${esc(m.reason || '—')}</td></tr>`).join('')}</tbody></table></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Movement</th><th>Source</th><th>Item</th><th>Warehouse</th><th>Batch</th><th class="numeric">Qty</th>${showCost() ? '<th class="numeric">Unit cost</th>' : ''}${showValue() ? '<th class="numeric">Value</th>' : ''}<th>Project</th><th>Reason</th></tr></thead>
+    <tbody>${rows.map((m) => `<tr class="row-link" data-mv-open="${esc(m.id)}"><td>${m.date}</td><td class="mono">${esc(m.id)}</td><td>${esc(m.source)}<small class="secondary">${esc(m.reference)}</small></td><td>${esc(itemName(m.item))}</td><td>${esc(whName(m.warehouse))}</td><td class="mono">${esc(m.batch || '—')}</td><td class="numeric">${m.qty}</td>${showCost() ? `<td class="numeric">${money(m.unitCost)}</td>` : ''}${showValue() ? `<td class="numeric">${money(m.value)}</td>` : ''}<td>${esc(m.project || '—')}</td><td>${esc(m.reason || '—')}</td></tr>`).join('')}</tbody></table></div>
     <div class="table-footer">Every quantity that moves is a movement line with its source document. Balances are derived from these lines only.</div>
     ${STOCK_AUDIT.length ? `<div class="panel-body"><div class="section-title">Movement activity</div><div class="table-scroll"><table><thead><tr><th>When</th><th>Action</th><th>Reference</th><th>Detail</th><th>Actor</th></tr></thead><tbody>${STOCK_AUDIT.slice(-8).reverse().map((a) => `<tr><td>${esc(a.at.replace('T', ' ').slice(0, 16))}</td><td>${esc(a.action)}</td><td class="mono">${esc(a.reference)}</td><td>${esc(a.detail)}</td><td>${esc(a.actor)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}</section>`;
 }
@@ -305,7 +308,7 @@ export function editor(form, code, invoiceRows) {
   if (form === 'movement') {
     const m = STOCK_MOVES.find((x) => x.id === code);
     if (!m) return `<section class="panel"><div class="panel-body"><p>Movement not found.</p><div class="related"><button class="button" data-ops-cancel>Back to ledger</button></div></div></section>`;
-    return `<section class="panel"><div class="panel-head"><h2>${esc(m.id)}</h2><span class="badge">Inventory movement</span></div><div class="panel-body form-grid"><label>Date<input readonly value="${esc(m.date)}"></label><label>Type<input readonly value="${esc(m.type)}"></label><label>Item<input readonly value="${esc(m.item)} · ${esc(itemName(m.item))}"></label><label>Warehouse<input readonly value="${esc(whName(m.warehouse))}"></label><label>Batch<input readonly value="${esc(m.batch || '—')}"></label><label>Quantity<input readonly value="${esc(m.qty)}"></label><label>Unit cost<input readonly value="${money(m.unitCost)}"></label><label>Value<input readonly value="${money(m.value)}"></label><label>Source<input readonly value="${esc(m.source || '')}"></label><label>Reference<input readonly value="${esc(m.reference || '')}"></label><label>Project<input readonly value="${esc(m.project || '—')}"></label><label>Reason<input readonly value="${esc(m.reason || '—')}"></label></div><div class="related"><button class="button" data-ops-cancel>Back to ledger</button></div></section>`;
+    return `<section class="panel"><div class="panel-head"><h2>${esc(m.id)}</h2><span class="badge">Inventory movement</span></div><div class="panel-body form-grid"><label>Date<input readonly value="${esc(m.date)}"></label><label>Type<input readonly value="${esc(m.type)}"></label><label>Item<input readonly value="${esc(m.item)} · ${esc(itemName(m.item))}"></label><label>Warehouse<input readonly value="${esc(whName(m.warehouse))}"></label><label>Batch<input readonly value="${esc(m.batch || '—')}"></label><label>Quantity<input readonly value="${esc(m.qty)}"></label>${showCost() ? `<label>Unit cost<input readonly value="${money(m.unitCost)}"></label>` : ''}${showValue() ? `<label>Value<input readonly value="${money(m.value)}"></label>` : ''}<label>Source<input readonly value="${esc(m.source || '')}"></label><label>Reference<input readonly value="${esc(m.reference || '')}"></label><label>Project<input readonly value="${esc(m.project || '—')}"></label><label>Reason<input readonly value="${esc(m.reason || '—')}"></label></div><div class="related"><button class="button" data-ops-cancel>Back to ledger</button></div></section>`;
   }
   if (form && form.startsWith('invoice-stock-')) return invoiceStockEditor(form, code, invoiceRows);
   if (form === 'warehouse') {
@@ -374,6 +377,10 @@ export function bind(render, notify, navigate, invoiceRows) {
   document.querySelectorAll('[data-invoice-stock-form]').forEach((form) => form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     if (!form.reportValidity()) return;
+    const stockKind = form.dataset.invoiceStockForm;
+    if (!accessCan('inventory', stockKind === 'sales' ? 'delivery' : 'receipts', 'create')) { notify('The current user is not permitted to move this inventory.'); return; }
+    const stockWarehouse = form.querySelector('[name=warehouse]')?.value;
+    if (stockWarehouse && !resourceAllowed('warehouses', stockWarehouse)) { notify('That warehouse is outside the current user\'s resource scope.'); return; }
     const invId = form.querySelector('[name="invoice"]').value;
     const kind = form.dataset.invoiceStockForm;
     const rows = [...form.querySelectorAll('[data-invoice-stock-line]')].map((tr) => ({item: tr.dataset.item, project: tr.dataset.project || '', remaining: Number(tr.dataset.remaining) || 0, cost: Number(tr.dataset.cost) || 0, qty: Number(tr.querySelector('[data-invoice-stock-qty]').value) || 0, expiry: (tr.querySelector('[data-invoice-stock-expiry]') || {}).value || ''}));
@@ -439,6 +446,12 @@ export function bind(render, notify, navigate, invoiceRows) {
   document.querySelectorAll('[data-ops-form]').forEach((form) => form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     if (!form.reportValidity()) return;
+    const opsKind = form.dataset.opsForm;
+    const opsPage = {ledger: 'movements', issue: 'delivery', receipt: 'receipts', transfer: 'transfers', count: 'counts', adjust: 'adjustments', reval: 'valuation', warehouse: 'warehouses'}[opsKind] || 'movements';
+    const opsValue = Object.fromEntries(new FormData(form));
+    if (!accessCan('inventory', opsPage, opsValue.editingCode ? 'edit' : 'create')) { notify('The current user is not permitted to perform this inventory action.'); return; }
+    if (opsValue.warehouse && !resourceAllowed('warehouses', opsValue.warehouse)) { notify('That warehouse is outside the current user\'s resource scope.'); return; }
+    if (opsValue.item && !resourceAllowed('items', opsValue.item)) { notify('That item is outside the current user\'s resource scope.'); return; }
     const kind = form.dataset.opsForm;
     const v = Object.fromEntries(new FormData(form));
     if (kind !== 'warehouse') {

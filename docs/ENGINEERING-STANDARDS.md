@@ -214,3 +214,21 @@ path that produces or consumes the affected records.
   delivery or custody movement keeps its own date and source relationship.
 - Master-data or configuration changes affect future transactions and explicit previews,
   never the accounts, amounts, tax, dimensions or evidence frozen in posted history.
+
+## 13. Access, POS and approval-specific controls
+
+- Access decisions are deterministic and shared: inactive identity, page support, explicit
+  denial, protected owner, role grants, resource scope, financial limit, lifecycle,
+  approval and period state. Hiding a control is never authorization.
+- Resource scopes distinguish all eligible resources from an explicit selection. Empty
+  selected scope denies access. A user must not see or select records outside the effective
+  scope merely because they can open the module.
+- Sensitive field restrictions apply consistently to forms, registers, totals, exports,
+  search previews, reports and APIs.
+- POS sales, returns, settlement and stock must share one transaction boundary. A return
+  preserves original pricing, tax and cost relationships and uses a current authorized
+  session/profile. Damaged goods are never returned to saleable stock.
+- Approval policies route by document, action, amount, scope and configured approver.
+  Single/two-stage routing must retain version, stage, decision, remarks and source links;
+  final posting revalidates current authority and period state.
+- Complex interfaces require retained interaction evidence, not only a rendered heading.

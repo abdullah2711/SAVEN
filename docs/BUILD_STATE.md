@@ -659,3 +659,45 @@ Limits unchanged: browser session only; no server persistence/authorization/obje
 idempotency/statutory payroll/full IFRS component accounting. Finance and broader BI remain
 deferred. No owner acceptance is asserted. Next: commit/push the reconstruction, then resume
 native Accounting/Inventory work against contract version 2 and the current handoff.
+
+## Professional ERP access and POS increment - 30 November 2026
+
+Implemented the newest professional ERP/UI acceptance mandate on
+`opencode/design-theme-v1` without changing the backend authority boundary.
+
+- Replaced the hardcoded persona switch for active behaviour with a deterministic simulated
+  access model: users, roles, generated page/action matrix, resource scopes, financial
+  limits, field restrictions, explicit denial, protected owner, effective-access review and
+  retained access history.
+- Added Settings destinations for Users, Roles, Resource access, Approval authority,
+  Effective access and Access history. An empty explicit resource selection denies access;
+  it is not unrestricted. Role matrix exposes only actions supported by each page.
+- Navigation, page rendering, creation actions, exports, approval queues, key posting
+  handlers, parties, cash/bank accounts, warehouses/items, POS profiles and HR/inventory
+  sensitive fields now reflect the selected synthetic user.
+- Rebuilt POS checkout as a cashier workstation: searchable visual catalogue with
+  categories/images/prices/availability, compact stacked cart, quantity/price/discount
+  controls, prominent total, Pay panel with quick/split tender, cash/change, Hold/Resume and
+  Focus mode.
+- Added independent POS profile/method/discount editors. Profiles cover operators,
+  location/warehouse, methods, item restrictions, discount/refund limits, returns/approval,
+  receipt configuration and session requirements. Discounts support percentage/fixed amount,
+  scope, profiles, effective dates and approval.
+- Rebuilt returns around original sale line selection with per-line condition, current
+  authorized session, bank/cash/credit refund and preserved original price/tax/cost; no
+  numerical line-index entry and damaged goods are not restocked.
+- Added a professional POS transaction register with the mandated default columns, filters,
+  export and print.
+- Approval policy supports assigned synthetic approvers, user limits and single/two-stage
+  routing; final approval rechecks authority/amount before posting.
+- Corrected page-specific primary actions and removed duplicate creation buttons.
+- Evidence: 40 Node design regressions, 18 browser journeys, 181 JavaScript files, plan 269,
+  native 71/71, 186-route crawl clean with JavaScript-error capture, mobile light/dark
+  checks, and dated screenshots under `docs/design/evidence/`. Three comprehensive
+  verification cycles passed after the final implementation edits.
+
+Limits unchanged: browser session only; no production authentication/authorization,
+persistence, concurrency, object storage, card-terminal integration, statutory payroll or
+full IFRS depth. Browser access checks are simulations. No independent review or owner
+acceptance is asserted. Next: commit/push the verified increment, then continue native Accounting/Inventory work
+against contract version 3.
