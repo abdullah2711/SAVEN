@@ -3,9 +3,11 @@
 import {setting} from './settings-store.js';
 import {itemAccountFor} from './item-accounts.js';
 import {runTransaction} from './transaction.js';
-import {ITEMS, LOCATIONS} from './accounting-model.js';
+import {ITEMS, LOCATIONS, fixture} from './accounting-model.js';
+import {SESSION_JOURNALS, sessionLedgerDocs} from './ledger-store.js';
 import {WAREHOUSES, STOCK_MOVES, stockBalances, averageCost, stockOf, itemValue, BATCHES, addBatch, allocateBatches, ensureAllOpeningBatches, ensureOpeningBatches, openBatches, batchPolicyOf, batchValue} from './ops-model.js';
-import {postingProblem} from './periods.js';
+import {postingProblem, BUSINESS_TODAY} from './periods.js';
+import {postJournal} from './ledger-store.js';
 import {can as accessCan, canField, resourceAllowed, currentUser} from './access-store.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -33,16 +35,29 @@ function pushReceipt({date, item, warehouse, qty, cost, source, reference, proje
   if (batchPolicyOf(item) === 'required' && !expiry && ['Manual receipt', 'Goods receipt', 'Purchase order'].includes(source)) throw new Error(`Batch expiry is required for ${item}.`);
   let batch = '';
   if (usesBatches(item)) { ensureOpeningBatches(item); batch = addBatch({item, warehouse, qty, unitCost: cost, source, reference, received: date, expiry, notes: reason}).id; }
-  STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'receipt', item, warehouse, qty, unitCost: cost, value: round2(cost * qty), source, reference, project, location, reason, batch, inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
+  const value = round2(cost * qty);
+  const movement = {id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'receipt', item, warehouse, qty, unitCost: cost, value, source, reference, project, location, reason, batch, inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))};
+  STOCK_MOVES.push(movement);
+  const gain = /count|adjust|revaluation/i.test(source);
+  try {
+    postJournal({id: 'GL-' + movement.id, date, docType: 'stock-receipt', subtype: source, narrative: `${source} · ${itemName(item)}`, source, reference: reference || movement.id, documentId: reference || '', links: {stockMove: movement.id}, lines: [{account: movement.inventoryAccount || '103001', debit: value, credit: 0, project, location}, {account: gain ? '502001' : '204001', debit: 0, credit: value, project, location}]});
+  } catch (error) { STOCK_MOVES.pop(); throw error; }
   return batch;
 }
 function pushIssue({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', allowNegative = false}) {
+  const post = (movement) => {
+    const value = Math.abs(Number(movement.value) || 0);
+    const loss = /count|adjust|write|damage/i.test(source);
+    try {
+      postJournal({id: 'GL-' + movement.id, date, docType: 'stock-issue', subtype: source, narrative: `${source} · ${itemName(item)}`, source, reference: reference || movement.id, documentId: reference || '', links: {stockMove: movement.id}, lines: [{account: loss ? '502001' : (movement.cogsAccount || '501001'), debit: value, credit: 0, project, location}, {account: movement.inventoryAccount || '103001', debit: 0, credit: value, project, location}]});
+    } catch (error) { STOCK_MOVES.pop(); throw error; }
+  };
   if (!usesBatches(item) || allowNegative) {
-    STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -qty, unitCost: cost, value: round2(-cost * qty), source, reference, project, location, reason, batch: '', cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
-    return [];
+    const movement = {id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -qty, unitCost: cost, value: round2(-cost * qty), source, reference, project, location, reason, batch: '', cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))};
+    STOCK_MOVES.push(movement); post(movement); return [];
   }
   const picks = allocateBatches(item, warehouse, qty);
-  picks.forEach((pick) => STOCK_MOVES.push({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source, reference, project, location, reason, batch: pick.batch, cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))}));
+  picks.forEach((pick) => { const movement = {id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source, reference, project, location, reason, batch: pick.batch, cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))}; STOCK_MOVES.push(movement); post(movement); });
   return picks;
 }
 function pushTransfer({date, item, from, to, qty, cost, reference, project = ''}) {
@@ -137,7 +152,9 @@ function balancesPage() {
   return filterBar('Item or warehouse', `<label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.filter((w) => resourceAllowed('warehouses', w.code)).map((w) => `<option value="${esc(w.code)}" ${F.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>`) + `<section class="panel"><div class="panel-head"><h2>Stock balances</h2><div class="related"><span class="badge">${rows.length} lines</span>${exportBtn}</div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Item</th><th>Warehouse</th><th class="numeric">Quantity</th>${showCost() ? '<th class="numeric">Average cost</th>' : ''}${showValue() ? '<th class="numeric">Value</th>' : ''}<th>Last movement</th></tr></thead>
     <tbody>${rows.map((r) => `<tr class="row-link" data-inv-item-open="${esc(r.item)}"><td class="mono">${esc(r.item)} · ${esc(itemName(r.item))}</td><td>${esc(whName(r.warehouse))}</td><td class="numeric">${r.qty}</td>${showCost() ? `<td class="numeric">${money(r.avg)}</td>` : ''}${showValue() ? `<td class="numeric">${money(Math.abs(r.value))}</td>` : ''}<td>${esc(r.last)}</td></tr>`).join('') || `<tr><td colspan="${3 + (showCost() ? 1 : 0) + (showValue() ? 1 : 0) + 1}">No stock matches these filters.</td></tr>`}</tbody>
-    ${showValue() ? `<tfoot><tr><td colspan="4">Total value</td><td class="numeric">${money(rows.reduce((n, r) => n + Math.abs(r.value), 0))}</td><td></td></tr></tfoot>` : ''}</table></div><p class="form-note">Cost and value fields are restricted by the current user's field access. Quantities remain available for operational work.</p></section>`;
+    ${showValue() ? `<tfoot><tr><td colspan="4">Total value</td><td class="numeric">${money(rows.reduce((n, r) => n + Math.abs(r.value), 0))}</td><td></td></tr></tfoot>` : ''}</table></div>
+    ${showValue() ? (() => { const allRows = stockBalances().filter((r) => resourceAllowed('warehouses', r.warehouse) && resourceAllowed('items', r.item)); const stockValue = round2(allRows.reduce((n, r) => n + Math.abs(r.value), 0)); const ledgerDocs = sessionLedgerDocs(); const ledgerValue = round2((ledgerDocs.length ? ledgerDocs : fixture('Northstar Trading').concat(SESSION_JOURNALS)).reduce((n, d) => n + d.lines.filter((l) => ['103001', '103002', '103003'].includes(l.account)).reduce((m, l) => m + Number(l.debit || 0) - Number(l.credit || 0), 0), 0)); const difference = round2(stockValue - ledgerValue); return `<div class="panel-body"><div class="silent-chips"><span class="badge ${Math.abs(difference) < 0.01 ? 'good' : 'warn'}">Stock value ${money(stockValue)} · ledger ${money(ledgerValue)} · difference ${money(difference)}</span></div><p class="form-note">The full inventory subledger is compared with the full inventory control account; table filters do not change this reconciliation. A difference is investigated as a movement or posting defect, not spread across items.</p></div>`; })() : ''}
+    <p class="form-note">Cost and value fields are restricted by the current user's field access. Quantities remain available for operational work.</p></section>`;
 }
 function movementsPage(typeOverride = '') {
   const rows = rowsForMovements(typeOverride).slice(0, 120);
@@ -400,18 +417,20 @@ export function bind(render, notify, navigate, invoiceRows) {
     const batchSnapshot = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
     const moveStart = STOCK_MOVES.length;
     try {
-      for (const r of moving) {
-        if (kind === 'sales') {
-          const start = STOCK_MOVES.length;
-          pushIssue({date, item: r.item, warehouse, qty: r.qty, cost: r.cost || averageCost(r.item), source: 'Delivery note', reference: invId, project: r.project, location: warehouse});
-          STOCK_MOVES.slice(start).forEach((m) => { m.invoice = invId; });
-        } else {
-          const batch = pushReceipt({date, item: r.item, warehouse, qty: r.qty, cost: r.cost, source: 'Goods receipt', reference: invId, project: r.project, location: warehouse, expiry: r.expiry});
-          const move = STOCK_MOVES[STOCK_MOVES.length - 1];
-          move.invoice = invId;
-          if (batch) move.batch = batch;
+      runTransaction(() => {
+        for (const r of moving) {
+          if (kind === 'sales') {
+            const start = STOCK_MOVES.length;
+            pushIssue({date, item: r.item, warehouse, qty: r.qty, cost: r.cost || averageCost(r.item), source: 'Delivery note', reference: invId, project: r.project, location: warehouse});
+            STOCK_MOVES.slice(start).forEach((m) => { m.invoice = invId; });
+          } else {
+            const batch = pushReceipt({date, item: r.item, warehouse, qty: r.qty, cost: r.cost, source: 'Goods receipt', reference: invId, project: r.project, location: warehouse, expiry: r.expiry});
+            const move = STOCK_MOVES[STOCK_MOVES.length - 1];
+            move.invoice = invId;
+            if (batch) move.batch = batch;
+          }
         }
-      }
+      }, 'invoice-stock');
     } catch (error) {
       STOCK_MOVES.splice(moveStart);
       for (const b of BATCHES) { const snap = batchSnapshot.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }
@@ -480,7 +499,12 @@ export function bind(render, notify, navigate, invoiceRows) {
       if (!Number.isFinite(amount) || amount === 0) { notify('Enter a non-zero value change.'); return; }
       if (!String(v.reason || '').trim()) { notify('Give the revaluation or NRV reason.'); return; }
       const ref = 'REV-' + (9000 + STOCK_MOVES.length);
-      try { runTransaction(() => { STOCK_MOVES.push({id: 'MV-' + String(9001 + STOCK_MOVES.length), date: v.date, type: 'revaluation', item: v.item, warehouse: v.warehouse, qty: 0, unitCost: averageCost(v.item), value: round2(amount), source: 'Revaluation', reference: ref, project: '', location: v.warehouse, reason: v.reason, batch: '', inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === v.item))}); }, 'stock-revaluation'); } catch (error) { notify(error.message); return; }
+      try { runTransaction(() => {
+        const movement = {id: 'MV-' + String(9001 + STOCK_MOVES.length), date: v.date, type: 'revaluation', item: v.item, warehouse: v.warehouse, qty: 0, unitCost: averageCost(v.item), value: round2(amount), source: 'Revaluation', reference: ref, project: '', location: v.warehouse, reason: v.reason, batch: '', inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === v.item))};
+        STOCK_MOVES.push(movement);
+        const value = Math.abs(round2(amount));
+        postJournal({id: 'GL-' + movement.id, date: v.date, docType: 'inventory-revaluation', subtype: 'Revaluation', narrative: `Inventory value adjustment · ${itemName(v.item)}`, source: 'Revaluation', reference: ref, links: {stockMove: movement.id}, lines: amount < 0 ? [{account: '503002', debit: value, credit: 0}, {account: movement.inventoryAccount || '103001', debit: 0, credit: value}] : [{account: movement.inventoryAccount || '103001', debit: value, credit: 0}, {account: '503002', debit: 0, credit: value}]});
+      }, 'stock-revaluation'); } catch (error) { notify(error.message); return; }
       auditStock('revaluation', ref, `${v.item}: value change ${round2(amount)}; ${v.reason}`);
       notify('Value adjustment recorded. Quantity is unchanged.');
       navigate({module: 'inventory', tab: 'valuation'}); return;
@@ -508,33 +532,32 @@ export function bind(render, notify, navigate, invoiceRows) {
       const direction = v.direction;
       if (direction === 'issue') { const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005); if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.` : '', notify)) return; }
       try {
-        for (const l of lines) {
-          const cost = Number(l.cost) || averageCost(l.item);
-          if (direction === 'issue') pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost, source: 'Delivery note', reference: v.reference || '—', project: '', location: v.warehouse, allowNegative: setting('inventory', 'negative', 'Not allowed') !== 'Not allowed'});
-          else pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost, source: 'Goods receipt', reference: v.reference || '—', project: '', location: v.warehouse, expiry: l.expiry});
-        }
+        runTransaction(() => {
+          for (const l of lines) {
+            const cost = Number(l.cost) || averageCost(l.item);
+            if (direction === 'issue') pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost, source: 'Delivery note', reference: v.reference || '—', project: '', location: v.warehouse, allowNegative: setting('inventory', 'negative', 'Not allowed') !== 'Not allowed'});
+            else pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost, source: 'Goods receipt', reference: v.reference || '—', project: '', location: v.warehouse, expiry: l.expiry});
+          }
+        }, 'inventory-ledger');
       } catch (error) { notify(error.message); return; }
       notify('Inventory ledger entry saved. Balances are updated from the movement lines.'); navigate({module: 'inventory', tab: 'movements'}); return;
     }
     if (kind === 'receipt') {
-      const snap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status})); const start = STOCK_MOVES.length;
-      try { lines.forEach((l) => pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: Number(l.cost) || averageCost(l.item), source: 'Manual receipt', reference: v.reference || '—', project: '', location: '', reason: '', expiry: l.expiry})); }
-      catch (error) { STOCK_MOVES.splice(start); for (const b of BATCHES) { const s2 = snap.find((x) => x.id === b.id); if (s2) { b.remaining = s2.remaining; b.status = s2.status; } } notify(error.message); return; }
+      try { runTransaction(() => { lines.forEach((l) => pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: Number(l.cost) || averageCost(l.item), source: 'Manual receipt', reference: v.reference || '—', project: '', location: '', reason: '', expiry: l.expiry})); }, 'stock-receipt'); }
+      catch (error) { notify(error.message); return; }
     }
     if (kind === 'issue') {
       const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005);
       if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.` : '', notify)) return;
-      const snap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status})); const start = STOCK_MOVES.length;
-      try { lines.forEach((l) => pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: averageCost(l.item), source: 'Delivery note', reference: v.reference || '—', project: '', location: '', allowNegative: setting('inventory', 'negative', 'Not allowed') !== 'Not allowed'})); }
-      catch (error) { STOCK_MOVES.splice(start); for (const b of BATCHES) { const s2 = snap.find((x) => x.id === b.id); if (s2) { b.remaining = s2.remaining; b.status = s2.status; } } notify(error.message); return; }
+      try { runTransaction(() => { lines.forEach((l) => pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: averageCost(l.item), source: 'Delivery note', reference: v.reference || '—', project: '', location: '', allowNegative: setting('inventory', 'negative', 'Not allowed') !== 'Not allowed'})); }, 'stock-issue'); }
+      catch (error) { notify(error.message); return; }
     }
     if (kind === 'transfer') {
       if (v.from === v.to) { notify('Choose two different warehouses.'); return; }
       const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.from) + 0.005);
       if (stockIssueBlocked(short, short ? `Cannot transfer ${short.qty} of ${short.item}: only ${availableAt(short.item, v.from)} is in ${v.from}.` : '', notify)) return;
-      const snap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status})); const start = STOCK_MOVES.length;
-      try { lines.forEach((l, i) => pushTransfer({date, item: l.item, from: v.from, to: v.to, qty: Number(l.qty), cost: averageCost(l.item), reference: 'TR-' + (5000 + i), project: ''})); }
-      catch (error) { STOCK_MOVES.splice(start); for (const b of BATCHES) { const s2 = snap.find((x) => x.id === b.id); if (s2) { b.remaining = s2.remaining; b.status = s2.status; } } notify(error.message); return; }
+      try { runTransaction(() => { lines.forEach((l, i) => pushTransfer({date, item: l.item, from: v.from, to: v.to, qty: Number(l.qty), cost: averageCost(l.item), reference: 'TR-' + (5000 + i), project: ''})); }, 'stock-transfer'); }
+      catch (error) { notify(error.message); return; }
     }
     if (kind === 'count') {
       const countSnap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));

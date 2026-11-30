@@ -509,9 +509,12 @@ design fixture. The backend contract remains authoritative for durable behaviour
   `Due date`, `Original amount`, `Allocations`, `Adjustments`, `Outstanding`,
   `Days overdue`.
 - Figures derive from actual invoices, bills, opening obligations, dated payments,
-  allocations and credit notes at the selected as-at date. `spread()` and all fabricated
-  party distributions are removed. Unallocated receipts/advances and control differences
-  are separately identifiable.
+  allocations, returns, advances and advance applications at the selected as-at date.
+  `spread()` and all fabricated party distributions are removed. Unallocated
+  receipts/advances and control differences are separately identifiable.
+- A dated allocation, return or advance application affects ageing only when its date is on
+  or before the selected as-at date. The control-account comparison is recomputed at the
+  same date, so a historical view reconciles to its historical control balance.
 - The same open-document data feeds party statements, receivable/payable registers, payment
   allocation forms and dashboard balances.
 
@@ -523,6 +526,10 @@ design fixture. The backend contract remains authoritative for durable behaviour
   rate and status. Supplier, source document, custodian, serial, residual, disposal date and
   proceeds are available through the column chooser. It supports an as-at date and shows
   explicit register-to-ledger differences rather than forcing them to zero.
+- The register and the trial balance/general ledger read the same posted asset journals.
+  Each acquisition posts on its own acquisition date, opening accumulated depreciation is a
+  separate opening journal, and one period-end run posts the period charge. A remaining
+  difference is investigated as a posting or register defect, not accepted as decoration.
 - Useful life is stored in years; months are derived (7 years = 84 months). The prior
   seven-months display is corrected.
 - Asset detail has Overview, Acquisition and capitalization, Depreciation, Revaluation and
@@ -561,7 +568,17 @@ design fixture. The backend contract remains authoritative for durable behaviour
 - A posted journal ID may not be overwritten. An identical retry returns the original
   journal; conflicting content is rejected and must use a linked correction/reversal.
 - Accounting and operational event dates remain distinct. A later delivery/receipt movement
-  keeps its own date rather than inheriting an earlier invoice date.
+  keeps its own date rather than inheriting an earlier invoice date. Invoice-linked goods
+  receipts post inventory against clearing on the receipt date; goods issues post cost of
+  sales against inventory on the issue date. Revenue remains on the invoice date.
+- Sales returns record custody per tracked line. Sellable goods restock at their original
+  cost and reverse inventory/cost of sales. Damaged goods reverse revenue, tax and the
+  receivable only; they are not restocked and their cost remains expensed.
+- POS sales post inventory relief and cost of sales on the sale date. POS returns reverse
+  inventory/cost of sales only for the lines returned as sellable.
+- Manual inventory ledger, receipt, issue and transfer commands share the transaction
+  boundary with their journals. A failed line leaves neither a stock movement nor an
+  orphan journal.
 - Configuration history is retained: posting lines, accounts, tax information, dimensions
   and amounts are frozen at posting time.
 
@@ -665,6 +682,48 @@ The research, simulation behaviour and production gates are recorded in
 - Separate FBR/PRA registers, exceptions and reconciliation make unsubmitted, pending,
   rejected, unconfirmed, corrected and simulated states visible. A missing submission is
   never treated as exempt or compliant.
+- Reconciliation is performed per authority. FBR and PRA each show their own status, gross
+  and difference against the SAVEN invoice. Differences are never netted, so an opposite
+  difference in one authority cannot conceal the other.
 - Package entitlement is separate from user permissions for view, configure, transmit,
   exception review, correction, printing, registers and reconciliation. Disabling a
   connector preserves historical records.
+
+## 17. Independent accounting-integrity corrections — 1 December 2026
+
+The seven independent acceptance exceptions raised against checkpoint `60a41c1` are
+corrected. The detailed record, exact figures and retained evidence are in
+`ACCOUNTING-INTEGRITY-CORRECTIONS-2026-12-01.md`. Normative rules added by this increment:
+
+1. **Historical ageing:** every receipt, payment, allocation, return, advance and advance
+   application is applied by its own date. The control comparison is recomputed at the same
+   as-at date. Seeded receivables are `45,414.60` at 2026-11-10 and `832,609.87` at
+   2026-11-30; payables are `493,092.04` and `796,147.89`. Both reconcile with difference
+   `0.00`.
+2. **Asset reconciliation:** the register and the ledger share the same posted journals.
+   Acquisitions post on their own dates (`2026-07-05`, `2026-07-12`, `2026-08-03`,
+   `2026-09-15`), opening accumulated depreciation posts on 2026-10-31, and the November
+   run posts `42,708.34` on 2026-11-30. Register cost `2,824,400.00` and accumulated
+   depreciation `187,200.03` agree with the ledger.
+3. **Inventory event dates:** invoice-linked receipts and issues post their financial
+   effects on the movement date. Cost of sales follows the delivery date, not the invoice
+   date. Operational goods invoices and bills are linked documents, not presentation-only
+   rows.
+4. **Document types:** accounting and workflow decisions read `docType` and explicit
+   relationships. No invoice, return or order branch reads a document-number prefix.
+5. **Line-level dimensions:** general ledger, opening balances, journal and invoice
+   registers filter and total at transaction-line level for project, location, party,
+   account, cost centre and resource scope.
+6. **Per-authority statutory reconciliation:** FBR and PRA comparisons are independent,
+   with separate status, gross and difference columns and no netting.
+7. **Comparable mechanisms:** POS sale/return cost postings, sales-return custody, manual
+   inventory atomicity, advance journals and operational tax entries were corrected with
+   the same rules. The inventory reconciliation reads the same posted-journal provider as
+   the trial balance and compares the full subledger with the control account, not a
+   filtered table or a partial seeded ledger.
+
+The seeded business reconciles across general ledger, receivables, payables, inventory,
+fixed assets and opening balances. All seeded journals balance; the November trial balance
+closing debits and credits are `7,832,297.35`. Retained tests:
+`tests/design-accounting-integrity.test.mjs`, `tests/design-transaction.test.mjs` and the
+browser journeys in `tools/design-regression.mjs`.

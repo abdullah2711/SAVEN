@@ -23,7 +23,84 @@ Run locally: `node /home/esc/saven-preview/server.mjs`, then
 `http://savenuitest.localhost:8795/`. Host routing picks the root: `Host:
 savenuitest.localhost` → `docs/design/save`.
 
-## Current continuation checkpoint — visual and usability gate — 30 November 2026
+## Current continuation checkpoint — independent accounting-integrity exceptions — 1 December 2026
+
+**Authoritative entry point for continuation.** Read `AGENTS.md`,
+`docs/ENGINEERING-STANDARDS.md`, `docs/design/ACCOUNTING-INTEGRITY-CORRECTIONS-2026-12-01.md`,
+`docs/design/SYSTEM_LOGIC_MAP.md` §17 and `contracts/frontend-command-contract-v1.json`
+version 5. Reconcile against the repository before acting.
+
+### Assignment
+
+Correct the seven independent acceptance exceptions raised against checkpoint `60a41c1`,
+reconcile the seeded demonstration business completely across the general ledger,
+receivables, payables, inventory, fixed assets and opening balances, retain reproducible
+regressions, and update functional contracts and documentation. Preserve the completed
+visual improvements and frontend/backend separation. Do not claim independent acceptance.
+
+### Repository state
+
+- Branch: `opencode/design-theme-v1`. Base checkpoint: `60a41c1`. Do not merge or deploy
+  from this session.
+- The accounting-integrity increment is implemented in the working tree and is ready for
+  the checkpoint commit; the exact hash is recorded in the commit and git log.
+- Preview: `http://savenuitest.localhost:8795`; geckodriver port 4444.
+- Evidence: `docs/design/ACCOUNTING-INTEGRITY-CORRECTIONS-2026-12-01.md`,
+  `docs/design/evidence/route-audit.json` and the retained test files.
+
+### Corrected
+
+- **Historical ageing:** receipts, payments, allocations, returns, advances and advance
+  applications apply by their own date; historical control balances are recomputed at the
+  same as-at date. Seeded receivables `45,414.60` at 2026-11-10 and `832,609.87` at
+  2026-11-30; payables `493,092.04` and `796,147.89`; each difference `0.00`.
+- **Assets:** acquisition journals post per asset on acquisition dates, opening accumulated
+  depreciation on 2026-10-31 and the November run (`42,708.34`) on 2026-11-30. Register cost
+  `2,824,400.00` and accumulated depreciation `187,200.03` equal the ledger; at 2026-07-31
+  cost `1,726,000.00` and accumulated depreciation `0.00`.
+- **Inventory event dates:** goods receipts/issues post inventory/clearing and
+  COGS/inventory on the movement date; invoice revenue remains on the invoice date.
+- **Document types:** `docType` and explicit relationships replace number-prefix decisions
+  in invoices, returns, orders and accounting branches.
+- **Line-level dimensions:** ledger, opening balances, journal and invoice filters/totals
+  operate on transaction lines for project, location, party, account, cost centre and
+  resource scope.
+- **Per-authority statutory reconciliation:** FBR and PRA status/gross/difference are
+  separate columns; differences are never netted; missing submissions are not zero.
+- **Comparable mechanisms:** POS sale COGS on the sale date; POS return COGS reversal only
+  for restocked lines; per-line sales-return custody (sellable restock/reverse cost versus
+  damaged write-off); atomic manual inventory commands; operational goods tax entries and
+  advance journals.
+
+### Seeded reconciliation at 2026-11-30
+
+Receivables `832,609.87`; payables `796,147.89`; inventory control `36,297.52` (stock
+subledger equal); fixed-asset cost `2,824,400.00`; accumulated depreciation `187,200.03`;
+impairment `0.00`; opening equity `2,679,908.31` credit; trial closing debits = credits
+`7,832,297.35`; period result `683,280.09`; statements balanced.
+
+### Verification evidence
+
+- `npm run design:test` — 59/59.
+- `npm run design:browser` — 21/21 journeys (including `dimensions`, `custody` and
+  `event-date`).
+- `npm run design:audit` — 181 business routes, 1,086 rendered checks at 1440/768/390 px
+  light/dark, 0 failures.
+- `npm run check` — 183 JavaScript files parsed.
+- `python3 tools/validate_plan.py` — 269 requirements pass.
+- `npm run native:test` — 71/71.
+
+### Outstanding
+
+1. Commit and push this increment on `opencode/design-theme-v1`; do not merge or deploy.
+2. Request independent project-supervisor review. Owner acceptance is not claimed.
+3. Production FBR/PRA adapters, credentials, persistence, concurrency and authority
+   onboarding remain backend work; browser acknowledgements are simulated.
+4. Damaged returned goods remain in cost of sales; no separate scrap/loss account is
+   configured. The browser access model is not a security boundary. Fixtures are
+   session-only.
+
+## Previous checkpoint — visual and usability gate — 30 November 2026
 
 **Authoritative entry point for continuation.** Read `AGENTS.md`,
 `docs/ENGINEERING-STANDARDS.md` §15,

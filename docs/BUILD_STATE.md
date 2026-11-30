@@ -775,3 +775,50 @@ a permanent release requirement (`AGENTS.md`, `docs/ENGINEERING-STANDARDS.md` §
   verification QR is produced.
 
 Visual/usability implementation commit `d0eaf8f`. Independent visual review and owner acceptance remain outstanding.
+
+
+## Independent accounting-integrity corrections - 1 December 2026
+
+The seven independent acceptance exceptions raised against checkpoint `60a41c1` are
+corrected in the design frontend and its contracts. Detailed record:
+`docs/design/ACCOUNTING-INTEGRITY-CORRECTIONS-2026-12-01.md`. Functional rules:
+`docs/design/SYSTEM_LOGIC_MAP.md` §17. Contract: `frontend-command-contract-v1.json`
+version 5.
+
+- Historical ageing now applies receipts, payments, allocations, returns, advances and
+  advance applications by their own date, and compares open documents with the control
+  balance recomputed at the same as-at date.
+- Asset acquisition journals post per asset on their acquisition dates; opening accumulated
+  depreciation is a separate 31 October journal; the November run posts `42,708.34`.
+- Invoice-linked goods receipts/issues post inventory and cost of sales on the movement
+  date. POS sales post COGS on the sale date. Sales returns carry per-line custody:
+  sellable goods restock and reverse cost; damaged goods reverse revenue/tax/receivable
+  only.
+- Accounting decisions read explicit `docType` and document relationships, not number
+  prefixes.
+- Ledger, opening balances, journal and invoice filters operate at line level for project,
+  location, party, account, cost centre and resource scope.
+- FBR and PRA reconciliation report separate status, gross and difference; differences are
+  never netted.
+- Comparable mechanisms corrected: POS sale/return cost postings, manual inventory
+  transaction rollback, operational goods tax entries, advance journals and the inventory
+  reconciliation's use of the same posted-journal provider as the trial balance.
+
+Seeded reconciliation at 2026-11-30: receivables `832,609.87`, payables `796,147.89`,
+inventory `36,297.52`, asset cost `2,824,400.00`, accumulated depreciation `187,200.03`,
+opening equity `2,679,908.31` credit, trial closing debits = credits `7,832,297.35`,
+period result `683,280.09`. At 2026-11-10 receivables are `45,414.60` and payables
+`493,092.04`; both equal their dated controls. At 2026-07-31 asset cost is `1,726,000.00`
+and accumulated depreciation `0.00`.
+
+Evidence: 59 design Node tests, 21 browser journeys, 183 parsed JavaScript files, 181
+business routes at 1440/768/390 px light/dark (1,086 rendered checks, 0 failures), 269
+plan requirements and 71 native tests. New regressions:
+`tests/design-accounting-integrity.test.mjs` and the `dimensions`, `custody` and
+`event-date` browser journeys.
+
+Limits: all statutory acknowledgements remain simulated; production FBR/PRA adapters,
+credentials, persistence and concurrency remain backend work. Damaged returns remain in
+cost of sales because no separate scrap account is configured. Fixtures are session-only.
+Independent project-supervisor review and owner acceptance remain outstanding; this
+increment does not claim either.

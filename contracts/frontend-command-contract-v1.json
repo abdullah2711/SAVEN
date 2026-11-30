@@ -1,7 +1,7 @@
 {
-  "version": 4,
+  "version": 5,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
-  "authority": "Frontend functional contract for backend implementation. Not evidence of production authorization or persistence.",
+  "authority": "Frontend functional contract for backend implementation. Corrected for the independent accounting-integrity exceptions of 1 December 2026. Not evidence of production authorization or persistence.",
   "common": {
     "money": "decimal string, 2 places; integer minor units in storage",
     "quantity": "decimal string, up to 6 places; integer scaled in storage",
@@ -173,7 +173,10 @@
         "refund=returnNet+returnTax",
         "refundMethodActive",
         "stockOrWriteOff",
-        "periodOpen"
+        "periodOpen",
+        "inventoryReversalOnlyForRestockedCost",
+        "damagedLinesRemainExpensed",
+        "noStockMovementForDamagedLines"
       ],
       "produces": [
         "salesReturn",
@@ -204,7 +207,8 @@
         "tender>=gross",
         "changeFromAllowedMethod",
         "discountAuthorized",
-        "periodOpen"
+        "periodOpen",
+        "cogsAndInventoryOnSaleDate"
       ],
       "produces": [
         "postedInvoice",
@@ -489,7 +493,9 @@
         "trackedItem",
         "warehouseActive",
         "periodOpen",
-        "reason"
+        "reason",
+        "atomicMovementAndJournal",
+        "movementDateIsPostingDate"
       ]
     },
     {
@@ -698,7 +704,10 @@
         "controlAccountMatch",
         "stockBatchMatch",
         "taxControlMatch",
-        "assetDerivedMatch"
+        "assetDerivedMatch",
+        "asOfDatedAllocations",
+        "advanceControlMatch",
+        "differencesRemainVisible"
       ]
     },
     {
@@ -781,7 +790,9 @@
         "quantityWithinUnreturned",
         "originalPriceTaxCostPreserved",
         "damagedNotRestocked",
-        "atomicStockAndSettlement"
+        "atomicStockAndSettlement",
+        "inventoryReversalOnlyForRestockedCost",
+        "damagedLinesRemainExpensed"
       ],
       "produces": [
         "posReturn",
@@ -906,13 +917,55 @@
         "permissionReconcile",
         "officialSourceEvidence",
         "differencesVisible",
-        "noInventedSuccess"
+        "noInventedSuccess",
+        "perAuthorityComparison",
+        "authorityDifferencesNeverNetted",
+        "missingSubmissionIsNotZero"
       ],
       "produces": [
         "reconciliationRun",
         "differences",
         "auditEvent"
       ]
+    },
+    {
+      "name": "postStockMovement",
+      "method": "POST",
+      "path": "/api/stock/movements",
+      "request": {
+        "type": "receipt|issue|transfer|revaluation",
+        "date": "date",
+        "itemId": "string",
+        "warehouseId": "string",
+        "destinationWarehouseId": "string|null",
+        "quantity": "quantity",
+        "unitCost": "money|null",
+        "value": "money|null",
+        "sourceDocumentId": "string|null",
+        "projectId": "string|null",
+        "locationId": "string|null",
+        "reason": "string",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "trackedItem",
+        "warehouseActive",
+        "quantityPolicy",
+        "valuedAtSnapshotCost",
+        "movementDateIsPostingDate",
+        "sourceRelationshipRetained",
+        "atomicMovementAndJournal",
+        "periodOpen"
+      ],
+      "produces": [
+        "stockMovement",
+        "batchMovement",
+        "inventoryValue",
+        "journalVoucher",
+        "sourceLink",
+        "auditEvent"
+      ],
+      "atomic": true
     }
   ],
   "derivedValues": {
@@ -927,7 +980,8 @@
     "assetGrossCarrying": "originalCost + additions + revaluation",
     "assetAccumulated": "component cost + additions + revaluation",
     "ageingOutstanding": "original amount - dated allocations - dated adjustments; open documents only",
-    "trialFullReconciliation": "all posted accounts: sum(closing debit) = sum(closing credit)"
+    "trialFullReconciliation": "all posted accounts: sum(closing debit) = sum(closing credit)",
+    "advanceOpen": "advance amount - applications dated on or before the as-at date"
   },
   "reconciliation": [
     "trial debit = trial credit",
@@ -941,7 +995,14 @@
     "payroll gross - deductions = net; run totals = payslip totals",
     "annotated filtered trial-balance subtotal is not an accounting imbalance",
     "ageing open-document total plus identifiable unallocated advances and control differences reconciles to the AR/AP control account",
-    "asset register gross cost, accumulated depreciation components and impairment reconcile to their ledger control accounts; register-only differences stay visible"
+    "asset register gross cost, accumulated depreciation components and impairment reconcile to their ledger control accounts; register-only differences stay visible",
+    "dated receipts, payments, returns and advance applications affect ageing only when dated on or before the as-at date",
+    "historical AR/AP control balances are recomputed at the same as-at date as the open documents",
+    "customer and supplier advances are identifiable separately; they are never spread across parties",
+    "invoice-linked goods receipts and issues post inventory/clearing and COGS/inventory on the movement date while revenue remains on the invoice date",
+    "saleable sales-return lines restock at original cost and reverse COGS; damaged lines reverse revenue/tax/receivable only and remain expensed",
+    "POS sales post COGS on the sale date; POS returns reverse COGS only for restocked lines",
+    "FBR and PRA reconciliation differences are independent and never netted"
   ],
   "controlRequirements": {
     "period": "Every posting/cancel/stock/tax effect checks the business period lock; no module can bypass it.",
@@ -955,7 +1016,19 @@
   "transactionBoundary": {
     "rule": "A command commits document, line, accounting, inventory, settlement, approval, audit/outbox and derived status effects together or restores all of them.",
     "frontendSimulation": "runTransaction snapshots registered fixture stores and restores them on any thrown error; a successful command commits all stores.",
-    "backend": "Use a database transaction plus idempotency/outbox; validate complete operation before first durable write and reject partial outcomes."
+    "backend": "Use a database transaction plus idempotency/outbox; validate complete operation before first durable write and reject partial outcomes.",
+    "coveredOperations": [
+      "invoice/bill posting",
+      "receipts and payments",
+      "sales and purchase returns",
+      "POS sale and return",
+      "manual inventory ledger/receipt/issue/transfer/count/revaluation",
+      "asset acquisition/depreciation/movement",
+      "advances",
+      "tax adjustments and closings",
+      "imports"
+    ],
+    "inventoryRule": "A failed inventory command restores the stock movement, batch state and journal together; no orphan posting survives."
   },
   "historicalAccounting": {
     "ledger": "Posted journals are immutable. Reports read posted journals plus explicit opening balances; derived previews are labelled separately.",
@@ -1013,9 +1086,9 @@
         "Party code",
         "Party name",
         "Not due",
-        "1\u201330 days",
-        "31\u201360",
-        "61\u201390",
+        "1–30 days",
+        "31–60",
+        "61–90",
         "91+",
         "Total outstanding"
       ],
@@ -1029,7 +1102,9 @@
         "Outstanding",
         "Days overdue"
       ],
-      "fabricatedDistribution": false
+      "fabricatedDistribution": false,
+      "datedAllocationsReturnsAdvances": true,
+      "controlReconcilesAtAsAt": true
     },
     "assetRegister": {
       "asAt": true,
@@ -1047,9 +1122,9 @@
         "Capitalised additions",
         "Revaluation",
         "Gross carrying amount",
-        "Accumulated depreciation \u2014 original cost",
-        "Accumulated depreciation \u2014 additions",
-        "Accumulated depreciation \u2014 revaluation",
+        "Accumulated depreciation — original cost",
+        "Accumulated depreciation — additions",
+        "Accumulated depreciation — revaluation",
         "Total accumulated depreciation",
         "Accumulated impairment",
         "Net book value",
@@ -1072,7 +1147,23 @@
         "Transfers and custody",
         "Accounting entries",
         "Evidence and history"
-      ]
+      ],
+      "postedLedgerDataset": "the same posted journal set consumed by the trial balance and general ledger",
+      "acquisitionJournalsOnAcquisitionDate": true,
+      "openingAccumulatedDepreciationSeparate": true,
+      "differencesInvestigated": true
+    },
+    "generalLedger": {
+      "lineDimensions": [
+        "project",
+        "location",
+        "party",
+        "account",
+        "cost centre",
+        "resource scope"
+      ],
+      "filterAndTotalsAtLineLevel": true,
+      "openingBalancesUseTheSameLineScope": true
     }
   },
   "imports": {
@@ -1353,11 +1444,35 @@
       "design-import.test.mjs",
       "design-assets.test.mjs",
       "design-manufacturing.test.mjs",
-      "design-integrations.test.mjs"
+      "design-integrations.test.mjs",
+      "design-accounting-integrity.test.mjs"
     ],
     "browserRunner": "tools/design-regression.mjs",
-    "screenshots": "docs/design/evidence/2026-11-30-*.png (business, mobile, portal, statutory and print)",
-    "status": "self-verified; not independently reviewed or owner accepted"
+    "screenshots": "docs/design/evidence/ (dated business, mobile, portal, statutory and print captures plus route-audit.json)",
+    "status": "self-verified; not independently reviewed or owner accepted",
+    "browserScenarios": [
+      "pos",
+      "invoice",
+      "trial",
+      "ageing",
+      "assets",
+      "import",
+      "manufacturing",
+      "pos-profile",
+      "access",
+      "access-ui",
+      "cashier",
+      "search",
+      "integrations",
+      "dimensions",
+      "custody",
+      "draft",
+      "event-date",
+      "approval",
+      "approval-two-stage",
+      "failure",
+      "historical"
+    ]
   },
   "statutoryInvoicing": {
     "authorities": {
@@ -1485,10 +1600,11 @@
       "PRA electronic invoice",
       "POS receipt"
     ],
-    "simulationBoundary": "browser records simulated acknowledgements only; no network call and no claim of official success"
+    "simulationBoundary": "browser records simulated acknowledgements only; no network call and no claim of official success",
+    "reconciliation": "per authority; FBR and PRA status, gross and difference are separate; differences are never netted; a missing submission is not a zero-value record"
   },
   "visualAcceptance": {
-    "record": "docs/design/VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md",
+    "record": "docs/design/VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md and docs/design/ACCOUNTING-INTEGRITY-CORRECTIONS-2026-12-01.md",
     "gates": [
       "Functional",
       "Accounting",
@@ -1499,7 +1615,7 @@
     ],
     "independentGates": true,
     "businessDestinations": 181,
-    "portalDestinations": 12,
+    "portalDestinations": 72,
     "widths": [
       1440,
       768,
@@ -1509,7 +1625,7 @@
       "light",
       "dark"
     ],
-    "renderedChecks": 1158,
+    "renderedChecks": 1086,
     "finalCycleFailures": 0,
     "evidence": "docs/design/evidence/ (32 PNGs and route-audit.json)",
     "retainedCommands": [

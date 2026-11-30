@@ -21,6 +21,7 @@ test('asset history separates revaluation, impairment and accumulated depreciati
   const asset = ASSETS[0];
   const baseCost = assetCost(asset);
   const baseCarrying = assetCarrying(asset);
+  const baseAccumulated = assetAccumulated(asset);
   const movements = [
     {id: 'TEST-AM-R', asset: asset.code, date: '2026-11-30', type: 'revaluation', amount: 500, source: 'Regression test'},
     {id: 'TEST-AM-I', asset: asset.code, date: '2026-11-30', type: 'impairment', amount: 100, source: 'Regression test'},
@@ -31,7 +32,7 @@ test('asset history separates revaluation, impairment and accumulated depreciati
     assert.equal(assetCost(asset), baseCost);
     assert.equal(assetRevaluation(asset), 500);
     assert.equal(assetImpairment(asset), 80);
-    assert.equal(assetAccumulated(asset), 24300);
+    assert.equal(assetAccumulated(asset), baseAccumulated);
     assert.equal(assetCarrying(asset), baseCarrying + 500 - 80);
   } finally {
     for (const m of movements) {

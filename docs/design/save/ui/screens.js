@@ -4,15 +4,15 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 // no shader, no animation. Every total that duplicates a ledger figure is
 // derived from accounting-model.js so the screens cannot contradict it.
 import {escape as e} from './model.js';
-import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart} from './accounting-model.js';
+import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart,ADVANCES_SEED,ADVANCE_APPLIED_SEED} from './accounting-model.js';
 import {icon} from './icons.js';
-import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS} from './ops-model.js';
+import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE} from './settings-store.js';
 import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
-import {SESSION_JOURNALS, postJournal} from './ledger-store.js';
+import {SESSION_JOURNALS, postJournal, setJournalProvider} from './ledger-store.js';
 import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
@@ -265,14 +265,8 @@ let ADV_PICK = '';
 let ADV_TAB = 'balances';
 let ADV_APPLY_PARTY = '';
 let ADV_FILTER_PARTY = '';
-const ADVANCES = [
-  {id: 'ADV-2026-0001', party: 'Atlas Studio', direction: 'receive', date: '2026-11-10', amount: 25000, applied: 5000, method: 'Bank transfer', account: 'Standard Bank — current 0123456789', accountControl: '101002', notes: 'Advance against the November programme'},
-  {id: 'ADV-2026-0002', party: 'Willow Supplies', direction: 'pay', date: '2026-11-11', amount: 10000, applied: 0, method: 'Bank transfer', account: 'Meezan Bank — current 0987654321', accountControl: '101002', notes: 'Advance for packaging materials'},
-  {id: 'ADV-2026-0003', party: 'Sapphire Retail', direction: 'receive', date: '2026-11-14', amount: 4000, applied: 0, method: 'Cash', account: 'Front desk — A. Khan', accountControl: '101001', notes: 'Counter advance'},
-];
-const ADVANCE_APPLIED = [
-  {id: 'ADVA-2026-0001', advanceId: 'ADV-2026-0001', docId: 'DEMO-SI-291', party: 'Atlas Studio', amount: 5000, date: '2026-11-12'},
-];
+const ADVANCES = ADVANCES_SEED.map((a) => ({...a}));
+const ADVANCE_APPLIED = ADVANCE_APPLIED_SEED.map((a) => ({...a}));
 let ADV_SEQ = 4;
 let ADV_APP_SEQ = 2;
 function nextAdvanceAppId() { return 'ADVA-2026-' + String(ADV_APP_SEQ++).padStart(4, '0'); }
@@ -460,6 +454,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   };
   const total = (code, sign = 1) => round2(sign * accountBalance(code));
 
+  const balanceAt = (code, asOf) => round2(postedDocs().filter((d) => !asOf || d.date <= asOf).reduce((n, d) => n + d.lines.filter((l) => l.account === code).reduce((m, l) => m + num(l.debit) - num(l.credit), 0), 0));
+  const controlAt = (kind, asOf) => round2(kind === 'ar' ? balanceAt('102001', asOf) : -balanceAt('201001', asOf));
   const AR = () => total('102001');
   const AP = () => total('201001', -1);
   const CASH = () => round2(total('101002') + total('101001') + total('101003'));
@@ -467,10 +463,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   /* --------------------------------------------------------------- dashboard */
   function cashSeries() {
-    const docs = fixture(getCompany()).filter((d) => d.date >= '2026-11-01' && d.date <= '2026-11-30');
+    const docs = postedDocs().filter((d) => d.date >= '2026-11-01' && d.date <= '2026-11-30');
     const byDay = new Map();
     for (const d of docs) {
-      const flow = d.lines.filter((l) => l.account === '101002' || l.account === '101001')
+      const flow = d.lines.filter((l) => ['101001', '101002', '101003'].includes(l.account))
         .reduce((n, l) => n + num(l.debit) - num(l.credit), 0);
       byDay.set(d.date, (byDay.get(d.date) || 0) + flow);
     }
@@ -555,11 +551,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const apB = bucketsOf('ap');
     const arOpen = round2(Object.values(arB.out).reduce((n, v) => n + Number(v || 0), 0));
     const apOpen = round2(Object.values(apB.out).reduce((n, v) => n + Number(v || 0), 0));
-    const recent = fixture(getCompany()).slice(-6).reverse();
+    const recent = postedDocs().slice().sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).slice(-6).reverse();
     const overdueAr = round2(arB.parts.reduce((n, p) => n + p.overdue, 0));
     const overdueAp = round2(apB.parts.reduce((n, p) => n + p.overdue, 0));
     const over60 = round2(arB.out['61–90'] + arB.out['90+']);
-    const balanced = Math.abs(cashSeries().at(-1).value - CASH()) < 0.01;
+    const tbRows = rows();
+    const tbBalanced = Math.abs(tbRows.reduce((n, r) => n + num(r.closingDebit), 0) - tbRows.reduce((n, r) => n + num(r.closingCredit), 0)) < 0.005;
     const pendingApprovals = approvalQueue().rows.length;
 
     const kpi = (label, value, basis) => `<section class="stat"><span class="stat-label">${e(label)}</span><strong class="value numeric">${value}</strong><small>${e(basis)}</small></section>`;
@@ -606,13 +603,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           </div>
         </section>
         <section class="panel">
-          <div class="panel-head"><h2>What needs attention</h2><span class="badge ${[overdueAr, over60, overdueAp, balanced ? 0 : 1].filter(Boolean).length ? 'warn' : 'good'}">${[overdueAr, over60, overdueAp, balanced ? 0 : 1].filter(Boolean).length || 'Clear'}${[overdueAr, over60, overdueAp, balanced ? 0 : 1].filter(Boolean).length === 1 ? ' item' : ([overdueAr, over60, overdueAp, balanced ? 0 : 1].filter(Boolean).length ? ' items' : '')}</span></div>
+          <div class="panel-head"><h2>What needs attention</h2><span class="badge ${[overdueAr, over60, overdueAp, tbBalanced ? 0 : 1].filter(Boolean).length ? 'warn' : 'good'}">${[overdueAr, over60, overdueAp, tbBalanced ? 0 : 1].filter(Boolean).length || 'Clear'}${[overdueAr, over60, overdueAp, tbBalanced ? 0 : 1].filter(Boolean).length === 1 ? ' item' : ([overdueAr, over60, overdueAp, tbBalanced ? 0 : 1].filter(Boolean).length ? ' items' : '')}</span></div>
           <div class="panel-body">
             <div class="quiet-row"><div><strong>${money(overdueAr)} receivable overdue</strong><small>${arB.parts.filter((p) => p.overdue > 0).length} customers past due</small></div><button class="text-button" data-module="reports" data-tab="ageing">Open</button></div>
             <div class="quiet-row"><div><strong>${money(over60)} over 60 days</strong><small>Escalate or provide for</small></div><button class="text-button" data-module="reports" data-tab="ageing">Open</button></div>
             <div class="quiet-row"><div><strong>${money(overdueAp)} payable overdue</strong><small>${apB.parts.filter((p) => p.overdue > 0).length} suppliers past due</small></div><button class="text-button" data-module="reports" data-tab="ageing">Open</button></div>
             <div class="quiet-row"><div><strong>${pendingApprovals} waiting for review</strong><small>Invoices, tax vouchers and journals</small></div><button class="text-button" data-module="approvals" data-tab="pending">Open</button></div>
-            <div class="quiet-row"><div><strong>Trial balance ${balanced ? 'agrees' : 'does not agree'}</strong><small>Closing debits against credits</small></div><button class="text-button" data-module="reports" data-tab="trial">Open</button></div>
+            <div class="quiet-row"><div><strong>Trial balance ${tbBalanced ? 'agrees' : 'does not agree'}</strong><small>Closing debits against credits</small></div><button class="text-button" data-module="reports" data-tab="trial">Open</button></div>
           </div>
         </section>
       </div>
@@ -633,9 +630,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           </div>
         </section>
         <section class="panel">
-          <div class="panel-head"><h2>Close readiness</h2><span class="badge">${balanced ? '1 of 3' : '0 of 3'}</span></div>
+          <div class="panel-head"><h2>Close readiness</h2><span class="badge">${tbBalanced ? '1 of 3' : '0 of 3'}</span></div>
           <div class="panel-body">
-            <div class="quiet-row"><div><strong>Trial balance proof</strong><small>Closing debits equal credits</small></div><span class="badge ${balanced ? 'good' : 'warn'}">${balanced ? 'Done' : 'Open'}</span></div>
+            <div class="quiet-row"><div><strong>Trial balance proof</strong><small>Closing debits equal credits</small></div><span class="badge ${tbBalanced ? 'good' : 'warn'}">${tbBalanced ? 'Done' : 'Open'}</span></div>
             <div class="quiet-row"><div><strong>Receivables review</strong><small>${money(over60)} past 60 days</small></div><span class="badge ${over60 ? 'warn' : 'good'}">${over60 ? 'Review' : 'Clear'}</span></div>
             <div class="quiet-row"><div><strong>Statements</strong><small>Profit or loss and position</small></div><span class="badge">Ready</span></div>
           </div>
@@ -687,11 +684,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const kind = AGEING_TAB === 'ap' ? 'ap' : 'ar';
     const asOf = AGEING_ASOF || BUSINESS_TODAY;
     const summary = ageingSummary(kind, asOf);
-    const control = kind === 'ar' ? AR() : AP();
+    const control = controlAt(kind, asOf);
     const label = kind === 'ar' ? 'Receivables' : 'Payables';
     const party = AGEING_PARTY && summary.parts.some((p) => p.name === AGEING_PARTY) ? AGEING_PARTY : '';
     const detail = party ? summary.docs.filter((d) => d.party === party) : [];
-    const unallocated = round2(ADVANCES.filter((a) => a.direction === (kind === 'ar' ? 'receive' : 'pay')).reduce((n, a) => n + advanceOpen(a), 0));
+    const unallocated = round2(ADVANCES.filter((a) => a.direction === (kind === 'ar' ? 'receive' : 'pay') && (!a.date || a.date <= asOf)).reduce((n, a) => n + advanceOpen(a, asOf), 0));
     const buckets = [['Current', 'Not due'], ['1–30', '1–30 days'], ['31–60', '31–60'], ['61–90', '61–90'], ['90+', '91+']];
     const summaryTable = `<section class="panel"><div class="panel-head"><h2>${label} ageing</h2><div class="related"><span class="badge">${summary.parts.length} parties</span><span class="badge">${summary.docs.length} open documents</span><button type="button" class="button" data-ageing-export>Export CSV</button><button type="button" class="button" data-ageing-print>Print</button></div></div>
       <div class="table-scroll" data-hscroll><table><thead><tr><th>Party code</th><th>Party name</th>${buckets.map(([, l]) => `<th class="numeric">${l}</th>`).join('')}<th class="numeric">Total outstanding</th></tr></thead>
@@ -794,7 +791,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   };
 
   const subtypeOf = (d) => d.subtype || d.source;
-  const againstType = (id) => !id ? '' : id.includes('SI') ? 'Sales Invoice' : id.includes('PI') ? 'Purchase Invoice' : '';
+  const againstType = (id, docType = '') => !id ? '' : docType === 'sales-invoice' || docType === 'sales-credit-note' ? 'Sales Invoice' : docType === 'purchase-bill' || docType === 'purchase-credit-note' ? 'Purchase Invoice' : '';
   const againstAccount = (d, l) => {
     const wantDebit = num(l.credit) > 0;
     const other = d.lines.find((x) => x !== l && (wantDebit ? num(x.debit) > 0 : num(x.credit) > 0));
@@ -803,14 +800,28 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   const OPTIONAL = ['subtype', 'against', 'partyType', 'project', 'location', 'centre', 'againstVoucher', 'supplierRef'];
   const inSet = (list, value) => !list.length || list.includes(value);
 
+  function lineResourceAllowed(line, doc) {
+    const project = line.project || doc.project || '';
+    const location = line.location || doc.location || '';
+    const party = line.party || doc.party || '';
+    const partyRec = PARTIES.find((p) => p.name === party);
+    if (project && !resourceAllowed('projects', project)) return false;
+    if (location && !resourceAllowed('locations', location)) return false;
+    if (partyRec && !resourceAllowed(partyRec.type === 'customer' ? 'customers' : 'suppliers', partyRec.code)) return false;
+    if (line.account && !resourceAllowed('accounts', line.account)) return false;
+    return true;
+  }
   function ledgerRows() {
     const docs = postedDocs().filter((d) => d.date >= GL.from && d.date <= GL.to);
     const out = [];
     for (const d of docs) {
       if (!inSet(GL.types, d.source)) continue;
-      if (!inSet(GL.projects, d.project || '')) continue;
-      if (!inSet(GL.locations, d.location || '')) continue;
       for (const l of d.lines) {
+        if (!lineResourceAllowed(l, d)) continue;
+        const project = l.project || d.project || '';
+        const location = l.location || d.location || '';
+        if (!inSet(GL.projects, project)) continue;
+        if (!inSet(GL.locations, location)) continue;
         if (!inSet(GL.parties, l.party || d.party)) continue;
         if (GL.accounts.length && !GL.accounts.includes(l.account)) continue;
         if (GL.centres.length && !GL.centres.includes(l.costCentre)) continue;
@@ -822,8 +833,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           partyType: (l.party ? (acc && acc.control === 'bank' ? 'Bank' : acc && acc.control === 'cash' ? 'Cash' : acc && acc.control === 'receivable' ? 'Customer' : acc && acc.control === 'payable' ? 'Supplier' : '') : '') || d.partyType || (acc && acc.control === 'receivable' ? 'Customer' : acc && acc.control === 'payable' ? 'Supplier' : ''),
           source: d.source, subtype: subtypeOf(d), narrative: d.narrative, doc: d, line: l,
           account: l.account, accountName: acc ? acc.name : l.account,
-          against: againstAccount(d, l), againstVoucher: l.againstVoucher || d.againstVoucher || '',
-          supplierRef: d.supplierRef || '', project: l.project || d.project || '', location: l.location || d.location || '',
+          against: againstAccount(d, l), againstVoucher: l.againstVoucher || d.againstVoucher || '', againstDocType: d.docType === 'receipt' ? 'sales-invoice' : d.docType === 'payment' ? 'purchase-bill' : (d.links && d.links.invoice ? 'sales-invoice' : ''),
+          supplierRef: d.supplierRef || '', project, location,
           centre: l.costCentre || '', debit: num(l.debit), credit: num(l.credit), balance: 0,
         });
       }
@@ -833,7 +844,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function colValue(r, key) {
-    const map = {date: r.date, account: `${r.account} ${r.accountName}`, description: r.narrative, debit: r.debit, credit: r.credit, balance: r.balance, type: r.source, subtype: r.subtype, voucher: r.id, against: r.against, partyType: r.partyType, party: r.party, project: r.project, location: r.location, centre: r.centre, againstVoucher: r.againstVoucher, supplierRef: r.supplierRef};
+    const map = {date: r.date, account: `${r.account} ${r.accountName}`, description: r.narrative, debit: r.debit, credit: r.credit, balance: r.balance, type: r.source, subtype: r.subtype, voucher: r.id, against: r.against, partyType: r.partyType, party: r.party, project: r.project, location: r.location, centre: r.centre, againstVoucher: r.againstVoucher, againstDocType: r.againstDocType, supplierRef: r.supplierRef};
     return map[key] !== undefined ? map[key] : r[key];
   }
   function colValueLabel(key, value) {
@@ -860,8 +871,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function openingBalance(codes) {
     if (!codes.length) return 0;
     return round2(postedDocs().filter((d) => d.date < GL.from)
-      .reduce((n, d) => n + d.lines.filter((l) => codes.includes(l.account))
-        .reduce((m, l) => m + num(l.debit) - num(l.credit), 0), 0));
+      .reduce((n, d) => n + d.lines.filter((l) => {
+        const project = l.project || d.project || '';
+        const location = l.location || d.location || '';
+        const party = l.party || d.party || '';
+        return codes.includes(l.account) && inSet(GL.projects, project) && inSet(GL.locations, location) && inSet(GL.parties, party) && (!GL.centres.length || GL.centres.includes(l.costCentre));
+      }).reduce((m, l) => m + num(l.debit) - num(l.credit), 0), 0));
   }
 
   /* One multi-select control, used by every filter and by the column chooser. */
@@ -1030,7 +1045,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     cols.push(['project', 'Project', (r) => e(r.project)]);
     cols.push(['location', 'Location', (r) => e(r.location)]);
     cols.push(['centre', 'Cost centre', (r) => e(r.centre)]);
-    cols.push(['againstVoucher', 'Against voucher', (r) => e(r.againstVoucher ? againstType(r.againstVoucher) + ' ' + r.againstVoucher : '')]);
+    cols.push(['againstVoucher', 'Against voucher', (r) => e(r.againstVoucher ? againstType(r.againstVoucher, r.againstDocType) + ' ' + r.againstVoucher : '')]);
     cols.push(['supplierRef', 'Supplier invoice no', (r) => e(r.supplierRef)]);
     return cols;
   }
@@ -1068,11 +1083,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }).join('');
 
     const accountOpts = accounts().filter((a) => a.active).map((a) => [a.code, `${a.code} ${a.name}`]);
-    const partyOpts = [...new Set(fixture(getCompany()).flatMap((d) => [d.party, ...d.lines.map((l) => l.party)]).filter(Boolean))].sort().map((p2) => [p2, p2]);
+    const partyOpts = [...new Set(postedDocs().flatMap((d) => [d.party, ...d.lines.map((l) => l.party)]).filter(Boolean))].sort().map((p2) => [p2, p2]);
     const projectOpts = [['', 'No project'], ...PROJECTS.filter((p2) => resourceAllowed('projects', p2.code)).map((p2) => [p2.code, `${p2.code} · ${p2.name}`])];
     const locOpts = LOCATIONS.map((l) => [l.code, `${l.code} · ${l.name}`]);
     const centreOpts = COST_CENTRES.map((c) => [c.name, c.name]);
-    const typeOpts = [...new Set(fixture(getCompany()).map((d) => d.source))].sort().map((t) => [t, t]);
+    const typeOpts = [...new Set(postedDocs().map((d) => d.source))].sort().map((t) => [t, t]);
     const extras = [['subtype', 'Voucher subtype'], ['against', 'Against account'], ['partyType', 'Party type'], ['project', 'Project'], ['location', 'Location'], ['centre', 'Cost centre'], ['againstVoucher', 'Against voucher'], ['supplierRef', 'Supplier invoice no']];
 
     return `<form id="gl-filter" class="filterbar gl-filter">
@@ -1137,7 +1152,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             <div><small>Location</small>${e(r.location || '—')}</div>
           </div>
           <p class="form-note">${e(d.narrative)}</p>
-          ${r.againstVoucher ? `<p class="form-note">Settles ${e(r.againstVoucher)} · ${e(againstType(r.againstVoucher))}</p>` : ''}
+          ${r.againstVoucher ? `<p class="form-note">Settles ${e(r.againstVoucher)} · ${e(againstType(r.againstVoucher, r.againstDocType))}</p>` : ''}
           ${r.supplierRef ? `<p class="form-note">Supplier invoice ${e(r.supplierRef)}</p>` : ''}
         </div>
         <div>
@@ -1188,7 +1203,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
     document.querySelectorAll('[data-gl-col]').forEach((box) => box.addEventListener('change', () => {
       box.checked ? GL.extras.add(box.dataset.glCol) : GL.extras.delete(box.dataset.glCol);
-      applyColumnVisibility('gl');
+      rerender();
     }));
     document.querySelectorAll('[data-gl-sort]').forEach((btn) => btn.addEventListener('click', () => {
       const k = btn.dataset.glSort;
@@ -1290,7 +1305,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelector('[data-gl-export]')?.addEventListener('click', () => {
       const rows = sortRows(ledgerRows(), GL.sort);
       const head = ['Posting date', 'Account', 'Description', 'Debit', 'Credit', 'Voucher type', 'Voucher subtype', 'Voucher no', 'Against account', 'Party type', 'Party', 'Project', 'Location', 'Cost centre', 'Against voucher type', 'Against voucher', 'Supplier invoice no'];
-      const lines = [head, ...rows.map((r) => [r.date, r.account, r.narrative, r.debit.toFixed(2), r.credit.toFixed(2), r.source, r.subtype, r.id, r.against, r.partyType, r.party, r.project, r.location, r.centre, againstType(r.againstVoucher), r.againstVoucher, r.supplierRef])];
+      const lines = [head, ...rows.map((r) => [r.date, r.account, r.narrative, r.debit.toFixed(2), r.credit.toFixed(2), r.source, r.subtype, r.id, r.against, r.partyType, r.party, r.project, r.location, r.centre, againstType(r.againstVoucher, r.againstDocType), r.againstVoucher, r.supplierRef])];
       const csv = lines.map((l) => l.map((c) => `"${String(c ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
       const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
       const a = document.createElement('a');
@@ -1317,22 +1332,30 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   const postedDocs = () => journalDocs().filter((d) => !CANCELLED.has(d.id) && !DELETED.has(d.id) && (d.state || 'posted') === 'posted');
+  setJournalProvider(() => postedDocs());
 
   function journalRows() {
     const rows = [];
     for (const d of journalDocs()) {
       if (d.date < range().from || d.date > range().to) continue;
-      if (!inSet(J.parties, d.party)) continue;
       if (!inSet(J.subtypes, subtypeOf(d))) continue;
-      if (!inSet(J.projects, d.project || '')) continue;
-      if (!inSet(J.locations, d.location || '')) continue;
-      const centre = d.lines[0] ? d.lines[0].costCentre : '';
-      if (J.centres.length && !J.centres.includes(centre)) continue;
-      const hay = `${d.id} ${d.narrative} ${d.party} ${subtypeOf(d)}`.toLowerCase();
+      const matching = (d.lines || []).filter((l) => lineResourceAllowed(l, d)).filter((l) => {
+        const project = l.project || d.project || '';
+        const location = l.location || d.location || '';
+        const party = l.party || d.party || '';
+        return inSet(J.parties, party) && inSet(J.projects, project) && inSet(J.locations, location) && (!J.centres.length || J.centres.includes(l.costCentre || ''));
+      });
+      if (!matching.length) continue;
+      const projects = [...new Set(matching.map((l) => l.project || d.project).filter(Boolean))];
+      const locations = [...new Set(matching.map((l) => l.location || d.location).filter(Boolean))];
+      const parties = [...new Set(matching.map((l) => l.party || d.party).filter(Boolean))];
+      const centres = [...new Set(matching.map((l) => l.costCentre).filter(Boolean))];
+      const centre = centres.join(', ');
+      const hay = `${d.id} ${d.narrative} ${d.party} ${subtypeOf(d)} ${projects.join(' ')} ${locations.join(' ')} ${parties.join(' ')}`.toLowerCase();
       if (J.q && !hay.includes(J.q.toLowerCase())) continue;
       rows.push({
-        id: d.id, date: d.date, subtype: subtypeOf(d), party: d.party, partyType: d.partyType || '',
-        project: d.project || '', location: d.location || '', centre, narrative: d.narrative || d.description || d.source || '',
+        id: d.id, date: d.date, subtype: subtypeOf(d), party: parties.join(', ') || d.party, partyType: d.partyType || '',
+        project: projects.join(', '), projects, location: locations.join(', '), locations, parties, centre, narrative: d.narrative || d.description || d.source || '',
         debit: round2(d.lines.reduce((n, l) => n + num(l.debit), 0)),
         credit: round2(d.lines.reduce((n, l) => n + num(l.credit), 0)),
         state: CANCELLED.has(d.id) ? 'cancelled' : (d.state || 'posted'), doc: d,
@@ -1358,7 +1381,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const saved = J.cf; J.cf = {};
     const rows = journalRows();
     J.cf = saved;
-    return [...new Set(rows.map((r) => String(journalColValue(r, key) ?? '')).filter((v) => v !== ''))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})).slice(0, 200);
+    const flat = key === 'project' ? rows.flatMap((r) => r.projects || []) : key === 'location' ? rows.flatMap((r) => r.locations || []) : key === 'party' ? rows.flatMap((r) => r.parties || [r.party]) : rows.map((r) => journalColValue(r, key));
+    return [...new Set(flat.map((v) => String(v ?? '')).filter((v) => v !== ''))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})).slice(0, 200);
   }
 
   function journalRegister() {
@@ -1384,7 +1408,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     ];
     const sortable = new Set(['date', 'voucher', 'description', 'debit', 'credit', 'subtype', 'party', 'project', 'location', 'centre']);
 
-    const partyOpts = [...new Set(journalDocs().map((d) => d.party))].sort().map((x) => [x, x]);
+    const partyOpts = [...new Set(journalDocs().flatMap((d) => [d.party, ...(d.lines || []).map((l) => l.party)]).filter(Boolean))].sort().map((x) => [x, x]);
     const subtypeOpts = [...new Set(journalDocs().map((d) => subtypeOf(d)))].sort().map((x) => [x, x]);
     const projectOpts = [['', 'No project'], ...PROJECTS.filter((p2) => resourceAllowed('projects', p2.code)).map((p2) => [p2.code, p2.code])];
     const locOpts = LOCATIONS.map((l) => [l.code, `${l.code} · ${l.name}`]);
@@ -2564,11 +2588,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function paymentRows() {
     const isReceipt = (d) => d.lines.some((l) => ['101002', '101001', '101003'].includes(l.account) && num(l.debit) > 0);
-    const fromFixture = fixture(getCompany()).filter((d) => d.source === 'Payment').map((d) => {
+    const fromFixture = fixture(getCompany()).filter((d) => d.docType === 'receipt' || d.docType === 'payment').map((d) => {
       const bank = d.lines.find((l) => ['101002', '101001', '101003'].includes(l.account));
       const amount = round2(Math.abs(num(bank ? bank.debit : 0) - num(bank ? bank.credit : 0)));
       const account = bank ? bank.party || '' : '';
-      return {id: d.id, date: d.date, party: d.party, account, amount, withheld: 0, net: amount, direction: isReceipt(d) ? 'receive' : 'pay', method: 'Bank transfer', against: d.againstVoucher || '', advanced: 0, allocations: d.againstVoucher ? [{id: d.againstVoucher, amount, method: 'bank', account}] : [], notes: d.narrative || '', tenders: [{method: 'bank', account, reference: d.againstVoucher || '', amount}], session: false};
+      const allocations = (d.allocations || []).map((a) => ({id: a.documentId, documentId: a.documentId, docType: a.docType || '', amount: Number(a.amount) || 0, method: 'bank', account}));
+      const against = allocations.map((a) => a.id).join(', ') || 'Advance / on account';
+      return {id: d.id, docType: d.docType, date: d.date, party: d.party, account, amount, withheld: 0, net: amount, direction: d.docType === 'receipt' ? 'receive' : 'pay', method: 'Bank transfer', against, advanced: round2(amount - allocations.reduce((n, a) => n + a.amount, 0)), allocations, notes: d.narrative || '', tenders: [{method: 'bank', account, reference: allocations[0]?.id || '', amount}], session: false};
     });
     return PAYMENTS.concat(fromFixture).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   }
@@ -3033,7 +3059,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const location = draft.location || '';
     (draft.lines || []).forEach((l) => {
       const item = ITEMS.find((i) => i.code === l.item);
-      const account = (!isSales && item && item.tracked) ? (itemAccountFor('inventory', item) || l.account) : l.account;
+      const account = (!isSales && item && item.tracked) ? (itemAccountFor('clearing', item) || '204001') : l.account;
       if (!account) return;
       const amount = invLineNet(l);
       if (!amount) return;
@@ -3045,7 +3071,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }
     const wht = invoiceWhtTotal(withholding, totals);
     const due = invoiceNetDue(totals, withholding);
+    const advance = round2((draft.advances || []).reduce((n, a) => n + Number(a.amount || 0), 0));
     lines.push({account: isSales ? '102001' : '201001', party: draft.party, project: '', location, debit: isSales ? due : 0, credit: isSales ? 0 : due});
+    if (advance > 0.005) {
+      lines.push({account: isSales ? '203001' : '201001', party: draft.party, project: '', location, debit: advance, credit: 0});
+      lines.push({account: isSales ? '102001' : '102005', party: draft.party, project: '', location, debit: 0, credit: advance});
+    }
     const byWht = {};
     (withholding || []).forEach((w) => {
       if (!w.rate) return;
@@ -3075,16 +3106,28 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const totals = invoiceTotals(inv.kind, inv.lines || []);
       if (!inv.postingLines) freezeInvoicePosting(inv, inv.kind);
       const lines = (inv.postingLines && inv.postingLines.length) ? inv.postingLines.map((l) => ({...l})) : invoiceEntryLines(inv.kind, inv, totals, inv.withholding || []);
-      if (inv.kind === 'sales') {
-        for (const mv of STOCK_MOVES.filter((m) => m.invoice === inv.id && Number(m.qty) < 0 && !m.reversed)) {
-          const item = ITEMS.find((i) => i.code === mv.item) || {};
-          const cost = round2(Math.abs(Number(mv.value) || 0));
-          if (!cost) continue;
-          lines.push({account: mv.cogsAccount || itemAccountFor('cogs', item), party: '', project: mv.project || '', location: mv.location || '', debit: cost, credit: 0});
-          lines.push({account: mv.inventoryAccount || itemAccountFor('inventory', item), party: '', project: mv.project || '', location: mv.location || '', debit: 0, credit: cost});
-        }
-      }
       if (lines.length) docs.push({id: 'GL-' + inv.id, date: inv.date, narrative: inv.description || inv.reference || `Invoice ${inv.id}`, party: inv.party, source: inv.kind === 'sales' ? 'Sales invoice' : 'Supplier bill', subtype: inv.kind === 'sales' ? 'Invoice' : 'Bill', lines: serialise(lines), reference: inv.id, location: inv.location || '', project: '', session: true});
+    }
+    // Stock movements post on their own economic date, never on the invoice
+    // date. A receipt clears GRNI; an issue releases inventory to cost of sales.
+    for (const mv of STOCK_MOVES.filter((m) => m.session && !m.reversed && !m.returnKind)) {
+      const cost = round2(Math.abs(Number(mv.value) || 0));
+      if (!cost) continue;
+      const item = ITEMS.find((i) => i.code === mv.item) || {};
+      const inventory = mv.inventoryAccount || itemAccountFor('inventory', item) || '103001';
+      const cogs = mv.cogsAccount || itemAccountFor('cogs', item) || '501001';
+      const date = mv.date || BUSINESS_TODAY;
+      let lines;
+      if (mv.type === 'receipt' && mv.returnKind === 'sales') lines = [{account: inventory, debit: cost, credit: 0}, {account: cogs, debit: 0, credit: cost}];
+      else if (mv.type === 'issue' && mv.returnKind === 'purchase') lines = [{account: itemAccountFor('clearing', item) || '204001', debit: cost, credit: 0}, {account: inventory, debit: 0, credit: cost}];
+      else if (mv.type === 'receipt') lines = [{account: inventory, debit: cost, credit: 0}, {account: itemAccountFor('clearing', item) || '204001', debit: 0, credit: cost}];
+      else lines = [{account: cogs, debit: cost, credit: 0}, {account: inventory, debit: 0, credit: cost}];
+      const linkedInvoice = mv.invoice || '';
+      docs.push({
+        id: 'GL-STOCK-' + mv.id, date, docType: mv.type === 'receipt' ? 'stock-receipt' : 'stock-issue', subtype: mv.type === 'receipt' ? 'Goods receipt' : 'Goods issue',
+        narrative: `${mv.type === 'receipt' ? 'Inventory receipt' : 'Inventory issue'} ${mv.reference || mv.id}`, party: mv.party || '', source: mv.type === 'receipt' ? 'Goods receipt' : 'Delivery note', reference: linkedInvoice || mv.reference || mv.id,
+        documentId: linkedInvoice, links: {invoice: linkedInvoice, stockMove: mv.id}, lines: serialise(lines.map((l) => ({...l, project: mv.project || '', location: mv.location || ''}))), session: true,
+      });
     }
     for (const pay of PAYMENTS) {
       if (pay.state === 'cancelled') continue;
@@ -3129,92 +3172,64 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }
     for (const ret of RETURNS.sales.concat(RETURNS.purchase)) {
       if ((ret.state || 'posted') !== 'posted') continue;
-      const sale = ret.id.startsWith('SR-');
+      const sale = ret.docType === 'sales-credit-note' || ret.kind === 'sales';
       const lines = ret.postingLines
         ? ret.postingLines.map((l) => ({...l}))
         : sale
           ? [{account: '404001', party: '', debit: ret.net, credit: 0}, {account: '202001', party: '', debit: ret.tax, credit: 0}, {account: '102001', party: ret.party, debit: 0, credit: ret.gross}]
           : [{account: '201001', party: ret.party, debit: ret.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: ret.tax}, {account: '505001', party: '', debit: 0, credit: ret.net}];
-      const moves = STOCK_MOVES.filter((m) => m.reference === ret.id && !m.reversed);
-      if (sale) {
-        for (const m of moves.filter((x) => Number(x.qty) > 0)) {
-          const cost = round2(Math.abs(Number(m.value) || 0));
-          if (!cost) continue;
-          const item = ITEMS.find((i) => i.code === m.item) || {};
-          lines.push({account: m.inventoryAccount || itemAccountFor('inventory', item) || '103001', party: '', project: m.project || '', location: m.location || '', debit: cost, credit: 0});
-          lines.push({account: m.cogsAccount || itemAccountFor('cogs', item) || '501001', party: '', project: m.project || '', location: m.location || '', debit: 0, credit: cost});
-        }
-        // A non-restockable return does not reverse inventory/COGS: the sale issue
-        // already removed the cost, and the damaged unit remains expensed.
-      } else {
-        const cost = round2(moves.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0));
-        if (cost) {
-          lines[2].credit = round2(lines[2].credit - cost);
-          if (lines[2].credit < 0) { lines[2].debit = round2(-lines[2].credit); lines[2].credit = 0; }
-          const account = moves[0]?.inventoryAccount || '103001';
-          lines.push({account, party: '', project: moves[0]?.project || '', location: moves[0]?.location || '', debit: 0, credit: cost});
+      if (!ret.postingLines) {
+        const moves = STOCK_MOVES.filter((m) => m.reference === ret.id && !m.reversed);
+        if (sale) {
+          for (const m of moves.filter((x) => Number(x.qty) > 0)) {
+            const cost = round2(Math.abs(Number(m.value) || 0));
+            if (!cost) continue;
+            const item = ITEMS.find((i) => i.code === m.item) || {};
+            lines.push({account: m.inventoryAccount || itemAccountFor('inventory', item) || '103001', party: '', project: m.project || '', location: m.location || '', debit: cost, credit: 0});
+            lines.push({account: m.cogsAccount || itemAccountFor('cogs', item) || '501001', party: '', project: m.project || '', location: m.location || '', debit: 0, credit: cost});
+          }
+        } else {
+          const cost = round2(moves.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0));
+          if (cost) {
+            lines[2].credit = round2(lines[2].credit - cost);
+            if (lines[2].credit < 0) { lines[2].debit = round2(-lines[2].credit); lines[2].credit = 0; }
+            const account = moves[0]?.inventoryAccount || '103001';
+            lines.push({account, party: '', project: moves[0]?.project || '', location: moves[0]?.location || '', debit: 0, credit: cost});
+          }
         }
       }
-      docs.push({id: 'GL-' + ret.id, date: ret.date, narrative: `Return against ${ret.invoiceId}`, party: ret.party, source: 'Return', subtype: sale ? 'Sales return' : 'Purchase return', lines: serialise(lines), reference: ret.id, location: ret.warehouse || '', project: '', session: true});
+      docs.push({id: 'GL-' + ret.id, date: ret.date, narrative: `Return against ${ret.invoiceId}`, party: ret.party, source: 'Return', subtype: sale ? 'Sales return' : 'Purchase return', docType: ret.docType, lines: serialise(lines), reference: ret.id, location: ret.warehouse || '', project: '', session: true});
     }
-    for (const m of STOCK_MOVES.filter((x) => !x.invoice && ['Adjustment', 'Revaluation', 'Manual receipt', 'Delivery note', 'Goods receipt', 'Stock count'].includes(x.source))) {
-      const value = round2(Math.abs(Number(m.value) || 0));
-      if (!value) continue;
-      const item = ITEMS.find((i) => i.code === m.item) || {};
-      const inv = m.inventoryAccount || itemAccountFor('inventory', item) || '103001';
-      let lines;
-      if (m.source === 'Revaluation') {
-        lines = Number(m.value) < 0
-          ? [{account: '503002', party: '', debit: value, credit: 0}, {account: inv, party: '', debit: 0, credit: value}]
-          : [{account: inv, party: '', debit: value, credit: 0}, {account: '503002', party: '', debit: 0, credit: value}];
-      } else if (Number(m.qty) > 0) {
-        lines = [{account: inv, party: '', debit: value, credit: 0}, {account: '204001', party: '', debit: 0, credit: value}];
-      } else {
-        lines = [{account: m.cogsAccount || '502001', party: '', debit: value, credit: 0}, {account: inv, party: '', debit: 0, credit: value}];
-      }
-      docs.push({id: 'GL-' + m.id, date: m.date, narrative: `${m.source} · ${item.name || m.item}`, party: '', source: 'Inventory', subtype: m.source, lines: serialise(lines.map((l) => ({...l, project: m.project || '', location: m.location || ''}))), reference: m.reference || m.id, location: m.location || '', project: m.project || '', session: true});
-    }
-    for (const asset of ASSETS) {
-      if (asset.openingImported || asset.registerOnly) continue;
-      const moves = ASSET_MOVEMENTS.filter((m) => m.asset === asset.code && ['acquisition', 'opening depreciation', 'revaluation', 'impairment'].includes(m.type) && m.source === 'Opening register');
-      if (!moves.length) continue;
-      const cost = round2(moves.filter((m) => m.type === 'acquisition').reduce((n, m) => n + Number(m.amount || 0), 0));
-      const dep = round2(moves.filter((m) => m.type === 'opening depreciation').reduce((n, m) => n + Number(m.amount || 0), 0));
-      const reval = round2(moves.filter((m) => m.type === 'revaluation').reduce((n, m) => n + Number(m.amount || 0), 0));
-      const impair = round2(moves.filter((m) => m.type === 'impairment').reduce((n, m) => n + Number(m.amount || 0), 0));
-      const carrying = round2(cost + reval - dep - impair);
-      const category = ASSET_CATEGORIES.find((c) => c.code === asset.category) || {assetAccount: '105001', depAccount: '106001', impairAccount: '107001'};
-      const lines = [{account: category.assetAccount, party: '', debit: round2(cost + reval), credit: 0}];
-      if (dep) lines.push({account: category.depAccount, party: '', debit: 0, credit: dep});
-      if (impair) lines.push({account: category.impairAccount || '107001', party: '', debit: 0, credit: impair});
-      lines.push({account: '301002', party: '', debit: 0, credit: carrying});
-      docs.push({id: 'GL-' + asset.code + '-OPEN', date: moves[0].date, narrative: `Opening asset ${asset.name}`, party: '', source: 'Asset', subtype: 'Opening asset', lines: serialise(lines), reference: asset.code, location: asset.location || '', project: '', session: true});
-    }
+    const linked = new Set([...fixture(getCompany()).filter((d) => d.documentId).map((d) => d.documentId), ...docs.filter((d) => d.documentId).map((d) => d.documentId)]);
     for (const a of ADVANCES) {
+      if (linked.has(a.id)) continue;
       const sub = CASH_BANK.find((c) => c.name === a.account);
       const control = a.accountControl || (sub ? sub.control : (a.method === 'Cash' ? '101001' : '101002'));
       if (a.direction === 'receive') {
-        docs.push({id: 'GL-' + a.id, date: a.date, narrative: a.notes || `Advance received from ${a.party}`, party: a.party, source: 'Advance', subtype: 'Customer advance', lines: serialise([{account: control, party: a.account || '', debit: a.amount, credit: 0}, {account: '203001', party: a.party, debit: 0, credit: a.amount}]), reference: a.id, location: '', project: '', session: true});
+        docs.push({id: 'GL-' + a.id, docType: 'advance', documentId: a.id, date: a.date, narrative: a.notes || `Advance received from ${a.party}`, party: a.party, source: 'Advance', subtype: 'Customer advance', lines: serialise([{account: control, party: a.account || '', debit: a.amount, credit: 0}, {account: '203001', party: a.party, debit: 0, credit: a.amount}]), reference: a.id, location: '', project: '', session: true});
       } else {
-        docs.push({id: 'GL-' + a.id, date: a.date, narrative: a.notes || `Advance paid to ${a.party}`, party: a.party, source: 'Advance', subtype: 'Supplier advance', lines: serialise([{account: '102005', party: a.party, debit: a.amount, credit: 0}, {account: control, party: a.account || '', debit: 0, credit: a.amount}]), reference: a.id, location: '', project: '', session: true});
+        docs.push({id: 'GL-' + a.id, docType: 'advance', documentId: a.id, date: a.date, narrative: a.notes || `Advance paid to ${a.party}`, party: a.party, source: 'Advance', subtype: 'Supplier advance', lines: serialise([{account: '102005', party: a.party, debit: a.amount, credit: 0}, {account: control, party: a.account || '', debit: 0, credit: a.amount}]), reference: a.id, location: '', project: '', session: true});
       }
     }
     for (const x of ADVANCE_APPLIED) {
+      if (x.inInvoice || linked.has(x.id)) continue;
       const a = ADVANCES.find((y) => y.id === x.advanceId);
       if (!a) continue;
-      const sales = /^SI/i.test(x.docId) || /^SR/i.test(x.docId);
-      const lines = sales
+      const target = INVOICES.find((d) => d.id === x.docId) || RETURNS.sales.concat(RETURNS.purchase).find((d) => d.id === x.docId) || OPERATIONAL_DOCUMENTS.find((d) => d.id === x.docId) || fixture(getCompany()).find((d) => d.id === x.docId);
+      const sale = target ? (target.kind === 'sales' || target.docType === 'sales-invoice' || target.docType === 'sales-credit-note') : true;
+      const lines = sale
         ? [{account: '203001', party: x.party || a.party, debit: x.amount, credit: 0}, {account: '102001', party: x.party || a.party, debit: 0, credit: x.amount}]
         : [{account: '201001', party: x.party || a.party, debit: x.amount, credit: 0}, {account: '102005', party: x.party || a.party, debit: 0, credit: x.amount}];
-      docs.push({id: 'GL-' + x.id, date: x.date, narrative: `Advance ${x.advanceId} applied to ${x.docId}`, party: x.party || a.party, source: 'Advance', subtype: 'Advance application', lines: serialise(lines), reference: x.id, location: '', project: '', session: true});
+      docs.push({id: 'GL-' + x.id, docType: 'advance-application', documentId: x.id, date: x.date, narrative: `Advance ${x.advanceId} applied to ${x.docId}`, party: x.party || a.party, source: 'Advance', subtype: 'Advance application', lines: serialise(lines), reference: x.id, location: '', project: '', session: true});
+      linked.add(x.id);
     }
-    for (const r of TAX_ADJUSTMENTS.filter((x) => (x.status || 'posted') === 'posted')) {
+    for (const r of TAX_ADJUSTMENTS.filter((x) => (x.status || 'posted') === 'posted' && !linked.has(x.id))) {
       const lines = (r.entry && r.entry.length) ? r.entry : taxAdjustmentEntry(r.kind, r.party, r.direction, r.amount, r.offsetAccount, r.authority, r.offsetSub);
-      if (lines && lines.length) docs.push({id: 'GL-' + r.id, date: r.date, narrative: r.reason || `Tax adjustment ${r.id}`, party: r.party || '', source: 'Tax', subtype: 'Tax adjustment', lines: serialise(lines), reference: r.id, location: '', project: '', session: true});
+      if (lines && lines.length) docs.push({id: 'GL-' + r.id, docType: 'tax-adjustment', date: r.date, narrative: r.reason || `Tax adjustment ${r.id}`, party: r.party || '', source: 'Tax', subtype: 'Tax adjustment', lines: serialise(lines), reference: r.id, location: '', project: '', session: true});
     }
     for (const r of TAX_CLOSINGS.filter((x) => (x.status || 'posted') === 'posted')) {
       if (!r.entry || !r.entry.length) continue;
-      docs.push({id: 'GL-' + r.id, date: r.effectiveDate, narrative: r.reason || `Tax closing ${r.id}`, party: '', source: 'Tax', subtype: 'Tax closing', lines: serialise(r.entry), reference: r.id, location: '', project: '', session: true});
+      docs.push({id: 'GL-' + r.id, docType: 'tax-closing', date: r.effectiveDate, narrative: r.reason || `Tax closing ${r.id}`, party: '', source: 'Tax', subtype: 'Tax closing', lines: serialise(r.entry), reference: r.id, location: '', project: '', session: true});
     }
     return docs;
   }
@@ -3226,14 +3241,18 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     inv.posting = {at: '2026-11-30', taxAccount: kind === 'sales' ? TAX_DEFAULTS.output : TAX_DEFAULTS.input, controlAccount: kind === 'sales' ? '102001' : '201001', taxRate: inv.lines?.length ? round2(totals.tax / Math.max(1, totals.net) * 100) : 0};
   }
 
-  function returnedFor(kind, id) {
-    return round2(RETURNS[kind].filter((r) => r.invoiceId === id).reduce((n, r) => n + r.gross, 0));
+  function returnedFor(kind, id, asOf = '') {
+    const cutoff = asOf || '9999-12-31';
+    return round2(RETURNS[kind].filter((r) => r.invoiceId === id && (!r.date || r.date <= cutoff)).reduce((n, r) => n + r.gross, 0));
   }
-  function paidFor(kind, id) {
-    const fromSession = PAYMENTS.filter((p) => p.state !== 'cancelled').reduce((n, p) => n + (p.allocations || []).filter((a) => a.id === id).reduce((m, a) => m + a.amount, 0), 0);
-    const fromAdvance = round2(ADVANCE_APPLIED.filter((a) => a.docId === id).reduce((n, a) => n + Number(a.amount || 0), 0));
-    const control = kind === 'sales' ? '102001' : '201001';
-    const fromFixture = fixture(getCompany()).filter((d) => d.againstVoucher === id).reduce((n, d) => n + d.lines.filter((l) => l.account === control).reduce((m, l) => m + (kind === 'sales' ? num(l.credit) - num(l.debit) : num(l.debit) - num(l.credit)), 0), 0);
+  function paidFor(kind, id, asOf = '') {
+    const cutoff = asOf || '9999-12-31';
+    const fromSession = PAYMENTS.filter((p) => p.state !== 'cancelled' && (!p.date || p.date <= cutoff))
+      .reduce((n, p) => n + (p.allocations || []).filter((a) => (a.id || a.documentId) === id).reduce((m, a) => m + Number(a.amount || 0), 0), 0);
+    const fromAdvance = round2(ADVANCE_APPLIED.filter((a) => a.docId === id && (!a.date || a.date <= cutoff)).reduce((n, a) => n + Number(a.amount || 0), 0));
+    const fromFixture = fixture(getCompany())
+      .filter((d) => (d.docType === 'receipt' || d.docType === 'payment') && (!d.date || d.date <= cutoff))
+      .reduce((n, d) => n + (d.allocations || []).filter((a) => a.documentId === id).reduce((m, a) => m + Number(a.amount || 0), 0), 0);
     return round2(fromSession + fromFixture + fromAdvance);
   }
   function addImportedInvoice({kind, party, date, due, amount, tax = 0, reference, description = '', opening = false}) {
@@ -3269,7 +3288,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const isSales = kind === 'sales';
     const control = isSales ? '102001' : '201001';
     const fromFixture = fixture(getCompany())
-      .filter((d) => (isSales ? d.subtype === 'Invoice' : d.subtype === 'Bill'))
+      .filter((d) => (isSales ? d.docType === 'sales-invoice' : d.docType === 'purchase-bill'))
       .map((d) => {
         const net = round2(d.lines.filter((l) => (isSales ? String(l.account).startsWith('4') : String(l.account).startsWith('5'))).reduce((n, l) => n + (isSales ? num(l.credit) - num(l.debit) : num(l.debit) - num(l.credit)), 0));
         const tax = round2(d.lines.filter((l) => l.account === (isSales ? '202001' : '104001')).reduce((n, l) => n + (isSales ? num(l.credit) - num(l.debit) : num(l.debit) - num(l.credit)), 0));
@@ -3289,11 +3308,25 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           if (l.account === TAX_DEFAULTS.withholdingIncome) withholding.push({type: 'withholding_income', rate: 'custom', custom: String(round2(num(l.credit) - num(l.debit))), basis: 'net'});
           if (l.account === TAX_DEFAULTS.withholdingSales) withholding.push({type: 'withholding_sales', rate: 'custom', custom: String(round2(num(l.credit) - num(l.debit))), basis: 'net'});
         });
-        return {id: d.id, kind, sourceOrder: '', date: d.date, party: d.party, due, net, tax, gross, project: d.project || '', returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), session: false, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
+        const projects = [...new Set((d.lines || []).map((l) => l.project || d.project).filter(Boolean))];
+        const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
+        return {id: d.id, docType: d.docType, kind, sourceOrder: '', date: d.date, party: d.party, due: d.due || due, net, tax, gross, project: projects.join(', ') || d.project || '', projects, locations, returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), session: false, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
       });
     const session = INVOICES.filter((x) => x.kind === kind).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', session: true, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
-    return session.concat(fromFixture)
+    const operational = OPERATIONAL_DOCUMENTS.filter((d) => d.kind === kind).map((d) => {
+      const projects = [...new Set((d.lines || []).map((l) => l.project).filter(Boolean))];
+      const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
+      return {...d, returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), project: projects.join(', '), projects, locations, netDue: d.gross};
+    });
+    return session.concat(fromFixture).concat(operational)
       .map((r) => ({...r, balance: round2(Math.max((r.netDue ?? r.gross) - r.returned - (r.paid || 0), 0))}))
+      .filter((r) => {
+        const partyRec = PARTIES.find((p) => p.name === r.party);
+        if (partyRec && !resourceAllowed(partyRec.type === 'customer' ? 'customers' : 'suppliers', partyRec.code)) return false;
+        if ((r.projects || []).some((code) => code && !resourceAllowed('projects', code))) return false;
+        if ((r.locations || []).some((code) => code && !resourceAllowed('locations', code))) return false;
+        return true;
+      })
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   }
   function statutoryPanel(row) {
@@ -3376,7 +3409,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const stockEntry = draft && draft.stockMove === 'yes' && stockValue
       ? (isSales
         ? [{account: itemAccountFor('cogs'), party: '', debit: stockValue, credit: 0}, {account: itemAccountFor('inventory'), party: '', debit: 0, credit: stockValue}]
-        : [{account: itemAccountFor('inventory'), party: '', debit: stockValue, credit: 0}, {account: itemAccountFor('clearing') || '204001', party: '', debit: 0, credit: stockValue}])
+        : [{account: itemAccountFor('clearing') || '204001', party: '', debit: stockValue, credit: 0}, {account: '201001', party: draft ? draft.party : '', debit: 0, credit: stockValue}])
       : [];
     return `<section class="panel">
       <div class="panel-head"><h2>${source ? e(source.id) : isSales ? 'Draft invoice' : 'Draft bill'}</h2><div class="related">${locked ? `<span class="badge ${source && source.state === 'cancelled' ? 'warn' : source.state === 'pending' ? '' : 'good'}">${source && source.state === 'cancelled' ? 'Cancelled · read-only' : source.state === 'pending' ? 'Pending approval · read-only' : 'Posted · read-only'}</span>` : `<span class="badge" data-inv-badge>${isSales ? 'Receivable' : 'Payable'} ${money(netDue)}</span>`}
@@ -3501,7 +3534,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function invoiceStatus(r) { if (r.state === 'cancelled') return 'cancelled'; if (r.state === 'draft') return 'draft'; if (r.state === 'pending') return 'pending approval'; return r.returned >= r.gross && r.gross > 0 ? 'returned' : r.returned > 0 ? 'partly returned' : 'posted'; }
   function invoiceColValue(r, key) { if (key === 'state') return invoiceStatus(r); if (key === 'payment') return invoicePaymentStatus(r); if (key === 'inventory') return invoiceInventoryStatus(r); return (r[key] ?? ''); }
   function invoiceColValues(kind, key) {
-    return [...new Set(invoiceRows(kind).map((r) => String(invoiceColValue(r, key))))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})).slice(0, 200);
+    const rows = invoiceRows(kind);
+    const flat = key === 'project' ? rows.flatMap((r) => r.projects || []) : key === 'location' ? rows.flatMap((r) => r.locations || []) : rows.map((r) => invoiceColValue(r, key));
+    return [...new Set(flat.map((v) => String(v ?? '')))].filter((v) => v !== '').sort((a, b) => a.localeCompare(b, undefined, {numeric: true})).slice(0, 200);
   }
   function invoiceColLabel(key, v) { return ['net', 'tax', 'gross', 'returned', 'paid', 'balance'].includes(key) ? money(Number(v) || 0) : v; }
   function returnColValue(r, key) { return r[key] ?? ''; }
@@ -3569,7 +3604,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const totalCells = visibleKeys.slice(netIndex, balanceIndex + 1);
     let rows = all.filter((r) => hit(f.q, r.id, r.party, r.date, r.due)
       && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to)
-      && Object.entries(f.cf || {}).every(([k, v]) => !v || !v.length || v.includes(String(invoiceColValue(r, k)))));
+      && Object.entries(f.cf || {}).every(([k, v]) => !v || !v.length || (k === 'project' ? (r.projects || [r.project]).some((x) => v.includes(x)) : k === 'location' ? (r.locations || [r.location]).some((x) => v.includes(x)) : v.includes(String(invoiceColValue(r, k))))));
     rows = rows.slice().sort((a, b) => { const x = invoiceColValue(a, f.sort.key), y = invoiceColValue(b, f.sort.key); const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, {numeric: true}); return f.sort.dir === 'desc' ? -d : d; });
     const cells = {
       date: (r) => `<td class="col col-date">${e(r.date)}</td>`,
@@ -3614,15 +3649,65 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function defaultReturnLines(inv) {
-    return (inv.lines || []).map((l) => ({item: l.item || '', account: l.account || '', qty: l.qty || '1', returnQty: l.qty || '1', price: String(round2(invLineNet(l) / (Number(l.qty) || 1))), tax: l.tax || '0', discountType: '', discountValue: '', added: false}));
+    return (inv.lines || []).map((l) => ({item: l.item || '', account: l.account || '', qty: l.qty || '1', returnQty: l.qty || '1', condition: 'sellable', price: String(round2(invLineNet(l) / (Number(l.qty) || 1))), tax: l.tax || '0', discountType: '', discountValue: '', added: false}));
   }
   function retLineCalc(l) {
     const net = round2((Number(l.returnQty) || 0) * (Number(l.price) || 0));
     const tax = round2(net * (Number(l.tax) || 0) / 100);
     return {net, tax, gross: round2(net + tax)};
   }
+  function soldUnitCost(invoiceId, itemCode) {
+    const sold = STOCK_MOVES.filter((m) => m.invoice === invoiceId && m.item === itemCode && Number(m.qty) < 0);
+    const qty = sold.reduce((n, m) => n + Math.abs(Number(m.qty) || 0), 0);
+    const value = sold.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0);
+    return qty > 0 ? round2(value / qty) : round2(averageCost(itemCode) || 0);
+  }
+  function returnStockCost(kind, inv, l) {
+    const qty = Number(l.returnQty) || 0;
+    if (!qty || !inv) return 0;
+    const item = ITEMS.find((i) => i.code === l.item) || {};
+    if (!item.tracked) return 0;
+    if (kind === 'sales') return round2(qty * soldUnitCost(inv.id, l.item));
+    return round2(retLineCalc(l).net);
+  }
+  function returnDetail(kind, r) {
+    const isSales = kind === 'sales';
+    const lines = r.lines || [];
+    const posting = r.postingLines || [];
+    const debit = round2(posting.reduce((n, l) => n + Number(l.debit || 0), 0));
+    const credit = round2(posting.reduce((n, l) => n + Number(l.credit || 0), 0));
+    const stockCost = round2(Number(r.restockCost || 0));
+    return `<section class="panel">
+      <div class="panel-head"><h2>${e(r.id)} · ${isSales ? 'Sales return' : 'Purchase return'}</h2><span class="badge">Against ${e(r.invoiceId)}</span></div>
+      <div class="panel-body"><div class="record-summary">
+        <div><small>Date</small>${e(r.date)}</div>
+        <div><small>${isSales ? 'Customer' : 'Supplier'}</small>${e(r.party)}</div>
+        <div><small>Net</small>${money(r.net)}</div>
+        <div><small>Tax</small>${money(r.tax)}</div>
+        <div><small>Gross credit</small>${money(r.gross)}</div>
+        <div><small>Reason</small>${e(r.reason || '—')}</div>
+      </div>${r.notes ? `<p class="form-note">${e(r.notes)}</p>` : ''}</div>
+      <div class="panel-body"><div class="section-title">Returned lines</div>
+        <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th>Account</th><th class="numeric">Return qty</th>${isSales ? '<th>Custody</th>' : ''}<th class="numeric">Unit price</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Gross</th></tr></thead><tbody>
+        ${lines.map((l) => {
+          const item = ITEMS.find((i) => i.code === l.item) || {};
+          const c = retLineCalc(l);
+          return `<tr><td>${e(item.code || l.item || '—')}${item.name ? ` · ${e(item.name)}` : ''}</td><td>${e(l.account)}</td><td class="numeric">${e(l.returnQty)}</td>${isSales ? `<td>${item.tracked ? (l.restock === false || l.condition === 'damaged' ? 'Damaged — written off' : 'Sellable — restocked') : 'Not tracked'}</td>` : ''}<td class="numeric">${money(l.price)}</td><td class="numeric">${money(c.net)}</td><td class="numeric">${money(c.tax)}</td><td class="numeric">${money(c.gross)}</td></tr>`;
+        }).join('') || `<tr><td colspan="${isSales ? 8 : 7}">No lines retained.</td></tr>`}
+        </tbody></table></div></div>
+      <div class="panel-body"><div class="section-title">Posted effects</div>
+        <div class="table-scroll"><table class="compact-table"><thead><tr><th>Account</th><th>Party</th><th>Project</th><th>Location</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead><tbody>
+        ${posting.map((l) => `<tr><td>${e(l.account)} · ${e((accounts().find((a) => a.code === l.account) || {}).name || '')}</td><td>${e(l.party || '—')}</td><td>${e(l.project || '—')}</td><td>${e(l.location || '—')}</td><td class="numeric">${l.debit ? money(l.debit) : '—'}</td><td class="numeric">${l.credit ? money(l.credit) : '—'}</td></tr>`).join('') || '<tr><td colspan="6">No posting lines retained.</td></tr>'}
+        </tbody><tfoot><tr><td colspan="4">Balanced effects</td><td class="numeric">${money(debit)}</td><td class="numeric">${money(credit)}</td></tr></tfoot></table></div>
+        <p class="form-note">${isSales ? `Sellable tracked goods reverse inventory and cost of sales at their original cost (${money(stockCost)}). Damaged goods stay written off: revenue and tax reverse, but their cost remains expensed and no stock returns.` : 'Tracked goods return to the supplier at net; the payable and input tax reverse.'}</p>
+      </div>
+      <div class="panel-body"><div class="related"><button type="button" class="button" data-inv-open="${kind === 'sales' ? 'sales' : 'purchases'}:${e(r.invoiceId)}">Open original document</button><button type="button" class="button" data-return-back>Back to returns</button></div></div>
+    </section>`;
+  }
   function returnEditor(kind, invoiceId) {
     const isSales = kind === 'sales';
+    const existing = invoiceId ? RETURNS[kind].find((r) => r.id === invoiceId) : null;
+    if (existing) return returnDetail(kind, existing);
     const open = invoiceRows(kind).filter((r) => r.balance > 0 && (r.state || 'posted') === 'posted');
     const draft = RET_DRAFT[kind];
     if (invoiceId && draft.invoice !== invoiceId) {
@@ -3638,6 +3723,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       <td><select data-ret-field="account" class="inline-input">${accounts().filter((a) => (isSales ? a.type === 'income' : a.type === 'expense')).map((a) => `<option value="${a.code}" ${a.code === l.account ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></td>
       <td class="numeric">${e(l.qty)}</td>
       <td><input class="numeric" data-ret-field="returnQty" value="${e(l.returnQty)}" inputmode="decimal" aria-label="Return quantity ${i + 1}"></td>
+      ${isSales ? `<td><select data-ret-field="condition" class="inline-input" aria-label="Custody for line ${i + 1}"><option value="sellable" ${l.condition !== 'damaged' ? 'selected' : ''}>Sellable — restock</option><option value="damaged" ${l.condition === 'damaged' ? 'selected' : ''}>Damaged — write off</option></select></td>` : ''}
       <td class="numeric" data-price="${e(l.price)}">${l.added ? `<input class="numeric" data-ret-field="price" value="${e(l.price)}" inputmode="decimal" aria-label="Return unit price ${i + 1}">` : money(l.price)}</td>
       <td class="numeric" data-ret-net>${money(retLineCalc(l).net)}</td>
       <td><input class="numeric" data-ret-field="tax" value="${e(l.tax)}" inputmode="decimal" aria-label="Return tax rate ${i + 1}"></td>
@@ -3657,9 +3743,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         ${selected ? `<div class="panel-body"><div class="record-summary"><div><small>${isSales ? 'Customer' : 'Supplier'}</small>${e(selected.party)}</div><div><small>Invoice</small>${e(selected.id)}</div><div><small>Invoice total</small>${money(selected.gross)}</div><div><small>Already returned</small>${money(selected.returned)}</div></div>
           <p class="form-note">The complete document is loaded below. Change the returned quantity or amount per row. The refund or credit goes to the party's own control account (${isSales ? 'receivable' : 'payable'}); if the document was already paid, the party balance becomes a credit rather than a separate refund account.</p></div>
           <div class="panel-body"><div class="section-title">Lines returned</div>
-            <div class="table-scroll"><table class="invoice-lines ret-items"><thead><tr><th>Item</th><th>Account</th><th class="numeric">Qty sold</th><th class="numeric">Return qty</th><th class="numeric">Unit price</th><th class="numeric">Net</th><th class="numeric">Tax %</th><th class="numeric">Tax</th><th class="numeric">Total</th><th></th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="10">This document has no lines.</td></tr>'}</tbody>
-            <tfoot><tr><td colspan="5">Return total</td><td class="numeric" data-ret-total-net>${money(totals.net)}</td><td></td><td class="numeric" data-ret-total-tax>${money(totals.tax)}</td><td class="numeric" data-ret-total-gross><strong>${money(totals.gross)}</strong></td><td></td></tr></tfoot></table></div>
+            <div class="table-scroll"><table class="invoice-lines ret-items"><thead><tr><th>Item</th><th>Account</th><th class="numeric">Qty sold</th><th class="numeric">Return qty</th>${isSales ? '<th>Custody</th>' : ''}<th class="numeric">Unit price</th><th class="numeric">Net</th><th class="numeric">Tax %</th><th class="numeric">Tax</th><th class="numeric">Total</th><th></th></tr></thead>
+            <tbody>${rows || `<tr><td colspan="${isSales ? 11 : 10}">This document has no lines.</td></tr>`}</tbody>
+            <tfoot><tr><td colspan="${isSales ? 6 : 5}">Return total</td><td class="numeric" data-ret-total-net>${money(totals.net)}</td><td></td><td class="numeric" data-ret-total-tax>${money(totals.tax)}</td><td class="numeric" data-ret-total-gross><strong>${money(totals.gross)}</strong></td><td></td></tr></tfoot></table></div>
             <div class="related"><button type="button" class="button" data-ret-add>Add return row</button></div>
           </div>
           <div class="panel-body form-grid">${(() => {
@@ -3679,12 +3765,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             return ledgerIllustration(isSales ? 'Illustrative sales return' : 'Illustrative purchase return', entry, isSales ? 'Sales returns and output tax reverse against the customer receivable. Inventory and cost of sales reverse separately below.' : 'The payable is debited; input tax is credited. Non-tracked lines credit purchase returns, tracked lines credit inventory at their net amount.');
           })()}${(() => {
             if (!isSales) return '';
-            const tracked = lines.filter((l) => (ITEMS.find((i) => i.code === l.item) || {}).tracked);
-            const invValue = round2(tracked.reduce((n, l) => n + retLineCalc(l).net, 0));
-            return invValue ? ledgerIllustration('Illustrative inventory reversal', [{account: '103001', party: '', debit: invValue, credit: 0}, {account: '501001', party: '', debit: 0, credit: invValue}], 'Returned goods come back into inventory at their cost, reversing cost of sales.') : '';
+            const restock = lines.filter((l) => (ITEMS.find((i) => i.code === l.item) || {}).tracked && l.condition !== 'damaged');
+            const invValue = round2(restock.reduce((n, l) => n + returnStockCost('sales', selected, l), 0));
+            return invValue ? ledgerIllustration('Illustrative inventory reversal', [{account: '103001', party: '', debit: invValue, credit: 0}, {account: '501001', party: '', debit: 0, credit: invValue}], 'Sellable returned goods come back into inventory at their original cost, reversing cost of sales. Damaged goods stay written off and do not reverse inventory or cost of sales.') : '';
           })()}</div>` : '<div class="panel-body"><p class="form-note">Choose the original document first; its complete line detail then appears here.</p></div>'}
         <div class="panel-body"><div class="related"><button class="button primary" ${selected ? '' : 'disabled'}>Save return</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
-          <p class="form-note">A return keeps the original document and reduces its balance. It is numbered in the return series and retains the original inventory cost and refund relationship.</p></div>
+          <p class="form-note">A return keeps the original document and reduces its balance. It is numbered in the return series and retains the original inventory cost and refund relationship. For sales returns, choose whether each tracked line is sellable and returns to stock or damaged and stays written off.</p></div>
       </form>
     </section>`;
   }
@@ -3729,6 +3815,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const tabOf = kind === 'sales' ? 'invoices' : 'bills';
     const docModule = kind === 'sales' ? 'sales' : 'purchases';
     const goBack = () => navigate({module: docModule, tab: tabOf});
+    document.querySelector('[data-return-back]')?.addEventListener('click', () => { INV_TAB[kind] = 'returns'; goBack(); });
     document.querySelectorAll('[data-inv-col]').forEach((input) => input.addEventListener('change', () => {
       if (input.checked) INVOICE_VISIBLE.add(input.dataset.invCol); else INVOICE_VISIBLE.delete(input.dataset.invCol);
       rerender();
@@ -4190,7 +4277,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             if (!advance) throw new Error('Choose a valid advance.');
             if (Number(row.amount) > advanceOpen(advance) + 0.005) throw new Error(`The amount is more than ${advance.id} has available.`);
             advance.applied = round2(advance.applied + Number(row.amount));
-            ADVANCE_APPLIED.push({id: nextAdvanceAppId(), advanceId: advance.id, docId: invId, party: draft.party, amount: round2(Number(row.amount)), date: draft.date});
+            ADVANCE_APPLIED.push({id: nextAdvanceAppId(), advanceId: advance.id, docId: invId, party: draft.party, amount: round2(Number(row.amount)), date: draft.date, inInvoice: true});
           }
         }
           }, 'invoice-post');
@@ -4219,8 +4306,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if ((inv.state || 'posted') !== 'posted') { notify('Only a posted document can move stock.'); return; }
       const tracked = (inv.lines || []).filter((l) => (ITEMS.find((i) => i.code === l.item) || {}).tracked);
       if (!tracked.length) { notify('No tracked items on this document.'); return; }
-      STOCK_MOVES.push({id: 'STK-2026-' + String(100 + STOCK_MOVES.length), kind, date: v.date, party: inv.party, warehouse: v.warehouse, invoice: inv.id, direction: kind === 'sales' ? 'issue' : 'receipt', lines: tracked.map((l) => ({item: l.item, qty: l.qty, value: invLineNet(l)}))});
-      notify(`${kind === 'sales' ? 'Goods issue' : 'Goods receipt'} recorded for ${inv.id}; the inventory ledger will apply the exact quantities.`);
+      for (const line of tracked) {
+        const item = ITEMS.find((i) => i.code === line.item) || {};
+        const quantity = round2(Number(line.qty) || 0);
+        if (!quantity) continue;
+        const unitCost = kind === 'sales' ? round2(averageCost(line.item) || item.purchasePrice || 0) : round2(Number(line.price) || item.purchasePrice || 0);
+        STOCK_MOVES.push({id: 'MV-' + String(11001 + STOCK_MOVES.length), session: true, date: v.date, type: kind === 'sales' ? 'issue' : 'receipt', item: line.item, warehouse: v.warehouse, qty: kind === 'sales' ? -quantity : quantity, unitCost, value: round2(unitCost * (kind === 'sales' ? -quantity : quantity)), source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', reference: inv.id, invoice: inv.id, project: line.project || '', location: (WAREHOUSES.find((w) => w.code === v.warehouse) || {}).location || '', reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+      }
+      notify(`${kind === 'sales' ? 'Goods issue' : 'Goods receipt'} recorded for ${inv.id} on ${v.date}; the inventory ledger and general ledger now share the movement date.`);
       goBack();
     });
     if (!document.querySelector(`[data-invoice-form="${kind}"]`)) {
@@ -4256,6 +4349,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         returnQty: (tr.querySelector('[data-ret-field="returnQty"]') || {}).value || '',
         price: (tr.querySelector('[data-ret-field="price"]') || {}).value || (tr.querySelector('[data-price]') || {}).dataset?.price || '0',
         tax: (tr.querySelector('[data-ret-field="tax"]') || {}).value || '0',
+        condition: (tr.querySelector('[data-ret-field="condition"]') || {}).value || 'sellable',
       }));
       RET_DRAFT[kind] = {...RET_DRAFT[kind], invoice: v.invoice || '', date: v.date, reason: v.reason, notes: v.notes || '', lines};
       return {v, lines};
@@ -4310,6 +4404,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const trackedBack = (lines || []).filter((l) => {
         const item = ITEMS.find((i) => i.code === l.item) || {};
         if (!item.tracked || Number(l.returnQty) <= 0) return false;
+        if (kind === 'sales' && l.condition === 'damaged') return false;
         return STOCK_MOVES.some((m) => m.invoice === inv.id && m.item === l.item && (kind === 'sales' ? Number(m.qty) < 0 : Number(m.qty) > 0));
       });
       const prepared = [];
@@ -4317,13 +4412,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         for (const l of trackedBack) {
           const item = ITEMS.find((x) => x.code === l.item) || {};
           const qty = Number(l.returnQty) || 0;
-          let unitCost = kind === 'sales' ? (averageCost(l.item) || Number(item.purchasePrice) || 0) : round2(retLineCalc(l).net / qty);
-          if (kind === 'sales') {
-            const sold = STOCK_MOVES.filter((m) => m.invoice === inv.id && m.item === l.item && Number(m.qty) < 0);
-            const soldQty = sold.reduce((n, m) => n + Math.abs(Number(m.qty) || 0), 0);
-            const soldValue = sold.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0);
-            if (soldQty > 0) unitCost = round2(soldValue / soldQty);
-          }
+          const unitCost = kind === 'sales' ? soldUnitCost(inv.id, l.item) : round2(retLineCalc(l).net / qty);
           const picks = kind === 'purchase' && batchPolicyOf(l.item) !== 'none' ? allocateBatches(l.item, warehouse, qty) : null;
           prepared.push({...l, qty, unitCost, picks});
         }
@@ -4331,16 +4420,35 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       try {
         runTransaction(() => {
         auditDoc('return', retId, `Return against ${inv.id}`, kind);
-        RETURNS[kind].push({id: retId, invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, postingLines: kind === 'sales' ? [{account: '404001', party: '', debit: totals.net, credit: 0}, {account: '202001', party: '', debit: totals.tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross}] : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: totals.tax}, {account: '505001', party: '', debit: 0, credit: totals.net}]});
+        const stockByAccount = new Map();
+        for (const l of prepared) {
+          const item = ITEMS.find((i) => i.code === l.item) || {};
+          const cost = round2((Number(l.qty) || 0) * (Number(l.unitCost) || 0));
+          if (!cost) continue;
+          const key = `${itemAccountFor('inventory', item) || '103001'}|${itemAccountFor('cogs', item) || '501001'}`;
+          stockByAccount.set(key, round2((stockByAccount.get(key) || 0) + cost));
+        }
+        const trackedCost = round2([...stockByAccount.values()].reduce((n, v) => n + v, 0));
+        const nonTrackedNet = round2(totals.net - prepared.reduce((n, l) => n + (Number(l.qty) || 0) * (Number(l.price) || 0), 0));
+        const stockPosting = [];
+        for (const [key, cost] of stockByAccount) {
+          const [inventory, cogs] = key.split('|');
+          if (kind === 'sales') stockPosting.push({account: inventory, party: '', debit: cost, credit: 0, project: inv.project || '', location: warehouse}, {account: cogs, party: '', debit: 0, credit: cost, project: inv.project || '', location: warehouse});
+          else stockPosting.push({account: inventory, party: '', debit: 0, credit: cost, project: inv.project || '', location: warehouse});
+        }
+        const postingLines = kind === 'sales'
+          ? [{account: '404001', party: '', debit: totals.net, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '202001', party: '', debit: totals.tax, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross, project: inv.project || '', location: inv.location || ''}, ...stockPosting]
+          : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '104001', party: '', debit: 0, credit: totals.tax, project: inv.project || '', location: inv.location || ''}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet, project: inv.project || '', location: inv.location || ''}] : []), ...stockPosting];
+        RETURNS[kind].push({id: retId, kind, docType: kind === 'sales' ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines});
         for (const l of prepared) {
           const item = ITEMS.find((i) => i.code === l.item) || {};
           if (kind === 'sales') {
             let batch = '';
             if (batchPolicyOf(l.item) !== 'none') { ensureOpeningBatches(l.item); batch = addBatch({item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, source: 'Sales return', reference: retId, received: v.date}).id; }
-            STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), date: v.date, type: 'receipt', item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, value: round2(l.unitCost * l.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+            STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: v.date, type: 'receipt', item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, value: round2(l.unitCost * l.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
           } else {
             const picks = l.picks || [{batch: '', qty: l.qty, unitCost: l.unitCost}];
-            for (const pick of picks) STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), date: v.date, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch: pick.batch || '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+            for (const pick of picks) STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: v.date, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch: pick.batch || '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
           }
         }
         }, 'return-post');
@@ -4776,7 +4884,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <div class="panel-body"><p class="form-note">Each nature has one control account and one default authority. Only tax-subtype accounts of the correct side are offered, and only authorities assigned to that nature. These defaults fill invoices, bills and rules; a document can change its authority. Stored for this session.</p></div>
     </section>`;
   }
-  function advanceOpen(a) { return round2(Number(a.amount || 0) - Number(a.applied || 0)); }
+  function advanceOpen(a, asOf = '') {
+    const cutoff = asOf || '9999-12-31';
+    const all = ADVANCE_APPLIED.filter((x) => x.advanceId === a.id);
+    const applications = all.filter((x) => !x.date || x.date <= cutoff);
+    const applied = all.length ? applications.reduce((n, x) => n + Number(x.amount || 0), 0) : Number(a.applied || 0);
+    return round2(Math.max(0, Number(a.amount || 0) - applied));
+  }
   function advanceEntryLines(direction, party, account, amount) {
     const amt = round2(Number(amount) || 0);
     const sub = CASH_BANK.find((c) => c.name === account);
@@ -4970,7 +5084,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function revenueRows() { return invoiceRows('sales').filter((r) => (r.state || 'posted') === 'posted'); }
   function itemSalesRows() {
-    return INVOICES.filter((x) => x.kind === 'sales' && (x.state || 'posted') === 'posted').flatMap((inv) => (inv.lines || []).filter((l) => l.item).map((l) => ({
+    return revenueRows().flatMap((inv) => (inv.lines || []).filter((l) => l.item).map((l) => ({
       party: inv.party, item: l.item, qty: Number(l.qty) || 0, net: invLineNet(l), tax: invLineTax(l), gross: invLineGross(l),
     })));
   }
@@ -5337,8 +5451,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       });
     });
     fixture(getCompany()).forEach((d) => {
-      if (d.subtype !== 'Invoice' && d.subtype !== 'Bill') return;
-      const sale = d.subtype === 'Invoice';
+      if (d.docType !== 'sales-invoice' && d.docType !== 'purchase-bill') return;
+      const sale = d.docType === 'sales-invoice';
       const kind = sale ? 'output' : 'input';
       const authority = TAX_AUTHORITIES.find((a) => a.id === TAX_FIXTURE_AUTHORITIES[kind]) || defaultAuthorityFor(kind);
       const taxLine = d.lines.find((l) => l.account === (sale ? '202001' : '104001'));
@@ -5353,12 +5467,18 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const whtAuth = TAX_AUTHORITIES.find((a) => a.id === TAX_FIXTURE_AUTHORITIES[map[l.account]]) || defaultAuthorityFor(map[l.account]); entries.push({id: 'TE-' + d.id + '-W' + i, date: d.date, document: d.id, docKind: sale ? 'sales' : 'purchase', party: d.party, kind: map[l.account], authority: whtAuth.id, authorityName: whtAuth.name, base: amt, rate: 'custom', amount: amt, period: d.date.slice(0, 7)});
       });
     });
+    OPERATIONAL_DOCUMENTS.forEach((d) => {
+      if (!(d.tax > 0) || (d.kind !== 'sales' && d.kind !== 'purchase')) return;
+      const kind = d.kind === 'sales' ? 'output' : 'input';
+      const authority = TAX_AUTHORITIES.find((a) => a.id === (d.taxAuthority || TAX_FIXTURE_AUTHORITIES[kind])) || defaultAuthorityFor(kind);
+      entries.push({id: 'TE-' + d.id, date: d.date, document: d.id, docKind: d.kind, party: d.party, kind, authority: authority.id, authorityName: authority.name, base: d.net, rate: d.net ? round2((d.tax / d.net) * 100) : 0, amount: d.tax, period: d.date.slice(0, 7)});
+    });
     TAX_OPENING_ENTRIES.filter((e) => !TAX_OPENING_DELETED.has(e.id)).forEach((e) => {
       const authority = TAX_AUTHORITIES.find((a) => a.id === e.authority) || {name: '—'};
       entries.push({id: 'TE-' + e.id, date: e.date, document: e.id, docKind: 'opening', party: e.party, kind: e.kind, authority: e.authority, authorityName: authority.name, base: e.base, rate: e.rate, amount: e.amount, period: e.period});
     });
     RETURNS.sales.concat(RETURNS.purchase).forEach((r) => {
-      const sale = r.id.startsWith('SR-');
+      const sale = r.docType === 'sales-credit-note' || r.kind === 'sales';
       const kind = sale ? 'output' : 'input';
       const authority = documentAuthority(r, kind);
       const rate = r.net ? round2((r.tax / r.net) * 100) : 0;
@@ -7373,7 +7493,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const inv = INVOICES.find((i) => i.id === invoiceId);
     if (!inv || inv.kind !== 'sales') throw new Error('Choose a completed POS sale.');
     if ((inv.state || 'posted') !== 'posted') throw new Error('Only a posted sale can be returned.');
-    const clean = lines.map((l) => ({item: l.item, account: l.account, qty: l.qty, returnQty: l.returnQty, price: l.price, tax: l.tax, discount: Number(l.discount) || 0, discountType: '', discountValue: '', added: false})).filter((l) => Number(l.returnQty) > 0);
+    const clean = lines.map((l) => ({item: l.item, account: l.account, qty: l.qty, returnQty: l.returnQty, price: l.price, tax: l.tax, discount: Number(l.discount) || 0, restock: l.restock !== false, cost: round2(Number(l.cost) || 0), discountType: '', discountValue: '', added: false})).filter((l) => Number(l.returnQty) > 0);
     if (!clean.length) throw new Error('Choose at least one line and quantity to return.');
     let net = 0, tax = 0;
     for (const l of clean) {
@@ -7386,7 +7506,19 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (gross <= 0) throw new Error('The return has no value.');
     if (gross > inv.gross - returnedFor('sales', inv.id) + 0.005) throw new Error('The return is more than the sale still carries.');
     const retId = 'SR-2026-' + String(RET_SEQ.sales++);
-    RETURNS.sales.push({id: retId, invoiceId: inv.id, date, party: inv.party, net, tax, gross, reason, notes: `POS return${till ? ' · ' + till : ''}`, lines: clean, session: true, source: 'POS', taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES.output, warehouse, restock, cost: round2(Number(cost) || 0), postingLines: [{account: '404001', party: '', debit: net, credit: 0}, {account: '202001', party: '', debit: tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: gross}]});
+    const restockCost = round2(clean.filter((l) => l.restock).reduce((n, l) => n + l.cost, 0));
+    const stockByAccount = new Map();
+    for (const l of clean.filter((x) => x.restock && x.cost > 0)) {
+      const item = ITEMS.find((i) => i.code === l.item) || {};
+      const key = `${itemAccountFor('inventory', item) || '103001'}|${itemAccountFor('cogs', item) || '501001'}`;
+      stockByAccount.set(key, round2((stockByAccount.get(key) || 0) + l.cost));
+    }
+    const stockPosting = [];
+    for (const [key, value] of stockByAccount) {
+      const [inventory, cogs] = key.split('|');
+      stockPosting.push({account: inventory, party: '', debit: value, credit: 0, location: warehouse}, {account: cogs, party: '', debit: 0, credit: value, location: warehouse});
+    }
+    RETURNS.sales.push({id: retId, invoiceId: inv.id, date, party: inv.party, net, tax, gross, reason, notes: `POS return${till ? ' · ' + till : ''}`, lines: clean, session: true, source: 'POS', taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES.output, warehouse, restock, restockCost, cost: round2(Number(cost) || 0), postingLines: [{account: '404001', party: '', debit: net, credit: 0}, {account: '202001', party: '', debit: tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: gross}, ...stockPosting]});
     let refundId = '';
     if (refund && refund.method && Math.abs(round2(Number(refund.amount) || 0) - gross) > 0.005) throw new Error(`The refund ${round2(Number(refund.amount) || 0).toFixed(2)} does not equal the return value ${gross.toFixed(2)}.`);
     if (refund && refund.method && refund.amount > 0) {
@@ -7397,7 +7529,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       refundId = number;
     }
     auditDoc('pos-return', retId, `${inv.id} · ${money(gross)}`, 'sales');
-    return {id: retId, refundId, net, tax, gross, restock};
+    return {id: retId, refundId, net, tax, gross, restock, restockCost};
   }
 
   function abortPosSale(id, paymentId) {

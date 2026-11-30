@@ -48,7 +48,7 @@ export const chart = [
   ['505001', 'Purchase returns', 'expense', 'Purchase returns', '', ''],
 ].map(([code, name, type, group, control, subtype]) => ({code, name, type, group, control: control || '', subtype: subtype || '', currency: 'PKR', active: true}));
 const line=(account,debit,credit,meta={})=>({account,debit,credit,project:'',location:'',costCentre:'',againstVoucher:'',supplierRef:'',...meta});
-export const journals=[{id:'DEMO-JV-001',date:'2026-11-01',narrative:'Capital introduced',party:'Owner',source:'Journal',lines:[line('101002','5000.00','0.00'),line('301001','0.00','5000.00')]},{id:'DEMO-SI-001',date:'2026-11-03',narrative:'Service invoice',party:'Atlas Studio',source:'Sales invoice',lines:[line('102001','110.00','0.00'),line('402001','0.00','100.00'),line('202001','0.00','10.00')]},{id:'DEMO-PY-001',date:'2026-11-05',narrative:'Invoice settlement',party:'Atlas Studio',source:'Payment',lines:[line('101002','110.00','0.00'),line('102001','0.00','110.00')]},{id:'DEMO-PI-001',date:'2026-11-07',narrative:'Purchased services',party:'Willow Supplies',source:'Supplier bill',lines:[line('502001','50.00','0.00'),line('104001','5.00','0.00'),line('201001','0.00','55.00')]}];
+export const journals=[{id:'DEMO-JV-001',docType:'journal',date:'2026-11-01',narrative:'Capital introduced',party:'Owner',source:'Journal',lines:[line('101002','5000.00','0.00'),line('301001','0.00','5000.00')]},{id:'DEMO-SI-001',docType:'sales-invoice',date:'2026-11-03',due:'2026-12-03',narrative:'Service invoice',party:'Atlas Studio',source:'Sales invoice',lines:[line('102001','110.00','0.00'),line('402001','0.00','100.00'),line('202001','0.00','10.00')]},{id:'DEMO-PY-001',docType:'receipt',date:'2026-11-05',allocations:[{documentId:'DEMO-SI-001',amount:110,docType:'sales-invoice'}],againstVoucher:'DEMO-SI-001',narrative:'Invoice settlement',party:'Atlas Studio',source:'Payment',lines:[line('101002','110.00','0.00'),line('102001','0.00','110.00')]},{id:'DEMO-PI-001',docType:'purchase-bill',date:'2026-11-07',due:'2026-12-07',narrative:'Purchased services',party:'Willow Supplies',source:'Supplier bill',lines:[line('502001','50.00','0.00'),line('104001','5.00','0.00'),line('201001','0.00','55.00')]}];
 
 // ---------------------------------------------------------------------------
 // Operating sample. ~195 balanced documents for November 2026, generated
@@ -179,7 +179,26 @@ const r2=n=>Math.round(n*100)/100;
 const amt=(n)=>n.toFixed(2);
 const dayOf=i=>String(1+Math.floor(i*29/195)).padStart(2,'0');
 
-export const EXTRA_JOURNALS = [];
+export const ADVANCES_SEED = [
+  {id: 'ADV-2026-0001', party: 'Atlas Studio', direction: 'receive', date: '2026-11-10', amount: 25000, applied: 5000, method: 'Bank transfer', account: 'Standard Bank — current 0123456789', accountControl: '101002', notes: 'Advance against the November programme'},
+  {id: 'ADV-2026-0002', party: 'Willow Supplies', direction: 'pay', date: '2026-11-11', amount: 10000, applied: 0, method: 'Bank transfer', account: 'Meezan Bank — current 0987654321', accountControl: '101002', notes: 'Advance for packaging materials'},
+  {id: 'ADV-2026-0003', party: 'Sapphire Retail', direction: 'receive', date: '2026-11-14', amount: 4000, applied: 0, method: 'Cash', account: 'Front desk — A. Khan', accountControl: '101001', notes: 'Counter advance'},
+];
+export const ADVANCE_APPLIED_SEED = [
+  {id: 'ADVA-2026-0001', advanceId: 'ADV-2026-0001', docId: 'DEMO-SI-291', party: 'Atlas Studio', amount: 5000, date: '2026-11-12'},
+];
+export const EXTRA_JOURNALS = [
+  {id: 'DEMO-ADV-0001', docType: 'advance', documentId: 'ADV-2026-0001', date: '2026-11-10', narrative: 'Customer advance · Atlas Studio', party: 'Atlas Studio', source: 'Advance', subtype: 'Customer advance', lines: [line('101002', '25000.00', '0.00', {party: 'Standard Bank — current 0123456789'}), line('203001', '0.00', '25000.00', {party: 'Atlas Studio'})]},
+  {id: 'DEMO-ADVA-0001', docType: 'advance-application', documentId: 'ADVA-2026-0001', date: '2026-11-12', narrative: 'Apply advance · Atlas Studio', party: 'Atlas Studio', source: 'Advance', subtype: 'Advance application', lines: [line('203001', '5000.00', '0.00', {party: 'Atlas Studio'}), line('102001', '0.00', '5000.00', {party: 'Atlas Studio'})]},
+  {id: 'DEMO-ADV-0002', docType: 'advance', documentId: 'ADV-2026-0002', date: '2026-11-11', narrative: 'Supplier advance · Willow Supplies', party: 'Willow Supplies', source: 'Advance', subtype: 'Supplier advance', lines: [line('102005', '10000.00', '0.00', {party: 'Willow Supplies'}), line('101002', '0.00', '10000.00', {party: 'Meezan Bank — current 0987654321'})]},
+  {id: 'DEMO-ADV-0003', docType: 'advance', documentId: 'ADV-2026-0003', date: '2026-11-14', narrative: 'Counter advance · Sapphire Retail', party: 'Sapphire Retail', source: 'Advance', subtype: 'Customer advance', lines: [line('101001', '4000.00', '0.00', {party: 'Front desk — A. Khan'}), line('203001', '0.00', '4000.00', {party: 'Sapphire Retail'})]},
+  {id: 'GL-ADJ-2026-0001', docType: 'tax-adjustment', documentId: 'ADJ-2026-0001', date: '2026-08-10', narrative: 'Unclaimable input — PRA August', party: 'Cedar Services', source: 'Tax', subtype: 'Tax adjustment', lines: [line('503002', '300.00', '0.00', {party: 'Cedar Services'}), line('104001', '0.00', '300.00', {party: 'Cedar Services'})]},
+  {id: 'GL-ADJ-2026-0002', docType: 'tax-adjustment', documentId: 'ADJ-2026-0002', date: '2026-08-15', narrative: 'Credit note output difference', party: 'Falcon Chemicals', source: 'Tax', subtype: 'Tax adjustment', lines: [line('202001', '500.00', '0.00', {party: 'Falcon Chemicals'}), line('403001', '0.00', '500.00', {party: 'Falcon Chemicals'})]},
+  {id: 'GL-ADJ-2026-0003', docType: 'tax-adjustment', documentId: 'ADJ-2026-0003', date: '2026-09-05', narrative: 'Advance certificate difference', party: 'Orion Logistics', source: 'Tax', subtype: 'Tax adjustment', lines: [line('503002', '200.00', '0.00', {party: 'Orion Logistics'}), line('102002', '0.00', '200.00', {party: 'Orion Logistics'})]},
+  {id: 'GL-ADJ-2026-0004', docType: 'tax-adjustment', documentId: 'ADJ-2026-0004', date: '2026-09-12', narrative: 'Advance sales not claimable', party: 'Atlas Studio', source: 'Tax', subtype: 'Tax adjustment', lines: [line('503002', '150.00', '0.00', {party: 'Atlas Studio'}), line('102004', '0.00', '150.00', {party: 'Atlas Studio'})]},
+  {id: 'GL-ADJ-2026-0005', docType: 'tax-adjustment', documentId: 'ADJ-2026-0005', date: '2026-10-08', narrative: 'Withholding certificate correction', party: 'Willow Supplies', source: 'Tax', subtype: 'Tax adjustment', lines: [line('202005', '100.00', '0.00', {party: 'Willow Supplies'}), line('403001', '0.00', '100.00', {party: 'Willow Supplies'})]},
+  {id: 'GL-ADJ-2026-0006', docType: 'tax-adjustment', documentId: 'ADJ-2026-0006', date: '2026-10-18', narrative: 'Withholding sales difference', party: 'Maple Packaging', source: 'Tax', subtype: 'Tax adjustment', lines: [line('202002', '80.00', '0.00', {party: 'Maple Packaging'}), line('403001', '0.00', '80.00', {party: 'Maple Packaging'})]},
+];
 
 export const operatingJournals=(()=>{
   const customers=SAMPLE_CUSTOMERS, suppliers=SAMPLE_SUPPLIERS;
@@ -190,26 +209,70 @@ export const operatingJournals=(()=>{
   const docs=kinds.map((kind,i)=>{
     const day=String(1+Math.floor(i*29/kinds.length)).padStart(2,'0');
     const date='2026-11-'+day;
-    const project=projectFor(i), location=locationFor(i), centre=centreFor(i), against='DEMO-'+(kind==='payment'?'PI':'SI')+'-'+String(100+((i*7)%70));
+    const project=projectFor(i), location=locationFor(i), centre=centreFor(i), against='';
     if(kind==='sale'){
       const gross=r2(25000+seeded()*50000), net=r2(gross/1.1), tax=r2(gross-net);
-      return {id:'DEMO-SI-'+String(100+i),date,subtype:'Invoice',project,location,party:customers[i%customers.length],partyType:'Customer',source:'Sales invoice',supplierRef:'',againstVoucher:'',lines:[line('102001',amt(gross),'0.00',{project,costCentre:centre,location}),line('402001','0.00',amt(net),{project,costCentre:centre,location}),line('202001','0.00',amt(tax),{project,costCentre:centre,location})]};
+      const party=customers[i%customers.length];
+      const terms=TERMS[i%TERMS.length]||30;
+      const due=new Date(new Date(date+'T00:00:00Z').getTime()+terms*86400000).toISOString().slice(0,10);
+      return {id:'DEMO-SI-'+String(100+i),docType:'sales-invoice',date,due,subtype:'Invoice',project,location,party,partyType:'Customer',source:'Sales invoice',supplierRef:'',againstVoucher:'',lines:[line('102001',amt(gross),'0.00',{project,costCentre:centre,location,party}),line('402001','0.00',amt(net),{project,costCentre:centre,location}),line('202001','0.00',amt(tax),{project,costCentre:centre,location})]};
     }
     if(kind==='receipt'){
-      const value=r2(30000+seeded()*55000);
-      return {id:'DEMO-PY-'+String(100+i),date,subtype:'Receipt',project,location,party:customers[i%customers.length],partyType:'Customer',source:'Payment',supplierRef:'',againstVoucher:'DEMO-SI-'+String(100+i),lines:[line('101002',amt(value),'0.00',{project,costCentre:centre,party:BANK_NAMES[i%BANK_NAMES.length],againstVoucher:'DEMO-SI-'+String(100+i)}),line('102001','0.00',amt(value),{project,costCentre:centre,againstVoucher:'DEMO-SI-'+String(100+i)})]};
+      return {id:'DEMO-PY-'+String(100+i),docType:'receipt',date,subtype:'Receipt',project,location,party:customers[i%customers.length],partyType:'Customer',source:'Payment',supplierRef:'',againstVoucher:'',allocations:[],lines:[]};
     }
     if(kind==='bill'){
       const value=r2(20000+seeded()*50000);
-      return {id:'DEMO-PI-'+String(100+i),date,subtype:'Bill',project,location,party:suppliers[i%suppliers.length],partyType:'Supplier',source:'Supplier bill',supplierRef:'SUP-'+String(4100+i),againstVoucher:'',lines:[line('502001',amt(value),'0.00',{project,costCentre:centre,location}),line('201001','0.00',amt(value),{project,costCentre:centre,location})]};
+      const party=suppliers[i%suppliers.length];
+      const terms=TERMS[(i+1)%TERMS.length]||30;
+      const due=new Date(new Date(date+'T00:00:00Z').getTime()+terms*86400000).toISOString().slice(0,10);
+      return {id:'DEMO-PI-'+String(100+i),docType:'purchase-bill',date,due,subtype:'Bill',project,location,party,partyType:'Supplier',source:'Supplier bill',supplierRef:'SUP-'+String(4100+i),againstVoucher:'',lines:[line('502001',amt(value),'0.00',{project,costCentre:centre,location}),line('201001','0.00',amt(value),{project,costCentre:centre,location,party})]};
     }
     if(kind==='payment'){
-      const value=r2(30000+seeded()*50000);
-      return {id:'DEMO-JV-'+String(100+i),date,subtype:'Payment',project,location,party:suppliers[i%suppliers.length],partyType:'Supplier',source:'Payment',supplierRef:'',againstVoucher:'DEMO-PI-'+String(100+i),lines:[line('201001',amt(value),'0.00',{project,costCentre:centre,againstVoucher:'DEMO-PI-'+String(100+i)}),line('101002','0.00',amt(value),{project,costCentre:centre,party:BANK_NAMES[i%BANK_NAMES.length],againstVoucher:'DEMO-PI-'+String(100+i)})]};
+      return {id:'DEMO-JV-'+String(100+i),docType:'payment',date,subtype:'Payment',project,location,party:suppliers[i%suppliers.length],partyType:'Supplier',source:'Payment',supplierRef:'',againstVoucher:'',allocations:[],lines:[]};
     }
     const value=r2(60000+seeded()*80000);
-    return {id:'DEMO-JV-'+String(500+i),date,subtype:'Expense',project:'',location,party:'Internal',partyType:'',source:'Journal',supplierRef:'',againstVoucher:'',lines:[line('502001',amt(value),'0.00',{project,costCentre:centre,location}),line('101002','0.00',amt(value),{project,costCentre:centre,location,party:BANK_NAMES[i%BANK_NAMES.length]})]};
+    return {id:'DEMO-JV-'+String(500+i),docType:'journal',date,subtype:'Expense',project:'',location,party:'Internal',partyType:'',source:'Journal',supplierRef:'',againstVoucher:'',lines:[line('502001',amt(value),'0.00',{project,costCentre:centre,location}),line('101002','0.00',amt(value),{project,costCentre:centre,location,party:BANK_NAMES[i%BANK_NAMES.length]})]};
   });
+  const open=new Map(docs.filter((d)=>d.docType==='sales-invoice'||d.docType==='purchase-bill').map((d)=>{
+    const control=d.docType==='sales-invoice'?'102001':'201001';
+    const total=d.lines.filter((l)=>l.account===control).reduce((n,l)=>n+(d.docType==='sales-invoice'?Number(l.debit):Number(l.credit)),0);
+    return [d.id,{doc:d,due:total,open:total}];
+  }));
+  const take=(kind,date,preferredParty)=>{
+    const eligible=[...open.values()].filter((x)=>x.doc.docType===kind&&x.open>0.005&&x.doc.date<=date)
+      .sort((a,b)=>a.doc.date.localeCompare(b.doc.date)||a.doc.id.localeCompare(b.doc.id));
+    const preferred=eligible.filter((x)=>x.doc.party===preferredParty);
+    return preferred.length?preferred:eligible;
+  };
+  for(const d of docs){
+    if(d.docType!=='receipt'&&d.docType!=='payment') continue;
+    const sale=d.docType==='receipt';
+    let amount=r2(30000+seeded()*55000);
+    const candidates=take(sale?'sales-invoice':'purchase-bill',d.date,d.party);
+    if(!candidates.length){ d.party= sale?customers[0]:suppliers[0]; }
+    const allocations=[];
+    let left=amount;
+    for(const row of candidates){
+      if(left<=0.005) break;
+      const applied=r2(Math.min(left,row.open));
+      if(applied<=0.005) continue;
+      row.open=r2(row.open-applied);
+      allocations.push({documentId:row.doc.id,amount:applied,docType:row.doc.docType});
+      left=r2(left-applied);
+    }
+    const allocated=r2(allocations.reduce((n,a)=>n+a.amount,0));
+    const advance=r2(Math.max(0,left));
+    d.allocations=allocations;
+    d.againstVoucher=allocations.map((a)=>a.documentId).join(', ');
+    d.party=allocations.length?open.get(allocations[0].documentId).doc.party:d.party;
+    d.partyType=sale?'Customer':'Supplier';
+    const cash={account:'101002',party:BANK_NAMES[0],project:d.project,location:d.location,costCentre:centreFor(0)};
+    if(sale){
+      d.lines=[line('101002',amt(amount),'0.00',cash),line('102001','0.00',amt(allocated),{party:d.party,project:d.project,location:d.location}),...(advance?[line('203001','0.00',amt(advance),{party:d.party,project:d.project,location:d.location})]:[])];
+    }else{
+      d.lines=[line('201001',amt(allocated),'0.00',{party:d.party,project:d.project,location:d.location}),...(advance?[line('102005',amt(advance),'0.00',{party:d.party,project:d.project,location:d.location})]:[]),line('101002','0.00',amt(amount),cash)];
+    }
+  }
   return docs.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 })();
 

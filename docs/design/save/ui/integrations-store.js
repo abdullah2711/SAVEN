@@ -203,7 +203,16 @@ export function reconciliationRows(invoices = []) {
   return invoices.map((inv) => {
     const fbr = submissionFor(inv.id, 'FBR');
     const pra = submissionFor(inv.id, 'PRA');
-    return {invoice: inv, fbr, pra, status: !fbr && !pra ? 'not submitted' : fbr?.status === 'rejected' || pra?.status === 'rejected' ? 'exception' : fbr?.status === 'unconfirmed' || pra?.status === 'unconfirmed' ? 'unconfirmed' : 'consistent'};
+    const fbrDifference = fbr ? money(Number(fbr.gross) - Number(inv.gross)) : null;
+    const praDifference = pra ? money(Number(pra.gross) - Number(inv.gross)) : null;
+    const rejected = fbr?.status === 'rejected' || pra?.status === 'rejected';
+    const unconfirmed = fbr?.status === 'unconfirmed' || pra?.status === 'unconfirmed';
+    const differences = [fbrDifference, praDifference].filter((v) => v !== null);
+    const mismatch = differences.some((v) => Math.abs(v) > 0.005);
+    return {
+      invoice: inv, fbr, pra, fbrDifference, praDifference,
+      status: !fbr && !pra ? 'not submitted' : rejected ? 'exception' : unconfirmed ? 'unconfirmed' : mismatch ? 'difference' : 'consistent',
+    };
   });
 }
 export function resetSubmission(invoiceId, authority) {

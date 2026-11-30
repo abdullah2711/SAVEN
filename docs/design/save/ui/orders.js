@@ -24,6 +24,7 @@ const nextId = (prefix, rows) => {
   return prefix + String(next);
 };
 const docDate = (value, fallback = today) => value || fallback;
+const docTypeOf = (rec) => rec.docType || 'order';
 
 function rateFor(item, kind) {
   const rec = itemOf(item);
@@ -72,8 +73,8 @@ function createInvoiceFrom(rec, selected, module, invoiceFromOrder) {
   rec.invoiceIds = [...(rec.invoiceIds || []), id];
   rec.invoiceId = id;
   for (const x of selected) rec.lines[x.index].invoiced = round2((Number(rec.lines[x.index].invoiced) || 0) + x.qty);
-  if (rec.id.startsWith('SQ')) rec.status = 'converted';
-  audit(rec.id.startsWith('SQ') ? 'invoice-quote' : 'invoice', rec.id, `Created ${id}`);
+  if (docTypeOf(rec) === 'quotation') rec.status = 'converted';
+  audit(docTypeOf(rec) === 'quotation' ? 'invoice-quote' : 'invoice', rec.id, `Created ${id}`);
   return id;
 }
 
@@ -83,19 +84,19 @@ function newLine(kind) {
 }
 
 export const QUOTES = [
-  {id: 'SQ-2026-1001', module: 'sales', party: 'Atlas Studio', date: '2026-11-05', validUntil: '2026-12-05', reference: 'Website refresh', description: 'Packaging and print support for the December launch.', status: 'accepted', lines: [{item: 'ITM-PACK', account: '402001', qty: '100', price: '42', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
-  {id: 'SQ-2026-1002', module: 'sales', party: 'Linden Design', date: '2026-11-12', validUntil: '2026-12-12', reference: 'Studio consumables', description: 'Printing ink for the studio.', status: 'sent', lines: [{item: 'ITM-INK', account: '402001', qty: '12', price: '620', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
+  {id: 'SQ-2026-1001', docType: 'quotation', module: 'sales', party: 'Atlas Studio', date: '2026-11-05', validUntil: '2026-12-05', reference: 'Website refresh', description: 'Packaging and print support for the December launch.', status: 'accepted', lines: [{item: 'ITM-PACK', account: '402001', qty: '100', price: '42', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
+  {id: 'SQ-2026-1002', docType: 'quotation', module: 'sales', party: 'Linden Design', date: '2026-11-12', validUntil: '2026-12-12', reference: 'Studio consumables', description: 'Printing ink for the studio.', status: 'sent', lines: [{item: 'ITM-INK', account: '402001', qty: '12', price: '620', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
 ];
 export const RFQS = [
-  {id: 'RFQ-2026-1001', module: 'purchases', party: 'Willow Supplies', date: '2026-11-06', validUntil: '2026-11-20', reference: 'Carton restock', description: 'Request for carton pricing.', status: 'sent', lines: [{item: 'ITM-PACK', account: '502001', qty: '500', price: '24', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
+  {id: 'RFQ-2026-1001', docType: 'rfq', module: 'purchases', party: 'Willow Supplies', date: '2026-11-06', validUntil: '2026-11-20', reference: 'Carton restock', description: 'Request for carton pricing.', status: 'sent', lines: [{item: 'ITM-PACK', account: '502001', qty: '500', price: '24', discountType: '', discountValue: '', tax: 10}], source: 'manual'},
 ];
 export const RFQ_RESPONSES = [
   {id: 'RFQR-2026-001', rfq: 'RFQ-2026-1001', supplier: 'Willow Supplies', date: '2026-11-10', validUntil: '2026-12-10', leadTime: 7, status: 'received', notes: 'Carton pricing for December.', lines: [{index: 0, item: 'ITM-PACK', qty: '500', price: '23', tax: 10}]},
   {id: 'RFQR-2026-002', rfq: 'RFQ-2026-1001', supplier: 'Maple Packaging', date: '2026-11-12', validUntil: '2026-12-12', leadTime: 10, status: 'received', notes: 'Alternate carton supplier.', lines: [{index: 0, item: 'ITM-PACK', qty: '500', price: '24.50', tax: 10}]},
 ];
 export const ORDERS = [
-  {id: 'SO-2026-1001', module: 'sales', party: 'Atlas Studio', date: '2026-11-08', due: '2026-12-08', reference: 'Website refresh', description: 'Confirmed packaging order.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'SQ-2026-1001', lines: [{item: 'ITM-PACK', account: '402001', qty: '100', price: '42', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', invoiceIds: [], billed: [], source: 'quotation'},
-  {id: 'PO-2026-1001', module: 'purchases', party: 'Willow Supplies', date: '2026-11-10', due: '2026-12-10', reference: 'Carton restock', description: 'Purchase order for cartons.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'RFQ-2026-1001', lines: [{item: 'ITM-PACK', account: '502001', qty: '300', price: '24', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', invoiceIds: [], billed: [], source: 'rfq'},
+  {id: 'SO-2026-1001', docType: 'order', module: 'sales', party: 'Atlas Studio', date: '2026-11-08', due: '2026-12-08', reference: 'Website refresh', description: 'Confirmed packaging order.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'SQ-2026-1001', lines: [{item: 'ITM-PACK', account: '402001', qty: '100', price: '42', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', invoiceIds: [], billed: [], source: 'quotation'},
+  {id: 'PO-2026-1001', docType: 'order', module: 'purchases', party: 'Willow Supplies', date: '2026-11-10', due: '2026-12-10', reference: 'Carton restock', description: 'Purchase order for cartons.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'RFQ-2026-1001', lines: [{item: 'ITM-PACK', account: '502001', qty: '300', price: '24', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', invoiceIds: [], billed: [], source: 'rfq'},
 ];
 export const FULFILMENTS = [];
 
@@ -346,14 +347,14 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     const list = QUOTES.concat(RFQS, ORDERS);
     const rec = list.find((r) => r.id === recCode);
     if (!rec) { notify('The document is not in the register.'); return; }
-    if (action === 'save') { if (form) save(form, rec.module, rec.id.startsWith('SQ') ? 'quote' : rec.id.startsWith('RFQ') ? 'rfq' : 'order', render, notify, navigate); return; }
+    if (action === 'save') { if (form) save(form, rec.module, docTypeOf(rec) === 'quotation' ? 'quote' : docTypeOf(rec) === 'rfq' ? 'rfq' : 'order', render, notify, navigate); return; }
     if (action === 'accept-quote') { if (rec.status !== 'sent') { notify('Only a sent quotation can be accepted.'); return; } rec.status = 'accepted'; audit('accept', rec.id, 'Quotation accepted'); notify(`${rec.id} accepted.`); render(); return; }
     if (action === 'reject-quote') { if (rec.status !== 'sent') { notify('Only a sent quotation can be rejected.'); return; } rec.status = 'rejected'; audit('reject', rec.id, 'Quotation rejected'); notify(`${rec.id} rejected.`); render(); return; }
     if (action === 'record-response') { navigate({module: rec.module, tab: 'rfqs', mode: 'editor', form: 'rfq-response', code: rec.id}); return; }
     if (action === 'close-rfq') { if (rec.status !== 'sent') { notify('Only a sent RFQ can be closed.'); return; } rec.status = 'closed'; audit('close', rec.id, 'RFQ closed'); notify(`${rec.id} closed.`); render(); return; }
     if (action === 'to-order') {
       if (rec.status !== 'accepted' && rec.status !== 'closed') { notify('Accept the quotation or close the RFQ before converting it.'); return; }
-      const order = {...rec, id: nextId(rec.module === 'sales' ? 'SO-2026-' : 'PO-2026-', ORDERS), status: 'draft', lines: rec.lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), quote: rec.id, invoiceId: '', invoiceIds: [], billed: [], source: rec.id.startsWith('SQ') ? 'quotation' : 'rfq'};
+      const order = {...rec, id: nextId(rec.module === 'sales' ? 'SO-2026-' : 'PO-2026-', ORDERS), docType: 'order', status: 'draft', lines: rec.lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), quote: rec.id, invoiceId: '', invoiceIds: [], billed: [], source: docTypeOf(rec) === 'quotation' ? 'quotation' : 'rfq'};
       rec.status = 'converted';
       rec.convertedOrder = order.id;
       ORDERS.push(order);
@@ -391,7 +392,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     if (action === 'delete') {
       if (rec.status !== 'cancelled') { notify('Cancel the document before deleting it.'); return; }
       if ((rec.invoiceIds || []).length || rec.lines.some((l) => Number(l.fulfilled) > 0)) { notify('Linked invoices or fulfilment remain. Remove them before deleting the document.'); return; }
-      const arr = rec.id.startsWith('SQ') ? QUOTES : rec.id.startsWith('RFQ') ? RFQS : ORDERS;
+      const arr = docTypeOf(rec) === 'quotation' ? QUOTES : docTypeOf(rec) === 'rfq' ? RFQS : ORDERS;
       const i = arr.findIndex((r) => r.id === rec.id);
       if (i >= 0) arr.splice(i, 1);
       audit('delete', rec.id, 'Deleted; audit retained');
@@ -419,7 +420,7 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     const rfq = RFQS.find((r) => r.id === response.rfq);
     if (!rfq) return;
     if (rfq.status === 'converted') { notify('This RFQ has already been awarded.'); return; }
-    const order = {...rfq, id: nextId('PO-2026-', ORDERS), module: 'purchases', party: response.supplier, status: 'draft', due: response.validUntil || rfq.validUntil, lines: response.lines.map((l) => ({item: l.item, account: rfq.lines[l.index]?.account || accountFor(l.item, 'purchases'), qty: l.qty, price: l.price, discountType: '', discountValue: '', tax: l.tax, fulfilled: 0, invoiced: 0})), quote: rfq.id, invoiceId: '', invoiceIds: [], billed: [], source: 'rfq-response'};
+    const order = {...rfq, id: nextId('PO-2026-', ORDERS), docType: 'order', module: 'purchases', party: response.supplier, status: 'draft', due: response.validUntil || rfq.validUntil, lines: response.lines.map((l) => ({item: l.item, account: rfq.lines[l.index]?.account || accountFor(l.item, 'purchases'), qty: l.qty, price: l.price, discountType: '', discountValue: '', tax: l.tax, fulfilled: 0, invoiced: 0})), quote: rfq.id, invoiceId: '', invoiceIds: [], billed: [], source: 'rfq-response'};
     ORDERS.push(order);
     response.status = 'awarded';
     RFQ_RESPONSES.filter((r) => r.rfq === rfq.id && r.id !== response.id).forEach((r) => { r.status = 'rejected'; });
@@ -547,7 +548,7 @@ function save(form, module, kind, render, notify, navigate, statusOverride = '',
     const prefix = kind === 'quote' ? 'SQ-2026-' : kind === 'rfq' ? 'RFQ-2026-' : module === 'sales' ? 'SO-2026-' : 'PO-2026-';
     const id = nextId(prefix, list);
     savedId = id;
-    list.push({id, module, party: v.party, date: v.date, due: v.due || '', validUntil: v.validUntil || '', reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || 'WH-KHI', status: statusOverride || 'draft', lines: lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), invoiceId: '', invoiceIds: [], billed: [], source: 'manual'});
+    list.push({id, docType: kind === 'quote' ? 'quotation' : kind === 'rfq' ? 'rfq' : 'order', module, party: v.party, date: v.date, due: v.due || '', validUntil: v.validUntil || '', reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || 'WH-KHI', status: statusOverride || 'draft', lines: lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), invoiceId: '', invoiceIds: [], billed: [], source: 'manual'});
     audit('create', id, 'Draft created');
     notify(`${id} saved as a draft.`);
   }

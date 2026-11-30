@@ -61,13 +61,14 @@ test('posted journals balance and duplicate ids cannot overwrite historical cont
 test('asset carrying amount is derived from movement history', () => {
   const asset = ASSETS[0];
   const before = assetCarrying(asset);
+  const accumulated = assetAccumulated(asset);
   const movement = {id: 'TEST-AM-001', asset: asset.code, date: '2026-11-30', type: 'addition', amount: 100, source: 'Regression test'};
   ASSET_MOVEMENTS.push(movement);
   const afterCost = assetCost(asset);
   const afterCarrying = assetCarrying(asset);
   assert.equal(afterCost, 486100);
   assert.equal(afterCarrying, before + 100);
-  assert.equal(assetAccumulated(asset), 24300);
+  assert.equal(assetAccumulated(asset), accumulated);
   assert.equal(movement.asset, asset.code);
   const index = ASSET_MOVEMENTS.indexOf(movement);
   if (index >= 0) ASSET_MOVEMENTS.splice(index, 1);
@@ -84,4 +85,18 @@ test('stock balances ignore malformed legacy line documents', () => {
     if (i >= 0) STOCK_MOVES.splice(i, 1);
   }
   assert.ok(Array.isArray(BATCHES));
+});
+
+test('a failed inventory posting rolls back its stock movement and journal together', () => {
+  const movementCount = STOCK_MOVES.length;
+  const journalCount = SESSION_JOURNALS.length;
+  assert.throws(() => runTransaction(() => {
+    STOCK_MOVES.push({id: 'TEST-STOCK-ROLLBACK', date: '2026-11-30', type: 'issue', item: 'ITM-PACK', warehouse: 'WH-KHI', qty: -1, unitCost: 10, value: -10, source: 'Delivery note'});
+    postJournal({id: 'GL-TEST-STOCK-ROLLBACK', date: '2026-11-30', narrative: 'Test inventory issue', docType: 'stock-issue', lines: [{account: '501001', debit: 10, credit: 0}, {account: '103001', debit: 0, credit: 10}]});
+    throw new Error('storage failure after posting');
+  }, 'stock-issue'), /storage failure/);
+  assert.equal(STOCK_MOVES.length, movementCount);
+  assert.equal(SESSION_JOURNALS.length, journalCount);
+  assert.equal(SESSION_JOURNALS.some((j) => j.id === 'GL-TEST-STOCK-ROLLBACK'), false);
+  assert.equal(STOCK_MOVES.some((m) => m.id === 'TEST-STOCK-ROLLBACK'), false);
 });

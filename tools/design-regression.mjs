@@ -58,6 +58,13 @@ async function posScenario() {
   await sleep(600);
   const ret = await exec(`return document.querySelector('#toast')?.textContent || ''`);
   assert(ret.includes('SR-2026-301') && ret.includes('23.10'), `POS return result wrong: ${ret}`);
+  await nav('module=inventory&tab=balances');
+  await sleep(350);
+  const posInventory = await exec(`return document.querySelector('.silent-chips')?.innerText || ''`);
+  assert(posInventory.includes('difference 0.00'), `POS sale/return broke inventory reconciliation: ${posInventory}`);
+  await nav('module=reports&tab=trial');
+  await sleep(350);
+  assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'POS sale/return left the trial balance unreconciled');
   await nav('module=pos&tab=checkout');
   await sleep(350);
   await exec(`document.querySelector('[data-pos-quick="ITM-PACK"]').click(); return true;`);
@@ -157,6 +164,10 @@ async function ageingScenario() {
   assert(asAt === '2026-09-30', `Ageing as-at date did not apply: ${asAt}`);
   const afterTotal = await exec(`return document.querySelector('.panel tfoot')?.innerText || ''`);
   assert(beforeTotal !== afterTotal, 'Ageing total did not change when the as-at date moved backwards');
+  await exec(`const i=document.querySelector('[data-ageing-filter] input[name=asof]'); i.value='2026-11-10'; i.dispatchEvent(new Event('change',{bubbles:true})); document.querySelector('[data-ageing-refresh]').click(); return true;`);
+  await sleep(400);
+  const historical = await exec(`return document.querySelector('.table-footer')?.innerText || ''`);
+  assert(/difference 0\.00/.test(historical), `Historical ageing does not reconcile to the control account at the as-at date: ${historical}`);
   const body = await exec(`return document.body.innerText`);
   assert(body.includes('Open documents only'), 'Ageing did not state its open-document basis');
   assert(!body.includes('Party spread is illustrative'), 'Fabricated spread wording remains');
@@ -170,6 +181,8 @@ async function assetScenario() {
   assert(JSON.stringify(headers) === JSON.stringify(expected), `Asset register columns wrong: ${headers.join(' | ')}`);
   assert(await exec(`return Boolean(document.querySelector('[data-as-col]'))`), 'Asset column chooser missing');
   assert(await exec(`return Boolean(document.querySelector('[data-as-at]'))`), 'Asset as-at control missing');
+  const assetRecon = await exec(`return document.querySelector('.silent-chips')?.innerText || ''`);
+  assert((assetRecon.match(/difference 0\.00/g) || []).length >= 2, `Asset register does not reconcile to the ledger: ${assetRecon}`);
   const firstByCode = await exec(`return document.querySelector('table.asset-register tbody tr td')?.textContent.trim() || ''`);
   await exec(`document.querySelector('[data-as-sort=name]').click(); return true;`);
   await sleep(300);
@@ -180,6 +193,8 @@ async function assetScenario() {
   await sleep(350);
   const afterAsAt = await exec(`return document.querySelector('table.asset-register tfoot')?.innerText || ''`);
   assert(beforeAsAt !== afterAsAt, 'Asset register totals did not change with the as-at date');
+  const asAtRecon = await exec(`return document.querySelector('.silent-chips')?.innerText || ''`);
+  assert((asAtRecon.match(/difference 0\.00/g) || []).length >= 2, `Asset register does not reconcile at the historical as-at date: ${asAtRecon}`);
   await exec(`[...document.querySelectorAll('table.asset-register tbody tr[data-as-edit]')].find((r)=>r.textContent.includes('Office furniture'))?.click(); return true;`);
   await sleep(400);
   const tabs = await exec(`return [...document.querySelectorAll('[data-as-detail-tab]')].map((b)=>b.textContent.trim())`);
@@ -290,6 +305,12 @@ async function eventDateScenario() {
   const movement = await exec(`const row=[...document.querySelectorAll('tbody tr')].find((r)=>r.textContent.includes(arguments[0])); return row ? [...row.querySelectorAll('td')].map((c)=>c.innerText.trim()) : null;`, [id]);
   assert(movement, `No inventory movement found for ${id}`);
   assert(movement[0] === '2026-11-20', `Stock movement kept the invoice date instead of its own event date: ${movement[0]}`);
+  await nav('module=accounting&tab=journals');
+  await sleep(300);
+  await exec(`const q=document.querySelector('#jr-filter [name=q]'); q.value='Delivery note'; q.dispatchEvent(new Event('input',{bubbles:true})); return true;`);
+  await sleep(450);
+  const issueRow = await exec(`return [...document.querySelectorAll('tbody tr')].map((r)=>r.innerText).find((x)=>x.includes('Delivery note')&&x.includes('2026-11-20'))||''`, [id]);
+  assert(issueRow.includes('2026-11-20'), `Cost of sales journal kept the invoice date instead of the issue date: ${issueRow}`);
 }
 
 
@@ -498,6 +519,85 @@ async function integrationsScenario() {
   assert(rejectedPrint.includes('NOT SUBMITTED TO FBR') && rejectedPrint.includes('HS-code classification'), 'Rejected FBR print does not state the true status and reason');
 }
 
+async function custodyScenario() {
+  const showInvoices = async () => {
+    await nav('module=sales&tab=invoices');
+    if (await exec(`return Boolean(document.querySelector('[data-inv-tab="sales:invoices"]'))`)) {
+      await exec(`document.querySelector('[data-inv-tab="sales:invoices"]').click(); return true;`);
+      await sleep(300);
+    }
+  };
+  const newInvoice = async () => {
+    await showInvoices();
+    await exec(`[...document.querySelectorAll('button')].find((b)=>b.textContent.trim()==='New sales invoice').click(); return true;`);
+    await sleep(300);
+    await exec(`const f=document.querySelector('[data-invoice-form=sales]'); const set=(n,v)=>{const e=f.querySelector('[name="'+n+'"]'); if(e){e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}}; set('party','Atlas Studio'); const tr=document.querySelector('[data-inv-line]'); const sl=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}; sl('item','ITM-PACK'); sl('qty','1'); sl('price','42'); sl('tax','10'); document.querySelector('[data-inv-save]').click(); return true;`);
+    await sleep(550);
+    const id = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+    await exec(`document.querySelector('[data-inv-menu-stock]').click(); return true;`);
+    await sleep(350);
+    await exec(`const f=document.querySelector('[data-invoice-stock-form=sales]'); f.querySelector('[data-invoice-stock-qty]').value='1'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+    await sleep(550);
+    return id;
+  };
+  const seenReturns = new Set();
+  const makeReturn = async (invoiceId, condition) => {
+    await showInvoices();
+    await sleep(250);
+    await exec(`const tr=[...document.querySelectorAll('tbody tr')].find((r)=>r.textContent.includes(arguments[0]) && r.querySelector('[data-inv-return]')); const b=tr?.querySelector('[data-inv-return]'); if(!b) throw new Error('return action missing'); b.click(); return true;`, [invoiceId]);
+    await sleep(350);
+    await exec(`const f=document.querySelector('[data-return-form=sales]'); const c=f.querySelector('[data-ret-field=condition]'); if(!c) throw new Error('custody control missing'); c.value=arguments[0]; c.dispatchEvent(new Event('change',{bubbles:true})); f.querySelector('[data-ret-field=returnQty]').value='1'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [condition]);
+    await sleep(600);
+    await nav('module=sales&tab=invoices');
+    await exec(`document.querySelector('[data-inv-tab="sales:returns"]').click(); return true;`);
+    await sleep(350);
+    const ids = await exec(`return [...document.querySelectorAll('[data-inv-open-return]')].map((b)=>b.dataset.invOpenReturn)`);
+    const created = ids.find((entry) => !seenReturns.has(entry));
+    assert(created, `New return was not listed: ${ids.join(' | ')}`);
+    ids.forEach((entry) => seenReturns.add(entry));
+    await exec(`document.querySelector('[data-inv-open-return="'+arguments[0]+'"]').click(); return true;`, [created]);
+    await sleep(350);
+    return exec(`return {title:document.querySelector('.panel-head h2')?.textContent||'',body:document.body.innerText}`);
+  };
+
+  const damagedInvoice = await newInvoice();
+  assert(damagedInvoice, 'Damaged-return invoice was not created');
+  const damaged = await makeReturn(damagedInvoice, 'damaged');
+  assert(damaged.title.includes('Sales return') && damaged.body.includes('Damaged — written off'), `Damaged custody was not retained: ${damaged.title}`);
+  assert(damaged.body.includes('404001') && damaged.body.includes('102001'), 'Damaged return did not reverse revenue and the receivable');
+  assert(!damaged.body.includes('103001') && !damaged.body.includes('501001'), 'Damaged return wrongly reversed inventory and cost of sales');
+  assert(damaged.body.includes('Balanced effects'), 'Damaged return effects are not retained and balanced');
+
+  const sellableInvoice = await newInvoice();
+  assert(sellableInvoice && sellableInvoice !== damagedInvoice, 'Second invoice was not created');
+  const sellable = await makeReturn(sellableInvoice, 'sellable');
+  assert(sellable.body.includes('Sellable — restocked'), `Sellable custody was not retained: ${sellable.title}`);
+  assert(sellable.body.includes('103001') && sellable.body.includes('501001'), 'Sellable return did not reverse inventory and cost of sales');
+  assert(sellable.body.includes('Balanced effects'), 'Sellable return effects are not retained and balanced');
+}
+
+async function dimensionsScenario() {
+  await nav('module=accounting&tab=ledger');
+  await sleep(400);
+  await exec(`const col=document.querySelector('[data-gl-col=\"project\"]'); col.checked=true; col.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(400);
+  await exec(`document.querySelector('[data-glpf=\"project\"]').click(); return true;`);
+  await sleep(200);
+  await exec(`const box=document.querySelector('[data-glpp=\"project\"] input[value=\"PRJ-FALCON\"]'); box.checked=true; document.querySelector('[data-glpapply=\"project\"]').click(); return true;`);
+  await sleep(500);
+  const rows = await exec(`return [...document.querySelectorAll('table.gl-table tbody tr[data-gl-row]')].map((r)=>({project:r.querySelector('.col-project')?.textContent.trim()||'',debit:r.querySelector('.col-debit')?.textContent.trim()||''}))`);
+  assert(rows.length > 0, 'Project filter returned no ledger lines');
+  assert(rows.every((r) => r.project === 'PRJ-FALCON'), `Project filter is not applied at line level: ${rows.map((r) => r.project).slice(0, 8).join(' | ')}`);
+  const totals = await exec(`return [...document.querySelectorAll('table.gl-table tfoot td.numeric')].map((x)=>x.textContent.trim())`);
+  const sum = rows.reduce((n, r) => n + Number(String(r.debit).replace(/[^0-9.-]/g, '') || 0), 0);
+  assert(totals[0] && Math.abs(Number(String(totals[0]).replace(/[^0-9.-]/g, '')) - sum) < 0.02, `Line-level debit total does not equal visible rows: ${totals.join(' | ')}`);
+  await nav('module=inventory&tab=balances');
+  await sleep(350);
+  const inventoryRecon = await exec(`return document.querySelector('.silent-chips')?.innerText || ''`);
+  assert(inventoryRecon.includes('difference 0.00'), `Inventory subledger does not reconcile to the ledger: ${inventoryRecon}`);
+  await nav('module=accounting&tab=ledger');
+}
+
 async function approvalScenario() {
   await nav('module=settings&tab=accounting');
   await sleep(300);
@@ -600,7 +700,7 @@ async function historicalScenario() {
   assert(before && before === after, `Posted invoice history changed after item default edit: ${before} -> ${after}`);
 }
 
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
 const results = [];
 try {
   for (const [name, run] of scenarios) {

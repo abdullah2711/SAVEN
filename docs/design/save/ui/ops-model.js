@@ -1,6 +1,7 @@
 // Operational fixtures: warehouses, stock, manufacturing and assets.
 // Every balance is derived from movements; nothing is stored twice.
-import {ITEMS, COST_CENTRES, PROJECTS, LOCATIONS} from './accounting-model.js';
+import {ITEMS, COST_CENTRES, PROJECTS, LOCATIONS, PARTIES, chart} from './accounting-model.js';
+import {postJournal} from './ledger-store.js';
 import {registerArray} from './transaction.js';
 
 export const WAREHOUSES = [
@@ -184,8 +185,13 @@ export const ASSETS = [
 export const ASSET_MOVEMENTS = [];
 [[ 'AST-001', '2026-07-05', 486000, 'opening accumulated depreciation', 24300 ], [ 'AST-002', '2026-07-12', 1240000, 'opening accumulated depreciation', 82666.68 ], [ 'AST-003', '2026-08-03', 268400, 'opening accumulated depreciation', 16775.01 ], [ 'AST-004', '2026-09-15', 830000, 'opening accumulated depreciation', 20750 ]].forEach(([asset, date, cost, label, accum], i) => {
   ASSET_MOVEMENTS.push({id: 'AM-ACQ-' + String(i + 1).padStart(3, '0'), asset, date, type: 'acquisition', amount: cost, source: 'Opening register', reference: 'OPENING', notes: 'Opening acquisition cost'});
-  ASSET_MOVEMENTS.push({id: 'AM-ACC-' + String(i + 1).padStart(3, '0'), asset, date: '2026-11-29', type: 'opening depreciation', amount: accum, source: 'Opening register', reference: 'OPENING', notes: label});
+  ASSET_MOVEMENTS.push({id: 'AM-ACC-' + String(i + 1).padStart(3, '0'), asset, date: '2026-10-31', type: 'opening depreciation', amount: accum, source: 'Opening register', reference: 'OPENING', notes: label});
 });
+// One November depreciation run, matching the period-end journal below.
+for (const a of ASSETS) {
+  const charge = monthlyDepreciationForPeriod(a, '2026-11-30');
+  if (charge > 0.005) ASSET_MOVEMENTS.push({id: 'AM-DEP-2026-11-' + a.code, asset: a.code, date: '2026-11-30', type: 'depreciation', amount: charge, component: 'cost', source: 'Depreciation run', reference: 'DEP-2026-11', notes: 'November 2026 period charge'});
+}
 export function assetMovements(asset) { const code = typeof asset === 'string' ? asset : asset?.code; return ASSET_MOVEMENTS.filter((m) => m.asset === code); }
 export function assetOriginalCost(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'acquisition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
 export function assetAdditions(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'addition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
@@ -233,6 +239,117 @@ export function monthlyDepreciationForPeriod(asset, periodEnd) {
   return r2((monthlyDepreciation(asset) * days) / daysInMonth);
 }
 export function assetNbv(asset) { return assetCarrying(asset); }
+
+// Seeded operational postings. These journals and documents are the same
+// authoritative records consumed by the trial balance, ledger, asset register,
+// inventory ledger and statutory registers. They are not presentation-only.
+export const OPERATIONAL_DOCUMENTS = [];
+const seedDatePlus = (date, days) => new Date(new Date(date + 'T00:00:00Z').getTime() + days * 86400000).toISOString().slice(0, 10);
+const itemOf = (code) => ITEMS.find((i) => i.code === code) || {};
+const suppliers = PARTIES.filter((p) => p.type === 'supplier');
+const customers = PARTIES.filter((p) => p.type === 'customer');
+
+// Opening fixed assets: cost, opening accumulated depreciation and the
+// balancing opening equity are one dated journal, then one November run.
+{
+  // Each acquisition posts on its own date so the register and ledger agree at
+  // every as-at date. Opening accumulated depreciation is a separate 31 October
+  // journal; the November run is dated 30 November.
+  for (const m of ASSET_MOVEMENTS.filter((x) => x.type === 'acquisition')) {
+    const asset = ASSETS.find((a) => a.code === m.asset) || {};
+    const category = ASSET_CATEGORIES.find((c) => c.code === asset.category) || ASSET_CATEGORIES[0];
+    const value = r2(Number(m.amount) || 0);
+    if (!value) continue;
+    postJournal({
+      id: 'ASSET-ACQ-' + m.asset, date: m.date, docType: 'asset-acquisition', subtype: 'Asset acquisition',
+      narrative: `Acquisition · ${asset.name || m.asset}`, source: 'Asset register', reference: m.asset,
+      documentId: m.asset, links: {asset: m.asset, movement: m.id},
+      lines: [{account: category.assetAccount, debit: value, credit: 0}, {account: '301002', debit: 0, credit: value}],
+    });
+  }
+  const accumulatedBy = {};
+  for (const m of ASSET_MOVEMENTS.filter((x) => x.type === 'opening depreciation')) {
+    const asset = ASSETS.find((a) => a.code === m.asset) || {};
+    const category = ASSET_CATEGORIES.find((c) => c.code === asset.category) || ASSET_CATEGORIES[0];
+    accumulatedBy[category.depAccount] = r2((accumulatedBy[category.depAccount] || 0) + Number(m.amount || 0));
+  }
+  const openingAccumulated = r2(Object.values(accumulatedBy).reduce((n, v) => n + v, 0));
+  if (openingAccumulated) postJournal({
+    id: 'ASSET-OPEN-DEP-2026-10', date: '2026-10-31', docType: 'opening-depreciation', subtype: 'Opening depreciation',
+    narrative: 'Opening accumulated depreciation', source: 'Opening balance', reference: 'OPENING-DEPRECIATION',
+    lines: [{account: '301002', debit: openingAccumulated, credit: 0}, ...Object.entries(accumulatedBy).map(([account, value]) => ({account, debit: 0, credit: value}))],
+  });
+  const november = ASSET_MOVEMENTS.filter((m) => m.type === 'depreciation' && m.date === '2026-11-30');
+  const depBy = {};
+  for (const m of november) {
+    const asset = ASSETS.find((a) => a.code === m.asset) || {};
+    const category = ASSET_CATEGORIES.find((c) => c.code === asset.category) || ASSET_CATEGORIES[0];
+    depBy[category.depAccount] = r2((depBy[category.depAccount] || 0) + Number(m.amount || 0));
+  }
+  const depTotal = r2(Object.values(depBy).reduce((n, v) => n + v, 0));
+  if (depTotal) postJournal({
+    id: 'ASSET-DEP-2026-11', date: '2026-11-30', docType: 'depreciation', subtype: 'Depreciation',
+    narrative: 'November 2026 depreciation', source: 'Depreciation run', reference: 'DEP-2026-11',
+    lines: [{account: '504001', debit: depTotal, credit: 0}, ...Object.entries(depBy).map(([account, value]) => ({account, debit: 0, credit: value}))],
+  });
+}
+
+// Inventory receipts and issues. A receipt creates a dated inventory/GRNI
+// journal and a linked supplier bill at the same economic date. An issue creates
+// a dated cost-of-sales journal and a linked goods invoice. The stock ledger,
+// general ledger, invoice register and inventory status therefore share one
+// document relationship.
+{
+  let sequence = 0;
+  for (const movement of STOCK_MOVES) {
+    sequence += 1;
+    const item = itemOf(movement.item);
+    const value = r2(Math.abs(Number(movement.value) || 0));
+    const quantity = r2(Math.abs(Number(movement.qty) || 0));
+    if (!value || !quantity || !item.code) continue;
+    if (movement.type === 'receipt') {
+      const id = 'OB-PBI-' + String(sequence).padStart(4, '0');
+      const party = suppliers[sequence % suppliers.length].name;
+      const due = seedDatePlus(movement.date, 30);
+      const document = {
+        id, docType: 'purchase-bill', kind: 'purchase', date: movement.date, due, party,
+        net: value, tax: 0, gross: value, state: 'posted', session: false,
+        project: movement.project || '', location: movement.location || '', description: `Goods receipt ${movement.reference || ''}`.trim(),
+        reference: movement.reference || '', source: 'Supplier bill', taxAuthority: 'FBR',
+        lines: [{item: item.code, description: item.name, account: '103001', qty: String(quantity), price: String(r2(value / quantity)), discountType: '', discountValue: '', tax: '0', project: movement.project || '', location: movement.location || ''}],
+        stockMove: movement.id,
+      };
+      OPERATIONAL_DOCUMENTS.push(document);
+      movement.bill = id;
+      movement.invoice = id;
+      postJournal({id: 'OB-GRN-' + String(sequence).padStart(4, '0'), date: movement.date, docType: 'stock-receipt', subtype: 'Goods receipt', narrative: `Goods receipt ${movement.reference || movement.id}`, source: 'Goods receipt', reference: id, documentId: id, links: {stockMove: movement.id, bill: id}, lines: [{account: '103001', debit: value, credit: 0, project: movement.project || '', location: movement.location || ''}, {account: '204001', debit: 0, credit: value, project: movement.project || '', location: movement.location || ''}]});
+      postJournal({id: 'OB-BILL-' + String(sequence).padStart(4, '0'), date: movement.date, docType: 'purchase-bill', subtype: 'Bill', narrative: `Supplier bill for ${movement.reference || movement.id}`, party, source: 'Supplier bill', reference: id, documentId: id, due, links: {stockMove: movement.id}, lines: [{account: '204001', debit: value, credit: 0, party, project: movement.project || '', location: movement.location || ''}, {account: '201001', debit: 0, credit: value, party, project: movement.project || '', location: movement.location || ''}]});
+      movement.inventoryAccount = '103001';
+      movement.cogsAccount = '501001';
+      continue;
+    }
+    const id = 'OB-SI-' + String(sequence).padStart(4, '0');
+    const party = customers[sequence % customers.length].name;
+    const revenue = r2(quantity * Number(item.salePrice || 0));
+    const tax = r2(revenue * 0.10);
+    const gross = r2(revenue + tax);
+    const due = seedDatePlus(movement.date, 30);
+    const document = {
+      id, docType: 'sales-invoice', kind: 'sales', date: movement.date, due, party,
+      net: revenue, tax, gross, state: 'posted', session: false,
+      project: movement.project || '', location: movement.location || '', description: `Goods issue ${movement.reference || ''}`.trim(),
+      reference: movement.reference || '', source: 'Sales invoice', taxAuthority: 'FBR',
+      lines: [{item: item.code, description: item.name, account: '402001', qty: String(quantity), price: String(item.salePrice || 0), discountType: '', discountValue: '', tax: '10', project: movement.project || '', location: movement.location || '', cost: String(r2(value / quantity))}],
+      stockMove: movement.id,
+    };
+    OPERATIONAL_DOCUMENTS.push(document);
+    movement.invoice = id;
+    postJournal({id: 'OB-INV-' + String(sequence).padStart(4, '0'), date: movement.date, docType: 'sales-invoice', subtype: 'Invoice', narrative: `Goods invoice ${movement.reference || movement.id}`, party, source: 'Sales invoice', reference: id, documentId: id, due, links: {stockMove: movement.id}, lines: [{account: '102001', debit: gross, credit: 0, party, project: movement.project || '', location: movement.location || ''}, {account: '402001', debit: 0, credit: revenue, project: movement.project || '', location: movement.location || ''}, {account: '202001', debit: 0, credit: tax, project: movement.project || '', location: movement.location || ''}]});
+    postJournal({id: 'OB-COGS-' + String(sequence).padStart(4, '0'), date: movement.date, docType: 'cost-of-sales', subtype: 'Cost of sales', narrative: `Cost of goods issued ${movement.reference || movement.id}`, party: '', source: 'Cost of sales', reference: id, documentId: id, links: {invoice: id, stockMove: movement.id}, lines: [{account: '501001', debit: value, credit: 0, project: movement.project || '', location: movement.location || ''}, {account: '103001', debit: 0, credit: value, project: movement.project || '', location: movement.location || ''}]});
+    movement.inventoryAccount = '103001';
+    movement.cogsAccount = '501001';
+  }
+}
 
 // Every stock, batch, asset and work-order store participates in the shared
 // simulated transaction boundary.
