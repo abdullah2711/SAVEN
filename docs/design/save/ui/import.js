@@ -71,7 +71,7 @@ function validationPanel() {
 
 function newImport() {
   const t = templateFor(TYPE) || IMPORT_TYPES[0];
-  return `${tabs()}${summaryStats()}<section class="panel"><div class="panel-head"><h2>New import</h2><div class="related">${badge(t.opening ? 'Opening balance' : 'Master / transaction', 'plum')}<button type="button" class="button" data-import-template>Download template</button></div></div>
+  return `${tabs()}${summaryStats()}<section class="panel"><div class="panel-head"><h2>Batch setup</h2><div class="related">${badge(t.opening ? 'Opening balance' : 'Master / transaction', 'plum')}<button type="button" class="button" data-import-template>Download template</button></div></div>
     <div class="panel-body form-grid">
       <label>Import type<select data-import-type>${IMPORT_TYPES.map((x) => `<option value="${x.id}" ${x.id === TYPE ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>
       <label>Source file<input type="file" accept=".csv,text/csv" data-import-file></label>

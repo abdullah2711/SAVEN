@@ -21,41 +21,61 @@ const failures = [];
 try {
   const value = await request('POST', '/session', {capabilities: {alwaysMatch: {browserName: 'firefox', unhandledPromptBehavior: 'ignore', 'moz:firefoxOptions': {binary: BINARY, args: ['-headless']}}}});
   session = value.sessionId;
-  await request('POST', `/session/${session}/window/rect`, {width: 1440, height: 1000});
-  await request('POST', `/session/${session}/url`, {url: `${BASE}?#module=home`});
-  await sleep(500);
-  await exec(`window.__auditErrors=[];window.addEventListener('error',e=>window.__auditErrors.push(e.message));window.addEventListener('unhandledrejection',e=>window.__auditErrors.push(String(e.reason)));return true;`);
-  for (const [module, pages] of Object.entries(PAGE_MAP)) {
-    for (const [tab] of pages) {
-      await exec(`location.hash=arguments[0]; return true;`, [`module=${encodeURIComponent(module)}&tab=${encodeURIComponent(tab)}`]);
-      await sleep(170);
-      const info = await exec(`return {h1:document.querySelector('h1')?.textContent||'',main:document.querySelector('main')?.innerText||'',errors:window.__auditErrors.slice()}`);
-      if (!info.h1) failures.push({module, tab, error: 'no h1'});
-      const bad = info.main.match(/.{0,60}(\[object Object\]|undefined|NaN).{0,60}/);
-      if (bad) failures.push({module, tab, error: 'bad rendered text', sample: bad[0]});
-      if (info.errors.length) { failures.push({module, tab, error: 'javascript error', sample: info.errors.join(' | ')}); await exec(`window.__auditErrors=[]; return true;`); }
+  const PORTAL_MODULES = new Set(['operator', 'commerce']);
+  const ROUTES = Object.entries(PAGE_MAP).filter(([module]) => !PORTAL_MODULES.has(module)).flatMap(([module, pages]) => pages.map(([tab]) => ({module, tab})));
+  let businessChecks = 0;
+  for (const width of [1440, 768, 390]) {
+    await request('POST', `/session/${session}/window/rect`, {width, height: width === 390 ? 844 : width === 768 ? 1024 : 1000});
+    for (const theme of ['light', 'dark']) {
+      await request('POST', `/session/${session}/url`, {url: `${BASE}?#module=home`});
+      await sleep(350);
+      await exec(`document.documentElement.dataset.theme=arguments[0];window.__auditErrors=[];window.addEventListener('error',e=>window.__auditErrors.push(e.message));window.addEventListener('unhandledrejection',e=>window.__auditErrors.push(String(e.reason)));return true;`, [theme]);
+      for (const {module, tab} of ROUTES) {
+        businessChecks++;
+        await exec(`location.hash=arguments[0]; return true;`, [`module=${encodeURIComponent(module)}&tab=${encodeURIComponent(tab)}`]);
+        await sleep(120);
+        const info = await exec(`const h1=document.querySelector('.page-heading h1')?.textContent.trim()||''; const headingButtons=[...document.querySelectorAll('.page-heading button')].map((b)=>b.textContent.trim()).filter(Boolean); return {h1,main:document.querySelector('main')?.innerText||'',errors:window.__auditErrors.slice(),duplicateHeading:[...document.querySelectorAll('.panel-head h2')].some((h)=>h1&&h.textContent.trim()===h1),duplicateButton:[...document.querySelectorAll('.panel-head button')].some((b)=>headingButtons.includes(b.textContent.trim())),scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth};`);
+        if (!info.h1) failures.push({module, tab, width, theme, error: 'no h1'});
+        if (info.duplicateHeading) failures.push({module, tab, width, theme, error: 'panel repeats page title'});
+        if (info.duplicateButton) failures.push({module, tab, width, theme, error: 'primary action duplicated in panel'});
+        if (info.main.includes('Access denied')) failures.push({module, tab, width, theme, error: 'authorized owner sees access denied'});
+        if (info.scroll > info.client + 2) failures.push({module, tab, width, theme, error: `horizontal page overflow ${info.scroll}>${info.client}`});
+        const bad = info.main.match(/.{0,60}(\[object Object\]|undefined|NaN).{0,60}/);
+        if (bad) failures.push({module, tab, width, theme, error: 'bad rendered text', sample: bad[0]});
+        if (info.errors.length) { failures.push({module, tab, width, theme, error: 'javascript error', sample: info.errors.join(' | ')}); await exec(`window.__auditErrors=[]; return true;`); }
+      }
     }
   }
-  await request('POST', `/session/${session}/window/rect`, {width: 390, height: 844});
-  const mobile = ['module=accounting&tab=dashboard', 'module=reports&tab=trial', 'module=reports&tab=ageing', 'module=assets&tab=register', 'module=import&tab=new', 'module=integrations&tab=overview', 'module=integrations&tab=fbr', 'module=pos&tab=checkout', 'module=pos&tab=profiles', 'module=settings&tab=roles', 'module=settings&tab=effective-access'];
-  for (const theme of ['dark', 'light']) {
-    await exec(`document.documentElement.dataset.theme='${theme}'; return true;`);
-    for (const hash of mobile) {
-      await exec(`location.hash=arguments[0]; return true;`, [hash]); await sleep(220);
-      const info = await exec(`return {h1:document.querySelector('h1')?.textContent||'',scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}`);
-      if (!info.h1) failures.push({hash, theme, error: 'no h1 mobile'});
-      if (info.scroll > info.client + 2) failures.push({hash, theme, error: `horizontal page overflow ${info.scroll}>${info.client}`});
+  const origin = new URL(BASE).origin;
+  const PORTALS = [
+    {base: '/operator/', module: 'operator', tabs: ['workspace', 'fleet', 'upgrades', 'backups', 'staff', 'support']},
+    {base: '/subscriptions/', module: 'commerce', tabs: ['workspace', 'applications', 'businesses', 'billing', 'payments', 'plans']},
+  ];
+  let portalRoutes = 0;
+  for (const width of [1440, 768, 390]) {
+    await request('POST', `/session/${session}/window/rect`, {width, height: width === 390 ? 844 : width === 768 ? 1024 : 1000});
+    for (const theme of ['light', 'dark']) {
+      for (const {base, module, tabs} of PORTALS) {
+        for (const tab of tabs) {
+          portalRoutes++;
+          const url = `${origin}${base}#module=${module}&tab=${tab}`;
+          await request('POST', `/session/${session}/url`, {url});
+          await sleep(160);
+          await exec(`document.documentElement.dataset.theme=arguments[0]; window.__auditErrors=[];return true;`, [theme]);
+          const info = await exec(`const h1=document.querySelector('.page-heading h1')?.textContent.trim()||''; const headingButtons=[...document.querySelectorAll('.page-heading button')].map((b)=>b.textContent.trim()).filter(Boolean); return {h1,main:document.querySelector('main')?.innerText||'',errors:window.__auditErrors.slice(),duplicateHeading:[...document.querySelectorAll('.panel-head h2')].some((h)=>h1&&h.textContent.trim()===h1),duplicateButton:[...document.querySelectorAll('.panel-head button')].some((b)=>headingButtons.includes(b.textContent.trim())),scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth};`);
+          if (!info.h1) failures.push({portal: module, tab, width, theme, error: 'no h1'});
+          if (info.duplicateHeading) failures.push({portal: module, tab, width, theme, error: 'panel repeats page title'});
+          if (info.duplicateButton) failures.push({portal: module, tab, width, theme, error: 'primary action duplicated in panel'});
+          if (info.main.includes('Access denied')) failures.push({portal: module, tab, width, theme, error: 'portal destination reports access denied'});
+          if (info.scroll > info.client + 2) failures.push({portal: module, tab, width, theme, error: `horizontal page overflow ${info.scroll}>${info.client}`});
+          const bad = info.main.match(/.{0,60}(\[object Object\]|undefined|NaN).{0,60}/);
+          if (bad) failures.push({portal: module, tab, width, theme, error: 'bad rendered text', sample: bad[0]});
+          if (info.errors.length) failures.push({portal: module, tab, width, theme, error: 'javascript error', sample: info.errors.join(' | ')});
+        }
+      }
     }
   }
-  await request('POST', `/session/${session}/window/rect`, {width: 768, height: 1024});
-  await exec(`document.documentElement.dataset.theme='light'; return true;`);
-  for (const hash of mobile) {
-    await exec(`location.hash=arguments[0]; return true;`, [hash]); await sleep(220);
-    const info = await exec(`return {h1:document.querySelector('h1')?.textContent||'',scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}`);
-    if (!info.h1) failures.push({hash, width: 768, error: 'no h1 tablet'});
-    if (info.scroll > info.client + 2) failures.push({hash, width: 768, error: `horizontal page overflow ${info.scroll}>${info.client}`});
-  }
-  const result = {at: new Date().toISOString(), routes: Object.values(PAGE_MAP).reduce((n, p) => n + p.length, 0), widths: [1440, 768, 390], themes: ['light', 'dark'], failures, status: failures.length ? 'FAIL' : 'PASS'};
+  const result = {at: new Date().toISOString(), businessRoutes: ROUTES.length, businessChecks, portalRoutes, widths: [1440, 768, 390], themes: ['light', 'dark'], failures, status: failures.length ? 'FAIL' : 'PASS'};
   await mkdir(OUT, {recursive: true});
   await writeFile(`${OUT}/route-audit.json`, JSON.stringify(result, null, 2) + '\n');
   console.log(JSON.stringify(result, null, 2));

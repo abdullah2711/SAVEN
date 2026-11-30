@@ -227,14 +227,14 @@ export function createAccountingUI({render,navigate,notify,dirty,getCompany}){
          <small>PDF, image or SVG · up to 10 MB each</small>
        </div>
        <ul class="contract-list file-list">${draft.evidence.map((f,i)=>`<li><span>${e(f.name)} <small>${Math.max(1,Math.round(f.size/1024))} KB</small></span>${button('Remove','remove-evidence','data-value="'+i+'"')}</li>`).join('')||'<li class="muted">No file attached.</li>'}</ul>
-       <p class="form-note">Names and sizes are recorded on the draft; bytes are not stored in this build.</p>
+       <p class="form-note">Names and sizes are recorded on the draft; file bytes are not stored in the design preview.</p>
      </form>
    </section>
    <section class="panel" id="journal-live-preview" aria-live="polite">${preview()}</section>
    </div>`;
  }
  function dialog(title,body){const d=document.querySelector('#detail-dialog');d.innerHTML=`<div class="dialog-heading"><h2 id="detail-title">${e(title)}</h2><button class="icon-button" data-close="detail" aria-label="Close">${icon('close')}</button></div><div class="dialog-content">${body}</div>`;d.showModal();}
- function source(id){const j=data().find(j=>j.id===id);if(!j)return;dialog(j.id+' - source fixture',`<div class="record-summary"><div><small>Date</small>${j.date}</div><div><small>Source</small>${j.source}</div><div><small>Party</small>${e(j.party)}</div></div><p class="form-note">${e(j.narrative)}</p>${table(['Account','Debit','Credit'],j.lines.map(l=>`<tr><td>${l.account} - ${e(accounts.find(a=>a.code===l.account)?.name)}</td><td>${l.debit}</td><td>${l.credit}</td></tr>`))}<div class="related">${button('Linked correction walkthrough','correction')}${button('Evidence & audit trail','source-evidence')}</div><p class="form-note">Posted fixture is read-only. No real document, attachment or audit event is being retrieved.</p>`);}
+ function source(id){const j=data().find(j=>j.id===id);if(!j)return;dialog(j.id+' - sample source',`<div class="record-summary"><div><small>Date</small>${j.date}</div><div><small>Source</small>${j.source}</div><div><small>Party</small>${e(j.party)}</div></div><p class="form-note">${e(j.narrative)}</p>${table(['Account','Debit','Credit'],j.lines.map(l=>`<tr><td>${l.account} - ${e(accounts.find(a=>a.code===l.account)?.name)}</td><td>${l.debit}</td><td>${l.credit}</td></tr>`))}<div class="related">${button('Linked correction walkthrough','correction')}${button('Evidence & audit trail','source-evidence')}</div><p class="form-note">Posted sample is read-only. No real document, attachment or audit event is being retrieved.</p>`);}
  function accountDialog(fresh){const a=fresh?{code:'',name:'',type:'expense'}:accounts.find(a=>a.code===selected);dialog(fresh?'New sample account':'Edit sample account',`<form id="sample-account-form" class="form-grid">${field('code','Account code',a.code,'text',`required pattern="[0-9]{6}" maxlength="6" minlength="6" ${fresh?'':'readonly'}`)}${field('name','Account name',a.name,'text','required maxlength="80"')}<label>Account class<select name="type" class="inline-input">${options([['asset','Asset'],['liability','Liability'],['equity','Equity'],['income','Income'],['expense','Expense']],a.type)}</select></label></form><p class="form-note">Use a six-digit code: class, group and account (D GG AAA), for example 101001 Cash or 202001 Output tax. Group, parent hierarchy, currency/control mappings and historical reclassification require further reviewed configuration. This changes only the in-memory sample chart.</p><div class="related">${button('Save sample account','save-account',`data-fresh="${fresh}"`,true)}</div>`);}
  function bind(){setup.bind();
  document.querySelectorAll('[data-approval-open]').forEach(tr=>tr.addEventListener('click',()=>{const [tab,form,code]=tr.dataset.approvalOpen.split(':');navigate({module:tab==='taxes'?'tax':'accounting',tab:tab==='taxes'?'adjustments':tab,mode:'editor',form:tab==='taxes'?'entry':form,code});}));
@@ -382,7 +382,8 @@ screens.bindGL(render,navigate);screens.bindChartAccount(render,notify,navigate)
 document.querySelector('#accounting-filter')?.addEventListener('submit',ev=>{ev.preventDefault();const values=Object.fromEntries(new FormData(ev.target));try{ledger(data(),values);range={from:values.from,to:values.to};query=values.query;render();}catch(error){notify(error.message);}});document.querySelector('#ledger-account')?.addEventListener('change',ev=>{selected=ev.target.value;render();});document.querySelector('#chart-query')?.addEventListener('change',ev=>{query=ev.target.value;render();});const f=document.querySelector('#accounting-journal');f?.addEventListener('submit',ev=>ev.preventDefault());f?.addEventListener('input',()=>{capture();saved=false;dirty(true);document.querySelector('#journal-live-preview').innerHTML=preview();});f?.addEventListener('change',()=>{capture();dirty(true);document.querySelector('#journal-live-preview').innerHTML=preview();});document.querySelector('#journal-evidence')?.addEventListener('change',ev=>{capture();draft.evidence.push(...[...ev.target.files].map(f=>({name:f.name,size:f.size})));dirty(true);render();});}
  function bindTableScrollbars(){
    document.querySelectorAll('.table-scroll').forEach(scroller=>{
-     if(scroller.dataset.hscrollReady)return;
+     const prior=scroller.previousElementSibling;
+     if(prior&&prior.classList.contains('hscroll')){prior.remove();delete scroller.dataset.hscrollReady;}
      if(!scroller.hasAttribute('data-hscroll')&&scroller.scrollWidth<=scroller.clientWidth+1)return;
      scroller.dataset.hscrollReady='1';
      const track=document.createElement('div');track.className='hscroll hscroll--table';
@@ -390,6 +391,9 @@ document.querySelector('#accounting-filter')?.addEventListener('submit',ev=>{ev.
      track.appendChild(thumb);
      scroller.parentNode.insertBefore(track,scroller);
      const sync=()=>{
+       const over=scroller.scrollWidth>scroller.clientWidth+1;
+       track.style.display=over?'':'none';
+       if(!over)return;
        const max=Math.max(scroller.scrollWidth-scroller.clientWidth,0);
        const ratio=scroller.clientWidth/Math.max(scroller.scrollWidth,1);
        thumb.style.width=Math.max(12,Math.round(ratio*100))+'%';
@@ -432,6 +436,7 @@ break;case 'open-group':navigate({module:'accounting',tab:'coa',mode:'editor',fo
  function formMeta(tab,code,form){
    if(tab==='journals'&&code)return {title:'Journal entry',description:'Opened in the same form it was created in. Drafts and returned entries are editable; posted entries are read-only until cancelled or duplicated.'};
    if((tab==='sales-invoices'||tab==='purchase-invoices')&&form==='return')return {title:tab==='sales-invoices'?'New sales return':'New purchase return',description:'Returns reduce the original document. Partial returns are allowed and the balance updates immediately.'};
+   if(tab==='payments')return code?{title:'Receipt or payment '+code,description:'The receipt or payment, its allocations and any remaining advance.'}:{title:'New receipt or payment',description:'Allocate the receipt or payment to open documents; any remainder is kept as an advance.'};
    if(tab==='taxes'&&form==='authority')return {title:code?'Edit tax authority':'New tax authority',description:'An authority can serve one or several tax natures and is a sub-account of the tax-nature control.'};
    if(tab==='taxes'&&form==='entry')return code?{title:'Tax entry '+code,description:'Save a draft, submit to post, submit for approval, cancel, then delete. Posted and cancelled vouchers are read-only.'}:{title:'New tax entry',description:'Three entry types: adjustment, withholding payment and closing. Save a draft, submit to post or send it for approval.'};
    if(tab==='taxes'&&form==='entry-detail')return {title:'Tax entry',description:'The tax ledger record, its voucher entry and any settled allocations, read-only.'};
@@ -439,13 +444,13 @@ break;case 'open-group':navigate({module:'accounting',tab:'coa',mode:'editor',fo
    if(tab==='coa'&&form==='group')return {title:code?'Edit accounting group':'New accounting group',description:'Groups sit inside an accounting head and take the next number in sequence. The account code uses the group number.'};
    if(tab==='advances'&&code)return {title:'Advance record',description:'The advance voucher and every application against a document, read-only.'};
    if(tab==='advances'&&form==='apply')return {title:'Apply an advance',description:'Apply money already received or paid to one of the party\'s open documents. No new cash moves.'};
-   if(tab==='sales-invoices'||tab==='purchase-invoices')return {title:tab==='sales-invoices'?'Sales invoice':tab==='purchase-invoices'?'Purchase bill':'Bill',description:code?'Posted documents are read-only; use Return to reduce the balance.':'Fill this form and save. Nothing posts to the ledger in this build.'};
+   if(tab==='sales-invoices'||tab==='purchase-invoices')return {title:tab==='sales-invoices'?'Sales invoice':tab==='purchase-invoices'?'Purchase bill':'Bill',description:code?'Posted documents are read-only; use a return to reduce the balance.':'Review the document header, lines, tax and settlement before saving.'};
    if(form==='recon')return {title:tab==='parties'?'Party reconciliation':'Cash reconciliation',description:'The system pulls the closing balance at the chosen date; differences and the original balance settle it.'};
    if(tab==='coa')return code?{title:'Edit account',description:'Saving returns to the chart register.'}:{title:'New account',description:'Adds a head to the chart. Class and control decide where it posts and whether it needs a party.'};
    const meta=FORM_META[tab]||FORM_META.journals;
    return code
      ? {title:'Edit '+meta[1].toLowerCase(),description:'Change the saved values. Saving returns you to the register.'}
-     : {title:meta[0],description:'Fill this form and save. Nothing here posts to the ledger in this build.'};
+     : {title:meta[0],description:'Complete the journal details, lines and evidence before saving.'};
  }
  function editor(tab,code,form){
    if(tab==='coa')return form==='group'?screens.accountGroupEditor(code||''):screens.chartAccountEditor(code||'');

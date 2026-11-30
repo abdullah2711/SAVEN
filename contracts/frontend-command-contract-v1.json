@@ -1013,9 +1013,9 @@
         "Party code",
         "Party name",
         "Not due",
-        "1–30 days",
-        "31–60",
-        "61–90",
+        "1\u201330 days",
+        "31\u201360",
+        "61\u201390",
         "91+",
         "Total outstanding"
       ],
@@ -1047,9 +1047,9 @@
         "Capitalised additions",
         "Revaluation",
         "Gross carrying amount",
-        "Accumulated depreciation — original cost",
-        "Accumulated depreciation — additions",
-        "Accumulated depreciation — revaluation",
+        "Accumulated depreciation \u2014 original cost",
+        "Accumulated depreciation \u2014 additions",
+        "Accumulated depreciation \u2014 revaluation",
         "Total accumulated depreciation",
         "Accumulated impairment",
         "Net book value",
@@ -1356,7 +1356,7 @@
       "design-integrations.test.mjs"
     ],
     "browserRunner": "tools/design-regression.mjs",
-    "screenshots": "docs/design/evidence/2026-11-30-*.png (including integrations-overview and fbr-setup)",
+    "screenshots": "docs/design/evidence/2026-11-30-*.png (business, mobile, portal, statutory and print)",
     "status": "self-verified; not independently reviewed or owner accepted"
   },
   "statutoryInvoicing": {
@@ -1486,5 +1486,44 @@
       "POS receipt"
     ],
     "simulationBoundary": "browser records simulated acknowledgements only; no network call and no claim of official success"
+  },
+  "visualAcceptance": {
+    "record": "docs/design/VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md",
+    "gates": [
+      "Functional",
+      "Accounting",
+      "Engineering",
+      "Visual",
+      "Usability",
+      "Integration"
+    ],
+    "independentGates": true,
+    "businessDestinations": 181,
+    "portalDestinations": 12,
+    "widths": [
+      1440,
+      768,
+      390
+    ],
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "renderedChecks": 1158,
+    "finalCycleFailures": 0,
+    "evidence": "docs/design/evidence/ (32 PNGs and route-audit.json)",
+    "retainedCommands": [
+      "npm run design:audit",
+      "npm run design:browser",
+      "npm run design:test",
+      "npm run design:evidence",
+      "npm run design:print-evidence",
+      "npm run design:statutory-evidence"
+    ],
+    "residual": [
+      "control-account versus open-document receivable difference belongs to accounting reconciliation",
+      "sample invoices lack item-level revenue lines",
+      "independent project-supervisor review and owner acceptance outstanding"
+    ]
   }
 }

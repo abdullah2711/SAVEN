@@ -251,3 +251,65 @@ path that produces or consumes the affected records.
   historical statutory and accounting evidence.
 - Electronic print formats must state their true submission status and must show official
   references/QR only when supplied by the authority.
+
+
+## 15. Professional visual and usability acceptance
+
+Visual and usability acceptance is a permanent, separate release gate. It is not a
+design preference review and it is not satisfied by functional or accounting tests.
+
+### Gate separation
+
+| Gate | Required outcome |
+|---|---|
+| Functional | Workflows operate correctly |
+| Accounting | Financial consequences are accurate and auditable |
+| Engineering | System logic and information integrity are reliable |
+| Visual | Interfaces meet professional design standards |
+| Usability | Actual business operations are straightforward and efficient |
+| Integration | Handover specifications are complete and consistent |
+
+Passing one gate does not compensate for failing another.
+
+### Method
+
+- Inspect the actual rendered application in a browser at 1440, 768 and 390 pixel
+  widths in both themes. Source inspection, page maps and successful parsing are not
+  visual evidence.
+- Visit every implemented page, form, register, report, dialogue, menu, document state
+  and print format. Exercise representative roles, records, permissions, approvals,
+  failures and corrections.
+- Retain page-specific findings and dated screenshots under `docs/design/evidence/`.
+- Keep reproducible browser journeys and three-width route audits in the repository.
+- After the last interface correction, run at least three fresh audit cycles and
+  repeat affected verification after each corrected defect.
+- Do not use the owner or independent reviewer as the primary defect finder.
+
+### Design-system rules
+
+- Registers are compact, aligned, spreadsheet-like and efficient for thousands of
+  records. Default columns fit at desktop; optional dimensions are selectable; avoid
+  avoidable horizontal page scrolling.
+- Forms are organised by business purpose, not forced into identical generic grids.
+  Use appropriate field widths, searchable selectors, conditional fields, clear
+  validation and consistently placed actions.
+- Do not repeat the page title in a panel, duplicate primary actions or expose
+  developer preview controls, fixture language or implementation notes on business
+  pages.
+- Status must be truthful. Registers use restrained status indicators; success,
+  rejection, exception, pending and simulated states are visually distinct.
+- Print layouts must show the real status. Authority references and QR codes appear
+  only from a real authority acknowledgement; simulated output is labelled and never
+  fabricated.
+- Mobile preserves the primary task, navigation, tabs and active transaction; do not
+  hide them in horizontal overflow or behind unlabelled gestures.
+- Light and dark themes must both be legible, with controlled contrast and no native
+  white scrollbar strips or invisible surfaces.
+
+### Release rule
+
+A page is not complete because it displays. Its information presentation, workflows,
+controls and usability must satisfy the intended business purpose. A technically
+functional but visually inferior, inconsistent or operationally frustrating
+application must not be presented for owner acceptance. Independent
+project-supervisor visual/usability review is mandatory before release.

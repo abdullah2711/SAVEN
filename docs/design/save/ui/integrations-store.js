@@ -122,10 +122,10 @@ function validateInvoice(authority, invoice) {
   if (!(Math.abs(Number(invoice.gross)) > 0)) errors.push('The invoice value must be non-zero.');
   const config = INTEGRATION_CONFIG[authority];
   if (authority === 'FBR') {
-    for (const line of invoice.lines || []) {
+    (invoice.lines || []).forEach((line, index) => {
       const mapping = itemMapping(authority, line.item);
-      if (!mapping?.hsCode) errors.push(`Item ${line.item || line.description} has no HS-code classification.`);
-    }
+      if (!mapping?.hsCode) errors.push(`Line ${index + 1}${line.item ? ' (' + line.item + ')' : ''} has no HS-code classification.`);
+    });
     if (!String(invoice.party || '').trim()) errors.push('Buyer name is required.');
     if (!['Registered', 'Unregistered'].includes(invoice.buyerRegistrationType || 'Unregistered')) errors.push('Buyer registration type is invalid.');
     if (!config.sellerNTNCNIC) errors.push('Seller NTN/CNIC is required.');

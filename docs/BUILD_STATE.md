@@ -744,3 +744,32 @@ licensed-integrator/PRAL and PRA e-IMS/SFD arrangements, credentials, official Q
 secret management, persistence, concurrency and statutory classification remain production
 backend/authority work. Statutory integration implementation commit `d07f4c9`. Three comprehensive verification
 cycles passed after final edits. No independent review or owner acceptance is asserted.
+
+
+## Visual and usability acceptance gate - 30 November 2026
+
+A dedicated browser-based visual and usability gate now precedes owner acceptance and is
+a permanent release requirement (`AGENTS.md`, `docs/ENGINEERING-STANDARDS.md` §15,
+`docs/design/VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md`).
+
+- Retained audit: 181 business pages plus 12 operator/commercial portal destinations,
+  each at 1440, 768 and 390 px in light and dark themes, 1,158 rendered checks,
+  0 failures in the final cycle.
+- Retained regressions: 50 Node tests, 19 browser journeys, 182 parsed JavaScript files,
+  269 plan requirements, 71 native tests.
+- Evidence: 32 dated PNGs in `docs/design/evidence/` plus `route-audit.json`; print and
+  statutory capture tools retained.
+- Corrected across the shell/design system: duplicated navigation groups and panel
+  headings, duplicated primary actions, white native scrollbar strips, clipped registers,
+  missing column selection on invoice/journal/ledger, misleading statutory status labels,
+  portal access/context, mobile tabs/toolbars and POS cart reachability, and print
+  receipt/authority particulars.
+- Page-specific findings and the three audit cycles are recorded in
+  `docs/design/VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md`.
+- Residual: the dashboard control-account receivable/payable figures differ from the
+  open-document ageing totals; the difference is labelled and belongs to the accounting
+  reconciliation gate. Item-level revenue is unavailable because sample invoices carry
+  account lines rather than item codes. Independent project-supervisor visual/usability
+  review and owner acceptance remain outstanding.
+- Statutory submissions remain simulated; no authority call, official number or
+  verification QR is produced.

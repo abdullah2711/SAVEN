@@ -223,3 +223,65 @@ electronic invoice print formats.
   actions may appear directly on Sales Invoice and POS; auto-submission is opt-in.
 - Retain browser/route/print evidence and backend adapter requirements. Do not present
   simulated success as compliance.
+
+
+## Permanent visual and usability acceptance gate - 30 November 2026
+
+Every future increment must pass a dedicated visual and usability gate. This gate is
+independent of functional, accounting and engineering verification. Read
+`docs/design/VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md` and
+`docs/ENGINEERING-STANDARDS.md` §15 before changing interface structure, registers,
+forms, print layouts or shared styling.
+
+### Separate acceptance gates
+
+| Gate | Required outcome |
+|---|---|
+| Functional | Workflows operate correctly |
+| Accounting | Financial consequences are accurate and auditable |
+| Engineering | System logic and information integrity are reliable |
+| Visual | Interfaces meet professional design standards |
+| Usability | Actual business operations are straightforward and efficient |
+| Integration | Handover specifications are complete and consistent |
+
+Passing one gate does not compensate for failing another. A deadline, a parsed file or
+a successful page load is not visual evidence.
+
+### Required evidence
+
+- Inspect the actual rendered application in a browser; source inspection is not
+  visual verification.
+- Cover every implemented page, form, register, report, dialogue, menu, document view
+  and print format at desktop, tablet and phone widths in light and dark themes.
+- Exercise representative business roles, populated records, document states,
+  permissions, approval paths, failures and corrections.
+- Correct defects at the shared design-system or shell level where the cause is shared.
+- Retain page-specific findings, reproducible browser regressions and dated
+  screenshots under `docs/design/evidence/`.
+- Run at least three fresh audit cycles after the last interface correction, repeating
+  affected verification after each fix.
+- Keep `npm run design:audit`, `design:browser`, `design:test`,
+  `design:evidence`, `design:print-evidence` and `design:statutory-evidence` current.
+- Do not present a technically functional but visually inconsistent, clipped,
+  overdense, misleading or operationally frustrating interface for owner acceptance.
+  Independent project-supervisor visual/usability review precedes owner acceptance.
+
+### Interface standards
+
+- Preserve the approved restrained-plum identity; do not add generic decorative
+  components or unrelated page-level actions.
+- Use compact, spreadsheet-style registers with stable headers, aligned financial
+  numbers, sensible default columns, optional column selection and no avoidable
+  horizontal page scrolling.
+- Design each form for its business purpose: grouped sections, field widths that fit,
+  searchable selectors, clear validation, consistent actions and retained context.
+- Do not repeat the page title in a panel, duplicate primary actions, expose
+  developer-only preview controls on business pages or describe prototype internals
+  in ordinary business copy.
+- Status must be truthful and readable. Registers use restrained status indicators;
+  exceptions and failures are not styled as success.
+- Print layouts must state the true document status. Statistical/authority references
+  and QR codes appear only from a real authority response; simulated output is
+  labelled and never fabricated.
+- Mobile layouts must preserve the primary task, keep active transactions reachable
+  and avoid hiding navigation, tabs or actions in horizontal overflow.

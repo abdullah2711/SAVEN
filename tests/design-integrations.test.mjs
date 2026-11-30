@@ -88,6 +88,17 @@ test('electronic invoice print format never invents an official number or QR', (
   assert.doesNotMatch(standard, /SIMULATED STATUTORY/);
 });
 
+test('POS receipt uses a receipt-width layout with operator and tender detail', () => {
+  const sale = invoice('SI-2026-999', {paid: 110, change: 0, operator: 'A. Rehman', till: 'TILL-2026-001', time: '14:43:10', tenders: [{method: 'cash', methodName: 'Front desk cash', amount: 110}]});
+  const html = invoicePrintHtml(sale, 'pos', null);
+  assert.match(html, /receipt-sheet/);
+  assert.match(html, /SA7EN · SALES RECEIPT/);
+  assert.match(html, /Served by A\. Rehman · TILL-2026-001/);
+  assert.match(html, /Front desk cash/);
+  assert.match(html, /Thank you for your business/);
+  assert.doesNotMatch(html, /SIMULATED STATUTORY DOCUMENT/);
+});
+
 test('package entitlement blocks a connector that is not included', () => {
   const original = PACKAGE_ENTITLEMENTS.PRA;
   PACKAGE_ENTITLEMENTS.PRA = false;

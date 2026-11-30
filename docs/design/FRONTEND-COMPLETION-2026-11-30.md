@@ -154,3 +154,24 @@ reconciliation, print formats, permissions/entitlements and research/backend gat
 recorded in `STATUTORY-EINVOICING-INTEGRATIONS.md`, contract version 4 and
 `SYSTEM_LOGIC_MAP.md` §16. The whole registered application was revisited through the
 browser crawl, mobile light/dark checks, 19 interaction journeys and dated screenshots.
+
+
+## Dedicated visual and usability gate — 30 November 2026
+
+A separate visual/usability acceptance gate was completed after the statutory increment.
+The full page-specific record is `VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md`. It covers
+all 181 business destinations and 12 operator/commercial portal pages at 1440/768/390
+pixels in light and dark themes, representative interactions, populated records, document
+states, permissions, print formats and three audit cycles.
+
+The final cycle passed 1,158 rendered checks with no missing heading, duplicate
+page/panel title, duplicated primary action, horizontal page overflow, rendered bad value,
+JavaScript error or owner access denial. The shared shell/design system corrections
+include navigation grouping, scrollbar theming, duplicate-heading/action suppression,
+column-selectable registers, truthful statutory labels, portal context/access, mobile POS
+cart reachability and A4/80 mm print layouts.
+
+Visual acceptance does not assert accounting or functional completeness. The control-
+account versus open-document receivable difference and missing item-level revenue in sample
+data remain explicit. Independent project-supervisor visual review and owner acceptance
+remain outstanding.

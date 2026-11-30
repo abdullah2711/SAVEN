@@ -23,6 +23,87 @@ Run locally: `node /home/esc/saven-preview/server.mjs`, then
 `http://savenuitest.localhost:8795/`. Host routing picks the root: `Host:
 savenuitest.localhost` → `docs/design/save`.
 
+## Current continuation checkpoint — visual and usability gate — 30 November 2026
+
+**Authoritative entry point for continuation.** Read `AGENTS.md`,
+`docs/ENGINEERING-STANDARDS.md` §15,
+`docs/design/VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md`, the statutory integration
+contract and this checkpoint. Reconcile against the repository before acting.
+
+### Assignment
+
+After the functional, accounting and statutory-invoicing increments, conduct a dedicated
+visual and usability acceptance gate across the entire application, correct defects at
+the shared design-system level, retain page-specific evidence, and make the gate a
+permanent release requirement. A technically functional but visually inferior or
+operationally frustrating application must not be presented for owner acceptance.
+
+### Repository state
+
+- Branch: `opencode/design-theme-v1`. Do not merge or deploy from this session.
+- This visual increment is uncommitted until the checkpoint commit. Previous functional
+  and statutory commits remain intact.
+- Preview: `http://savenuitest.localhost:8795`; operator at `/operator/`, commercial at
+  `/subscriptions/`; geckodriver port 4444.
+- Evidence: `docs/design/evidence/` (32 PNGs plus `route-audit.json`).
+
+### Completed in this increment
+
+- **Shell:** removed duplicated navigation groups; themed native scrollbars (including
+  the white rail strip); suppressed panel headings that repeat the page title and
+  duplicated primary actions; removed business-page design-preview controls; concise
+  page descriptions; portal-specific headings, breadcrumbs and access context.
+- **Registers:** fitted trial balance, tax ledger, invoice/bill, journal, general ledger,
+  vice, role, user, depreciation, discount and statutory registers; added optional column
+  selection to invoices/bills, journal and ledger; restored description/account content;
+  status dots instead of repeated pills; truthful empty and rejection states.
+- **Forms:** deliberate posted-document facts band; state-aware descriptions; no print or
+  document menu on unsaved drafts; corrected payment-editor copy; section headings for
+  add-forms; CSP-safe Drive preview; themed file inputs.
+- **POS:** compact cart/payment, receipt route, sticky mobile cart summary, no per-add
+  toast, no “New sale” on checkout; compact discounts and cash-count layout.
+- **Portals:** operator/commercial pages render as their own workspaces instead of being
+  denied by the business access gate; planned pages show an honest specification panel
+  rather than an access-denied error.
+- **Print:** dedicated 80 mm POS receipt; seller identity, due date and contact on A4;
+  authority-specific FBR/PRA particulars; no fabricated official reference or QR.
+- **Tooling:** retained `design:audit` (181 business + 12 portal destinations at
+  1440/768/390 light/dark), `design:evidence`, `design:print-evidence` and
+  `design:statutory-evidence`; added browser regressions for column selection, rejected
+  statutory labels, print truthfulness and duplicate headings/actions.
+
+### Verification evidence (final pass)
+
+- `npm run design:test` — 50/50.
+- `npm run design:browser` — 19/19 journeys.
+- `npm run design:audit` — 181 business + 12 portal destinations, 1,158 rendered
+  checks, 0 failures.
+- `npm run check` — 182 JavaScript files parsed.
+- Plan validation — 269 requirements / 20 families.
+- `npm run native:test` — 71/71.
+- Evidence scripts captured 32 dated PNGs and the route-audit JSON.
+- Three audit cycles completed; the second exposed planned-page access denial and the
+  third passed after correction.
+
+### Outstanding work in execution order
+
+1. Commit and push the verified visual/usability increment without merging or deploying.
+2. Obtain independent project-supervisor visual/usability review; do not claim owner
+   acceptance.
+3. Resolve the accounting-gate residual: dashboard control-account receivables/payables
+   differ materially from open-document ageing. The difference is labelled, not hidden.
+4. Resolve the sample-data gap in item-level revenue (sample invoices carry account lines,
+   not item codes).
+5. Production follow-up remains: FBR/PRA authority onboarding, official references/QR,
+   server secret management, and real print/browser verification.
+
+### Boundaries
+
+No production authority call, official reference or QR is produced. Operator/commercial
+pages are preview walkthroughs, not fleet-scale or billing production systems. Browser
+permissions are not production authorization. No independent visual review or owner
+acceptance has occurred.
+
 ## Current continuation checkpoint — statutory e-invoicing — 30 November 2026
 
 **Authoritative entry point for continuation.** Read `AGENTS.md`,

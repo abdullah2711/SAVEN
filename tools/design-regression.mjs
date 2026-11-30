@@ -98,6 +98,15 @@ async function invoiceScenario() {
   await exec(`const f=document.querySelector('[data-invoice-stock-form=sales]'); f.querySelector('[data-invoice-stock-qty]').value='1'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(550);
   await nav('module=sales&tab=invoices');
+  const register = await exec(`const t=document.querySelector('table.inv-register'); const ts=t.closest('.table-scroll'); return {cols:[...t.querySelectorAll('thead th .sortable')].map((x)=>x.textContent.replace(/[▲▼↕]/g,'').trim()), fit:ts.scrollWidth<=ts.clientWidth+2};`);
+  assert(register.cols.includes('Status') && register.cols.includes('Payment'), `Invoice register status columns missing: ${register.cols.join(' | ')}`);
+  assert(register.fit, 'Invoice register requires horizontal scrolling at desktop width');
+  await exec(`const box=document.querySelector('[data-inv-col="project"]'); box.checked=true; box.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(350);
+  const withProject = await exec(`return [...document.querySelectorAll('table.inv-register thead th .sortable')].map((x)=>x.textContent.replace(/[▲▼↕]/g,'').trim())`);
+  assert(withProject.includes('Project'), 'Column selection did not add the optional project column');
+  await exec(`const box=document.querySelector('[data-inv-col="project"]'); box.checked=false; box.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(300);
   await exec(`const tr=[...document.querySelectorAll('tbody tr')].find((r)=>r.textContent.includes(arguments[0])); const b=tr?.querySelector('[data-inv-return]'); if(!b) throw new Error('return action missing'); b.click(); return true;`, [id]);
   await sleep(350);
   await exec(`const f=document.querySelector('[data-return-form=sales]'); f.querySelector('[data-ret-field=returnQty]').value='1'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
@@ -119,6 +128,9 @@ async function trialScenario() {
   assert(footer.includes('Closing Dr') || footer.split(/\s+/).length > 5, 'Trial balance totals missing');
   const full = await exec(`return document.body.innerText.includes('Full ledger reconciles')`);
   assert(full, 'Trial balance full ledger does not reconcile');
+  const layout = await exec(`const h1=document.querySelector('.page-heading h1')?.textContent.trim(); const headingButtons=[...document.querySelectorAll('.page-heading button')].map((b)=>b.textContent.trim()).filter(Boolean); return {duplicateHeading:[...document.querySelectorAll('.panel-head h2')].some((h)=>h.textContent.trim()===h1),duplicateButton:[...document.querySelectorAll('.panel-head button')].some((b)=>headingButtons.includes(b.textContent.trim()))};`);
+  assert(!layout.duplicateHeading, 'A panel repeats the page title');
+  assert(!layout.duplicateButton, 'A primary action is duplicated in the page heading and the register');
   await exec(`const f=document.querySelector('#tb-filter'); f.querySelector('[name=type]').value='asset'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(350);
   const filtered = await exec(`return document.body.innerText`);
@@ -472,7 +484,18 @@ async function integrationsScenario() {
   await nav('module=integrations&tab=reconciliation');
   await sleep(350);
   const recon = await exec(`return document.body.innerText`);
-  assert(recon.includes('Statutory reconciliation') && recon.includes('consistent'), 'Statutory reconciliation did not include the submitted invoice');
+  assert(recon.includes('Statutory reconciliation') && (recon.includes('matches FBR') || recon.includes('consistent')), 'Statutory reconciliation did not include the submitted invoice');
+  await nav('module=sales&tab=invoices&mode=editor&form=invoice&code=DEMO-SI-210');
+  await sleep(450);
+  await exec(`document.querySelector('[data-stat-submit="FBR"]').click(); return true;`);
+  await sleep(450);
+  const rejected = await exec(`return document.body.innerText`);
+  assert(rejected.includes('Rejected (simulated)'), 'A rejected statutory submission is not labelled as rejected');
+  assert(!rejected.includes('Simulated acknowledgement'), 'A rejected submission is incorrectly labelled as acknowledged');
+  await exec(`window.print=()=>{};const rt=window.setTimeout;window.setTimeout=(fn,ms,...a)=>ms===800?rt(fn,600000,...a):rt(fn,ms,...a);document.querySelector('[data-stat-print="FBR"]').click();return true;`);
+  await sleep(250);
+  const rejectedPrint = await exec(`return document.querySelector('.statutory-print-root')?.innerText || ''`);
+  assert(rejectedPrint.includes('NOT SUBMITTED TO FBR') && rejectedPrint.includes('HS-code classification'), 'Rejected FBR print does not state the true status and reason');
 }
 
 async function approvalScenario() {

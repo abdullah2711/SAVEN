@@ -234,3 +234,17 @@ server resource scope, cryptographic entitlement, object storage, statutory payr
 live card/terminal integration. The backend must re-evaluate every command with trusted
 identity, membership, entitlement, resource scope, limits, approvals and period locks.
 No completion report, passing test or screenshot is independent review or owner acceptance.
+
+
+## Visual and usability acceptance addendum - 30 November 2026
+
+A separate visual/usability gate was added after the access/POS/interface increment. Its
+record is `VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md`. It covers every registered business
+and portal destination at three widths and both themes, page-specific findings, corrected
+defects, print layouts, retained browser regressions and three audit cycles.
+
+Final self-audited result: 1,158 rendered checks, 0 failures; 50 Node tests, 19 browser
+journeys, 182 parsed files, 269 plan requirements and 71 native tests. The gate is now
+permanent in `AGENTS.md` and `docs/ENGINEERING-STANDARDS.md` §15 and must pass independently
+of functional, accounting, engineering and integration acceptance. Independent
+project-supervisor review remains outstanding.
