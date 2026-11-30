@@ -39,10 +39,11 @@ browser-session functional prototype; backend/database authority is not claimed.
 ### Repository state
 
 - Branch: `opencode/design-theme-v1`. Never merge or deploy from this session.
-- Base commit for this increment: `65f5282` (`docs: align continuation checkpoint with
-  transactional correction commit`). The reconstruction changes are uncommitted until the
-  checkpoint commit is created.
-- Working tree: inspect `git status` before editing; do not discard the reconstruction.
+- Previous base: `65f5282` (`docs: align continuation checkpoint with transactional
+  correction commit`). Reconstruction implementation commit: `97d34de`
+  (`feat(frontend): complete accounting and interface reconstruction`).
+- Working tree: clean apart from any subsequent documentation/verification commit; inspect
+  `git status` before editing and do not discard the reconstruction.
 - Live preview is served locally at `savenuitest.localhost:8795`; no production change.
 - Design server: `node ~/saven-preview/server.mjs`; Firefox/geckodriver is needed for the
   browser suite.
