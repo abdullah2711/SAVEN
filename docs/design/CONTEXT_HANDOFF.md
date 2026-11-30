@@ -41,11 +41,10 @@ claimed.
 ### Repository state
 
 - Branch: `opencode/design-theme-v1`. Never merge or deploy from this session.
-- Base commit: `e91199c` (`docs: align continuation checkpoint with final audit commit`).
-  Prior checkpoints are `3bc99d0`, `dea2058` and `26a1eab`.
-- Working tree: the independent-review correction pass is **uncommitted**. It adds the
-  transaction boundary, historical posting snapshots, accounting coverage and regression
-  tests. Inspect `git status` before editing; commit/push this coherent increment.
+- Base commit: `0e4a5fe` (`feat(frontend): enforce transactional boundaries and frozen
+  accounting history`). Prior checkpoints are `e91199c`, `3bc99d0`, `dea2058` and `26a1eab`.
+- Working tree: expected clean after this checkpoint commit. Inspect `git status` before
+  editing; do not discard or overwrite the correction pass.
 - Live preview is served locally at `savenuitest.localhost:8795`; no production change.
 
 ### Governing documents
