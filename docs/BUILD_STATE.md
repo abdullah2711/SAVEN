@@ -822,3 +822,6 @@ credentials, persistence and concurrency remain backend work. Damaged returns re
 cost of sales because no separate scrap account is configured. Fixtures are session-only.
 Independent project-supervisor review and owner acceptance remain outstanding; this
 increment does not claim either.
+
+Implementation commit `69765da`, pushed to `origin/opencode/design-theme-v1`. Not merged
+or deployed.

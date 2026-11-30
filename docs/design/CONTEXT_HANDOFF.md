@@ -42,8 +42,9 @@ visual improvements and frontend/backend separation. Do not claim independent ac
 
 - Branch: `opencode/design-theme-v1`. Base checkpoint: `60a41c1`. Do not merge or deploy
   from this session.
-- The accounting-integrity increment is implemented in the working tree and is ready for
-  the checkpoint commit; the exact hash is recorded in the commit and git log.
+- Accounting-integrity implementation commit: `69765da`
+  (`fix(accounting): reconcile seeded ledgers and acceptance exceptions`), pushed to
+  `origin/opencode/design-theme-v1`.
 - Preview: `http://savenuitest.localhost:8795`; geckodriver port 4444.
 - Evidence: `docs/design/ACCOUNTING-INTEGRITY-CORRECTIONS-2026-12-01.md`,
   `docs/design/evidence/route-audit.json` and the retained test files.
