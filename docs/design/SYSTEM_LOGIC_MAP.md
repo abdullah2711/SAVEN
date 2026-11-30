@@ -640,3 +640,31 @@ This section supplements §14. The permanent acceptance conditions are in
 - Duplicate primary creation buttons were removed from the corresponding panels where the
   page header already provides the action.
 - Complex interfaces have dated screenshot evidence under `docs/design/evidence/`.
+
+
+## 16. Native FBR/PRA statutory e-invoicing — 30 November 2026
+
+The research, simulation behaviour and production gates are recorded in
+`STATUTORY-EINVOICING-INTEGRATIONS.md`. Implemented rules:
+
+- FBR Digital Invoicing and PRA Electronic Invoicing are separate built-in connectors with
+  independent guided setup, registration, environment, credential reference, locations,
+  classification, testing, activation, auto-submission and permissions.
+- FBR uses the licensed-integrator/PRAL Digital Invoicing API route with bearer-token
+  authentication, sandbox/production endpoints, documented invoice/item fields and
+  authority-returned IRN/QR. PRA uses e-IMS/Software Fiscal Device onboarding with its own
+  POS ID, service category, fiscal-device reference, fiscal invoice number and QR. PRA is
+  not a copy of FBR.
+- The browser records only simulated acknowledgements. It never calls an authority, never
+  claims official success and never draws a fake reference or QR. Print formats carry a clear
+  simulation/not-submitted banner.
+- One SAVEN invoice remains authoritative. Submission records link attempt, payload
+  snapshot, status, response, official reference, QR, user and history without duplicate
+  accounting or stock effects. Posted invoices are submit-ready without recreation;
+  credit/debit notes retain original-document links.
+- Separate FBR/PRA registers, exceptions and reconciliation make unsubmitted, pending,
+  rejected, unconfirmed, corrected and simulated states visible. A missing submission is
+  never treated as exempt or compliant.
+- Package entitlement is separate from user permissions for view, configure, transmit,
+  exception review, correction, printing, registers and reconciliation. Disabling a
+  connector preserves historical records.

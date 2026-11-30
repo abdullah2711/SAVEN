@@ -16,6 +16,8 @@ async function request(method, path, body) {
 const exec = (script, args = []) => request('POST', `/session/${session}/execute/sync`, {script, args});
 async function nav(hash) { await request('POST', `/session/${session}/url`, {url: `${BASE}?#${hash}`}); await sleep(450); }
 async function shot(name) {
+  await exec(`const t=document.querySelector('#toast'); if(t){t.textContent='';t.hidden=true;} return true;`);
+  await sleep(120);
   const png = await request('GET', `/session/${session}/screenshot`);
   await writeFile(`${OUT}/${name}.png`, Buffer.from(png, 'base64'));
   console.log(`${OUT}/${name}.png`);
@@ -40,6 +42,10 @@ try {
   await shot('2026-11-30-asset-register');
   await nav('module=import&tab=new');
   await shot('2026-11-30-import-workspace');
+  await nav('module=integrations&tab=overview');
+  await shot('2026-11-30-integrations-overview');
+  await nav('module=integrations&tab=fbr');
+  await shot('2026-11-30-fbr-setup');
   await nav('module=settings&tab=roles');
   await exec(`document.querySelector('[data-access-role-open="accountant"]')?.click(); return true;`);
   await sleep(400);

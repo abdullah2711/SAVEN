@@ -1,0 +1,15 @@
+{
+  "at": "2026-11-30T11:26:53.785Z",
+  "routes": 193,
+  "widths": [
+    1440,
+    768,
+    390
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "failures": [],
+  "status": "PASS"
+}

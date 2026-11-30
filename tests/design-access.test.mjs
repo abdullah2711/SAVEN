@@ -121,6 +121,15 @@ test('effective access reports scopes, limits, field restrictions and visible pa
   assert.equal(eff.limits.posRefund, 5000);
 });
 
+test('statutory integration permissions are separate from configuration and registers', () => {
+  assert.ok(pageActions('integrations', 'fbr').includes('configure'));
+  assert.ok(pageActions('integrations', 'fbr').includes('transmit'));
+  assert.ok(pageActions('integrations', 'fbr-register').includes('transmit'));
+  assert.equal(can('integrations', 'fbr', 'configure', 'u-cashier'), false);
+  assert.equal(can('integrations', 'fbr-register', 'transmit', 'u-cashier'), true);
+  assert.equal(can('integrations', 'fbr', 'configure', 'u-accountant'), true);
+});
+
 test('page action matrix excludes unsupported actions and approval pages expose approve', () => {
   assert.deepEqual(pageActions('reports', 'trial'), ['view', 'export']);
   assert.ok(pageActions('sales', 'invoices').includes('approve'));

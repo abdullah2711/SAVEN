@@ -189,3 +189,37 @@ actions.
   the page heading and register.
 - Keep dated interaction screenshots in `docs/design/evidence/` and retained tests in
   `tests/design-*.test.mjs` and `tools/design-regression.mjs`.
+
+
+## Native FBR and PRA statutory e-invoicing - 30 November 2026
+
+The owner requires first-party, built-in FBR Digital Invoicing and PRA e-invoicing
+capabilities, not customer-installed third-party connectors. Read
+`docs/design/STATUTORY-EINVOICING-INTEGRATIONS.md`, contract version 4 and
+`docs/design/SYSTEM_LOGIC_MAP.md` §16 before changing integrations, invoice submission or
+electronic invoice print formats.
+
+- FBR and PRA are separate integrations with separate registration, configuration,
+  credentials, classifications, payloads, references and verification requirements. Do not
+  copy FBR fields or assumptions into PRA.
+- The browser fixture records **simulated acknowledgements only**. It never calls an
+  authority, never claims real success and never invents an official invoice number or
+  verification QR. Production activation requires an authorized backend adapter,
+  FBR licensed-integrator/PRAL arrangement, PRA e-IMS/SFD onboarding and issued credentials.
+- Integrations are independently enableable/configured, package-entitled and
+  permission-controlled. Disabling a connector or changing a package never erases historical
+  submissions, official references or accounting evidence.
+- One SAVEN invoice remains one authoritative document. Statutory submission is a linked
+  record; it must not duplicate revenue, receivable, payment, tax, stock or COGS. Posted
+  invoices may be submitted without recreation. Credit/debit notes retain original-document
+  relationships.
+- Preserve attempt, payload snapshot, response, official reference, QR/verification data,
+  user, correlation and history. Duplicate/identical retry returns the retained result;
+  unknown outcomes are reconciled before retry.
+- Print standard SAVEN, FBR, PRA and POS receipt formats. Official references and QR codes
+  appear only after a real authority acknowledgement; until then show a clear
+  simulation/not-submitted banner and no fake QR.
+- Keep technical connector configuration out of ordinary daily invoicing. Manual submission
+  actions may appear directly on Sales Invoice and POS; auto-submission is opt-in.
+- Retain browser/route/print evidence and backend adapter requirements. Do not present
+  simulated success as compliance.

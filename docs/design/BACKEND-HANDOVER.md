@@ -847,3 +847,75 @@ This specification is intentionally aligned with the frontend labels, field name
 actions. If the frontend changes, this document, the machine-readable contract and the
 acceptance tests must change in the same commit. Nothing in this document asserts that the
 browser fixture is a production system or that the backend implementation is complete.
+
+
+## 18. Native FBR and PRA statutory e-invoicing
+
+The complete acceptance and research record is
+`docs/design/STATUTORY-EINVOICING-INTEGRATIONS.md`. The active frontend is a simulation and
+never calls an authority or invents an official reference/QR.
+
+### 18.1 Official routes and constraints
+
+- **FBR Digital Invoicing** is integrated through an FBR-licensed integrator/PRAL route with
+  bearer authentication. API v1.12 documents sandbox
+  `https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb`, production
+  `https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata` and validation
+  `https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata`. The payload contains seller and
+  buyer registration/address/province, invoice type/date/reference, scenario and item
+  HS code, description, rate, UoM, quantity, value, sales tax, further/extra tax, SRO,
+  discount and sale type. Production requires authority-registered credentials, scenario
+  testing and the applicable licensed-integrator arrangement. The server stores bearer
+  tokens only in a secret manager.
+- **PRA Electronic Invoicing** uses PRA e-IMS / Software Fiscal Device onboarding. PRA
+  registration, POS ID, service category, fiscal-device reference and credentials are issued
+  by PRA; the exact endpoint/message specification must be taken from the current PRA
+  onboarding/SFD package. FBR credentials and payloads must never be reused for PRA.
+
+### 18.2 Configuration and entitlements
+
+Independent connector configuration for FBR and PRA: environment, company registration,
+locations, authorized connection/integrator reference, credential reference, item/service
+classification, automatic-submission switch, test result and activation. Raw secrets are
+not accepted by the frontend. Package entitlement is separate from user permission and
+controls connector availability. Disabling an integration or changing a package preserves
+all historical submissions, official references and accounting evidence.
+
+Permissions are separate for viewing integrations, managing configuration, transmitting,
+reviewing exceptions, permitted corrections, printing electronic invoices and statutory
+registers/reconciliation. The server rechecks identity, entitlement, permission, connector
+state, invoice state, period, duplicate submission and classification on every command.
+
+### 18.3 Submission relationship and statuses
+
+One SAVEN document remains authoritative. A statutory submission is a linked record with
+attempt, payload snapshot, authority response, official reference, verification/QR data,
+correlation ID and evidence. It creates no duplicate revenue, receivable, payment, tax,
+stock or COGS. A posted invoice may be submitted without recreation. Credit/debit notes are
+distinct linked documents. Statuses are `not submitted`, `pending`, `simulated-acknowledged`
+(fixture only), `submitted/acknowledged` (production), `rejected`, `unconfirmed`,
+`corrected` and explicit `not applicable`. A missing submission is never treated as exempt.
+
+Duplicate prevention: an identical retry for the same invoice/authority/environment returns
+the retained submission; a new attempt requires an unconfirmed/rejected outcome or an
+authorized correction and a new idempotency key. Unknown outcomes are reconciled, not
+blindly retried. Official references and QR payloads are stored exactly as returned; no
+number or QR may be synthesized.
+
+### 18.4 Renders and printing
+
+Registers are separate for FBR and PRA and include SAVEN invoice, type, date, customer,
+registration, net, tax, gross, authority reference, submitted date and status, with filters,
+search, exports, print and source drill-through. Standard, FBR and PRA print formats and POS
+receipt formats are available from the source document. Until a real authority
+acknowledgement exists, the statutory formats display the simulation/not-submitted banner
+and do not draw a verification QR.
+
+### 18.5 Required production adapters
+
+FBR adapter: environment/endpoint selection, token acquisition/rotation, canonical payload
+mapping, scenario validation, post/validate, error/rate-limit/timeout handling, response and
+QR retention, duplicate/idempotency checks, credit-note correction handling, reconciliation.
+PRA adapter: e-IMS/SFD registration data, POS ID/service category mapping, issued device
+messages, fiscal-number/QR retention, verification and reconciliation. Both adapters require
+secret storage, egress allow-listing, audit, retry lineage and operational monitoring.

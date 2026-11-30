@@ -701,3 +701,45 @@ persistence, concurrency, object storage, card-terminal integration, statutory p
 full IFRS depth. Browser access checks are simulations. No independent review or owner
 acceptance is asserted. Implementation commit `5bde83a`. Next: push the verified increment, then continue native
 Accounting/Inventory work against contract version 3.
+
+
+## Native statutory e-invoicing and whole-application audit - 30 November 2026
+
+Implemented the owner's native FBR Digital Invoicing and PRA e-invoicing mandate as a
+clearly labelled browser simulation, with no authority network call and no fabricated
+official reference or QR.
+
+- Added the Integrations module: Overview, FBR Digital Invoicing, PRA Electronic Invoicing,
+  FBR Invoice Register, PRA Invoice Register, Exceptions and Reconciliation.
+- FBR and PRA are configured independently. FBR uses registration, licensed-integrator route,
+  credential reference, locations, scenario and HS/sale-type classification. PRA uses its
+  own registration, POS ID, service category and software fiscal-device reference. No FBR
+  payload assumption is reused for PRA.
+- Guided setup includes package entitlement, registration, locations/classification,
+  credential reference, simulated test and independent activation. Auto-submission is
+  opt-in; manual submission remains available.
+- Posted Sales Invoices and POS receipts expose statutory submission and electronic print
+  actions. Submission is a linked record and creates no duplicate revenue, receivable, tax,
+  settlement, stock or COGS. Credit notes retain the original invoice relationship.
+- Separate FBR/PRA registers, exceptions and reconciliation expose unsubmitted, pending,
+  simulated-acknowledged, rejected, unconfirmed and corrected states. Missing submission is
+  never treated as exempt or compliant.
+- Standard SAVEN, FBR, PRA and POS receipt print layouts show simulation/not-submitted
+  banners and a non-verifiable QR placeholder; official references/QR are only accepted from
+  a real authority response.
+- Added integration permissions and package entitlements; cashiers can transmit/print
+  statutory receipts through registers without configuration access. Disabling a connector
+  retains history.
+- Official research recorded in `docs/design/STATUTORY-EINVOICING-INTEGRATIONS.md`; contract
+  version 4 and backend handover §18 define production adapters.
+- Full browser route audit: 193 registered destinations at 1440px, tablet 768px and mobile 390px light/dark key pages, no missing headings, bad rendered values, JavaScript errors or page overflow.
+- Evidence: 49 Node regressions, 19 browser journeys, 182 JavaScript files, plan 269,
+  native 71/71, screenshots for POS, reports, assets, Import, Integrations and access.
+- Findings corrected: POS cart clipping/payment overlay, receipt route, read-only statutory
+  handlers, duplicate binding guard, connector enable bug, profile-name register display and
+  duplicate primary actions.
+
+Limits: all statutory submissions in the fixture are simulated. FBR/PRA onboarding,
+licensed-integrator/PRAL and PRA e-IMS/SFD arrangements, credentials, official QR/reference,
+secret management, persistence, concurrency and statutory classification remain production
+backend/authority work. No independent review or owner acceptance is asserted.

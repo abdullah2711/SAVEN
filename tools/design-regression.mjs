@@ -46,6 +46,13 @@ async function posScenario() {
   await sleep(600);
   const sale = await exec(`return document.querySelector('#toast')?.textContent || ''`);
   assert(sale.includes('Sale SI-2026-301 completed'), `POS sale did not complete: ${sale}`);
+  await exec(`document.querySelector('[data-pos-receipt]').click(); return true;`);
+  await sleep(350);
+  assert(await exec(`return document.body.innerText.includes('Statutory e-invoicing')`), 'POS receipt has no statutory panel');
+  await exec(`document.querySelector('[data-pos-stat-submit^="FBR:"]').click(); return true;`);
+  await sleep(400);
+  const posStat = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(posStat.toast.includes('SIM-FBR') && posStat.body.includes('Simulated acknowledgement'), `POS statutory submission failed: ${posStat.toast}`);
   await nav('module=pos&tab=returns');
   await exec(`const f=document.querySelector('[data-pos-return]'); const box=f.querySelector('[data-pos-return-check]'); box.checked=true; box.dispatchEvent(new Event('change',{bubbles:true})); const qty=f.querySelector('[data-pos-return-qty]'); qty.value='0.5'; f.querySelector('[name=method]').value='PM-CARD-01'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(600);
@@ -57,7 +64,7 @@ async function posScenario() {
   await sleep(200);
   await exec(`document.querySelector('[data-pos-hold]').click(); return true;`);
   await sleep(300);
-  assert(await exec(`return document.querySelector('.pos-held')?.innerText.includes('HOLD-001')`), 'POS hold was not retained');
+  assert(await exec(`return Boolean(document.querySelector('[data-pos-resume="HOLD-001"]'))`), 'POS hold was not retained');
   await exec(`document.querySelector('[data-pos-resume="HOLD-001"]').click(); return true;`);
   await sleep(300);
   assert(await exec(`return document.querySelectorAll('.pos-cart-line[data-pos-cart]').length === 1`), 'Held POS transaction did not resume');
@@ -418,6 +425,56 @@ async function cashierScenario() {
   assert(tx.includes('A. Khan') && tx.includes('Walk-in customer') && tx.includes('Counter 01'), `Cashier transaction register wrong: ${tx}`);
 }
 
+
+async function integrationsScenario() {
+  await nav('module=integrations&tab=overview');
+  await sleep(400);
+  const overview = await exec(`return document.body.innerText`);
+  assert(overview.includes('FBR Digital Invoicing') && overview.includes('PRA Electronic Invoicing') && overview.includes('Simulation boundary'), 'Integrations overview missing connectors or simulation boundary');
+  await nav('module=integrations&tab=fbr');
+  await sleep(350);
+  await exec(`document.querySelector('[data-int-test="FBR"]').click(); return true;`);
+  await sleep(350);
+  const tested = await exec(`return document.body.innerText`);
+  assert(tested.includes('Validated (simulated)') || tested.includes('no network call'), 'FBR configuration test did not produce a simulated result');
+  await nav('module=sales&tab=invoices');
+  await exec(`[...document.querySelectorAll('.page-heading button')].find((b)=>b.textContent.trim()==='New sales invoice').click(); return true;`);
+  await sleep(300);
+  await exec(`const f=document.querySelector('[data-invoice-form=sales]'); const set=(n,v)=>{const e=f.querySelector('[name="'+n+'"]'); if(e){e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}}; set('party','Atlas Studio'); const tr=document.querySelector('[data-inv-line]'); const sl=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}; sl('item','ITM-PACK'); sl('qty','1'); sl('price','42'); sl('tax','10'); document.querySelector('[data-inv-save]').click(); return true;`);
+  await sleep(550);
+  const id = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  const panel = await exec(`return document.body.innerText`);
+  assert(panel.includes('Statutory e-invoicing') && panel.includes('Submit to FBR'), 'Invoice statutory panel missing');
+  await exec(`document.querySelector('[data-stat-submit="FBR"]').click(); return true;`);
+  await sleep(450);
+  const submitted = await exec(`return document.body.innerText`);
+  assert(submitted.includes('SIM-FBR-') && submitted.includes('Simulated acknowledgement'), 'FBR simulation acknowledgement was not linked to the invoice');
+  await exec(`window.print=()=>{}; document.querySelector('[data-stat-print="FBR"]').click(); return true;`);
+  await sleep(250);
+  const print = await exec(`const r=document.querySelector('.statutory-print-root'); return {text:r?.innerText||'',images:r?.querySelectorAll('img').length||0};`);
+  assert(print.text.includes('SIMULATED STATUTORY DOCUMENT') && print.text.includes('SIM-FBR-') && print.text.includes('verification QR is not available') && print.images === 0, 'FBR print format claims unsupported official verification');
+  await nav('module=integrations&tab=fbr-register');
+  await sleep(350);
+  const register = await exec(`return document.body.innerText`);
+  assert(register.includes(id) && register.includes('SIM-FBR-'), 'FBR register did not show the linked submission');
+  await nav('module=integrations&tab=pra');
+  await sleep(350);
+  const pra = await exec(`return document.body.innerText`);
+  assert(pra.includes('POS ID') && pra.includes('Software fiscal-device reference'), 'PRA configuration is not independent from FBR');
+  await exec(`const f=document.querySelector('[data-int-config="PRA"]'); f.querySelector('[name=registrationNo]').value='PRA-REG-900'; f.querySelector('[name=posId]').value='POS-PRA-01'; f.querySelector('[name=serviceCategory]').value='Restaurant services'; f.querySelector('[name=fiscalDeviceRef]').value='SFD-900'; f.querySelector('[name=credentialRef]').value='vault://northstar/pra'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(400);
+  await exec(`document.querySelector('[data-int-test="PRA"]').click(); return true;`);
+  await sleep(350);
+  await exec(`document.querySelector('[data-int-toggle="PRA"]').click(); return true;`);
+  await sleep(350);
+  const praEnabled = await exec(`return document.body.innerText`);
+  assert(praEnabled.includes('Sandbox ready (simulated)') || praEnabled.includes('Active (simulated)'), 'PRA could not be configured and enabled independently');
+  await nav('module=integrations&tab=reconciliation');
+  await sleep(350);
+  const recon = await exec(`return document.body.innerText`);
+  assert(recon.includes('Statutory reconciliation') && recon.includes('consistent'), 'Statutory reconciliation did not include the submitted invoice');
+}
+
 async function approvalScenario() {
   await nav('module=settings&tab=accounting');
   await sleep(300);
@@ -520,7 +577,7 @@ async function historicalScenario() {
   assert(before && before === after, `Posted invoice history changed after item default edit: ${before} -> ${after}`);
 }
 
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
 const results = [];
 try {
   for (const [name, run] of scenarios) {

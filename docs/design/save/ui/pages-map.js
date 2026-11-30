@@ -166,6 +166,15 @@ export const PAGE_MAP = {
     ['quotas', 'Quotas', 'Space per company and per folder.', 'built'],
     ['retention', 'Retention', 'How long each class of file is kept and what deletes it.', 'built'],
   ],
+  integrations: [
+    ['overview', 'Overview', 'Available statutory connectors, package entitlement, status, recent activity and compliance visibility.', 'built'],
+    ['fbr', 'FBR Digital Invoicing', 'Guided FBR registration, sandbox/production environment, credential reference, locations, item classification, testing and independent activation.', 'built'],
+    ['pra', 'PRA Electronic Invoicing', 'Guided PRA e-IMS registration, POS ID, service category, software fiscal-device reference, credential reference, testing and independent activation.', 'built'],
+    ['fbr-register', 'FBR Invoice Register', 'Posted SAVEN invoices with FBR submission status, simulated acknowledgement reference, date, amounts and source access.', 'built'],
+    ['pra-register', 'PRA Invoice Register', 'Posted SAVEN invoices with PRA submission status, simulated acknowledgement reference, date, amounts and source access.', 'built'],
+    ['exceptions', 'Exceptions', 'Rejected, unconfirmed and pending statutory transmissions with response detail and linked retry.', 'built'],
+    ['reconciliation', 'Reconciliation', 'Comparison of SAVEN invoice totals with retained statutory submission records and visible differences.', 'built'],
+  ],
   apps: [
     ['dashboard', 'Dashboard', 'Connected apps, failing webhooks, recent calls.', 'planned'],
     ['registry', 'App registry', 'Registered applications with scopes and owner.', 'planned'],

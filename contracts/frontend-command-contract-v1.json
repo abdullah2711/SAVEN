@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Not evidence of production authorization or persistence.",
   "common": {
@@ -792,6 +792,127 @@
         "auditEvent"
       ],
       "atomic": true
+    },
+    {
+      "name": "saveStatutoryIntegration",
+      "method": "POST",
+      "path": "/api/integrations/{authority}/config",
+      "request": {
+        "authority": "FBR|PRA",
+        "environment": "sandbox|production",
+        "registration": "object",
+        "locations": "array<locationId>",
+        "integratorOrDeviceReference": "string",
+        "credentialReference": "secretRef",
+        "classification": "object",
+        "autoSubmit": "boolean",
+        "expectedConfigVersion": "integer",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "permissionConfigure",
+        "packageEntitled",
+        "secretReferenceOnly",
+        "authoritySpecificFields",
+        "historyRetained"
+      ],
+      "produces": [
+        "integrationConfigVersion",
+        "configurationAuditEvent"
+      ],
+      "atomic": true
+    },
+    {
+      "name": "testStatutoryIntegration",
+      "method": "POST",
+      "path": "/api/integrations/{authority}/test",
+      "request": {
+        "authority": "FBR|PRA",
+        "configVersion": "integer",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "permissionConfigure",
+        "noRealSecretInLogs",
+        "authoritySpecificValidation"
+      ],
+      "produces": [
+        "testResult",
+        "auditEvent"
+      ]
+    },
+    {
+      "name": "submitStatutoryInvoice",
+      "method": "POST",
+      "path": "/api/statutory/submissions",
+      "request": {
+        "authority": "FBR|PRA",
+        "invoiceId": "string",
+        "invoiceVersion": "integer",
+        "payload": "authority-specific canonical payload",
+        "idempotencyKey": "uuid",
+        "correlationId": "uuid"
+      },
+      "invariants": [
+        "permissionTransmit",
+        "packageEntitled",
+        "connectorEnabled",
+        "postedInvoice",
+        "noDuplicateSubmission",
+        "classificationComplete",
+        "periodAndStatutoryChecks"
+      ],
+      "produces": [
+        "submissionAttempt",
+        "authorityPayloadSnapshot",
+        "officialReferenceIfAcknowledged",
+        "verificationQrIfAcknowledged",
+        "submissionHistory",
+        "auditEvent"
+      ],
+      "atomic": true
+    },
+    {
+      "name": "retryStatutorySubmission",
+      "method": "POST",
+      "path": "/api/statutory/submissions/{id}/retry",
+      "request": {
+        "expectedStatus": "rejected|unconfirmed",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "permissionTransmit",
+        "notAcknowledged",
+        "noBlindUnknownRetry",
+        "newAttemptLinksOriginal"
+      ],
+      "produces": [
+        "submissionAttempt",
+        "submissionHistory"
+      ]
+    },
+    {
+      "name": "reconcileStatutoryRegister",
+      "method": "POST",
+      "path": "/api/statutory/reconcile",
+      "request": {
+        "authority": "FBR|PRA",
+        "from": "date",
+        "to": "date",
+        "authorityRecords": "array<official record or import ref>",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "permissionReconcile",
+        "officialSourceEvidence",
+        "differencesVisible",
+        "noInventedSuccess"
+      ],
+      "produces": [
+        "reconciliationRun",
+        "differences",
+        "auditEvent"
+      ]
     }
   ],
   "derivedValues": {
@@ -1231,10 +1352,139 @@
       "design-accounting.test.mjs",
       "design-import.test.mjs",
       "design-assets.test.mjs",
-      "design-manufacturing.test.mjs"
+      "design-manufacturing.test.mjs",
+      "design-integrations.test.mjs"
     ],
     "browserRunner": "tools/design-regression.mjs",
-    "screenshots": "docs/design/evidence/2026-11-30-*.png",
+    "screenshots": "docs/design/evidence/2026-11-30-*.png (including integrations-overview and fbr-setup)",
     "status": "self-verified; not independently reviewed or owner accepted"
+  },
+  "statutoryInvoicing": {
+    "authorities": {
+      "FBR": {
+        "name": "FBR Digital Invoicing",
+        "route": "FBR licensed integrator / PRAL API",
+        "sandbox": "https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb",
+        "production": "https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata",
+        "validate": "https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata",
+        "auth": "Authorization: Bearer <FBR/IRIS-issued token>",
+        "payloadFields": [
+          "invoiceType",
+          "invoiceDate",
+          "sellerNTNCNIC",
+          "sellerBusinessName",
+          "sellerProvince",
+          "sellerAddress",
+          "buyerNTNCNIC",
+          "buyerBusinessName",
+          "buyerProvince",
+          "buyerAddress",
+          "buyerRegistrationType",
+          "invoiceRefNo",
+          "scenarioId",
+          "items"
+        ],
+        "itemFields": [
+          "hsCode",
+          "productDescription",
+          "rate",
+          "uoM",
+          "quantity",
+          "totalValues",
+          "valueSalesExcludingST",
+          "fixedNotifiedValueOrRetailPrice",
+          "salesTaxApplicable",
+          "salesTaxWithheldAtSource",
+          "extraTax",
+          "furtherTax",
+          "sroScheduleNo",
+          "fedPayable",
+          "discount",
+          "saleType",
+          "sroItemSerialNo"
+        ],
+        "officialReference": "IRN / FBR invoice number",
+        "verification": "FBR QR"
+      },
+      "PRA": {
+        "name": "PRA Electronic Invoicing",
+        "route": "PRA e-IMS / Software Fiscal Device onboarding",
+        "sandbox": "Issued by PRA onboarding",
+        "production": "Issued by PRA onboarding",
+        "auth": "Issued by PRA onboarding / authorized integrator",
+        "payloadFields": [
+          "posId",
+          "invoiceNumber",
+          "invoiceDate",
+          "serviceCategory",
+          "taxRate",
+          "amount",
+          "tax",
+          "total",
+          "items"
+        ],
+        "officialReference": "PRA fiscal invoice number",
+        "verification": "PRA e-IMS QR"
+      }
+    },
+    "destinations": [
+      "overview",
+      "fbr",
+      "pra",
+      "fbr-register",
+      "pra-register",
+      "exceptions",
+      "reconciliation"
+    ],
+    "independentConfiguration": true,
+    "settings": [
+      "environment",
+      "registration",
+      "locations",
+      "authorizedIntegratorOrDeviceReference",
+      "credentialReference",
+      "itemOrServiceClassification",
+      "automaticSubmission",
+      "testResult",
+      "activation"
+    ],
+    "entitlementSeparateFromPermission": true,
+    "permissions": [
+      "viewIntegrations",
+      "configureIntegration",
+      "transmit",
+      "reviewExceptions",
+      "permittedCorrection",
+      "printElectronicInvoice",
+      "accessStatutoryRegister",
+      "reconcile"
+    ],
+    "relationship": {
+      "oneAuthoritativeDocument": true,
+      "noDuplicateAccounting": true,
+      "submissionIsLinkedRecord": true,
+      "existingPostedInvoiceReusable": true,
+      "creditDebitNoteLinks": true
+    },
+    "statuses": [
+      "not-submitted",
+      "pending",
+      "simulated-acknowledged",
+      "submitted",
+      "acknowledged",
+      "rejected",
+      "unconfirmed",
+      "corrected",
+      "not-applicable"
+    ],
+    "duplicatePrevention": "identical retry returns retained submission; new attempt requires failed/unconfirmed outcome or authorized correction and new idempotency key",
+    "officialReferenceRule": "store only authority-returned reference and QR; never synthesize or redraw a fake official QR",
+    "printFormats": [
+      "standard SAVEN",
+      "FBR electronic invoice",
+      "PRA electronic invoice",
+      "POS receipt"
+    ],
+    "simulationBoundary": "browser records simulated acknowledgements only; no network call and no claim of official success"
   }
 }

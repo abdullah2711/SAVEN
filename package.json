@@ -24,6 +24,7 @@
     "native:preview": "node scripts/native-ui-preview.mjs",
     "design:test": "node --test tests/design-*.test.mjs",
     "design:browser": "node tools/design-regression.mjs",
-    "design:evidence": "node tools/design-evidence.mjs"
+    "design:evidence": "node tools/design-evidence.mjs",
+    "design:audit": "node tools/design-audit.mjs"
   }
 }

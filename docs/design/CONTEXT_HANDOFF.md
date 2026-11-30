@@ -23,7 +23,102 @@ Run locally: `node /home/esc/saven-preview/server.mjs`, then
 `http://savenuitest.localhost:8795/`. Host routing picks the root: `Host:
 savenuitest.localhost` → `docs/design/save`.
 
-## Current continuation checkpoint — 30 November 2026
+## Current continuation checkpoint — statutory e-invoicing — 30 November 2026
+
+**Authoritative entry point for continuation.** Read `AGENTS.md`,
+`docs/ENGINEERING-STANDARDS.md`, `docs/design/STATUTORY-EINVOICING-INTEGRATIONS.md`,
+contract version 4, the professional ERP acceptance specification and this checkpoint.
+Reconcile against the repository before acting.
+
+### Assignment
+
+The newest owner mandate requires first-party native FBR Digital Invoicing and PRA
+e-invoicing, integrated Sales Invoice/POS submission, electronic invoice printing, separate
+statutory registers/exceptions/reconciliation, package entitlements, permissions and a
+complete browser-based visual/functional audit of the application. The browser fixture is a
+simulation; it never calls FBR/PRA and never fabricates an official reference or QR.
+
+### Repository state
+
+- Branch: `opencode/design-theme-v1`. Never merge or deploy from this session.
+- Previous commits: `5bde83a` (access/POS implementation) and `7298295` (checkpoint docs).
+- Current statutory integration and audit increment is uncommitted until the checkpoint
+  commit.
+- Preview: `http://savenuitest.localhost:8795`; geckodriver port 4444.
+- Evidence/screenshots: `docs/design/evidence/`.
+
+### Governing and research documents
+
+- `docs/design/STATUTORY-EINVOICING-INTEGRATIONS.md` — official FBR/PRA sources, separate
+  connector requirements, simulation contract, print rule, production gates.
+- `contracts/frontend-command-contract-v1.json` version 4 — statutory commands, statuses,
+  permissions, official-reference rule.
+- `docs/design/PROFESSIONAL-ERP-ACCEPTANCE-2026-11-30.md`,
+  `INTERFACE-ACCEPTANCE-2026-11-30.md` — access/POS/interface acceptance.
+- `docs/design/BACKEND-HANDOVER.md` §18 — production adapter and data requirements.
+- `docs/design/SYSTEM_LOGIC_MAP.md` §16 — implemented FBR/PRA rules.
+- `docs/design/REAUDIT-2026-11-30.md` — browser audit findings/corrections.
+
+### Completed in this increment
+
+- **Integrations module**: Overview, FBR Digital Invoicing, PRA Electronic Invoicing, FBR
+  Invoice Register, PRA Invoice Register, Exceptions and Reconciliation.
+- **Independent connector setup**: FBR registration/province/address/licensed-integrator/
+  credential reference/locations/scenario/item HS classification; PRA registration/POS ID/
+  service category/software fiscal-device reference/credential reference. Sandbox/production
+  environment, test, enable/disable, auto-submission and package entitlement are independent.
+- **Simulation boundary**: no network calls; simulated acknowledgements are prefixed
+  `SIM-FBR`/`SIM-PRA`, clearly labelled; no fake official number or QR.
+- **Invoice/POS integration**: statutory panel on posted Sales Invoice and POS receipt,
+  manual submission buttons, opt-in automatic submission, linked statuses, no duplicate
+  accounting/inventory effects.
+- **Statutory registers/exceptions/reconciliation**: separate FBR/PRA registers, source
+  drill-through, statuses, filters, totals, exports/print; rejected/unconfirmed/pending
+  exceptions and retry; reconciliation differences.
+- **Credit notes**: sales returns can appear as linked statutory credit notes with original
+  invoice relationship; FBR payload uses `Credit Note` document type.
+- **Printing**: standard SAVEN, FBR, PRA and POS receipt formats; simulation/not-submitted
+  banner and non-verifiable QR placeholder; no fabricated verification data.
+- **Permissions/entitlements**: integration view/configure/transmit/reconcile/print actions;
+  cashier statutory register/transmit/print without configuration; package entitlement
+  separate; disable/package change retains history.
+- **Full browser audit**: every registered destination, key mobile/light/dark pages,
+  interaction journeys, screenshots and error/overflow checks.
+- **Retained tests**: `tests/design-integrations.test.mjs`; expanded access/POS/browser
+  journeys.
+
+### Verification evidence (this pass)
+
+- `npm run design:test` — 49/49.
+- `npm run design:browser` — 19/19 journeys including integrations, POS statutory submission,
+  cashier authority, two-stage approval, access UI, search and prior regressions.
+- `npm run check` — 182 JavaScript files parsed.
+- Plan validation — 269 requirements / 20 families.
+- `npm run native:test` — 71/71.
+- `npm run design:audit` — 193 destinations at 1440px, 768px tablet and 390px mobile, light/dark key pages, no
+  missing heading, rendered bad value, JavaScript error or page overflow.
+- `npm run design:evidence` — POS, trial, assets, Import, Integrations overview, FBR setup,
+  role matrix and effective-access screenshots.
+- Generated page register — 26 modules, 193 pages, 138 built.
+
+### Outstanding work in execution order
+
+1. Run the final three comprehensive verification cycles after the last edit.
+2. Commit and push the verified statutory/audit increment without merging/deploying.
+3. Obtain independent project-supervisor review; do not claim owner acceptance.
+4. Production follow-up: FBR licensed-integrator/PRAL arrangement and current API/QR schema;
+   PRA e-IMS/SFD onboarding and exact message schema; secret manager; official
+   reconciliation; statutory classification sign-off.
+
+### Boundaries
+
+No real FBR/PRA call is made. All acknowledgements/references/QRs in the fixture are
+simulated. Browser-side permissions are not production authorization. Persistence,
+concurrency, secret management, egress controls, authority certificates, statutory
+classification and live reconciliation remain backend/authority work. No independent review
+or owner acceptance is asserted.
+
+## Previous professional ERP checkpoint — 30 November 2026
 
 **Authoritative entry point for continuation.** Read `AGENTS.md`,
 `docs/ENGINEERING-STANDARDS.md`, the professional ERP acceptance specification, then this

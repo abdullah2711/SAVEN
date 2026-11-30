@@ -8,6 +8,8 @@ import {postingProblem} from './periods.js';
 import {itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, runTransaction} from './transaction.js';
 import {currentUser, can, resourceAllowed, limitFor, withinLimit, canField} from './access-store.js';
+import {simulateSubmission, submissionFor, isEnabled as integrationEnabled, integrationProblem, INTEGRATION_CONFIG} from './integrations-store.js';
+import {invoicePrintHtml, printDocument} from './integrations.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -76,6 +78,13 @@ function allowedProfiles() { const user = currentUser(); const owner = user.role
 function currentProfile() { const allowed = allowedProfiles(); if (!allowed.some((p) => p.code === CART.profile)) CART.profile = (allowed[0] || {code: ''}).code; return profileOf(CART.profile); }
 function effectiveDiscountLimit() { const profile = currentProfile(); const limit = limitFor('discountPercent'); return round2(Math.min(Number(profile.discountMax) || 0, limit === Infinity ? 100 : limit)); }
 function conditionLabel(restock) { return restock ? 'Sellable — restocked' : 'Damaged / scrap — not restocked'; }
+function posInvoiceRecord(sale) {
+  return {id: sale.id, kind: 'sales', state: 'posted', date: sale.date, party: sale.customer || 'Walk-in customer', net: sale.net, tax: sale.tax, gross: sale.gross, lines: (sale.lines || []).map((l) => ({item: l.item, description: itemOf(l.item).name || l.item, qty: l.qty, price: l.price, discount: l.discount || 0, tax: l.tax || 0})), buyerRegistrationType: 'Unregistered'};
+}
+function posStatutoryPanel(sale) {
+  if (!sale) return '';
+  return `<div class="panel-body statutory-panel"><div class="section-title">Statutory e-invoicing</div><div class="record-summary">${['FBR', 'PRA'].map((authority) => { const sub = submissionFor(sale.id, authority); return `<div><small>${authority}</small>${sub ? badge(sub.simulated ? 'Simulated acknowledgement' : sub.status, 'good') + `<span class="mono">${e(sub.authorityReference || sub.responseCode)}</span>` : badge('Not submitted', 'warn')}</div>`; }).join('')}</div><div class="related">${['FBR', 'PRA'].map((authority) => `<button type="button" class="button" data-pos-stat-submit="${authority}:${e(sale.id)}" ${integrationEnabled(authority) && (can('integrations', authority.toLowerCase(), 'transmit') || can('integrations', authority.toLowerCase() + '-register', 'transmit')) ? '' : 'disabled'} title="${e(integrationProblem(authority) || 'Simulated only; no data leaves SAVEN.')}">Submit to ${authority} (simulated)</button>`).join('')}<button type="button" class="button" data-pos-stat-print="FBR:${e(sale.id)}">FBR receipt</button><button type="button" class="button" data-pos-stat-print="PRA:${e(sale.id)}">PRA receipt</button><button type="button" class="button" data-pos-stat-print="pos:${e(sale.id)}">POS receipt</button></div><p class="form-note">Statutory submission is linked to the original POS sale and creates no duplicate invoice, receipt, tax, stock or COGS effect. Official references and QR codes appear only after a real authorized authority acknowledgement.</p></div>`;
+}
 function effectiveReturnLimit() { const profile = currentProfile(); const roleLimit = limitFor('posRefund'); return round2(Math.min(Number(profile.returnMax ?? Infinity), roleLimit === Infinity ? Number.MAX_SAFE_INTEGER : roleLimit)); }
 function saleById(id) { return POS_SALES.find((s) => s.id === id); }
 function returnsFor(id) { return POS_RETURNS.filter((r) => r.sale === id); }
@@ -157,7 +166,7 @@ function checkout() {
 function receiptView(id) {
   const sale = saleById(id); if (!sale) return '<section class="panel"><div class="panel-body"><p>Receipt not found.</p></div></section>';
   const returned = round2(POS_RETURNS.filter((r) => r.sale === id && r.status !== 'cancelled').reduce((n, r) => n + r.refund, 0));
-  return `<section class="panel"><div class="panel-head"><h2>Receipt ${e(sale.id)}</h2><div class="related"><span class="badge">${e(sale.date)}</span><button class="button" data-pos-print>Print</button></div></div><div class="panel-body"><div class="record-summary"><div><small>Profile</small>${e(profileOf(sale.profile).name)}</div><div><small>Operator</small>${e(sale.operator)}</div><div><small>Customer</small>${e(sale.customer)}</div><div><small>Till</small>${e(sale.till)}</div></div></div><div class="table-scroll"><table><thead><tr><th>Item</th><th class="numeric">Qty</th><th class="numeric">Price</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Total</th></tr></thead><tbody>${sale.lines.map((l) => `<tr><td>${e(itemOf(l.item).name || l.item)}</td><td class="numeric">${l.qty}</td><td class="numeric">${money(l.price)}</td><td class="numeric">${money(saleNet(l))}</td><td class="numeric">${money(saleTax(l))}</td><td class="numeric">${money(saleNet(l) + saleTax(l))}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="3">Total</td><td class="numeric">${money(sale.net)}</td><td class="numeric">${money(sale.tax)}</td><td class="numeric"><strong>${money(sale.gross)}</strong></td></tr></tfoot></table></div><div class="panel-body"><div class="record-summary"><div><small>Paid</small>${money(sale.paid)}</div><div><small>Change</small>${money(sale.change)}</div><div><small>Returned</small>${money(returned)}</div><div><small>Remaining</small>${money(round2(sale.gross - returned))}</div>${sale.tenders.map((t) => `<div><small>${e(t.methodName || t.method)}</small>${money(t.amount)}</div>`).join('')}</div><p class="form-note">Returns are recorded against this receipt from the Returns tab. Re-print after a return to show the remaining balance.</p></div></section>`;
+  return `<section class="panel"><div class="panel-head"><h2>Receipt ${e(sale.id)}</h2><div class="related"><span class="badge">${e(sale.date)}</span><button class="button" data-pos-print>Print</button></div></div><div class="panel-body"><div class="record-summary"><div><small>Profile</small>${e(profileOf(sale.profile).name)}</div><div><small>Operator</small>${e(sale.operator)}</div><div><small>Customer</small>${e(sale.customer)}</div><div><small>Till</small>${e(sale.till)}</div></div></div><div class="table-scroll"><table><thead><tr><th>Item</th><th class="numeric">Qty</th><th class="numeric">Price</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Total</th></tr></thead><tbody>${sale.lines.map((l) => `<tr><td>${e(itemOf(l.item).name || l.item)}</td><td class="numeric">${l.qty}</td><td class="numeric">${money(l.price)}</td><td class="numeric">${money(saleNet(l))}</td><td class="numeric">${money(saleTax(l))}</td><td class="numeric">${money(saleNet(l) + saleTax(l))}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="3">Total</td><td class="numeric">${money(sale.net)}</td><td class="numeric">${money(sale.tax)}</td><td class="numeric"><strong>${money(sale.gross)}</strong></td></tr></tfoot></table></div><div class="panel-body"><div class="record-summary"><div><small>Paid</small>${money(sale.paid)}</div><div><small>Change</small>${money(sale.change)}</div><div><small>Returned</small>${money(returned)}</div><div><small>Remaining</small>${money(round2(sale.gross - returned))}</div>${sale.tenders.map((t) => `<div><small>${e(t.methodName || t.method)}</small>${money(t.amount)}</div>`).join('')}</div><p class="form-note">Returns are recorded against this receipt from the Returns tab. Re-print after a return to show the remaining balance.</p>${posStatutoryPanel(sale)}</div></section>`;
 }
 
 function transactionsPage() {
@@ -249,6 +258,7 @@ export function editor(form, code) {
 export function view(tab = 'dashboard', code = '') {
   if (typeof document !== 'undefined' && tab !== 'checkout') document.documentElement.dataset.posFocus = 'false';
   if (tab === 'checkout') return checkout();
+  if (tab === 'receipt') return receiptView(code);
   if (tab === 'transactions') return transactionsPage();
   if (tab === 'tills') return tillsPage();
   if (tab === 'tenders') return tendersPage();
@@ -358,7 +368,12 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
       }, 'pos-sale');
     } catch (error) { notify(`Sale was not completed: ${error.message}`); return; }
     CART.lines = []; CART.payments = []; CART.customer = profileOf(CART.profile).defaultCustomer || 'Walk-in customer'; UI.payment = false; UI.cash = '';
-    notify(`Sale ${sale.id} completed. Change ${money(sale.change)}.`);
+    const autoSubmitted = [];
+    ['FBR', 'PRA'].forEach((authority) => {
+      if (!integrationEnabled(authority) || !INTEGRATION_CONFIG[authority].autoSubmit || (!can('integrations', authority.toLowerCase(), 'transmit') && !can('integrations', authority.toLowerCase() + '-register', 'transmit'))) return;
+      try { const result = simulateSubmission({authority, invoice: posInvoiceRecord(sale), user: currentUser().name}); autoSubmitted.push(`${authority} ${result.authorityReference}`); } catch (error) { /* sale remains complete; exception is visible in the integration register */ }
+    });
+    notify(`Sale ${sale.id} completed. Change ${money(sale.change)}.${autoSubmitted.length ? ' Simulated statutory acknowledgements: ' + autoSubmitted.join(', ') + '.' : ''}`);
     navigate({module: 'pos', tab: 'checkout'});
   });
   const till = document.querySelector('[data-pos-till]');
@@ -387,6 +402,18 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
   });
   document.querySelectorAll('[data-pos-receipt]').forEach((b) => b.addEventListener('click', () => { navigate({module: 'pos', tab: 'receipt', code: b.dataset.posReceipt}); }));
   document.querySelector('[data-pos-print]')?.addEventListener('click', () => window.print());
+  document.querySelectorAll('[data-pos-stat-submit]').forEach((b) => b.addEventListener('click', () => {
+    const [authority, saleId] = b.dataset.posStatSubmit.split(':');
+    const sale = saleById(saleId); if (!sale) { notify('Receipt not found.'); return; }
+    if (!can('integrations', authority.toLowerCase(), 'transmit') && !can('integrations', authority.toLowerCase() + '-register', 'transmit')) { notify('The current user is not permitted to transmit this statutory receipt.'); return; }
+    try { const result = simulateSubmission({authority, invoice: posInvoiceRecord(sale), user: currentUser().name}); notify(`${authority} simulated acknowledgement recorded: ${result.authorityReference}. No data left SAVEN.`); render(); } catch (error) { notify(error.message); }
+  }));
+  document.querySelectorAll('[data-pos-stat-print]').forEach((b) => b.addEventListener('click', () => {
+    const [format, saleId] = b.dataset.posStatPrint.split(':');
+    const sale = saleById(saleId); if (!sale) return;
+    const authority = format === 'FBR' || format === 'PRA' ? format : '';
+    printDocument(invoicePrintHtml(posInvoiceRecord(sale), format === 'pos' ? 'pos' : format, authority ? submissionFor(sale.id, authority) : null));
+  }));
   document.querySelector('[data-pos-return-sale]')?.addEventListener('change', (ev) => { UI.returnSale = ev.target.value; render(); });
   document.querySelectorAll('[data-pos-return-check]').forEach((box) => box.addEventListener('change', () => { const row = box.closest('tr'); const qty = row?.querySelector('[data-pos-return-qty]'); if (qty) qty.disabled = !box.checked; }));
   const ret = document.querySelector('[data-pos-return]');

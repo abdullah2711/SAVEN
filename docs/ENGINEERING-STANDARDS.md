@@ -232,3 +232,22 @@ path that produces or consumes the affected records.
   Single/two-stage routing must retain version, stage, decision, remarks and source links;
   final posting revalidates current authority and period state.
 - Complex interfaces require retained interaction evidence, not only a rendered heading.
+
+
+## 14. Statutory electronic invoicing integrity
+
+- FBR and PRA are independent statutory connectors. Their registration, credentials,
+  payloads, classifications, references, QR verification and correction processes must not
+  be assumed equivalent.
+- A statutory submission is a linked record, not a second accounting document. It must not
+  create duplicate revenue, receivable, payment, tax, inventory, COGS or settlement effects.
+- Never fabricate an official invoice number, acknowledgement or verification QR. Simulated
+  fixtures must label every outcome as simulated and must not call an authority.
+- Raw credentials and tokens belong in a server secret manager, never in browser state,
+  settings, payloads, logs or documentation.
+- Duplicate submission prevention, idempotency, unknown-outcome reconciliation, retry
+  lineage, official response retention and correction links are mandatory backend controls.
+- Package entitlement and user permission are separate. Disabling a connector preserves
+  historical statutory and accounting evidence.
+- Electronic print formats must state their true submission status and must show official
+  references/QR only when supplied by the authority.

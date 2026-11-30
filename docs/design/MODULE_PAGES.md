@@ -216,6 +216,18 @@ States: **built** working screen · **partial** working, covers part of the page
 | 5 | Quotas `quotas` | built | Space per company and per folder. |
 | 6 | Retention `retention` | built | How long each class of file is kept and what deletes it. |
 
+## integrations (integrations)
+
+| # | Page | State | Specification |
+|---|---|---|---|
+| 1 | Overview `overview` | built | Available statutory connectors, package entitlement, status, recent activity and compliance visibility. |
+| 2 | FBR Digital Invoicing `fbr` | built | Guided FBR registration, sandbox/production environment, credential reference, locations, item classification, testing and independent activation. |
+| 3 | PRA Electronic Invoicing `pra` | built | Guided PRA e-IMS registration, POS ID, service category, software fiscal-device reference, credential reference, testing and independent activation. |
+| 4 | FBR Invoice Register `fbr-register` | built | Posted SAVEN invoices with FBR submission status, simulated acknowledgement reference, date, amounts and source access. |
+| 5 | PRA Invoice Register `pra-register` | built | Posted SAVEN invoices with PRA submission status, simulated acknowledgement reference, date, amounts and source access. |
+| 6 | Exceptions `exceptions` | built | Rejected, unconfirmed and pending statutory transmissions with response detail and linked retry. |
+| 7 | Reconciliation `reconciliation` | built | Comparison of SAVEN invoice totals with retained statutory submission records and visible differences. |
+
 ## Integrations (apps)
 
 | # | Page | State | Specification |
@@ -321,4 +333,4 @@ States: **built** working screen · **partial** working, covers part of the page
 
 ---
 
-**25 modules · 186 pages · 131 built · 0 partial · 55 planned.**
+**26 modules · 193 pages · 138 built · 0 partial · 55 planned.**

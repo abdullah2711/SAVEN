@@ -15,6 +15,8 @@ import {registerArray, registerObject, registerSet, registerValue, runTransactio
 import {SESSION_JOURNALS, postJournal} from './ledger-store.js';
 import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
+import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
+import {invoicePrintHtml, printDocument} from './integrations.js';
 
 
 const activeItems = () => ITEMS.filter((i) => (i.status || 'Active') !== 'Archived');
@@ -3290,6 +3292,16 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       .map((r) => ({...r, balance: round2(Math.max((r.netDue ?? r.gross) - r.returned - (r.paid || 0), 0))}))
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   }
+  function statutoryPanel(row) {
+    if (!row || row.kind !== 'sales') return '';
+    const authorities = ['FBR', 'PRA'];
+    const status = (authority) => {
+      const submission = submissionFor(row.id, authority);
+      return submission ? `<div><small>${authority}</small>${badge(submission.simulated ? 'Simulated acknowledgement' : submission.status.replaceAll('-', ' '), submission.status === 'simulated-acknowledged' ? 'good' : submission.status === 'rejected' ? 'warn' : '')}<span class="mono">${e(submission.authorityReference || submission.responseCode)}</span></div>` : `<div><small>${authority}</small>${badge('Not submitted', 'warn')}</div>`;
+    };
+    return `<div class="panel-body statutory-panel"><div class="section-title">Statutory e-invoicing</div><div class="record-summary">${authorities.map(status).join('')}<div><small>Accounting</small>${badge('One authoritative invoice', 'good')}<span class="secondary">Submission creates no duplicate revenue, receivable, tax, settlement or stock.</span></div></div><div class="related">${authorities.map((authority) => { const canTransmit = accessCan('integrations', authority.toLowerCase(), 'transmit') || accessCan('integrations', authority.toLowerCase() + '-register', 'transmit'); const enabled = integrationEnabled(authority); const problem = integrationProblem(authority); return `<button type="button" class="button" data-stat-submit="${authority}" ${enabled && canTransmit ? '' : 'disabled'} title="${e(problem || 'Record a simulated submission; no data leaves SAVEN.')}">Submit to ${authority} (simulated)</button>`; }).join('')}${authorities.map((authority) => accessCan('integrations', authority.toLowerCase(), 'print') ? `<button type="button" class="button" data-stat-print="${authority}">Print ${authority} format</button>` : '').join('')}<button type="button" class="button" data-stat-print="standard">Print standard invoice</button></div><p class="form-note">Submission is a separate statutory status linked to this invoice. It does not post another accounting document. Print formats show a clear simulation banner until an authorized backend receives an official acknowledgement.</p></div>`;
+  }
+
   function invoiceEditor(kind, code) {
     const isSales = kind === 'sales';
     const source = code ? invoiceRows(kind).find((r) => r.id === code) : null;
@@ -3374,7 +3386,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       ${locked ? `<div class="panel-body"><div class="callout"><strong>${source.state === 'cancelled' ? 'Cancelled document.' : source.state === 'pending' ? 'Pending approval.' : 'Posted document.'}</strong> The complete document is shown read-only. ${source.state === 'cancelled' ? 'It has no ledger effect and stays in the register until deleted; the audit log keeps the record.' : source.state === 'pending' ? 'An approver can post it or return it to draft from the document menu or Approvals.' : 'Create a return to reduce its balance; partial returns are allowed.'}</div>
         <div class="record-summary"><div><small>${isSales ? 'Customer' : 'Supplier'}</small>${e(source.party)}</div><div><small>Date</small>${e(source.date)}</div><div><small>Due</small>${e(source.due)}</div><div><small>Location</small>${e(source.location || 'HQ')}</div></div>
         ${source.description ? `<p class="form-note">${e(source.description)}</p>` : ''}
-        <div class="record-summary invoice-subsummary"><div><small>Net</small>${money(totals.net)}</div><div><small>Tax</small>${money(totals.tax)}</div><div><small>Gross</small>${money(totals.gross)}</div><div><small>Returned</small>${money(source.returned)}</div><div><small>Balance</small>${money(source.balance)}</div></div></div>
+        <div class="record-summary invoice-subsummary"><div><small>Net</small>${money(totals.net)}</div><div><small>Tax</small>${money(totals.tax)}</div><div><small>Gross</small>${money(totals.gross)}</div><div><small>Returned</small>${money(source.returned)}</div><div><small>Balance</small>${money(source.balance)}</div></div>${statutoryPanel(source)}</div>
         <div class="panel-body"><div class="section-title">Items</div>
           <div class="table-scroll"><table class="invoice-lines inv-items"><thead><tr><th>Item</th><th>Account</th><th>Project</th><th class="numeric">Qty</th><th class="numeric">Unit price</th><th>Discount</th><th class="numeric">Total</th><th class="numeric">Tax %</th><th class="numeric">Total after tax</th><th></th></tr></thead>
           <tbody>${(source.lines || []).map((l) => `<tr><td>${e(l.item || '—')}</td><td>${e(l.account)} · ${e((accounts().find((a) => a.code === l.account) || {}).name || '')}</td><td>${e(l.project || '—')}</td><td class="numeric">${e(l.qty)}</td><td class="numeric">${money(l.price)}</td><td>${l.discountType ? e(l.discountType === 'customAmt' ? money(l.discountValue) : l.discountValue + '%') : '—'}</td><td class="numeric">${money(invLineNet(l))}</td><td class="numeric">${e(l.tax)}%</td><td class="numeric">${money(invLineGross(l))}</td><td></td></tr>`).join('') || '<tr><td colspan="10">Line detail is not in the fixture.</td></tr>'}</tbody></table></div>
@@ -3704,6 +3716,23 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const tabOf = kind === 'sales' ? 'invoices' : 'bills';
     const docModule = kind === 'sales' ? 'sales' : 'purchases';
     const goBack = () => navigate({module: docModule, tab: tabOf});
+    const statutorySection = document.querySelector('.statutory-panel')?.closest('section');
+    const routeModule = new URLSearchParams(location.hash.slice(1)).get('module');
+    if (statutorySection && routeModule === docModule) {
+      const statCode = new URLSearchParams(location.hash.slice(1)).get('code') || statutorySection.querySelector('.panel-head h2')?.textContent.trim() || '';
+      const statSource = invoiceRows(kind).find((r) => r.id === statCode);
+      statutorySection.querySelectorAll('[data-stat-submit]').forEach((b) => b.addEventListener('click', () => {
+        const authority = b.dataset.statSubmit;
+        if (!statSource) { notify('Open a posted invoice before submitting.'); return; }
+        if (!accessCan('integrations', authority.toLowerCase(), 'transmit') && !accessCan('integrations', authority.toLowerCase() + '-register', 'transmit')) { notify('The current user is not permitted to transmit this statutory invoice.'); return; }
+        try { const result = simulateSubmission({authority, invoice: statSource, user: currentUser().name}); notify(`${authority} ${result.simulated ? 'simulated acknowledgement' : result.status} recorded for ${statSource.id}. No data left SAVEN.`); rerender(); } catch (error) { notify(error.message); }
+      }));
+      statutorySection.querySelectorAll('[data-stat-print]').forEach((b) => b.addEventListener('click', () => {
+        if (!statSource) return;
+        const authority = b.dataset.statPrint === 'standard' ? '' : b.dataset.statPrint;
+        printDocument(invoicePrintHtml(statSource, authority || 'standard', authority ? submissionFor(statSource.id, authority) : null));
+      }));
+    }
     const openInvoicePayment = (target) => {
       if (!target || target.state === 'cancelled') return;
       const balance = round2(target.balance ?? target.netDue ?? target.gross ?? 0);
@@ -3857,6 +3886,22 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       form?.addEventListener('submit', (ev) => ev.preventDefault());
       const editingCode = form?.querySelector('[name="editingCode"]')?.value || root.querySelector('.panel-head h2')?.textContent.trim() || '';
       const sourceNow = editingCode ? invoiceRows(kind).find((r) => r.id === editingCode) : null;
+      root.querySelectorAll('[data-stat-submit]').forEach((b) => b.addEventListener('click', () => {
+        const authority = b.dataset.statSubmit;
+        if (!sourceNow) { notify('Open a posted invoice before submitting.'); return; }
+        if (!accessCan('integrations', authority.toLowerCase(), 'transmit') && !accessCan('integrations', authority.toLowerCase() + '-register', 'transmit')) { notify('The current user is not permitted to transmit this statutory invoice.'); return; }
+        try {
+          const result = simulateSubmission({authority, invoice: sourceNow, user: currentUser().name});
+          notify(`${authority} ${result.simulated ? 'simulated acknowledgement' : result.status} recorded for ${sourceNow.id}. No data left SAVEN.`);
+          rerender();
+        } catch (error) { notify(error.message); }
+      }));
+      root.querySelectorAll('[data-stat-print]').forEach((b) => b.addEventListener('click', () => {
+        if (!sourceNow) return;
+        const authority = b.dataset.statPrint === 'standard' ? '' : b.dataset.statPrint;
+        const submission = authority ? submissionFor(sourceNow.id, authority) : null;
+        printDocument(invoicePrintHtml(sourceNow, authority || 'standard', submission));
+      }));
       root.querySelector('[data-inv-menu-return]')?.addEventListener('click', () => { if (sourceNow) navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'return', code: sourceNow.id}); });
       root.querySelector('[data-inv-menu-duplicate]')?.addEventListener('click', () => { if (!sourceNow) return; if ((sourceNow.lines || []).some((l) => !l.item || !ITEMS.some((i) => i.code === l.item))) { notify('This fixture has no item codes. Create a new document instead of duplicating it.'); return; } const copy = {...sourceNow, id: nextInvoiceNumber(kind), date: '2026-11-30', due: '2026-12-30', session: true, state: 'draft'}; INVOICES.push({...copy, kind, net: sourceNow.net, tax: sourceNow.tax, gross: sourceNow.gross, netDue: sourceNow.netDue ?? sourceNow.gross}); notify('Document duplicated into a new draft.'); navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'invoice', code: copy.id}); });
       root.querySelector('[data-inv-menu-submit]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === editingCode); if (!target) return; target.state = 'pending'; const request = approvalRequest(target, kind); auditDoc('submit', target.id, 'Submitted for approval ' + request.id, kind); notify(`${target.id} submitted for approval as ${request.id}.`); goBack(); });
@@ -7342,6 +7387,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   const overview = dashboard;
-  return {addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  return {addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }

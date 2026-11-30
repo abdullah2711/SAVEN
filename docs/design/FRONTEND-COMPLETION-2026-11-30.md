@@ -142,3 +142,15 @@ line-based returns, profile/method/discount editors, POS transaction register an
 single/two-stage approval routing. Contract version 3 is the machine-readable handover.
 Retained evidence is the expanded Node/browser suites and dated screenshots under
 `docs/design/evidence/`.
+
+
+## Native FBR/PRA e-invoicing and full browser audit — 30 November 2026
+
+A later owner mandate added native FBR Digital Invoicing and PRA e-invoicing. The browser
+implementation is a simulation: it records only clearly labelled simulated acknowledgements,
+never calls an authority and never fabricates an official number or QR. The separate
+Integrations destinations, statutory invoice/POS actions, registers, exceptions,
+reconciliation, print formats, permissions/entitlements and research/backend gates are
+recorded in `STATUTORY-EINVOICING-INTEGRATIONS.md`, contract version 4 and
+`SYSTEM_LOGIC_MAP.md` §16. The whole registered application was revisited through the
+browser crawl, mobile light/dark checks, 19 interaction journeys and dated screenshots.
