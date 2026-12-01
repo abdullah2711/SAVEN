@@ -107,8 +107,17 @@ current working increment reconstructs the application-wide interaction architec
 - communication template/consent editors and template-driven standard print header/footer.
 
 Read `docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md` for the live acceptance register.
-Verification is recorded in `docs/BUILD_STATE.md`; the working tree is not yet a supervisor or
-owner acceptance. Remaining accounting scenarios and external blockers stay explicit.
+Implementation commits: `305d22f` (navigation/search/WIP/access/manufacturing), `05e88c1`
+(multi-line import/print/WIP), `509c364` (communication workspaces) and `74b611b`
+(logs/support/audit model), all pushed to `origin/opencode/design-theme-v1`.
+
+Verification: 83 design tests, 36/36 browser journeys, 172 discovery routes, 219 business
+routes/1,314 checks, 72 portal routes, 71 native tests and 269 plan requirements. Remaining
+gaps are listed in `docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md`: full browser
+evidence for production multi-account, no-project partial WIP, payroll partial settlement and
+commission-on-collection; comprehensive backend search/audit instrumentation; advanced print
+layout sections; live AI/R2/PostgreSQL/external provider verification. This is not owner or
+supervisor acceptance.
 
 ### Repository state
 
