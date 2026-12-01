@@ -28,19 +28,30 @@ savenuitest.localhost` → `docs/design/save`.
 **Authoritative entry point for continuation.** Read `AGENTS.md`,
 `docs/ENGINEERING-STANDARDS.md`, `docs/design/OWNER-MANDATE-2026-12-01.md`,
 `docs/design/MANDATE-RECONCILIATION-2026-12-01.md`,
-`docs/design/SYSTEM_LOGIC_MAP.md` §17–18, `contracts/capability-catalog-v1.json` and
-`contracts/frontend-command-contract-v1.json` version 6. Reconcile against the actual
-repository before acting.
+`docs/design/SYSTEM_LOGIC_MAP.md` §17–22, `contracts/capability-catalog-v1.json` version 2,
+`contracts/commercial-model-v1.json`, `contracts/frontend-command-contract-v1.json` version
+10, `docs/pivot-notes/02-adr-postgresql-authoritative-2026-12-01.md` and
+`docs/design/AMENDMENT-BLOCKERS-2026-12-01.md`. Reconcile against the actual repository
+before acting.
 
 ### Assignment
 
-Implement the 1 December owner mandate: a coherent accounting-first SAVEN frontend with a
-launch accounting/operations/infrastructure scope, four independent configuration layers,
-job-based UI, simplified stock/assets/production/project workflows, flexible selling/buying/
-POS/tax, documents/communication, integrations, onboarding/import/AI, and a bounded Studio
-contract. HR/payroll, CRM, advanced manufacturing/projects, Finance/BI, serials,
-multi-currency, advanced costing, Studio and the offline companion are retained
-subsequent-release scope, hidden by default and not launch acceptance gates.
+Implement the 1 December owner mandate and final amendment: a coherent accounting-first
+SAVEN frontend with a launch accounting/operations/infrastructure scope, four independent
+configuration layers, job-based UI, simplified stock/assets/production/project workflows,
+flexible selling/buying/POS/tax, documents/communication, integrations, onboarding/import/AI,
+and a bounded Studio contract.
+
+- **Payroll is launch scope** (`PEOPLE-PAYROLL`): employees/agreements, pay structures,
+  attendance/leave inputs, payroll runs, payslips, benefits, commissions, employer
+  contributions, approvals, payments, liabilities and remittances. `HRM-SPECIALIST` remains
+  a separate subsequent capability.
+- CRM, advanced manufacturing/projects, Finance/BI, serials, multi-currency, advanced
+  costing, Studio and the offline companion remain retained subsequent-release scope, hidden
+  by default and not launch acceptance gates.
+- Commercial prices are indicative/configurable; PostgreSQL is authoritative; AI is typed,
+  permission-scoped tool calling; R2 is behind a provider abstraction. External AI/R2
+  verification blockers are recorded separately.
 
 ### Repository state
 
@@ -56,6 +67,11 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
 - Asset basic/comprehensive view implementation commit: `b5bb9ba`
   (`feat(assets): add basic and comprehensive register views`). All pushed to
   `origin/opencode/design-theme-v1`.
+- Final-amendment payroll/commercial/PostgreSQL/AI-R2 work is implemented on top of
+  `b5bb9ba`: launch payroll, commission plans/register, employer contributions, payroll
+  liabilities/remittances, the commercial contract, PostgreSQL authority records, AI/R2
+  blocker records and the amended capability model. Verification passed; the checkpoint
+  commit follows.
 - Preview `http://savenuitest.localhost:8795`; geckodriver port 4444.
 
 ### Completed in this increment
@@ -91,13 +107,13 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
 
 - `npm run design:test` — 67/67.
 - `npm run check` — 184 JavaScript files parsed; capability contract/runtime match.
-- `npm run design:browser` — 24/24 journeys, including `features`, `stock`,
+- `npm run design:browser` — 25/25 journeys, including `features`, `stock`, `payroll`,
   `tax-integrity` and the capability activation step in `access`.
-- `npm run design:audit` — 184 business routes, 1,104 rendered checks at 1440/768/390 px
+- `npm run design:audit` — 186 business routes, 1,116 rendered checks at 1440/768/390 px
   light/dark, 0 failures; 72 portal routes.
 - `python3 tools/validate_plan.py` — 269 requirements; `npm run native:test` — 71/71.
-- Evidence refreshed, including `2026-11-30-features-and-workflows.png`,
-  `2026-11-30-settings-overview.png` and `2026-11-30-stock-entries.png`.
+- Evidence refreshed, including payroll, commissions, payroll-remittance, Settings and stock
+  captures.
 
 ### Ordered next work
 

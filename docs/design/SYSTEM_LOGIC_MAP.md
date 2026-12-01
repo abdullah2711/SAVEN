@@ -890,5 +890,59 @@ without a second calculation path.
 - The retained `assets` browser journey verifies the basic default, the comprehensive toggle,
   both column sets, as-at reconciliation and the existing asset detail controls.
 
-Current status: view switch and retained regression implemented; final browser, audit and
-evidence results follow the current verification run.
+Current status: view switch and retained regression implemented; verified by the current
+browser suite and audit.
+
+## 22. Final owner amendment — payroll, commercial, PostgreSQL and AI/R2 — 1 December 2026
+
+The final binding owner amendment supplements §17–21 and supersedes conflicting earlier
+decisions. The decision register is `OWNER-MANDATE-2026-12-01.md` §14; the commercial
+contract is `contracts/commercial-model-v1.json`; the database ADR is
+`docs/pivot-notes/02-adr-postgresql-authoritative-2026-12-01.md`.
+
+### 22.1 Payroll is launch scope
+
+- `PEOPLE-PAYROLL` is a launch, accounting-sensitive capability. It covers employees,
+  employment agreements and revisions, salaries/wages, allowances, benefits, advances,
+  deductions, withholding, employer contributions, attendance/leave inputs, commissions,
+  payroll calculation, registers, payslips, approvals, payments, payroll accounting,
+  liabilities, remittances, reconciliation and external HR/payroll integration.
+- `HRM-SPECIALIST` is a separate subsequent-release capability. Specialist HRM does not
+  gate ordinary payroll.
+- Commission plans are configurable by metric (sales, collections, returns, customers
+  acquired, leads and other approved metrics), percentage/fixed rate, source and period.
+  Only approved commissions for the payroll period enter earnings. A clawback is a linked
+  negative commission; prior payroll is never rewritten.
+- Employer contributions are an additional payroll expense and liability, not a deduction
+  from net pay. The payslip separates earnings, employee deductions, net pay and employer
+  cost; the snapshot freezes contract/structure, attendance, leave, commissions and
+  contributions.
+- Approval posts salaries/commission expense, employer-contribution expense, employee
+  deductions, net-pay clearing and employer-contribution liability. Payment settles net pay.
+  Remittances settle tax/contribution liabilities with retained reference and reconciliation.
+- Payroll remains subject to period locks, permissions, resource scope, approval policy,
+  exact arithmetic, duplicate prevention and immutable history.
+
+### 22.2 Commercial model
+
+Prices are indicative owner ranges, not fixed production tariffs: business subscription
+including one user PKR 5,000–8,000; additional named user PKR 2,000–4,000; General
+Integrations PKR 6,000+ per business; AI PKR 3,000–4,000 per enabled named seat. Commercial
+entitlement, capability activation, user permissions and personal preferences remain
+independent. Prices are configuration, never constants in ordinary business logic.
+
+### 22.3 PostgreSQL authoritative
+
+PostgreSQL is the adopted authoritative database architecture. Earlier statements that
+SQLite is the sole authoritative engine are superseded where they conflict. Existing SQLite
+fixtures, historical stores, offline-companion work and tests are retained; no production
+migration, cutover or destructive removal is authorized by the frontend assignment.
+
+### 22.4 AI and R2
+
+AI is bounded typed tool calling through canonical SAVEN functions under the requesting
+user's effective authority. Providers/models are replaceable; Cloudflare Workers AI is the
+authorized development test provider where credentials/allocation permit. R2 is used through
+a provider abstraction where an authorized bucket exists; local/deterministic adapters remain
+available. Live external verification blockers are recorded separately; simulated operations
+are never presented as verified integration.

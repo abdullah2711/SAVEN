@@ -1,7 +1,7 @@
 {
-  "version": 9,
+  "version": 10,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
-  "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 capability/configuration and launch-scope reconciliation. Not evidence of production authorization, persistence or independent acceptance.",
+  "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
     "money": "decimal string, 2 places; integer minor units in storage",
     "quantity": "decimal string, up to 6 places; integer scaled in storage",
@@ -966,6 +966,80 @@
         "auditEvent"
       ],
       "atomic": true
+    },
+    {
+      "name": "recordCommission",
+      "method": "POST",
+      "path": "/api/payroll/commissions",
+      "request": {
+        "employeeId": "string",
+        "planId": "string",
+        "period": "YYYY-MM",
+        "base": "money|quantity",
+        "sourceReference": "string",
+        "amount": "money|null",
+        "date": "date",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "employeeActiveOrEligible",
+        "planActive",
+        "metricSourceRequired",
+        "noDuplicateAttribution",
+        "periodOpen"
+      ],
+      "produces": [
+        "commissionDraft",
+        "attribution",
+        "auditEvent"
+      ]
+    },
+    {
+      "name": "clawbackCommission",
+      "method": "POST",
+      "path": "/api/payroll/commissions/{id}/clawback",
+      "request": {
+        "reason": "string",
+        "date": "date",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "originalApprovedOrPaid",
+        "notAlreadyClawed",
+        "linkedNegativeCommission",
+        "periodOpen"
+      ],
+      "produces": [
+        "clawbackCommission",
+        "link",
+        "auditEvent"
+      ]
+    },
+    {
+      "name": "postPayrollRemittance",
+      "method": "POST",
+      "path": "/api/payroll/remittances",
+      "request": {
+        "liabilityAccountId": "string",
+        "amount": "money",
+        "date": "date",
+        "bankAccountId": "string",
+        "reference": "string",
+        "idempotencyKey": "uuid"
+      },
+      "invariants": [
+        "amount<=outstanding",
+        "activeLiabilityAccount",
+        "cashBankAccountActive",
+        "periodOpen",
+        "noDuplicateReference"
+      ],
+      "produces": [
+        "remittance",
+        "journalVoucher",
+        "liabilityBalance",
+        "auditEvent"
+      ]
     }
   ],
   "derivedValues": {
@@ -1521,7 +1595,8 @@
       "historical",
       "tax-integrity",
       "features",
-      "stock"
+      "stock",
+      "payroll"
     ]
   },
   "statutoryInvoicing": {
@@ -1664,7 +1739,7 @@
       "Integration"
     ],
     "independentGates": true,
-    "businessDestinations": 184,
+    "businessDestinations": 186,
     "portalDestinations": 72,
     "widths": [
       1440,
@@ -1675,7 +1750,7 @@
       "light",
       "dark"
     ],
-    "renderedChecks": 1104,
+    "renderedChecks": 1116,
     "finalCycleFailures": 0,
     "evidence": "docs/design/evidence/ (32 PNGs and route-audit.json)",
     "retainedCommands": [
@@ -1799,5 +1874,155 @@
       "Quick issue derives average cost and accounts; it does not invent a specific cost or bypass negative-stock policy.",
       "Stock balances and value reconcile to the inventory control account after quick and full entries."
     ]
+  },
+  "commercialModel": {
+    "contract": "contracts/commercial-model-v1.json",
+    "currency": "PKR",
+    "indicative": true,
+    "components": {
+      "businessSubscription": {
+        "min": 5000,
+        "max": 8000,
+        "period": "month",
+        "includes": "one named user"
+      },
+      "extraUser": {
+        "min": 2000,
+        "max": 4000,
+        "period": "month",
+        "unit": "named user"
+      },
+      "generalIntegrations": {
+        "min": 6000,
+        "period": "month",
+        "unit": "business"
+      },
+      "aiSeat": {
+        "min": 3000,
+        "max": 4000,
+        "period": "month",
+        "unit": "enabled named seat"
+      },
+      "statutoryAllocation": "owner commercial decision pending"
+    },
+    "independence": "Entitlement, capability, permission and preference are independent. Prices are configuration, not business-logic constants.",
+    "operator": "Separate commercial/operator scope manages plans, entitlements, seats, validity and lifecycle; support access requires named, time-bound consent."
+  },
+  "payroll": {
+    "capability": "PEOPLE-PAYROLL",
+    "launch": true,
+    "specialistHRM": "Separate subsequent-release capability HRM-SPECIALIST.",
+    "scope": [
+      "employees",
+      "employment agreements",
+      "salary/wage revisions",
+      "allowances",
+      "advances",
+      "deductions",
+      "withholding",
+      "employer contributions",
+      "attendance/leave inputs",
+      "commissions/variable compensation",
+      "calculation",
+      "registers",
+      "payslips",
+      "approval",
+      "payment",
+      "liabilities",
+      "remittances",
+      "reconciliation",
+      "external HR/payroll integration"
+    ],
+    "calculation": {
+      "gross": "earnings + taxable benefits + overtime + approved period commissions",
+      "net": "gross - employee deductions (including withholding and employee contributions)",
+      "employerCost": "gross + employer contributions",
+      "exceptions": "Zero/negative net, missing contract, unpaid days and attendance/leave conflicts are retained and must be resolved before approval.",
+      "snapshots": "Contract version/segments, structure/components, attendance, leave, commissions and employer contributions freeze at approval."
+    },
+    "commissions": {
+      "metrics": [
+        "sales",
+        "collections",
+        "returns",
+        "customers acquired",
+        "leads",
+        "other approved metrics"
+      ],
+      "plans": "Configurable percentage or fixed rate, internal/external metric, source and effective period.",
+      "attribution": "Employee, plan, period, metric base, source evidence and approval are retained.",
+      "clawback": "A linked negative commission; prior payroll is not rewritten.",
+      "payrollInclusion": "Only approved commissions for the payroll period are included."
+    },
+    "liabilities": [
+      "net pay clearing",
+      "income tax withholding",
+      "employee contributions",
+      "employer contributions"
+    ],
+    "remittance": "A payroll liability is settled from a bank/cash account with reference and audit; outstanding is accrued less remitted.",
+    "controls": [
+      "no duplicate approval/payment/remittance",
+      "period lock",
+      "resource/field permissions",
+      "exact decimal arithmetic",
+      "immutable posted history"
+    ],
+    "externalIntegration": "External HR/payroll systems submit approved journals/evidence through canonical integration commands; no direct database or ungoverned scripts."
+  },
+  "databaseArchitecture": {
+    "authoritative": "PostgreSQL",
+    "supersedes": "SQLite sole-authority clause where it conflicts",
+    "retained": "Existing SQLite fixtures, historical stores, offline-companion work and tests are retained as reference/local components.",
+    "migration": "No production migration, cutover, destructive removal or dual-writable authority is authorized by this frontend contract.",
+    "targetInvariants": [
+      "tenant/company/branch scope",
+      "RLS and negative access tests",
+      "exact integer minor units",
+      "immutable posted rows",
+      "idempotency and outbox",
+      "approval/period controls",
+      "audit",
+      "backup/restore/reconciliation"
+    ],
+    "adr": "docs/pivot-notes/02-adr-postgresql-authoritative-2026-12-01.md"
+  },
+  "aiArchitecture": {
+    "principle": "Bounded typed tool calls through canonical SAVEN commands; the model never determines authoritative calculations, permissions or validity.",
+    "authority": "Every proposal is scoped to the requesting user and current business entitlement, page/action/resource/field scope, limits, approvals and period state.",
+    "flow": [
+      "scoped retrieval",
+      "typed proposal",
+      "deterministic validation",
+      "preview",
+      "explicit confirmation/approval",
+      "canonical command",
+      "audit/outcome"
+    ],
+    "providers": "Cloudflare Workers AI for authorized development testing where credentials/allocation allow; replaceable external/private providers. No paid fallback or unapproved consumption.",
+    "testing": "Synthetic data only; representative onboarding, import, accounting, inventory, payroll, integration, permission, ambiguity, invalid-argument and provider-failure workflows.",
+    "blockerRule": "If free allocation/credentials are unavailable, use deterministic adapters, record the blocker and continue independent work."
+  },
+  "objectStorage": {
+    "abstraction": "Provider-neutral object storage with Cloudflare R2, other approved providers and local deterministic adapters.",
+    "scope": [
+      "document attachments",
+      "Company Drive",
+      "item images",
+      "import files",
+      "generated documents",
+      "previews/downloads",
+      "protected system attachments"
+    ],
+    "controls": [
+      "tenant/company keys",
+      "permission-aware access",
+      "hash/integrity",
+      "scan state",
+      "metadata/source links",
+      "lifecycle/retention",
+      "no public confidential objects"
+    ],
+    "simulationBoundary": "A simulated storage operation is not verified external integration."
   }
 }

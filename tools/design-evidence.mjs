@@ -62,6 +62,12 @@ try {
   await shot('2026-11-30-discount-rules');
   await nav('module=inventory&tab=entries');
   await shot('2026-11-30-stock-entries');
+  await nav('module=people&tab=payroll');
+  await shot('2026-11-30-payroll');
+  await nav('module=people&tab=commissions');
+  await shot('2026-11-30-commissions');
+  await nav('module=people&tab=remittances');
+  await shot('2026-11-30-payroll-remittances');
   await nav('module=settings&tab=overview');
   await shot('2026-11-30-settings-overview');
   await nav('module=settings&tab=accounting');

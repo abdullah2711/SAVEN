@@ -6,6 +6,13 @@
 > the database or client records. It also contains a source-only native schema10 line-tax
 > increment and `docs/ARCHITECTURE-VERIFICATION-2026-11-29.md`; live remains schema9 until
 > the authorized deployment/restore gates pass.
+>
+> **Architecture amendment (1 December 2026).** PostgreSQL is now the adopted
+> authoritative database architecture. Existing SQLite stores, fixtures and historical
+> deployments remain intact and are not to be destructively removed. No production
+> migration, cutover or live-data change is authorized by the frontend assignment; the
+> live-state claims below remain historical until separately verified. See
+> `docs/pivot-notes/02-adr-postgresql-authoritative-2026-12-01.md`.
 
 # Current agent and Codex CLI handoff
 

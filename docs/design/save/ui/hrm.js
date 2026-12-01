@@ -40,14 +40,15 @@ export const PAY_COMPONENTS = [
   {code: 'HRA', name: 'House rent allowance', type: 'earning', calc: 'percent', rate: 30, base: 'salary', amount: 0, units: 0, formula: '', taxable: true, account: '502001', sequence: 20},
   {code: 'TRANSPORT', name: 'Transport allowance', type: 'earning', calc: 'percent', rate: 10, base: 'salary', amount: 0, units: 0, formula: '', taxable: true, account: '502001', sequence: 30},
   {code: 'ATTEND', name: 'Attendance allowance', type: 'earning', calc: 'fixed', rate: 0, base: 'salary', amount: 0, units: 0, formula: '', taxable: true, account: '502001', sequence: 40},
-  {code: 'EOBI', name: 'EOBI employee contribution', type: 'deduction', calc: 'fixed', rate: 0, base: 'gross', amount: 370, units: 0, formula: '', taxable: false, account: '201001', sequence: 100},
+  {code: 'EOBI', name: 'EOBI employee contribution', type: 'deduction', calc: 'fixed', rate: 0, base: 'gross', amount: 370, units: 0, formula: '', taxable: false, account: '205002', sequence: 100},
   {code: 'TAX', name: 'Income tax withholding', type: 'deduction', calc: 'percent', rate: 5, base: 'gross', amount: 0, units: 0, formula: '', taxable: false, account: '202007', sequence: 110},
   {code: 'LOAN', name: 'Staff loan recovery', type: 'deduction', calc: 'fixed', rate: 0, base: 'gross', amount: 0, units: 0, formula: '', taxable: false, account: '102001', sequence: 120},
+  {code: 'EOBI-ER', name: 'Employer EOBI contribution', type: 'employer', calc: 'percent', rate: 5, base: 'gross', amount: 0, units: 0, formula: '', taxable: false, account: '205002', sequence: 200},
 ];
 
 export const STRUCTURES = [
-  {code: 'STR-PERM', name: 'Permanent monthly', description: 'Basic, house rent, transport and standard deductions.', components: ['BASIC', 'HRA', 'TRANSPORT', 'EOBI', 'TAX'], active: true},
-  {code: 'STR-HOURLY', name: 'Production monthly', description: 'Basic, house rent, transport, attendance allowance and deductions.', components: ['BASIC', 'HRA', 'TRANSPORT', 'ATTEND', 'EOBI', 'TAX'], active: true},
+  {code: 'STR-PERM', name: 'Permanent monthly', description: 'Basic, house rent, transport and standard deductions.', components: ['BASIC', 'HRA', 'TRANSPORT', 'EOBI', 'TAX', 'EOBI-ER'], active: true},
+  {code: 'STR-HOURLY', name: 'Production monthly', description: 'Basic, house rent, transport, attendance allowance and deductions.', components: ['BASIC', 'HRA', 'TRANSPORT', 'ATTEND', 'EOBI', 'TAX', 'EOBI-ER'], active: true},
 ];
 
 export const LEAVE_TYPES = [
@@ -80,7 +81,7 @@ export const LEAVE_REQUESTS = [
 ];
 
 export const PAYROLL_RUNS = [
-  {id: 'PYR-2026-001', period: '2026-10', date: '2026-10-31', status: 'paid', payslips: [], approvedBy: 'A. Rehman', paidOn: '2026-10-31', notes: 'October payroll.'},
+  {id: 'PYR-2026-001', period: '2026-10', date: '2026-10-31', status: 'paid', payslips: [], approvedBy: 'A. Rehman', paidOn: '2026-10-31', journalPosted: false, notes: 'October payroll (historical fixture; no linked journal in this browser session).'},
 ];
 
 export const BENEFITS = [
@@ -88,6 +89,19 @@ export const BENEFITS = [
   {id: 'BEN-002', employee: 'EMP-001', contract: 'CON-2026-001', type: 'Provident fund', amount: 9000, taxable: false, from: '2026-07-01', to: '', status: 'Active'},
   {id: 'BEN-003', employee: 'EMP-004', contract: 'CON-2026-004', type: 'Transport', amount: 5000, taxable: true, from: '2026-09-01', to: '', status: 'Active'},
 ];
+export const COMMISSION_PLANS = [
+  {code: 'CP-COLLECT', name: 'Collections commission', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true},
+  {code: 'CP-SALES', name: 'Sales commission', metric: 'sales', basis: 'percent', rate: 1.5, source: 'Invoices', active: true},
+  {code: 'CP-RETURNS', name: 'Returns clawback', metric: 'returns', basis: 'percent', rate: -2, source: 'Credit notes', active: true},
+  {code: 'CP-NEW', name: 'New customer commission', metric: 'customers acquired', basis: 'fixed', rate: 500, source: 'First invoice', active: true},
+  {code: 'CP-LEADS', name: 'Qualified lead commission', metric: 'leads', basis: 'fixed', rate: 250, source: 'Lead register', active: true},
+];
+export const COMMISSIONS = [
+  {id: 'COM-2026-001', employee: 'EMP-003', plan: 'CP-COLLECT', period: '2026-11', metric: 'collections', base: 500000, amount: 10000, source: 'COL-2026-11', date: '2026-11-30', status: 'approved', approvedBy: 'A. Rehman', notes: 'Approved November collections commission'},
+  {id: 'COM-2026-002', employee: 'EMP-003', plan: 'CP-NEW', period: '2026-11', metric: 'customers acquired', base: 3, amount: 1500, source: 'CUS-2026-11', date: '2026-11-30', status: 'draft', approvedBy: '', notes: 'Three new customers; awaiting review'},
+  {id: 'COM-2026-003', employee: 'EMP-003', plan: 'CP-SALES', period: '2026-10', metric: 'sales', base: 400000, amount: 6000, source: 'INV-2026-10', date: '2026-10-31', status: 'paid', approvedBy: 'A. Rehman', notes: 'October sales commission'},
+];
+export const PAYROLL_REMITTANCES = [];
 registerArray(EMPLOYEES, 'employees');
 registerArray(CONTRACTS, 'contracts');
 registerArray(PAY_COMPONENTS, 'pay-components');
@@ -97,6 +111,9 @@ registerArray(ATTENDANCE, 'attendance');
 registerArray(LEAVE_REQUESTS, 'leave-requests');
 registerArray(PAYROLL_RUNS, 'payroll-runs');
 registerArray(BENEFITS, 'benefits');
+registerArray(COMMISSION_PLANS, 'commission-plans');
+registerArray(COMMISSIONS, 'commissions');
+registerArray(PAYROLL_REMITTANCES, 'payroll-remittances');
 
 
 const employeeOf = (code) => EMPLOYEES.find((x) => x.code === code) || {};
@@ -225,6 +242,14 @@ function computePayslip(employee, contract, period) {
   const dailyRate = fullWorkingDays ? monthlySalary / fullWorkingDays : 0;
   const overtimeAmount = round2(dailyRate / 8 * overtimeHours * 1.5);
   if (overtimeAmount) { earnings.push({code: 'OVERTIME', name: 'Overtime', amount: overtimeAmount, account: '502001', taxable: true, units: overtimeHours}); gross = round2(gross + overtimeAmount); }
+  const commissions = COMMISSIONS.filter((c) => c.employee === employee.code && c.period === period && c.status === 'approved');
+  for (const commission of commissions) {
+    const amount = round2(Number(commission.amount) || 0);
+    if (!amount) continue;
+    const plan = COMMISSION_PLANS.find((p) => p.code === commission.plan) || {};
+    earnings.push({code: commission.id, name: `Commission · ${plan.name || commission.plan}`, amount, account: '502001', taxable: true, commission: true, source: commission.source});
+    gross = round2(gross + amount);
+  }
   const unpaidAmount = round2(dailyRate * unpaidDays);
   const taxableGross = round2(Math.max(0, gross - unpaidAmount));
   for (const comp of components.filter((c) => c.type === 'deduction')) {
@@ -233,8 +258,13 @@ function computePayslip(employee, contract, period) {
   }
   if (unpaidAmount) deductions.push({code: 'UNPAID', name: 'Unpaid leave / absence', amount: unpaidAmount, account: '502001', taxable: false, days: unpaidDays});
   const deductionTotal = round2(deductions.reduce((n, d) => n + d.amount, 0));
-  const snapshot = {contractId: periodContract.id, contractVersion: periodContract.version, contractSegments: periodContracts.map((c) => ({id: c.id, version: c.version, start: c.start, end: c.end, salary: round2(c.salary)})), monthlySalary, salary, structure: structure.code, components: JSON.parse(JSON.stringify(components)), benefits: JSON.parse(JSON.stringify(benefits)), fullWorkingDays, payableWorkingDays, presentDays, paidLeaveDays, unpaidLeaveDays, absentDays, unpaidDays, overtimeHours, conflicts, missingContractDays, attendance: attendance.map((a) => ({date: a.date, status: a.status, hours: a.hours, overtime: a.overtime, source: a.source})), leave: approvedLeave.map((r) => ({id: r.id, type: r.type, from: r.from, to: r.to, days: r.days}))};
-  return {employee: employee.code, name: employee.name, department: employee.department, contract: periodContract.id, contractVersion: periodContract.version, structure: structure.code, period, salary, basic, earnings, benefits: benefits.map((b) => ({id: b.id, type: b.type, amount: round2(b.amount), taxable: !!b.taxable})), deductions, gross, deductionsTotal: deductionTotal, net: round2(gross - deductionTotal), status: 'calculated', snapshot};
+  const employerContributions = components.filter((c) => c.type === 'employer').map((comp) => {
+    const amount = componentAmount(comp, {salary, basic, gross, taxableGross, days: fullWorkingDays, presentDays});
+    return amount ? {code: comp.code, name: comp.name, amount, account: comp.account} : null;
+  }).filter(Boolean);
+  const employerTotal = round2(employerContributions.reduce((n, c) => n + c.amount, 0));
+  const snapshot = {contractId: periodContract.id, contractVersion: periodContract.version, contractSegments: periodContracts.map((c) => ({id: c.id, version: c.version, start: c.start, end: c.end, salary: round2(c.salary)})), monthlySalary, salary, structure: structure.code, components: JSON.parse(JSON.stringify(components)), benefits: JSON.parse(JSON.stringify(benefits)), commissions: JSON.parse(JSON.stringify(commissions)), employerContributions: JSON.parse(JSON.stringify(employerContributions)), fullWorkingDays, payableWorkingDays, presentDays, paidLeaveDays, unpaidLeaveDays, absentDays, unpaidDays, overtimeHours, conflicts, missingContractDays, attendance: attendance.map((a) => ({date: a.date, status: a.status, hours: a.hours, overtime: a.overtime, source: a.source})), leave: approvedLeave.map((r) => ({id: r.id, type: r.type, from: r.from, to: r.to, days: r.days}))};
+  return {employee: employee.code, name: employee.name, department: employee.department, contract: periodContract.id, contractVersion: periodContract.version, structure: structure.code, period, salary, basic, earnings, benefits: benefits.map((b) => ({id: b.id, type: b.type, amount: round2(b.amount), taxable: !!b.taxable})), commissions: commissions.map((c) => ({id: c.id, plan: c.plan, amount: round2(c.amount), source: c.source})), deductions, employerContributions, employerTotal, gross, deductionsTotal: deductionTotal, net: round2(gross - deductionTotal), status: 'calculated', snapshot};
 }
 
 function calculateRun(run) {
@@ -368,6 +398,74 @@ function benefitsPage() {
   return `<section class="panel"><div class="panel-head"><h2>Benefits</h2><div class="related"><span class="badge">${rows.length}</span><button class="button primary" data-hrm-new="benefit">New benefit</button><button class="button" data-export-table>Export CSV</button></div></div><div class="table-scroll" data-hscroll><table><thead><tr><th>Benefit</th><th>Employee</th><th>Contract</th><th>Type</th><th class="numeric">Amount</th><th>Taxable</th><th>From</th><th>Status</th></tr></thead><tbody>${rows.map((b) => `<tr class="row-link" data-hrm-open="benefit:${e(b.id)}"><td class="mono">${e(b.id)}</td><td>${e(employeeOf(b.employee).name || b.employee)}</td><td class="mono">${e(b.contract)}</td><td>${e(b.type)}</td><td class="numeric">${money(b.amount)}</td><td>${b.taxable ? 'Yes' : 'No'}</td><td>${e(b.from)}</td><td>${badge(b.status, b.status === 'Active' ? 'good' : 'warn')}</td></tr>`).join('') || '<tr><td colspan="8">No benefits match this filter.</td></tr>'}</tbody></table></div><div class="table-footer">Benefits are contract-linked and dated. They are shown separately from payroll earnings in this build; the server contract must define their payroll treatment.</div></section>`;
 }
 
+function planOf(code) { return COMMISSION_PLANS.find((p) => p.code === code) || {}; }
+function commissionRows() {
+  return COMMISSIONS.filter((c) => (!F.q || [c.id, employeeOf(c.employee).name, c.plan, c.metric, c.source].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || c.status === F.status));
+}
+function commissionsPage() {
+  const rows = commissionRows();
+  return filterBar('Employee, plan, metric or source') + `<section class="panel"><div class="panel-head"><h2>Commissions</h2><div class="related"><span class="badge">${rows.length} of ${COMMISSIONS.length}</span><button class="button primary" data-hrm-new="commission">New commission</button><button class="button" data-export-table>Export CSV</button></div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Commission</th><th>Employee</th><th>Plan</th><th>Period</th><th>Metric</th><th class="numeric">Base</th><th class="numeric">Amount</th><th>Source</th><th>Status</th><th>Approved by</th></tr></thead><tbody>${rows.map((c) => `<tr class="row-link" data-hrm-open="commission:${e(c.id)}"><td class="mono">${e(c.id)}</td><td>${e(employeeOf(c.employee).name || c.employee)}</td><td>${e(planOf(c.plan).name || c.plan)}</td><td>${e(c.period)}</td><td>${e(c.metric)}</td><td class="numeric">${money(c.base)}</td><td class="numeric">${money(c.amount)}</td><td class="mono">${e(c.source || '—')}</td><td>${badge(c.status, c.status === 'paid' || c.status === 'approved' ? 'good' : c.status === 'clawed' || c.status === 'cancelled' ? 'warn' : '')}</td><td>${e(c.approvedBy || '—')}</td></tr>`).join('') || '<tr><td colspan="10">No commissions match these filters.</td></tr>'}</tbody></table></div>
+    <div class="table-footer">Approved commissions for the payroll period are included as earnings. Clawbacks create a linked negative commission; payroll history is never rewritten.</div></section>`;
+}
+function liabilities() {
+  const accrued = {'202007': 0, '205002': 0, '205001': 0};
+  PAYROLL_RUNS.filter((r) => r.journalPosted && ['approved', 'paid'].includes(r.status)).forEach((r) => {
+    r.payslips.forEach((p) => {
+      (p.deductions || []).forEach((d) => { if (accrued[d.account] !== undefined) accrued[d.account] = round2(accrued[d.account] + d.amount); });
+      if (r.status === 'approved') accrued['205001'] = round2(accrued['205001'] + p.net);
+      accrued['205002'] = round2(accrued['205002'] + (p.employerTotal || 0));
+    });
+  });
+  const remitted = {'202007': 0, '205002': 0, '205001': 0};
+  PAYROLL_REMITTANCES.forEach((r) => { remitted[r.account] = round2((remitted[r.account] || 0) + r.amount); });
+  return [
+    {account: '202007', name: 'Income tax withholding', accrued: accrued['202007'], remitted: remitted['202007'], outstanding: round2(accrued['202007'] - remitted['202007'])},
+    {account: '205002', name: 'Employer/employee contributions', accrued: accrued['205002'], remitted: remitted['205002'], outstanding: round2(accrued['205002'] - remitted['205002'])},
+    {account: '205001', name: 'Net pay clearing', accrued: accrued['205001'], remitted: remitted['205001'], outstanding: round2(accrued['205001'] - remitted['205001'])},
+  ];
+}
+function remittancesPage() {
+  const rows = liabilities();
+  return `<section class="panel"><div class="panel-head"><h2>Payroll liabilities</h2><div class="related"><span class="badge">${rows.filter((r) => r.outstanding > 0.004).length} open</span></div></div>
+    <div class="table-scroll"><table><thead><tr><th>Account</th><th>Liability</th><th class="numeric">Accrued</th><th class="numeric">Remitted</th><th class="numeric">Outstanding</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="mono">${r.account}</td><td>${e(r.name)}</td><td class="numeric">${money(r.accrued)}</td><td class="numeric">${money(r.remitted)}</td><td class="numeric">${money(r.outstanding)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="table-footer">Accruals come from approved/paid payroll journals. Remittances settle a liability from the selected bank/cash account; the net-pay clearing is settled when the run is marked paid.</div>
+    <div class="panel-body"><div class="section-title">Record a remittance</div>
+      <form data-hrm-form="remittance" class="form-grid">
+        <label>Liability<select name="account" class="inline-input">${rows.map((r) => `<option value="${r.account}" ${r.outstanding > 0.004 ? '' : 'disabled'}>${r.account} · ${e(r.name)} (${money(r.outstanding)})</option>`).join('')}</select></label>
+        <label>Amount<input name="amount" inputmode="decimal" required placeholder="0.00"></label>
+        <label>Date<input name="date" type="date" value="2026-11-30" required></label>
+        <label>Pay from<select name="bank" class="inline-input">${CASH_BANK.map((c) => `<option value="${c.code}">${e(c.name)} · ${c.control}</option>`).join('')}</select></label>
+        <label class="wide">Reference<input name="reference" maxlength="60" placeholder="Tax challan, EOBI receipt or bank reference"></label>
+        <label class="wide">Notes<input name="notes" maxlength="120"></label>
+        <div class="related"><button class="button primary">Record remittance</button></div>
+      </form>
+    </div>
+    <div class="panel-body"><div class="section-title">Remittance history</div><div class="table-scroll"><table><thead><tr><th>Remittance</th><th>Date</th><th>Account</th><th class="numeric">Amount</th><th>Reference</th><th>Bank</th></tr></thead><tbody>${PAYROLL_REMITTANCES.slice().reverse().map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.account)}</td><td class="numeric">${money(r.amount)}</td><td class="mono">${e(r.reference || '—')}</td><td>${e(r.bankName || '—')}</td></tr>`).join('') || '<tr><td colspan="6">No payroll remittance recorded.</td></tr>'}</tbody></table></div></div></section>`;
+}
+function commissionForm(rec) {
+  return `<form data-hrm-form="commission" class="panel-body form-grid">
+    <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
+    <label>Employee<select name="employee" class="inline-input">${EMPLOYEES.filter((x) => x.status === 'Active' || x.code === rec.employee).map((x) => `<option value="${esc(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></label>
+    <label>Plan<select name="plan" class="inline-input">${COMMISSION_PLANS.filter((p) => p.active !== false).map((p) => `<option value="${esc(p.code)}" ${p.code === rec.plan ? 'selected' : ''}>${esc(p.name)} · ${esc(p.metric)} · ${p.basis === 'percent' ? p.rate + '%' : money(p.rate)}</option>`).join('')}</select></label>
+    <label>Period<input name="period" type="month" value="${esc(rec.period || '2026-11')}" required></label>
+    <label>Date<input name="date" type="date" value="${esc(rec.date || '2026-11-30')}" required></label>
+    <label>Metric base<input name="base" inputmode="decimal" value="${esc(rec.base ?? '')}" required></label>
+    <label>Amount<input name="amount" inputmode="decimal" value="${esc(rec.amount ?? '')}" placeholder="Blank = calculate from plan"></label>
+    <label class="wide">Source reference<input name="source" maxlength="60" value="${esc(rec.source || '')}" placeholder="Collection, invoice, customer or lead source"></label>
+    <label class="wide">Notes<input name="notes" maxlength="160" value="${esc(rec.notes || '')}"></label>
+    <div class="related"><button class="button primary">${rec.id ? 'Save commission' : 'Create commission draft'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
+    <p class="form-note wide">The plan supplies the metric, percentage or fixed rate. A percentage amount is base × rate; a fixed plan is base × fixed amount. Approval is required before payroll includes it.</p>
+  </form>`;
+}
+function recordCommission(id) {
+  const c = COMMISSIONS.find((x) => x.id === id);
+  if (!c) return '<section class="panel"><div class="panel-body"><p>Commission not found.</p></div></section>';
+  return `<section class="panel"><div class="panel-head"><h2>${e(c.id)}</h2><div class="related">${badge(c.status, c.status === 'approved' || c.status === 'paid' ? 'good' : c.status === 'clawed' || c.status === 'cancelled' ? 'warn' : '')}<details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">${c.status === 'draft' ? '<button type="button" data-hrm-action="approve-commission">Approve commission</button><button type="button" data-hrm-action="cancel-commission">Cancel commission</button>' : ''}${['approved', 'paid'].includes(c.status) ? '<button type="button" data-hrm-action="clawback-commission">Record clawback</button>' : ''}</div></details></div></div>
+    <div class="panel-body"><div class="record-summary"><div><small>Employee</small>${e(employeeOf(c.employee).name || c.employee)}</div><div><small>Plan</small>${e(planOf(c.plan).name || c.plan)}</div><div><small>Period</small>${e(c.period)}</div><div><small>Metric</small>${e(c.metric)}</div><div><small>Base</small>${money(c.base)}</div><div><small>Amount</small>${money(c.amount)}</div><div><small>Source</small>${e(c.source || '—')}</div><div><small>Status</small>${e(c.status)}</div><div><small>Approved by</small>${e(c.approvedBy || '—')}</div></div><p class="form-note">${e(c.notes || '')}</p></div>
+    <div class="panel-body"><div class="related"><button class="button" data-hrm-edit="commission-edit:${e(c.id)}">Edit draft</button><button class="button" data-hrm-tab="commissions">Back to commissions</button></div></div></section>`;
+}
+
 export function view(tab = 'dashboard') {
   F.tab = tab;
   if (tab === 'employees') return employeesPage();
@@ -379,6 +477,8 @@ export function view(tab = 'dashboard') {
   if (tab === 'payroll') return payrollPage();
   if (tab === 'payslips') return payslipsPage();
   if (tab === 'benefits') return benefitsPage();
+  if (tab === 'commissions') return commissionsPage();
+  if (tab === 'remittances') return remittancesPage();
   return dashboard();
 }
 
@@ -501,6 +601,8 @@ function nextContractId() { return nextNumber('CON-2026-', CONTRACTS); }
 function nextLeaveId() { return nextNumber('LV-2026-', LEAVE_REQUESTS); }
 function nextRunId() { return nextNumber('PYR-2026-', PAYROLL_RUNS); }
 function nextBenefitId() { return nextNumber('BEN-', BENEFITS); }
+function nextCommissionId() { return nextNumber('COM-2026-', COMMISSIONS); }
+function nextRemittanceId() { return nextNumber('REM-2026-', PAYROLL_REMITTANCES); }
 
 export function editor(form, code) {
   if (form === 'payslip') return recordView('payslip', code);
@@ -515,6 +617,9 @@ export function editor(form, code) {
   if (form === 'leave') return `<section class="panel"><div class="panel-head"><h2>${code ? e(code) : 'New leave request'}</h2><span class="badge">${code ? 'Leave request' : 'Draft'}</span></div>${leaveForm(code ? LEAVE_REQUESTS.find((r) => r.id === code) || {} : {})}</section>`;
   if (form === 'run') return `<section class="panel"><div class="panel-head"><h2>${code ? e(code) : 'New payroll run'}</h2><span class="badge">${code ? 'Payroll' : 'Draft run'}</span></div>${runForm(code ? PAYROLL_RUNS.find((r) => r.id === code) || {} : {})}</section>`;
   if (form === 'benefit') return `<section class="panel"><div class="panel-head"><h2>${code ? e(code) : 'New benefit'}</h2></div>${benefitForm(code ? BENEFITS.find((b) => b.id === code) || {} : {})}</section>`;
+  if (form === 'commission' && code) return recordView('commission', code);
+  if (form === 'commission') return `<section class="panel"><div class="panel-head"><h2>New commission</h2><span class="badge">Draft</span></div>${commissionForm({})}</section>`;
+  if (form === 'commission-edit') return `<section class="panel"><div class="panel-head"><h2>${e(code)}</h2><span class="badge">Commission draft</span></div>${commissionForm(COMMISSIONS.find((c) => c.id === code) || {})}</section>`;
   return `<section class="panel"><div class="panel-body"><p>Unknown HR form.</p></div></section>`;
 }
 
@@ -539,7 +644,7 @@ function recordView(form, code) {
       ${r.status === 'approved' ? `<button type="button" data-hrm-action="pay">Mark paid</button>` : ''}
       ${r.status !== 'paid' && r.status !== 'cancelled' ? `<button type="button" data-hrm-action="cancel">Cancel run</button>` : ''}
       ${r.status === 'cancelled' ? `<button type="button" data-hrm-action="delete">Delete run</button>` : ''}
-    </div></details></div></div><div class="panel-body"><div class="record-summary"><div><small>Period</small>${e(r.period)}</div><div><small>Pay date</small>${e(r.date)}</div><div><small>Gross</small>${total('gross')}</div><div><small>Deductions</small>${total('deductionsTotal')}</div><div><small>Net</small>${total('net')}</div><div><small>Approved by</small>${e(r.approvedBy || '—')}</div></div></div>
+    </div></details></div></div><div class="panel-body"><div class="record-summary"><div><small>Period</small>${e(r.period)}</div><div><small>Pay date</small>${e(r.date)}</div><div><small>Gross</small>${total('gross')}</div><div><small>Deductions</small>${total('deductionsTotal')}</div><div><small>Net</small>${total('net')}</div><div><small>Employer contributions</small>${money(r.payslips.reduce((n, p) => n + (p.employerTotal || 0), 0))}</div><div><small>Approved by</small>${e(r.approvedBy || '—')}</div></div></div>
       ${r.exceptions && r.exceptions.length ? `<div class="panel-body"><div class="section-title">Calculation exceptions</div><ul class="plain-list">${r.exceptions.map((x) => `<li>${e(x)}</li>`).join('')}</ul><p class="form-note">Exceptions are shown, not silently excluded. Correct the employee contract, calendar or attendance, then recalculate before approval.</p></div>` : ''}
       <div class="table-scroll"><table><thead><tr><th>Employee</th><th>Department</th><th>Contract</th><th class="numeric">Basic</th><th class="numeric">Gross</th><th class="numeric">Deductions</th><th class="numeric">Net</th><th></th></tr></thead><tbody>${r.payslips.map((p) => `<tr class="row-link" data-hrm-open="payslip:${e(r.id)}:${e(p.employee)}"><td>${e(p.name)}</td><td>${e(p.department)}</td><td class="mono">${e(p.contract)}</td><td class="numeric">${money(p.basic)}</td><td class="numeric">${money(p.gross)}</td><td class="numeric">${money(p.deductionsTotal)}</td><td class="numeric">${money(p.net)}</td><td>›</td></tr>`).join('') || '<tr><td colspan="8">No payslips. Calculate the run.</td></tr>'}</tbody></table></div></section>`;
   }
@@ -551,8 +656,10 @@ function recordView(form, code) {
     return `<section class="panel"><div class="panel-head"><h2>${e(p.name)} · ${e(p.period)}</h2><span class="badge">${e(r.status)}</span></div><div class="panel-body"><div class="record-summary"><div><small>Run</small>${e(r.id)}</div><div><small>Contract</small>${e(p.contract)} v${p.contractVersion}</div><div><small>Structure</small>${e(p.structure)}</div><div><small>Basic</small>${money(p.basic)}</div><div><small>Working days</small>${p.snapshot?.payableWorkingDays ?? '—'} of ${p.snapshot?.fullWorkingDays ?? '—'}</div><div><small>Present</small>${p.snapshot?.presentDays ?? '—'}</div><div><small>Paid leave</small>${p.snapshot?.paidLeaveDays ?? '—'}</div><div><small>Unpaid</small>${p.snapshot?.unpaidDays ?? '—'}</div><div><small>Overtime</small>${p.snapshot?.overtimeHours ?? 0} h</div></div></div>
       <div class="panel-body">${p.snapshot?.conflicts ? `<p class="form-note">${p.snapshot.conflicts} attendance day(s) conflicted with approved leave. Leave took precedence; correct the attendance register to remove the conflict.</p>` : ''}<p class="form-note">Contract salary ${money(p.salary)} pro-rated over paid working days. The snapshot below is immutable after approval and preserves the inputs used.</p><details><summary class="text-button">Calculation snapshot</summary><pre class="code-block">${e(JSON.stringify(p.snapshot, null, 2))}</pre></details></div>
       <div class="two-column"><section class="panel"><div class="panel-head"><h2>Earnings</h2></div><div class="table-scroll"><table><thead><tr><th>Component</th><th class="numeric">Amount</th></tr></thead><tbody>${p.earnings.map((x) => `<tr><td>${e(x.name)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('')}<tr><td><strong>Gross</strong></td><td class="numeric"><strong>${money(p.gross)}</strong></td></tr></tbody></table></div></section>
-      <section class="panel"><div class="panel-head"><h2>Deductions</h2></div><div class="table-scroll"><table><thead><tr><th>Component</th><th class="numeric">Amount</th></tr></thead><tbody>${p.deductions.map((x) => `<tr><td>${e(x.name)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('') || '<tr><td colspan="2">None</td></tr>'}<tr><td><strong>Net pay</strong></td><td class="numeric"><strong>${money(p.net)}</strong></td></tr></tbody></table></div></section></div></section>`;
+      <section class="panel"><div class="panel-head"><h2>Deductions</h2></div><div class="table-scroll"><table><thead><tr><th>Component</th><th class="numeric">Amount</th></tr></thead><tbody>${p.deductions.map((x) => `<tr><td>${e(x.name)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('') || '<tr><td colspan="2">None</td></tr>'}<tr><td><strong>Net pay</strong></td><td class="numeric"><strong>${money(p.net)}</strong></td></tr></tbody></table></div></section></div>
+      <section class="panel"><div class="panel-head"><h2>Employer contributions</h2></div><div class="table-scroll"><table><thead><tr><th>Component</th><th class="numeric">Amount</th></tr></thead><tbody>${(p.employerContributions || []).map((x) => `<tr><td>${e(x.name)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('') || '<tr><td colspan="2">None</td></tr>'}<tr><td><strong>Total employer cost</strong></td><td class="numeric"><strong>${money(p.employerTotal || 0)}</strong></td></tr></tbody></table></div><div class="panel-body"><p class="form-note">Employer contributions are an additional expense and liability, not a deduction from net pay.</p></div></section></section>`;
   }
+  if (form === 'commission') return recordCommission(code);
   if (form === 'leave') {
     const r = LEAVE_REQUESTS.find((x) => x.id === code);
     if (!r) return '<section class="panel"><div class="panel-body"><p>Leave request not found.</p></div></section>';
@@ -682,6 +789,44 @@ function save(form, notify, navigate, render, dirty) {
     if (dirty) dirty(false);
     navigate({module: 'people', tab: 'leave', mode: 'editor', form: 'leave', code: v.id}); return;
   }
+  if (kind === 'commission') {
+    if (!v.employee || !v.plan || !v.period || !v.date) { notify('Employee, plan, period and date are required.'); return; }
+    const employeeRecord = EMPLOYEES.find((x) => x.code === v.employee);
+    const plan = COMMISSION_PLANS.find((p) => p.code === v.plan);
+    if (!employeeRecord || !plan) { notify('Choose a valid employee and commission plan.'); return; }
+    const base = round2(Number(v.base) || 0);
+    const amount = v.amount === '' || v.amount === undefined ? (plan.basis === 'percent' ? round2(base * plan.rate / 100) : round2(base * plan.rate)) : round2(Number(v.amount) || 0);
+    if (!amount) { notify('The commission amount is zero; review the base and plan.'); return; }
+    if (!v.source) { notify('A source reference is required for commission attribution.'); return; }
+    const editing = v.editingCode || '';
+    const existing = COMMISSIONS.find((c) => c.id === editing);
+    if (existing && existing.status !== 'draft') { notify('Only a draft commission can be edited; use a clawback or new correction.'); return; }
+    const rec = {id: editing || nextCommissionId(), employee: v.employee, plan: v.plan, period: v.period, metric: plan.metric, base, amount, source: v.source, date: v.date, status: 'draft', approvedBy: '', notes: v.notes || ''};
+    if (existing) Object.assign(existing, rec); else COMMISSIONS.push(rec);
+    if (dirty) dirty(false);
+    notify(existing ? 'Commission draft updated.' : 'Commission draft created; approve it before payroll includes it.');
+    navigate({module: 'people', tab: 'commissions', mode: 'editor', form: 'commission', code: rec.id}); return;
+  }
+  if (kind === 'remittance') {
+    const liability = liabilities().find((r) => r.account === v.account);
+    const amount = round2(Number(v.amount) || 0);
+    if (!liability) { notify('Choose a payroll liability.'); return; }
+    if (!(amount > 0)) { notify('Enter a remittance amount greater than zero.'); return; }
+    if (amount > liability.outstanding + 0.005) { notify(`The remittance is more than the ${money(liability.outstanding)} outstanding.`); return; }
+    const bank = CASH_BANK.find((c) => c.code === v.bank);
+    if (!bank) { notify('Choose a valid bank or cash account.'); return; }
+    const lockProblem = postingProblem(v.date); if (lockProblem) { notify(lockProblem); return; }
+    const id = nextRemittanceId();
+    try {
+      runTransaction(() => {
+        postJournal({id: 'GL-' + id, date: v.date, narrative: `Payroll remittance ${v.account}`, party: bank.name, source: 'Payroll', subtype: 'Remittance', lines: [{account: v.account, party: '', debit: amount, credit: 0}, {account: bank.control, party: bank.name, debit: 0, credit: amount}], reference: id});
+        PAYROLL_REMITTANCES.push({id, date: v.date, account: v.account, amount, bank: bank.code, bankName: bank.name, reference: v.reference || '', notes: v.notes || ''});
+        audit('remit', id, `${money(amount)} from ${bank.name} against ${v.account}`);
+      }, 'payroll-remittance');
+    } catch (error) { notify(`Remittance failed: ${error.message}`); return; }
+    notify(`${money(amount)} remitted against ${v.account}.`);
+    navigate({module: 'people', tab: 'remittances'}); return;
+  }
   if (kind === 'run') {
     if (!v.period || !v.date) { notify('Period and pay date are required.'); return; }
     if (PAYROLL_RUNS.some((r) => r.id !== v.editingCode && r.period === v.period && r.status !== 'cancelled')) { notify('A payroll run already exists for that period.'); return; }
@@ -704,6 +849,28 @@ function save(form, notify, navigate, render, dirty) {
 
 function action(name, notify, navigate, render) {
   const code = document.querySelector('.panel-head h2')?.textContent.trim() || '';
+  if (['approve-commission', 'cancel-commission', 'clawback-commission'].includes(name)) {
+    const c = COMMISSIONS.find((x) => x.id === code);
+    if (!c) { notify('Commission not found.'); return; }
+    if (name === 'approve-commission') {
+      if (c.status !== 'draft') { notify('Only a draft commission can be approved.'); return; }
+      c.status = 'approved'; c.approvedBy = 'A. Rehman'; c.approvedOn = today; audit('approve-commission', c.id, 'Approved for payroll');
+      notify('Commission approved; the next payroll calculation includes it.'); render(); return;
+    }
+    if (name === 'cancel-commission') {
+      if (c.status !== 'draft') { notify('Only a draft commission can be cancelled.'); return; }
+      c.status = 'cancelled'; audit('cancel-commission', c.id, 'Cancelled before approval'); notify('Commission cancelled.'); render(); return;
+    }
+    if (name === 'clawback-commission') {
+      if (!['approved', 'paid'].includes(c.status)) { notify('Only an approved or paid commission can be clawed back.'); return; }
+      if (COMMISSIONS.some((x) => x.clawbackOf === c.id)) { notify('This commission already has a clawback.'); return; }
+      const id = nextCommissionId();
+      COMMISSIONS.push({id, employee: c.employee, plan: c.plan, period: today.slice(0, 7), metric: 'clawback', base: -Math.abs(c.base), amount: -Math.abs(c.amount), source: 'CLW-' + c.id, date: today, status: 'approved', approvedBy: 'A. Rehman', clawbackOf: c.id, notes: 'Linked clawback of ' + c.id});
+      c.status = 'clawed'; c.clawedBy = id;
+      audit('clawback-commission', c.id, `Linked negative commission ${id}`);
+      notify(`Clawback ${id} created for ${money(Math.abs(c.amount))}; it offsets a future payroll run.`); render(); return;
+    }
+  }
   if (name === 'calculate' || name === 'approve' || name === 'pay' || name === 'cancel' || name === 'delete') {
     const run = PAYROLL_RUNS.find((r) => r.id === code);
     if (!run) { notify('Payroll run not found.'); return; }
@@ -714,15 +881,18 @@ function action(name, notify, navigate, render) {
       const lockProblem = postingProblem(run.date); if (lockProblem) { notify(lockProblem); return; }
       const gross = round2(run.payslips.reduce((n, p) => n + p.gross, 0));
       const net = round2(run.payslips.reduce((n, p) => n + p.net, 0));
+      const employerTotal = round2(run.payslips.reduce((n, p) => n + (p.employerTotal || 0), 0));
       const deductions = {};
-      run.payslips.forEach((p) => (p.deductions || []).forEach((d) => { deductions[d.account || '201001'] = round2((deductions[d.account || '201001'] || 0) + d.amount); }));
+      run.payslips.forEach((p) => (p.deductions || []).forEach((d) => { deductions[d.account || '205002'] = round2((deductions[d.account || '205002'] || 0) + d.amount); }));
       const lines = [{account: '502001', party: '', debit: gross, credit: 0}];
+      if (employerTotal > 0.005) lines.push({account: '502003', party: '', debit: employerTotal, credit: 0});
       Object.entries(deductions).forEach(([account, amount]) => lines.push({account, party: '', debit: 0, credit: amount}));
       lines.push({account: '205001', party: '', debit: 0, credit: net});
+      if (employerTotal > 0.005) lines.push({account: '205002', party: '', debit: 0, credit: employerTotal});
       try {
         runTransaction(() => {
           postJournal({id: 'GL-' + run.id + '-SAL', date: run.date, narrative: `Payroll ${run.period}`, party: '', source: 'Payroll', subtype: 'Payroll', lines, reference: run.id});
-          run.status = 'approved'; run.approvedBy = 'A. Rehman'; run.approvedOn = today; audit('approve', run.id, 'Payroll approved and posted');
+          run.status = 'approved'; run.journalPosted = true; run.approvedBy = 'A. Rehman'; run.approvedOn = today; audit('approve', run.id, 'Payroll approved and posted');
         }, 'payroll-approve');
       } catch (error) { notify(`Payroll was not approved: ${error.message}`); return; }
       notify('Payroll approved and posted to salaries payable.'); render(); return;
@@ -734,7 +904,9 @@ function action(name, notify, navigate, render) {
       try {
         runTransaction(() => {
           postJournal({id: 'GL-' + run.id + '-PAY', date: run.paidOn || today, narrative: `Payroll payment ${run.period}`, party: bank.name, source: 'Payroll', subtype: 'Payroll payment', lines: [{account: '205001', party: '', debit: net, credit: 0}, {account: bank.control, party: bank.name, debit: 0, credit: net}], reference: run.id});
-          run.status = 'paid'; run.paidOn = today; audit('pay', run.id, 'Marked paid and settled from ' + bank.name);
+          run.status = 'paid'; run.paidOn = today;
+          COMMISSIONS.filter((c) => c.period === run.period && c.status === 'approved').forEach((c) => { c.status = 'paid'; c.paidOn = today; c.paidBy = 'A. Rehman'; });
+          audit('pay', run.id, 'Marked paid and settled from ' + bank.name);
         }, 'payroll-pay');
       } catch (error) { notify(`Payroll payment failed: ${error.message}`); return; }
       notify(`Payroll paid from ${bank.name}.`); render(); return;

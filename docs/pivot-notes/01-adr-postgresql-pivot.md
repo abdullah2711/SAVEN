@@ -1,8 +1,8 @@
 # ADR: controlled PostgreSQL pivot with SQLite retirement gate
 
-Status: Proposed
+Status: Accepted in principle; superseded in direction by ADR 02 (1 December 2026)
 Date: 15 November 2026 (Asia/Karachi)
-Owner authorization: This ADR is authorized by the project owner. It overrides the 'Native SQLite is the sole selected next database engine' clause in AGENTS.md for the purpose of a controlled PostgreSQL pivot.
+Owner authorization: This ADR is authorized by the project owner. It overrides the 'Native SQLite is the sole selected next database engine' clause in AGENTS.md for the purpose of a controlled PostgreSQL pivot. The 1 December 2026 amendment adopts PostgreSQL as the authoritative architecture and updates the SQLite-retirement framing; see `02-adr-postgresql-authoritative-2026-12-01.md`. No production migration/cutover is authorized by either record.
 
 ## Context and decision
 

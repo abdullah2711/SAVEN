@@ -128,9 +128,25 @@ visual/print/keyboard checks and handover.
 | Documents/communication | Template designer; email/WhatsApp | Pending | Pending | Pending | Pending | Pending | Planned |
 | Integrations/onboarding/import/AI | Catalog/mapping/log; guided start; canonical import; contextual proposals | Pending | Pending | Pending | Pending | Pending | Planned |
 
-## 6. Immediate next action
+## 6. Final amendment — payroll, commercial, PostgreSQL, AI/R2
 
-Finish the current verification/checkpoint for Increment A, then implement Increment B:
-the shared shell/register/form primitives and the twelve-category Settings reconstruction.
-Preserve all accounting fixes and existing historical data. Do not present the full mandate
-as complete.
+The 1 December final amendment adds:
+
+| Area | Implementation state |
+|---|---|
+| Payroll launch | `PEOPLE-PAYROLL` is launch/default-enabled; `HRM-SPECIALIST` is separate subsequent scope. Employees, contracts, structures, attendance/leave, runs, payslips, benefits, approval, payment and audit are retained and verified. |
+| Commissions | Plans and register for sales, collections, returns, customers acquired and leads; approved period commissions enter earnings; clawbacks are linked negative commissions. |
+| Employer contributions | Separate expense/liability; payslip shows employer cost; approval posts employer liability. |
+| Liabilities/remittances | Accrued tax/contribution/net-pay clearing less retained remittances; bank/cash settlement with reference and trial-balance reconciliation. |
+| Commercial model | `contracts/commercial-model-v1.json`; indicative PKR ranges, independence of entitlement/capability/permission/preference and operator boundary. |
+| PostgreSQL | Authoritative ADR and docs updated; existing SQLite fixtures/history retained; no production migration/cutover. |
+| AI/R2 | AI binding/code and local storage adapter exist; live Workers AI/R2 verification blocked by absent authorized credentials/resources, recorded in `AMENDMENT-BLOCKERS-2026-12-01.md`. |
+
+## 7. Immediate next action
+
+The final-amendment payroll/commercial/PostgreSQL increment is implemented and self-verified.
+Commit it, then continue the ordered remaining scope: project BOQ/WIP, typed
+Settings category pages, document designer/communications, integration mapping/log journeys,
+onboarding/import round-trips, contextual AI contracts, shell/register/form consolidation and
+the three-cycle acceptance audit. Preserve all accounting fixes and historical data. Do not
+present the full mandate as complete.

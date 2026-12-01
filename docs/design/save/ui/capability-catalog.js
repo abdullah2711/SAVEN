@@ -1,7 +1,7 @@
 // Generated from contracts/capability-catalog-v1.json. Do not edit by hand.
 // Run: node tools/build-capability-catalog.mjs
 export const CAPABILITY_CONTRACT = {
-  "version": 1,
+  "version": 2,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "docs/design/OWNER-MANDATE-2026-12-01.md",
   "scopeNote": "Capability contract for the frontend/functionality design assignment. Not evidence of production entitlement, deployment or acceptance.",
@@ -103,7 +103,33 @@ export const CAPABILITY_CONTRACT = {
       150,
       25
     ],
-    "note": "Ratios are illustrative, not prices. AI budget is separate from named seats."
+    "note": "Indicative owner commercial ranges, not fixed production tariffs. Pricing, entitlement, capability, permission and AI allowances are independent layers.",
+    "currency": "PKR",
+    "baseSubscription": {
+      "min": 5000,
+      "max": 8000,
+      "period": "month",
+      "includes": "one named user"
+    },
+    "extraUser": {
+      "min": 2000,
+      "max": 4000,
+      "period": "month",
+      "unit": "named user"
+    },
+    "integrationsAddon": {
+      "amount": 6000,
+      "period": "month",
+      "unit": "business",
+      "note": "Charged once per business, not per user"
+    },
+    "aiSeat": {
+      "min": 3000,
+      "max": 4000,
+      "period": "month",
+      "unit": "enabled named seat"
+    },
+    "indicative": true
   },
   "presets": [
     {
@@ -124,7 +150,8 @@ export const CAPABILITY_CONTRACT = {
         "INTEGRATIONS-CORE",
         "APPROVALS-CORE",
         "ACCESS-CORE",
-        "SETTINGS-FEATURES"
+        "SETTINGS-FEATURES",
+        "PEOPLE-PAYROLL"
       ]
     },
     {
@@ -148,7 +175,8 @@ export const CAPABILITY_CONTRACT = {
         "INTEGRATIONS-CORE",
         "APPROVALS-CORE",
         "ACCESS-CORE",
-        "SETTINGS-FEATURES"
+        "SETTINGS-FEATURES",
+        "PEOPLE-PAYROLL"
       ]
     },
     {
@@ -171,7 +199,8 @@ export const CAPABILITY_CONTRACT = {
         "INTEGRATIONS-CORE",
         "APPROVALS-CORE",
         "ACCESS-CORE",
-        "SETTINGS-FEATURES"
+        "SETTINGS-FEATURES",
+        "PEOPLE-PAYROLL"
       ]
     },
     {
@@ -197,7 +226,8 @@ export const CAPABILITY_CONTRACT = {
         "INTEGRATIONS-CORE",
         "APPROVALS-CORE",
         "ACCESS-CORE",
-        "SETTINGS-FEATURES"
+        "SETTINGS-FEATURES",
+        "PEOPLE-PAYROLL"
       ]
     },
     {
@@ -217,7 +247,8 @@ export const CAPABILITY_CONTRACT = {
         "INTEGRATIONS-CORE",
         "APPROVALS-CORE",
         "ACCESS-CORE",
-        "SETTINGS-FEATURES"
+        "SETTINGS-FEATURES",
+        "PEOPLE-PAYROLL"
       ]
     }
   ],
@@ -856,13 +887,13 @@ export const CAPABILITY_CONTRACT = {
     },
     {
       "id": "PEOPLE-PAYROLL",
-      "name": "HR and payroll",
+      "name": "Payroll & people",
       "suite": "People",
-      "description": "Employees, contracts, structures, attendance, leave, payroll, payslips and benefits.",
-      "launch": "subsequent",
-      "default": false,
+      "description": "Employees, employment agreements, salaries and wages, allowances, benefits, deductions, withholding, employer contributions, attendance/leave inputs, commissions, payroll calculation, payslips, approvals, payments, liabilities and remittances.",
+      "launch": "launch",
+      "default": true,
       "transition": "accounting-sensitive",
-      "entitlement": "subsequent",
+      "entitlement": "base",
       "dependencies": [
         "ACC-CORE"
       ],
@@ -879,14 +910,36 @@ export const CAPABILITY_CONTRACT = {
         "people:leave",
         "people:payroll",
         "people:payslips",
-        "people:benefits"
+        "people:benefits",
+        "people:commissions",
+        "people:remittances"
       ],
-      "preserve": "Employment, payroll and statutory history remain readable when disabled.",
+      "preserve": "Employment, payroll, commission, contribution and remittance history remain readable and immutable after posting.",
       "impact": [
         "openPayrollRuns",
         "unpaidPayslips",
         "employeeLiabilities"
       ],
+      "evidence": []
+    },
+    {
+      "id": "HRM-SPECIALIST",
+      "name": "Specialist HRM",
+      "suite": "People",
+      "description": "Recruitment, performance, training, organisation design and other specialist HRM retained for a later release.",
+      "launch": "subsequent",
+      "default": false,
+      "transition": "visibility-only",
+      "entitlement": "subsequent",
+      "dependencies": [
+        "PEOPLE-PAYROLL"
+      ],
+      "modules": [
+        "people"
+      ],
+      "pages": [],
+      "preserve": "Specialist HRM records remain retained; basic payroll does not depend on them.",
+      "impact": [],
       "evidence": []
     },
     {
@@ -1355,7 +1408,6 @@ export const CAPABILITY_CONTRACT = {
   ],
   "navigationDefaults": {
     "hiddenModules": [
-      "people",
       "crm",
       "finance",
       "offline",

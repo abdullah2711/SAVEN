@@ -956,3 +956,38 @@ register capture now shows the basic default.
 
 Implementation commit `b5bb9ba`, pushed to `origin/opencode/design-theme-v1`. Not merged
 or deployed.
+
+
+## Final owner amendment - payroll, commercial, PostgreSQL, AI/R2 - 1 December 2026
+
+The final binding owner amendment supplements the prior mandate. The decision register is
+`docs/design/OWNER-MANDATE-2026-12-01.md` §14. PostgreSQL is the adopted authoritative
+database architecture (`docs/pivot-notes/02-adr-postgresql-authoritative-2026-12-01.md`);
+existing SQLite fixtures/history remain retained, with no production migration authorized.
+
+- Payroll is now launch scope. `PEOPLE-PAYROLL` is enabled for the demo launch set; specialist
+  HRM is separated as the subsequent `HRM-SPECIALIST` capability. The existing payroll
+  engine retains employees, contracts, structures, attendance/leave, runs, payslips,
+  benefits, approval, payment and audit.
+- Added commission plans and a commission register (sales, collections, returns, customers
+  acquired, leads and other metrics). Approved period commissions enter payroll earnings;
+  clawbacks are linked negative commissions and never rewrite prior payroll.
+- Added employer contributions as an additional payroll expense and liability, separate from
+  net pay. Payslips show employer cost; approval journals post employer expense/liability.
+- Added payroll liabilities and remittances: accrued tax/contribution/net-pay clearing less
+  retained remittances, with a bank/cash settlement journal and reference.
+- Added the indicative commercial contract `contracts/commercial-model-v1.json` and updated
+  the capability/entitlement display with the owner price ranges, independence rules and
+  operator/commercial boundary. Prices remain configuration, not business constants.
+- Added PostgreSQL authority/storage/AI sections to the frontend contract and backend
+  handover. No database migration, cutover, R2 bucket creation or Cloudflare deployment is
+  claimed.
+- AI/R2 actual external verification remains blocked where credentials/resources are absent;
+  deterministic adapters/tests remain usable. Blockers are recorded in
+  `docs/design/AMENDMENT-BLOCKERS-2026-12-01.md`.
+
+Verification: 67 design Node tests, 25/25 browser journeys (including `payroll`), 186
+business routes and 1,116 rendered checks at 1440/768/390 px light/dark with 0 failures,
+72 portal routes, 184 parsed JavaScript files, 269 plan requirements and 71 native tests.
+Evidence refreshed with payroll, commissions and payroll-remittance captures. The full
+mandate remains incomplete; no independent or owner acceptance is claimed.

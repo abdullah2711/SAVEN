@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "status": "OWNER_INDICATIVE_NOT_FIXED_TARIFF",
+  "authority": "Owner amendment 1 December 2026, section 3. Indicative commercial ranges only; not production pricing or a billing contract.",
+  "currency": "PKR",
+  "components": [
+    {
+      "id": "subscription.base",
+      "name": "Business subscription",
+      "billing": "monthly",
+      "min": 5000,
+      "max": 8000,
+      "includes": "one named user",
+      "entitlement": "base",
+      "notes": "Base business access; capability activation is independent."
+    },
+    {
+      "id": "subscription.extraUser",
+      "name": "Additional named user",
+      "billing": "monthly",
+      "min": 2000,
+      "max": 4000,
+      "unit": "named user",
+      "entitlement": "seats",
+      "notes": "Per active named user; not per concurrent session or device."
+    },
+    {
+      "id": "addon.integrations",
+      "name": "General Integrations",
+      "billing": "monthly",
+      "min": 6000,
+      "unit": "business",
+      "entitlement": "integration-upgrade",
+      "notes": "Charged once per business irrespective of how many authorized users use it."
+    },
+    {
+      "id": "addon.aiSeat",
+      "name": "AI named seat",
+      "billing": "monthly",
+      "min": 3000,
+      "max": 4000,
+      "unit": "enabled named seat",
+      "entitlement": "ai-seat",
+      "notes": "Consumption budget and limits remain separate from the seat price."
+    },
+    {
+      "id": "addon.statutory",
+      "name": "First-party FBR/PRA statutory connector allocation",
+      "billing": "owner commercial decision",
+      "entitlement": "statutory-addon",
+      "notes": "May be included as a value-add or sold separately. Do not hardcode into ordinary invoice layout."
+    }
+  ],
+  "layers": {
+    "commercialEntitlement": "Plan, seats, integration upgrade, AI seats/budget and statutory add-on allocation. Never grants business permissions.",
+    "businessCapability": "Which capabilities this business activates, with dependency, impact, effective date and retained history.",
+    "userPermission": "Role, page/action, resource/record/field scope, approval limits and assignments. Never grants a disabled paid capability.",
+    "personalPreference": "Saved views, columns, density, favourites and recents. Never grants authority."
+  },
+  "rules": [
+    "Commercial prices are configuration, not constants in business logic.",
+    "General Integrations is per business, not per user.",
+    "AI consumption allowance is separate from named AI seats.",
+    "A user cannot acquire a capability or protected owner privilege by role naming.",
+    "The operator/commercial portal manages plans, entitlements and lifecycle independently from customer business settings.",
+    "Changing or disabling a commercial component preserves historical records and read access where required.",
+    "No production billing, paid fallback or actual charge is activated by the frontend fixture."
+  ],
+  "operatorContract": {
+    "separateOrigins": true,
+    "commercialScopes": ["plans and prices", "entitlements and validity", "subscriptions and lifecycle", "named seats", "AI budget policy", "statutory allocation"],
+    "customerScopes": ["business capability activation", "roles and permissions", "personal preferences"],
+    "supportConsent": "Named, time-bound customer consent is required for operator support access; operator membership alone never grants customer database rights.",
+    "audit": "Plan, entitlement, seat, allocation and lifecycle changes retain actor, reason, effective date, previous state and version."
+  },
+  "openOwnerDecisions": [
+    "Exact production prices and plan packaging.",
+    "Whether FBR/PRA connectors are included in the base plan or sold as a value-add.",
+    "AI provider/model, budget policy, data-processing terms and metering.",
+    "Any jurisdiction-specific statutory/legal packaging."
+  ]
+}

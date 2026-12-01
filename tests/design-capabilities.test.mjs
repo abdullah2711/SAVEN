@@ -18,11 +18,12 @@ test('the demo starts with launch capabilities and hides subsequent-release modu
   assert.equal(isEffectivelyEnabled('POS-CORE'), true);
   assert.equal(isEffectivelyEnabled('INV-MFG'), true);
   assert.equal(isEffectivelyEnabled('PROJ-BASIC'), true);
-  assert.equal(isEffectivelyEnabled('PEOPLE-PAYROLL'), false);
+  assert.equal(isEffectivelyEnabled('PEOPLE-PAYROLL'), true);
+  assert.equal(isEffectivelyEnabled('HRM-SPECIALIST'), false);
   assert.equal(isEffectivelyEnabled('CRM-CORE'), false);
   assert.equal(isEffectivelyEnabled('FIN-BI'), false);
   assert.equal(moduleEnabled('sales'), true);
-  assert.equal(moduleEnabled('people'), false);
+  assert.equal(moduleEnabled('people'), true);
   assert.equal(moduleEnabled('crm'), false);
   assert.equal(pageEnabled('sales', 'invoices'), true);
   assert.equal(pageEnabled('inventory', 'batches'), true);
@@ -46,9 +47,9 @@ test('foundational capabilities cannot be disabled', () => {
 });
 
 test('subsequent-release capability needs explicit review and entitlement', () => {
-  assert.throws(() => setCapability('PEOPLE-PAYROLL', true, {reason: 'Pilot'}), /subsequent-release/);
-  assert.equal(setCapability('PEOPLE-PAYROLL', true, {reason: 'Pilot review', review: true}), true);
-  assert.equal(isEffectivelyEnabled('PEOPLE-PAYROLL'), true);
+  assert.throws(() => setCapability('HRM-SPECIALIST', true, {reason: 'Pilot'}), /subsequent-release/);
+  assert.equal(setCapability('HRM-SPECIALIST', true, {reason: 'Pilot review', review: true}), true);
+  assert.equal(isEffectivelyEnabled('HRM-SPECIALIST'), true);
   assert.equal(moduleEnabled('people'), true);
   assert.equal(entitlement().model.namedAiSeats, 2);
   assert.equal(setCapability('AI-ASSISTANT', true, {reason: 'Named pilot seat'}), true);

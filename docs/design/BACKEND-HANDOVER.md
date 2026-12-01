@@ -21,6 +21,23 @@ transaction boundaries, idempotency, audit and storage.
 
 ---
 
+## 0. Authoritative database and storage direction
+
+PostgreSQL is the adopted authoritative database architecture under the owner amendment of
+1 December 2026. Existing SQLite fixtures, historical stores, offline-companion work and
+tests are retained as reference/local components and must not be destructively removed
+merely because the target changed. No production migration, cutover or live-data movement
+is authorized by this frontend assignment.
+
+The backend handover must therefore describe engine-neutral command, validation, posting,
+approval, audit and reconciliation behaviour, plus an explicit PostgreSQL mapping for
+tenant/company/branch scope, exact money/quantity, immutable posted rows, idempotency,
+outbox, RLS and restore. SQLite mappings remain historical/reference implementations.
+
+Object storage is accessed through a provider abstraction (Cloudflare R2 where authorized,
+other approved providers, or a local deterministic adapter). A simulated upload is never
+evidence of external integration.
+
 ## 1. Non-negotiable system rules
 
 1. Every record belongs to a `company_id` and `branch_id`; every query is scoped before
@@ -521,10 +538,38 @@ Every calculated result carries an explanation and exceptions; zero/invalid resu
 never silently omitted. Approved runs and payslips are immutable; later contract/rate/
 calendar changes do not rewrite them. Corrections are a new run or linked adjustment.
 
-Payroll posting on approval: Dr salary expense (gross); Cr each deduction liability account;
-Cr net wages payable. On payment: Dr net wages payable; Cr selected bank/cash account.
-Cancel reverses/unposts only while allowed; paid runs require a correcting run. Jurisdiction
-statutory rules are configurable packs; do not invent rates or labour-law assumptions.
+### 12.4 Commissions and variable compensation
+
+`commission_plan`: code, name, metric (`sales`, `collections`, `returns`,
+`customers_acquired`, `leads`, other approved metric), basis (`percent` or `fixed`), rate,
+source definition, applicable profiles/roles, effective dates, active state.
+`commission`: employee, plan, period, metric base, source reference, calculated/overridden
+amount, status (`draft`, `approved`, `paid`, `clawed`, `cancelled`), approver and history.
+Attribution requires an employee, plan, metric, period and source evidence. Approval is
+required before payroll includes it. Only approved commissions for the payroll period enter
+earnings. A clawback is a linked negative commission with its own source/approval; it never
+rewrites prior payroll. Deduplicate stable source events and prevent duplicate attribution.
+
+### 12.5 Payroll liabilities and remittances
+
+Track net wages payable, income-tax withholding, employee contributions, employer
+contributions and any configured payroll liability separately. `payroll_remittance`: id,
+liability account, amount, date, bank/cash account, reference, notes, actor. A remittance
+must not exceed the outstanding liability and posts Dr liability / Cr bank/cash. Outstanding
+is accrued payroll postings less retained remittances, reconciled to the GL. Payroll
+approval posts: Dr salary/commission expense and employer-contribution expense; Cr employee
+deduction liabilities, employer-contribution liability and net wages payable. Payment posts:
+Dr net wages payable; Cr bank/cash. Cancel reverses only while allowed; paid runs require a
+correcting run. Jurisdiction statutory rules are configurable packs; do not invent rates or
+labour-law assumptions.
+
+### 12.6 External HR/payroll integration
+
+External HR/payroll systems submit approved journals, payslip summaries and evidence through
+the canonical integration commands, with source IDs, schema version, correlation, expected
+revision, idempotency and authorization. They never write directly to payroll tables or
+invent net pay/tax/contribution amounts. Missing essential fields become actionable
+exceptions; optional fields use versioned connection defaults.
 
 ## 13. Settings, roles, access and configuration
 

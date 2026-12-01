@@ -108,6 +108,8 @@ export const PAGE_MAP = {
     ['payroll', 'Payroll runs', 'Draft, calculate, approve and pay payroll runs with linked payslips.', 'built'],
     ['payslips', 'Payslips', 'Employee payslips with earnings, deductions, gross and net.', 'built'],
     ['benefits', 'Benefits', 'Contract-linked benefits with amount, taxable flag and effective dates.', 'built'],
+    ['commissions', 'Commissions', 'Commission plans and approved, paid or clawed-back commissions attributed to employees, periods, metrics and source evidence.', 'built'],
+    ['remittances', 'Payroll liabilities & remittances', 'Payroll withholding and contribution liabilities, remittance history and settlement reconciliation.', 'built'],
   ],
   projects: [
     ['projects', 'Projects', 'Every project with its code, status, manager, accounts and ledger totals.', 'built'],

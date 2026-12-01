@@ -85,13 +85,16 @@ if (!UI.date) UI.date = BUSINESS_TODAY;
 
 function entitlementRows() {
   const e = entitlement();
+  const price = (value) => Number(value || 0).toLocaleString('en-US');
+  const range = (item) => item ? `PKR ${price(item.min)}–${price(item.max)} / ${item.period}${item.unit ? ' · ' + item.unit : ''}` : 'Owner decision pending';
   return [
-    ['Base users', String(e.model.baseUsers), 'First owner user included'],
-    ['Extra seats', String(e.model.extraSeats), 'Illustrative only; not a price'],
-    ['Integration upgrade', e.model.integrationUpgrade ? 'Included' : 'Not included', 'General connector layer'],
-    ['Named AI seats', String(e.model.namedAiSeats), 'Budget is separate'],
-    ['AI budget units', String(e.model.aiBudgetUnits), 'Illustrative usage allowance'],
-    ['Statutory connectors', e.model.statutoryConnectorAllocation === 'owner-commercial-decision-pending' ? 'Owner decision pending' : String(e.model.statutoryConnectorAllocation), 'FBR/PRA allocation is commercial policy'],
+    ['Business subscription', range(e.model.baseSubscription), 'Includes one named user; indicative range'],
+    ['Extra named user', range(e.model.extraUser), 'Per additional named user; indicative range'],
+    ['General integrations', e.model.integrationsAddon ? `PKR ${price(e.model.integrationsAddon.amount)}+ / ${e.model.integrationsAddon.period} · ${e.model.integrationsAddon.unit}` : 'Owner decision pending', 'Charged once per business, not per user'],
+    ['AI named seat', range(e.model.aiSeat), 'Budget is separate from the seat'],
+    ['AI budget units', String(e.model.aiBudgetUnits), 'Illustrative usage allowance; no paid fallback'],
+    ['Base users / extra seats', `${e.model.baseUsers} / ${e.model.extraSeats}`, 'Design allocation, not a price'],
+    ['Statutory connectors', e.model.statutoryConnectorAllocation === 'owner-commercial-decision-pending' ? 'Owner decision pending' : String(e.model.statutoryConnectorAllocation), 'FBR/PRA packaging is commercial policy'],
   ];
 }
 

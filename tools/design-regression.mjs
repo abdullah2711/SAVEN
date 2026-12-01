@@ -373,15 +373,6 @@ async function accessScenario() {
   await nav('module=pos&tab=returns');
   await sleep(350);
   assert((await exec(`return document.body.innerText`)).includes('Refund limit 5,000.00'), 'Cashier refund limit is not visible');
-  await switchUser('u-owner');
-  await nav('module=settings&tab=features');
-  await sleep(400);
-  assert(await exec(`return Boolean(document.querySelector('[data-feature-open="PEOPLE-PAYROLL"]'))`), 'Features catalogue does not list HR/payroll');
-  await exec(`document.querySelector('[data-feature-open="PEOPLE-PAYROLL"]').click(); return true;`);
-  await sleep(350);
-  await exec(`const reason=document.querySelector('[data-feature-reason]'); reason.value='Regression review activation'; const review=document.querySelector('[data-feature-review]'); if(review) review.checked=true; document.querySelector('[data-feature-apply="PEOPLE-PAYROLL"]').click(); return true;`);
-  await sleep(500);
-  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('enabled'), 'Subsequent-release capability did not activate');
   await switchUser('u-attendance');
   await nav('module=people&tab=employees');
   await sleep(400);
@@ -535,6 +526,52 @@ async function integrationsScenario() {
   assert(rejectedPrint.includes('NOT SUBMITTED TO FBR') && rejectedPrint.includes('HS-code classification'), 'Rejected FBR print does not state the true status and reason');
 }
 
+async function payrollScenario() {
+  await nav('module=people&tab=payroll');
+  await sleep(400);
+  await exec(`document.querySelector('[data-hrm-new="run"]').click(); return true;`);
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-hrm-form=run]'); f.querySelector('[name=period]').value='2026-11'; f.querySelector('[name=date]').value='2026-11-30'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  const runId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  assert(runId && runId.startsWith('PYR-2026-'), `Payroll run was not created: ${runId}`);
+  await exec(`document.querySelector('[data-hrm-action="calculate"]').click(); return true;`);
+  await sleep(600);
+  const calculated = await exec(`return {body:document.body.innerText,rows:document.querySelectorAll('[data-hrm-open^="payslip:"]').length}`);
+  assert(calculated.rows >= 5, `Payroll calculation produced too few payslips: ${calculated.rows}`);
+  await exec(`document.querySelector('[data-hrm-open="payslip:'+arguments[0]+':EMP-003"]')?.click(); return true;`, [runId]);
+  await sleep(400);
+  const payslip = await exec(`return document.body.innerText`);
+  assert(payslip.includes('Commission · Collections commission') && payslip.includes('Employer EOBI contribution') && payslip.includes('Total employer cost'), 'Payslip does not show commissions and employer contributions');
+  await nav('module=people&tab=payroll');
+  await sleep(300);
+  await exec(`document.querySelector('[data-hrm-open="run:'+arguments[0]+'"]')?.click(); return true;`, [runId]);
+  await sleep(350);
+  await exec(`document.querySelector('[data-hrm-action="approve"]').click(); return true;`);
+  await sleep(650);
+  const approved = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(approved.toast.includes('approved') && approved.body.includes('approved'), `Payroll approval failed: ${approved.toast}`);
+  await nav('module=people&tab=remittances');
+  await sleep(400);
+  const liabilities = await exec(`return document.body.innerText`);
+  assert(liabilities.includes('205002') && liabilities.includes('Outstanding'), 'Payroll liabilities are not shown after approval');
+  await exec(`const f=document.querySelector('[data-hrm-form=remittance]'); f.querySelector('[name=account]').value='205002'; f.querySelector('[name=amount]').value='1000'; f.querySelector('[name=reference]').value='EOBI-REG-001'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(600);
+  const remitted = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(remitted.toast.includes('remitted') && remitted.body.includes('REM-2026-001') && remitted.body.includes('EOBI-REG-001'), `Payroll remittance was not retained: ${JSON.stringify(remitted)}`);
+  await nav('module=people&tab=commissions');
+  await sleep(350);
+  await exec(`document.querySelector('[data-hrm-open="commission:COM-2026-001"]').click(); return true;`);
+  await sleep(350);
+  await exec(`document.querySelector('[data-hrm-action="clawback-commission"]').click(); return true;`);
+  await sleep(500);
+  const clawed = await exec(`return {body:document.body.innerText,toast:document.querySelector('#toast')?.textContent||''}`);
+  assert(clawed.toast.includes('Clawback') && clawed.body.includes('clawed'), `Commission clawback failed: ${JSON.stringify(clawed)}`);
+  await nav('module=reports&tab=trial');
+  await sleep(350);
+  assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'Payroll/remittance activity left the trial balance unreconciled');
+}
+
 async function stockScenario() {
   await nav('module=inventory&tab=items');
   await sleep(400);
@@ -571,7 +608,7 @@ async function featuresScenario() {
   await nav('module=home&tab=workspace');
   await sleep(350);
   const navLabels = await exec(`return [...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim())`);
-  assert(!navLabels.includes('CRM') && !navLabels.includes('Finance') && !navLabels.includes('HR & payroll'), `Subsequent-release modules are exposed by default: ${navLabels.join(', ')}`);
+  assert(navLabels.includes('HR & payroll') && !navLabels.includes('CRM') && !navLabels.includes('Finance'), `Launch/subsequent navigation is wrong: ${navLabels.join(', ')}`);
   await nav('module=crm&tab=dashboard');
   await sleep(350);
   assert((await exec(`return document.body.innerText`)).includes('Not enabled for this business'), 'Direct route to a disabled capability is not explained truthfully');
@@ -579,21 +616,23 @@ async function featuresScenario() {
   await sleep(450);
   const features = await exec(`return {body:document.body.innerText,catalogue:document.querySelectorAll('[data-feature-open]').length,presets:document.querySelectorAll('[data-feature-preset]').length}`);
   assert(features.body.includes('Commercial entitlement') && features.body.includes('Starter presets') && features.catalogue > 20 && features.presets === 5, `Features workspace is incomplete: ${JSON.stringify({catalogue:features.catalogue,presets:features.presets})}`);
-  await exec(`document.querySelector('[data-feature-open="PEOPLE-PAYROLL"]').click(); return true;`);
+  await exec(`document.querySelector('[data-feature-open="HRM-SPECIALIST"]').click(); return true;`);
+  await sleep(350);
+  await exec(`document.querySelector('[data-feature-reason]').value='Regression review activation'; const r=document.querySelector('[data-feature-review]'); if(r) r.checked=true; document.querySelector('[data-feature-apply="HRM-SPECIALIST"]').click(); return true;`);
+  await sleep(550);
+  const enabled = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',state:[...document.querySelectorAll('tr')].find((r)=>r.innerText.includes('HRM-SPECIALIST'))?.innerText||'',history:document.body.innerText.includes('Regression review activation')}`);
+  assert(enabled.toast.includes('enabled') && enabled.state.includes('Enabled') && enabled.history, `Subsequent capability activation did not retain its effects: ${JSON.stringify(enabled)}`);
+  await exec(`document.querySelector('[data-feature-open="ASSET-CORE"]').click(); return true;`);
   await sleep(350);
   const detail = await exec(`return document.body.innerText`);
-  assert(detail.includes('Employees') && detail.includes('must resolve'), 'Capability impact does not show the open employee dependency');
-  await exec(`document.querySelector('[data-feature-reason]').value='Regression review activation'; const r=document.querySelector('[data-feature-review]'); if(r) r.checked=true; document.querySelector('[data-feature-apply="PEOPLE-PAYROLL"]').click(); return true;`);
-  await sleep(550);
-  const enabled = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',nav:[...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim()),history:document.body.innerText.includes('Regression review activation')}`);
-  assert(enabled.toast.includes('enabled') && enabled.nav.includes('HR & payroll') && enabled.history, `Capability activation did not retain its effects: ${JSON.stringify(enabled)}`);
-  await exec(`document.querySelector('[data-feature-reason]').value='Attempt immediate disable'; document.querySelector('[data-feature-apply="PEOPLE-PAYROLL"]').click(); return true;`);
+  assert(detail.includes('Assets in register') && detail.includes('must resolve'), 'Capability impact does not show the open asset dependency');
+  await exec(`document.querySelector('[data-feature-reason]').value='Attempt immediate disable'; document.querySelector('[data-feature-apply="ASSET-CORE"]').click(); return true;`);
   await sleep(450);
-  const refused = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',state:[...document.querySelectorAll('tr')].find((r)=>r.innerText.includes('PEOPLE-PAYROLL'))?.innerText||''}`);
+  const refused = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',state:[...document.querySelectorAll('tr')].find((r)=>r.innerText.includes('ASSET-CORE'))?.innerText||''}`);
   assert(/open work|must resolve/i.test(refused.toast) && refused.state.includes('Enabled'), `Open-work disable was not refused: ${JSON.stringify(refused)}`);
-  await exec(`document.querySelector('[data-feature-date]').value='2026-12-15'; document.querySelector('[data-feature-reason]').value='Future effective disable'; document.querySelector('[data-feature-apply="PEOPLE-PAYROLL"]').click(); return true;`);
+  await exec(`document.querySelector('[data-feature-date]').value='2026-12-15'; document.querySelector('[data-feature-reason]').value='Future effective disable'; document.querySelector('[data-feature-apply="ASSET-CORE"]').click(); return true;`);
   await sleep(500);
-  const future = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',state:[...document.querySelectorAll('tr')].find((r)=>r.innerText.includes('PEOPLE-PAYROLL'))?.innerText||'',history:document.body.innerText.includes('Future effective disable')}`);
+  const future = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',state:[...document.querySelectorAll('tr')].find((r)=>r.innerText.includes('ASSET-CORE'))?.innerText||'',history:document.body.innerText.includes('Future effective disable')}`);
   assert(future.toast.includes('disabled') && future.state.includes('Enabled') && future.history, `Future-effective disable did not preserve today's state: ${JSON.stringify(future)}`);
   await nav('module=settings&tab=overview');
   await sleep(400);
@@ -818,7 +857,7 @@ async function historicalScenario() {
   assert(before && before === after, `Posted invoice history changed after item default edit: ${before} -> ${after}`);
 }
 
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
 const results = [];
 try {
   for (const [name, run] of scenarios) {

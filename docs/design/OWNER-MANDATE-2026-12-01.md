@@ -261,3 +261,34 @@ the runtime capability store, Settings → Features/workflows, capability-plus-p
 navigation/page gating, retained transition history, and linked tax corrections. The next
 implementation increment is the shell/register/forms and twelve-category Settings
 reconstruction, followed by the Items/Stock IA and remaining launch capabilities.
+
+## 14. Final binding amendment — 1 December 2026
+
+The final binding owner amendment supplements this mandate and supersedes conflicting
+earlier decisions:
+
+- **Payroll is launch scope.** Basic but comprehensive financial payroll is part of the
+  accounting-first product: employees and agreements, salaries/wages and revisions,
+  allowances, advances, deductions, withholding, employer contributions, attendance/leave
+  inputs, commissions and variable compensation, calculation, registers, payslips,
+  approvals, payments, payroll accounting, liabilities, remittances, reconciliation and
+  external HR/payroll integrations. Specialist HRM is deferred and separated in the
+  capability catalogue, navigation, settings, permissions and commercial model.
+- **Commercial structure** is indicative: business subscription including one user
+  PKR 5,000–8,000; additional named user PKR 2,000–4,000; General Integrations PKR 6,000+
+  per business; AI PKR 3,000–4,000 per enabled named seat. Prices and entitlements remain
+  configurable, independent layers; no hardcoding in ordinary business functionality.
+- **PostgreSQL is authoritative.** Any earlier statement that SQLite is SAVEN's authoritative
+  database architecture is superseded where it conflicts. Existing SQLite fixtures,
+  historical data, offline-companion work and tests are retained, not destructively removed.
+  No production migration/cutover is authorized by the frontend assignment. See ADR 02.
+- **AI** uses bounded typed tool calls through canonical SAVEN functions, within the
+  requesting user's effective authority. Test actual Cloudflare Workers AI where authorized
+  credentials/resources exist; otherwise use deterministic adapters and record the blocker.
+  Providers/models remain replaceable; no paid fallback or unapproved consumption.
+- **R2 object storage** is exercised through a provider abstraction where authorized free-tier
+  resources exist, with local/deterministic adapters so unrelated work continues. Never
+  present simulated storage as verified external integration.
+- **Completion discipline:** continue through the remaining authorized requirements, run
+  three distinct self-audit cycles, reconcile the requirement register and do not stop at an
+  increment or passing suite. Self-verification is not independent or owner acceptance.
