@@ -12,6 +12,7 @@ export const chart = [
   ['103001', 'Inventory — finished goods', 'asset', 'Inventory', '', ''],
   ['103002', 'Work in progress', 'asset', 'Inventory', '', ''],
   ['103003', 'Raw materials', 'asset', 'Inventory', '', ''],
+  ['103004', 'Project work in progress', 'asset', 'Inventory', '', ''],
   ['104001', 'Recoverable input tax', 'asset', 'Tax assets', '', 'tax'],
   ['105001', 'Furniture & fixtures — cost', 'asset', 'Fixed assets', '', ''],
   ['105002', 'Motor vehicles — cost', 'asset', 'Fixed assets', '', ''],

@@ -992,3 +992,24 @@ business routes and 1,116 rendered checks at 1440/768/390 px light/dark with 0 f
 Evidence refreshed with payroll, commissions and payroll-remittance captures.
 Implementation commit `239895f`, pushed to `origin/opencode/design-theme-v1`. The full
 mandate remains incomplete; no independent or owner acceptance is claimed.
+
+
+## Project BOQ, cost accumulation and WIP - 1 December 2026
+
+Basic project accounting is implemented as a launch capability.
+
+- BOQ lines retain project, code, description, unit, quantity, rate, budget and cost class;
+  actuals derive from source-linked project cost entries.
+- Project costs classify as capitalise to project WIP, expense in period or link existing
+  WIP. Capitalise/expense post balanced journals; linked WIP records the allocation without
+  a second journal; duplicate source capitalisation is blocked.
+- Project WIP uses the dedicated `103004` control account, separate from manufacturing WIP.
+  Recognition/release debits operating expense and credits project WIP, limited to the
+  project's outstanding balance. No fictitious inventory output is created.
+- The page reconciles the project WIP subledger to `103004` and the retained `projects`
+  browser journey verifies costs, release, over-release refusal, reconciliation and trial
+  balance.
+- Verification: 67 design Node tests, 26/26 browser journeys (including `projects`), 187
+  business routes and 1,122 rendered checks at 1440/768/390 px light/dark with 0 failures,
+  72 portal routes, 184 parsed JavaScript files, 269 plan requirements and 71 native tests.
+  Evidence refreshed with the project costs/WIP capture.

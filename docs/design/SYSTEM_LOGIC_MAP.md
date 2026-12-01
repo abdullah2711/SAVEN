@@ -946,3 +946,30 @@ authorized development test provider where credentials/allocation permit. R2 is 
 a provider abstraction where an authorized bucket exists; local/deterministic adapters remain
 available. Live external verification blockers are recorded separately; simulated operations
 are never presented as verified integration.
+
+
+## 23. Project BOQ, cost accumulation and WIP — 1 December 2026
+
+Project accounting is a launch capability (`PROJ-BASIC`) and uses the canonical journal
+model rather than a separate project ledger.
+
+- Bill-of-quantities lines retain project, code, description, unit, quantity, rate, derived
+  budget, cost class and status. Actual cost is derived from source-linked project cost
+  entries, not a second manual total.
+- Project cost entries require a project, date, amount, classification and unique source
+  reference. Classifications are:
+  - **Capitalise to project WIP** — Dr `103004 Project work in progress`, Cr the selected
+    source account (payable, bank or expense reclassification).
+  - **Expense in period** — Dr operating expense, Cr the selected source.
+  - **Link existing WIP** — records the source allocation without a second journal;
+    duplicate source capitalisation is blocked.
+- Project WIP is distinct from manufacturing WIP (`103002`) and never creates fictitious
+  inventory output for real estate, projects or services.
+- Recognition/release debits operating expense/cost of sales and credits project WIP. It
+  cannot exceed that project's WIP balance and retains the reason/reference.
+- The project WIP subledger (capitalised costs less releases) reconciles to the `103004`
+  control account. Differences remain visible and are investigated as posting/linkage
+  defects.
+- The retained `projects` browser journey verifies BOQ display, capitalised and expense
+  costs, linked source uniqueness, WIP release, over-release refusal, reconciliation and
+  trial balance.

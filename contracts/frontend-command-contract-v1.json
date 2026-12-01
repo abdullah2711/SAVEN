@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -1596,7 +1596,8 @@
       "tax-integrity",
       "features",
       "stock",
-      "payroll"
+      "payroll",
+      "projects"
     ]
   },
   "statutoryInvoicing": {
@@ -1739,7 +1740,7 @@
       "Integration"
     ],
     "independentGates": true,
-    "businessDestinations": 186,
+    "businessDestinations": 187,
     "portalDestinations": 72,
     "widths": [
       1440,
@@ -1750,7 +1751,7 @@
       "light",
       "dark"
     ],
-    "renderedChecks": 1116,
+    "renderedChecks": 1122,
     "finalCycleFailures": 0,
     "evidence": "docs/design/evidence/ (32 PNGs and route-audit.json)",
     "retainedCommands": [
@@ -2024,5 +2025,40 @@
       "no public confidential objects"
     ],
     "simulationBoundary": "A simulated storage operation is not verified external integration."
+  },
+  "projectCosting": {
+    "capability": "PROJ-BASIC",
+    "boq": {
+      "fields": [
+        "project",
+        "line code",
+        "description",
+        "unit",
+        "quantity",
+        "rate",
+        "budget",
+        "cost class"
+      ],
+      "budgetDerivation": "quantity × rate",
+      "actualDerivation": "source-linked posted project cost entries"
+    },
+    "costClassification": [
+      "capitalise to project WIP",
+      "expense in period",
+      "link existing WIP without a second journal"
+    ],
+    "wipAccount": "103004 Project work in progress",
+    "rules": [
+      "A project cost requires a project, date, amount, classification and unique source reference.",
+      "Capitalise debits project WIP and credits the selected source account; expense debits operating expense and credits the source.",
+      "Linked existing WIP records the allocation without a second capitalisation journal; duplicate source capitalization is blocked.",
+      "Project WIP is distinct from manufacturing WIP and never creates fictitious inventory output.",
+      "Recognition/release debits operating expense/cost of sales and credits project WIP; it cannot exceed the project WIP balance.",
+      "Project WIP subledger reconciles to the 103004 control account; differences remain visible."
+    ],
+    "evidence": [
+      "tests/design-regression.mjs projects journey",
+      "docs/design/evidence/2026-11-30-project-costs-wip.png"
+    ]
   }
 }

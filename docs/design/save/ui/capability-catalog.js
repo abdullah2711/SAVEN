@@ -875,7 +875,8 @@ export const CAPABILITY_CONTRACT = {
       ],
       "pages": [
         "projects:projects",
-        "projects:budget"
+        "projects:budget",
+        "projects:costs"
       ],
       "preserve": "BOQ, commitments, actuals, WIP, recognition and source links remain.",
       "impact": [

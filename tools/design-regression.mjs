@@ -572,6 +572,30 @@ async function payrollScenario() {
   assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'Payroll/remittance activity left the trial balance unreconciled');
 }
 
+async function projectsScenario() {
+  await nav('module=projects&tab=costs');
+  await sleep(450);
+  const initial = await exec(`return {h1:document.querySelector('h1')?.textContent,boq:document.querySelectorAll('[data-project-boq-form]').length,cost:document.querySelectorAll('[data-project-cost-form]').length,body:document.body.innerText}`);
+  assert(initial.h1.includes('Project costs') && initial.boq === 1 && initial.cost === 1, 'Project costs page is incomplete');
+  assert(initial.body.includes('BOQ-FALCON-01') && initial.body.includes('Reconciled'), 'Project BOQ or WIP reconciliation missing');
+  await exec(`const f=document.querySelector('[data-project-cost-form]'); const s=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; s('project','PRJ-FALCON'); s('boq','BOQ-FALCON-01'); s('date','2026-11-30'); s('description','Demolition subcontract'); s('classification','capitalise'); s('sourceAccount','201001'); s('sourceParty','Willow Supplies'); s('amount','1000'); s('sourceRef','PC-REG-001'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(600);
+  await exec(`const f=document.querySelector('[data-project-cost-form]'); const s=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; s('project','PRJ-FALCON'); s('boq','BOQ-FALCON-02'); s('date','2026-11-30'); s('description','Site consumables'); s('classification','expense'); s('sourceAccount','101002'); s('sourceParty','Standard Bank — current 0123456789'); s('amount','200'); s('sourceRef','PC-REG-002'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(600);
+  const costs = await exec(`return document.body.innerText`);
+  assert(costs.includes('PC-2026-0001') && costs.includes('PC-2026-0002'), 'Project cost entries were not retained');
+  await exec(`const f=document.querySelector('[data-project-wip-form]'); const s=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; s('project','PRJ-FALCON'); s('date','2026-11-30'); s('amount','400'); s('reference','MILESTONE-1'); s('reason','Milestone completed'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(600);
+  const released = await exec(`return {body:document.body.innerText,stats:document.querySelector('.stats')?.innerText||''}`);
+  assert(released.body.includes('PWR-2026-001') && released.stats.includes('600.00') && /difference\s+0\.00/i.test(released.stats), `Project WIP did not reconcile after release: ${JSON.stringify(released.stats)}`);
+  await exec(`const f=document.querySelector('[data-project-wip-form]'); f.querySelector('[name=project]').value='PRJ-FALCON'; f.querySelector('[name=amount]').value='99999'; f.querySelector('[name=reference]').value='OVER'; f.querySelector('[name=reason]').value='Over release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(450);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('more than'), 'Over-release was not refused');
+  await nav('module=reports&tab=trial');
+  await sleep(350);
+  assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'Project WIP activity left the trial balance unreconciled');
+}
+
 async function stockScenario() {
   await nav('module=inventory&tab=items');
   await sleep(400);
@@ -857,7 +881,7 @@ async function historicalScenario() {
   assert(before && before === after, `Posted invoice history changed after item default edit: ${before} -> ${after}`);
 }
 
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
 const results = [];
 try {
   for (const [name, run] of scenarios) {

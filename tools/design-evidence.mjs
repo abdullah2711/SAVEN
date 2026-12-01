@@ -60,6 +60,8 @@ try {
   await shot('2026-11-30-tax-ledger');
   await nav('module=pos&tab=discounts');
   await shot('2026-11-30-discount-rules');
+  await nav('module=projects&tab=costs');
+  await shot('2026-11-30-project-costs-wip');
   await nav('module=inventory&tab=entries');
   await shot('2026-11-30-stock-entries');
   await nav('module=people&tab=payroll');

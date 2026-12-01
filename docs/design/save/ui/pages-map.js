@@ -113,6 +113,7 @@ export const PAGE_MAP = {
   ],
   projects: [
     ['projects', 'Projects', 'Every project with its code, status, manager, accounts and ledger totals.', 'built'],
+    ['costs', 'Project costs & WIP', 'BOQ budget lines, source-linked project costs, project WIP recognition/release and reconciliation to the project WIP control account.', 'built'],
     ['dashboard', 'Dashboard', 'Project profit, cost against budget, unbilled work, overdue deliverables.', 'planned'],
     ['accounts', 'Project accounts', 'Which accounts belong to which project, and which are head office.', 'planned'],
     ['budget', 'Budget', 'Cost and revenue budget per project against actual.', 'planned'],

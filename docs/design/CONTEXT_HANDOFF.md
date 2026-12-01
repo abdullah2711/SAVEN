@@ -110,22 +110,21 @@ and a bounded Studio contract.
 
 - `npm run design:test` — 67/67.
 - `npm run check` — 184 JavaScript files parsed; capability contract/runtime match.
-- `npm run design:browser` — 25/25 journeys, including `features`, `stock`, `payroll`,
-  `tax-integrity` and the capability activation step in `access`.
-- `npm run design:audit` — 186 business routes, 1,116 rendered checks at 1440/768/390 px
+- `npm run design:browser` — 26/26 journeys, including `features`, `stock`, `projects`,
+  `payroll`, `tax-integrity` and the capability activation step in `access`.
+- `npm run design:audit` — 187 business routes, 1,122 rendered checks at 1440/768/390 px
   light/dark, 0 failures; 72 portal routes.
 - `python3 tools/validate_plan.py` — 269 requirements; `npm run native:test` — 71/71.
-- Evidence refreshed, including payroll, commissions, payroll-remittance, Settings and stock
-  captures.
+- Evidence refreshed, including project costs/WIP, payroll, commissions, payroll-remittance,
+  Settings and stock captures.
 
 ### Ordered next work
 
 1. The capability, Settings, stock, asset and payroll increments are verified and committed.
    Continue with the remaining launch scope; do not restart those components.
-2. Implement basic project BOQ/WIP: project budget lines, cost classification (new,
-   previously recorded or existing WIP with source links), capitalisation/expense,
-   controlled recognition/release, project WIP reconciliation and no fictitious inventory
-   output. This is the next core operational gap.
+2. Project BOQ/WIP is implemented and self-verified: BOQ lines, source-linked project costs,
+   capitalise/expense/existing-WIP classification, controlled release and 103004
+   reconciliation. Continue with the next core gap.
 3. Continue the shared shell/register/form rebuild and add typed Settings pages for
    sales/purchases, assets, POS, tax, integrations and administration. The category hub is
    implemented; those category pages still deep-link to module settings.

@@ -86,6 +86,149 @@ export function projectTotals(company) {
   });
 }
 
+export const PROJECT_BOQ = [
+  {id: 'BOQ-FALCON-01', project: 'PRJ-FALCON', code: '01', description: 'Strip-out and demolition', unit: 'sqm', qty: 120, rate: 850, budget: 102000, costClass: 'subcontract', status: 'active'},
+  {id: 'BOQ-FALCON-02', project: 'PRJ-FALCON', code: '02', description: 'Partition walls', unit: 'sqm', qty: 80, rate: 1200, budget: 96000, costClass: 'material', status: 'active'},
+  {id: 'BOQ-MERIDIAN-01', project: 'PRJ-MERIDIAN', code: '01', description: 'Clinic fit-out labour', unit: 'lot', qty: 1, rate: 450000, budget: 450000, costClass: 'labour', status: 'active'},
+  {id: 'BOQ-MERIDIAN-02', project: 'PRJ-MERIDIAN', code: '02', description: 'Medical equipment', unit: 'lot', qty: 1, rate: 600000, budget: 600000, costClass: 'material', status: 'active'},
+  {id: 'BOQ-INDUS-01', project: 'PRJ-INDUS', code: '01', description: 'Retail refit services', unit: 'lot', qty: 1, rate: 300000, budget: 300000, costClass: 'service', status: 'active'},
+];
+export const PROJECT_COSTS = [];
+export const PROJECT_WIP_RELEASES = [];
+registerArray(PROJECT_BOQ, 'project-boq');
+registerArray(PROJECT_COSTS, 'project-costs');
+registerArray(PROJECT_WIP_RELEASES, 'project-wip-releases');
+
+const projectOf = (code) => PROJECTS.find((p) => p.code === code) || {};
+const boqOf = (id) => PROJECT_BOQ.find((b) => b.id === id) || {};
+const projectWip = (project) => round2(PROJECT_COSTS.filter((c) => c.project === project && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => r.project === project).reduce((n, r) => n + r.amount, 0));
+const projectWipTotal = () => round2(PROJECT_COSTS.filter((c) => c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.reduce((n, r) => n + r.amount, 0));
+function projectWipGl(company) {
+  return round2(fixture(company).concat(SESSION_JOURNALS).reduce((n, d) => n + d.lines.filter((l) => l.account === '103004').reduce((m, l) => m + num(l.debit) - num(l.credit), 0), 0));
+}
+function projectCostRows() {
+  return PROJECT_COSTS.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+}
+export function projectCostsScreen(company) {
+  const boqActual = (id) => round2(PROJECT_COSTS.filter((c) => c.boq === id).reduce((n, c) => n + c.amount, 0));
+  const budget = round2(PROJECT_BOQ.reduce((n, b) => n + b.budget, 0));
+  const actual = round2(PROJECT_COSTS.reduce((n, c) => n + c.amount, 0));
+  const wip = projectWipTotal();
+  const glWip = projectWipGl(company);
+  const difference = round2(wip - glWip);
+  const projectOptions = PROJECTS.map((p) => `<option value="${e(p.code)}">${e(p.code)} · ${e(p.name)}</option>`).join('');
+  const boqOptions = PROJECT_BOQ.map((b) => `<option value="${e(b.id)}">${e(b.project)} · ${e(b.code)} · ${e(b.description)}</option>`).join('');
+  const sourceOptions = [['201001', 'Trade payables'], ['101002', 'Operating bank'], ['502001', 'Operating expenses']].map(([code, label]) => `<option value="${code}">${code} · ${e(label)}</option>`).join('');
+  return `<div class="stats">
+    <section class="stat"><span class="stat-label">BOQ budget</span><strong class="value numeric">${money(budget)}</strong><small>${PROJECT_BOQ.length} lines</small></section>
+    <section class="stat"><span class="stat-label">Project cost recorded</span><strong class="value numeric">${money(actual)}</strong><small>Source-linked entries</small></section>
+    <section class="stat"><span class="stat-label">Project WIP</span><strong class="value numeric">${money(wip)}</strong><small>Capitalised less recognised</small></section>
+    <section class="stat"><span class="stat-label">GL 103004 difference</span><strong class="value numeric">${money(difference)}</strong><small>${Math.abs(difference) < 0.01 ? 'Reconciled' : 'Investigate posting or release'}</small></section>
+  </div>
+  <section class="panel"><div class="panel-head"><h2>Bill of quantities</h2><div class="related"><span class="badge">${PROJECT_BOQ.length} lines</span><button type="button" class="button" data-export-table>Export CSV</button></div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Line</th><th>Project</th><th>Code</th><th>Description</th><th>Unit</th><th class="numeric">Quantity</th><th class="numeric">Rate</th><th class="numeric">Budget</th><th class="numeric">Actual</th><th class="numeric">Variance</th><th>Class</th></tr></thead><tbody>${PROJECT_BOQ.map((b) => { const used = boqActual(b.id); return `<tr><td class="mono">${e(b.id)}</td><td class="mono">${e(b.project)}</td><td class="mono">${e(b.code)}</td><td>${e(b.description)}</td><td>${e(b.unit)}</td><td class="numeric">${b.qty}</td><td class="numeric">${money(b.rate)}</td><td class="numeric">${money(b.budget)}</td><td class="numeric">${money(used)}</td><td class="numeric">${money(round2(b.budget - used))}</td><td>${e(b.costClass)}</td></tr>`; }).join('') || '<tr><td colspan="11">No BOQ lines.</td></tr>'}</tbody></table></div>
+    <div class="panel-body"><div class="section-title">Add BOQ line</div><form data-project-boq-form class="form-grid">
+      <label>Project<select name="project">${projectOptions}</select></label>
+      <label>Line code<input name="code" required maxlength="12" placeholder="03"></label>
+      <label>Description<input name="description" required maxlength="100" placeholder="Work package"></label>
+      <label>Unit<input name="unit" required maxlength="10" value="lot"></label>
+      <label>Quantity<input name="qty" inputmode="decimal" required value="1"></label>
+      <label>Rate<input name="rate" inputmode="decimal" required placeholder="0.00"></label>
+      <label>Cost class<select name="costClass"><option>material</option><option>labour</option><option>subcontract</option><option>service</option><option>other</option></select></label>
+      <div class="related"><button class="button primary">Add BOQ line</button></div>
+    </form></div></section>
+  <section class="panel"><div class="panel-head"><h2>Project costs and WIP</h2><div class="related"><span class="badge">${PROJECT_COSTS.length} entries</span><button type="button" class="button" data-export-table>Export CSV</button></div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Entry</th><th>Date</th><th>Project</th><th>BOQ</th><th>Description</th><th>Class</th><th class="numeric">Amount</th><th>Source</th><th>Journal</th></tr></thead><tbody>${projectCostRows().map((c) => `<tr><td class="mono">${e(c.id)}</td><td>${e(c.date)}</td><td class="mono">${e(c.project)}</td><td class="mono">${e(c.boq)}</td><td>${e(c.description)}</td><td>${e(c.classification)}</td><td class="numeric">${money(c.amount)}</td><td class="mono">${e(c.sourceAccount)} · ${e(c.sourceRef || '—')}</td><td class="mono">${e(c.journalId || 'linked WIP')}</td></tr>`).join('') || '<tr><td colspan="9">No project cost recorded.</td></tr>'}</tbody></table></div>
+    <div class="panel-body"><div class="section-title">Record project cost</div><form data-project-cost-form class="form-grid">
+      <label>Project<select name="project">${projectOptions}</select></label>
+      <label>BOQ line<select name="boq"><option value="">No BOQ line</option>${boqOptions}</select></label>
+      <label>Date<input name="date" type="date" value="2026-11-30" required></label>
+      <label>Description<input name="description" required maxlength="100" placeholder="Purchased service or material"></label>
+      <label>Classification<select name="classification"><option value="capitalise">Capitalise to project WIP</option><option value="expense">Expense in the period</option><option value="wip">Already in WIP — link only</option></select></label>
+      <label>Source account<select name="sourceAccount">${sourceOptions}</select></label>
+      <label>Source party<input name="sourceParty" maxlength="60" placeholder="Supplier or bank sub-account where required"></label>
+      <label>Amount<input name="amount" inputmode="decimal" required placeholder="0.00"></label>
+      <label class="wide">Source reference<input name="sourceRef" maxlength="60" required placeholder="Purchase invoice, payment, approved expense or WIP reference"></label>
+      <div class="related"><button class="button primary">Record cost</button></div>
+      <p class="form-note wide">Capitalise debits Project WIP 103004 and credits the selected source; Expense debits operating expense; Linked WIP records the source allocation without a second journal. A source reference can be linked only once.</p>
+    </form></div></section>
+  <section class="panel"><div class="panel-head"><h2>WIP recognition and release</h2><div class="related"><span class="badge">${PROJECT_WIP_RELEASES.length} releases</span></div></div>
+    <div class="table-scroll"><table><thead><tr><th>Release</th><th>Date</th><th>Project</th><th class="numeric">Amount</th><th>Reference</th><th>Reason</th><th>Journal</th></tr></thead><tbody>${PROJECT_WIP_RELEASES.slice().reverse().map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.project)}</td><td class="numeric">${money(r.amount)}</td><td class="mono">${e(r.reference)}</td><td>${e(r.reason)}</td><td class="mono">${e(r.journalId)}</td></tr>`).join('') || '<tr><td colspan="7">No WIP released.</td></tr>'}</tbody></table></div>
+    <div class="panel-body"><div class="section-title">Recognise/release project WIP</div><form data-project-wip-form class="form-grid">
+      <label>Project<select name="project">${projectOptions}</select></label>
+      <label>Date<input name="date" type="date" value="2026-11-30" required></label>
+      <label>Amount<input name="amount" inputmode="decimal" required placeholder="0.00"></label>
+      <label>Reference<input name="reference" required maxlength="60" placeholder="Milestone, completion or release reference"></label>
+      <label class="wide">Reason<input name="reason" required maxlength="120" placeholder="Why this cost is recognised now"></label>
+      <div class="related"><button class="button primary">Release WIP</button></div>
+      <p class="form-note wide">Release debits operating expense/cost of sales and credits Project WIP 103004. It never creates inventory output for a project. The release cannot exceed that project's WIP balance.</p>
+    </form></div></section>
+  <section class="panel"><div class="panel-head"><h2>Reconciliation</h2><span class="badge ${Math.abs(difference) < 0.01 ? 'good' : 'warn'}">${Math.abs(difference) < 0.01 ? 'Project WIP reconciles' : 'Difference visible'}</span></div>
+    <div class="panel-body"><div class="record-summary"><div><small>Project WIP subledger</small>${money(wip)}</div><div><small>GL 103004</small>${money(glWip)}</div><div><small>Difference</small>${money(difference)}</div></div><p class="form-note">The project WIP subledger derives from capitalised cost entries less retained releases. The GL is read from posted journals. A difference is investigated as a posting or linkage defect, never spread across projects.</p></div></section>`;
+}
+export function bindProjectCosts(rerender, notify) {
+  const boqForm = document.querySelector('[data-project-boq-form]');
+  boqForm?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (!boqForm.reportValidity()) return;
+    const v = Object.fromEntries(new FormData(boqForm));
+    const qty = Number(v.qty), rate = Number(v.rate);
+    if (!PROJECTS.some((p) => p.code === v.project)) { notify('Choose a valid project.'); return; }
+    if (!(qty > 0) || !(rate >= 0)) { notify('Quantity must be positive and rate cannot be negative.'); return; }
+    const id = 'BOQ-' + v.project.replace('PRJ-', '') + '-' + String(v.code).toUpperCase();
+    if (PROJECT_BOQ.some((b) => b.id === id)) { notify('That BOQ line already exists.'); return; }
+    PROJECT_BOQ.push({id, project: v.project, code: v.code, description: v.description, unit: v.unit, qty, rate, budget: round2(qty * rate), costClass: v.costClass, status: 'active'});
+    notify('BOQ line added.'); rerender();
+  });
+  const costForm = document.querySelector('[data-project-cost-form]');
+  costForm?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (!costForm.reportValidity()) return;
+    const v = Object.fromEntries(new FormData(costForm));
+    const amount = round2(Number(v.amount) || 0);
+    if (!PROJECTS.some((p) => p.code === v.project)) { notify('Choose a valid project.'); return; }
+    if (v.boq && !PROJECT_BOQ.some((b) => b.id === v.boq && b.project === v.project)) { notify('The BOQ line does not belong to the selected project.'); return; }
+    if (!(amount > 0)) { notify('Enter a cost greater than zero.'); return; }
+    if (!v.sourceRef) { notify('A source reference is required.'); return; }
+    if (['capitalise', 'wip'].includes(v.classification) && PROJECT_COSTS.some((c) => c.sourceRef === v.sourceRef && ['capitalise', 'wip'].includes(c.classification))) { notify('That source is already linked to project WIP; double capitalisation is blocked.'); return; }
+    const lock = postingProblem(v.date); if (lock) { notify(lock); return; }
+    if (!['201001', '101002', '502001'].includes(v.sourceAccount)) { notify('Choose a valid source account.'); return; }
+    if (['201001', '101002'].includes(v.sourceAccount) && !v.sourceParty) { notify('A party/sub-account is required for a control source account.'); return; }
+    const id = 'PC-2026-' + String(PROJECT_COSTS.length + 1).padStart(4, '0');
+    const debit = v.classification === 'capitalise' ? '103004' : '502001';
+    const lines = v.classification === 'wip' ? [] : [{account: debit, party: '', project: v.project, debit: amount, credit: 0}, {account: v.sourceAccount, party: v.sourceParty || '', project: v.project, debit: 0, credit: amount}];
+    try {
+      runTransaction(() => {
+        let journalId = '';
+        if (lines.length) {
+          journalId = 'GL-' + id;
+          postJournal({id: journalId, date: v.date, narrative: `Project cost ${v.project} · ${v.description}`, party: v.sourceParty || '', source: 'Project cost', subtype: v.classification === 'capitalise' ? 'Project WIP' : 'Project expense', lines, reference: v.sourceRef, project: v.project, location: ''});
+        }
+        PROJECT_COSTS.push({id, project: v.project, boq: v.boq || '', date: v.date, description: v.description, amount, classification: v.classification, sourceAccount: v.sourceAccount, sourceParty: v.sourceParty || '', sourceRef: v.sourceRef, journalId});
+      }, 'project-cost');
+    } catch (error) { notify(`Project cost was not recorded: ${error.message}`); return; }
+    notify('Project cost recorded and linked.'); rerender();
+  });
+  const wipForm = document.querySelector('[data-project-wip-form]');
+  wipForm?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (!wipForm.reportValidity()) return;
+    const v = Object.fromEntries(new FormData(wipForm));
+    const amount = round2(Number(v.amount) || 0);
+    if (!(amount > 0)) { notify('Enter a release amount greater than zero.'); return; }
+    if (amount > projectWip(v.project) + 0.005) { notify(`The release is more than the ${money(projectWip(v.project))} project WIP balance.`); return; }
+    const lock = postingProblem(v.date); if (lock) { notify(lock); return; }
+    const id = 'PWR-2026-' + String(PROJECT_WIP_RELEASES.length + 1).padStart(3, '0');
+    try {
+      runTransaction(() => {
+        postJournal({id: 'GL-' + id, date: v.date, narrative: `Project WIP release ${v.project} · ${v.reason}`, party: '', source: 'Project WIP', subtype: 'Recognition', lines: [{account: '502001', project: v.project, debit: amount, credit: 0}, {account: '103004', project: v.project, debit: 0, credit: amount}], reference: v.reference, project: v.project});
+        PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, journalId: 'GL-' + id});
+      }, 'project-wip-release');
+    } catch (error) { notify(`WIP release failed: ${error.message}`); return; }
+    notify('Project WIP released and posted.'); rerender();
+  });
+}
+
 export function projectsScreen(company) {
   const rows = projectTotals(company);
   return `<section class="panel">
