@@ -129,7 +129,9 @@ export const CAPABILITY_CONTRACT = {
       "period": "month",
       "unit": "enabled named seat"
     },
-    "indicative": true
+    "indicative": true,
+    "supportAddon": true,
+    "supportNote": "Business support entitlement; essential security/recovery channels remain outside premium support."
   },
   "presets": [
     {
@@ -1496,7 +1498,7 @@ export const CAPABILITY_CONTRACT = {
       "launch": "launch",
       "default": true,
       "transition": "behavior",
-      "entitlement": "base",
+      "entitlement": "support-addon",
       "dependencies": [
         "ACCESS-CORE"
       ],

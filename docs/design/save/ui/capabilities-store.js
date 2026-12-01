@@ -45,6 +45,7 @@ const ENTITLEMENT = {
   'ai-seat': Number(contract.entitlementModel?.namedAiSeats || 0) > 0,
   'statutory-addon': true,
   subsequent: true,
+  'support-addon': Boolean(contract.entitlementModel?.supportAddon),
   note: 'Design entitlement only. Statutory allocation and prices remain owner decisions.',
 };
 
@@ -77,6 +78,7 @@ export function isEffectivelyEnabled(id, asOf = BUSINESS_TODAY) {
   if (!cap || !state) return false;
   const active = state.effectiveFrom > asOf ? Boolean(state.previousEnabled) : Boolean(state.enabled);
   if (!active) return false;
+  if (cap.entitlement && ENTITLEMENT[cap.entitlement] === false) return false;
   return (cap.dependencies || []).every((dependency) => isEffectivelyEnabled(dependency, asOf));
 }
 

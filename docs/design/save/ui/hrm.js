@@ -804,6 +804,7 @@ function save(form, notify, navigate, render, dirty) {
     const rec = {id: editing || nextCommissionId(), employee: v.employee, plan: v.plan, period: v.period, metric: plan.metric, base, amount, source: v.source, date: v.date, status: 'draft', approvedBy: '', notes: v.notes || ''};
     if (existing) Object.assign(existing, rec); else COMMISSIONS.push(rec);
     if (dirty) dirty(false);
+    globalThis.__SAVEN_AUDIT__?.({module: 'people', record: rec.id, action: existing ? 'Commission draft updated' : 'Commission draft created', category: 'Payroll', reason: plan.code});
     notify(existing ? 'Commission draft updated.' : 'Commission draft created; approve it before payroll includes it.');
     navigate({module: 'people', tab: 'commissions', mode: 'editor', form: 'commission', code: rec.id}); return;
   }
@@ -818,6 +819,7 @@ function save(form, notify, navigate, render, dirty) {
     const record = {code, name: v.name, metric: v.metric, basis: v.basis, rate: Number(v.rate), source: v.source || '', from: v.from, to: v.to || '', active: v.active === 'yes', employees, version: existing ? (existing.version || 1) + 1 : 1, history: existing ? [...(existing.history || []), {version: existing.version || 1, at: '2026-11-30', by: 'A. Rehman'}] : []};
     if (existing) Object.assign(existing, record); else COMMISSION_PLANS.push(record);
     if (dirty) dirty(false);
+    globalThis.__SAVEN_AUDIT__?.({module: 'people', record: code, action: existing ? 'Commission policy revised' : 'Commission policy created', category: 'Payroll', reason: 'Version ' + record.version});
     notify(existing ? `Commission policy saved as version ${record.version}.` : 'Commission policy created.');
     navigate({module: 'people', tab: 'commission-plans', mode: 'editor', form: 'commission-plan', code}); return;
   }

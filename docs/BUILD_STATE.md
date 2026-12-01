@@ -1146,8 +1146,12 @@ Communication was split into Channels, Templates, Consent, Compose and Delivery 
 standard print output now follows template header/footer, fields, paper/orientation and
 version, with a retained template-output test.
 
-Verification: 83 design tests; 35/35 browser journeys (including `import-lines`); 172 discovery
-routes with 0 failures; 219 business routes/1,314 checks at 1440/768/390 light/dark with 0
-failures; 72 portal routes; refreshed evidence. Known remaining gaps are listed in
-`docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md`. No live AI/R2, PostgreSQL migration,
+Logs now expose a retained audit-event model and instrumented WIP, BOQ, commission, communication,
+access and support actions; support access is capability/entitlement controlled. Communication
+workspaces and multi-line import are browser-verified.
+
+Verification: 83 design tests; 36/36 browser journeys (including `import-lines` and
+`logs-support`); 172 discovery routes with 0 failures; 219 business routes/1,314 checks at
+1440/768/390 light/dark with 0 failures; 72 portal routes; refreshed evidence. Known remaining
+gaps are listed in `docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md`. No live AI/R2, PostgreSQL migration,
 deployment, merge, supervisor or owner acceptance is claimed.

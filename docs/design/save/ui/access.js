@@ -149,7 +149,7 @@ export function bind(render, notify, navigate) {
   document.querySelector('[data-admin-delegation-form]')?.addEventListener('submit', (ev) => {
     ev.preventDefault(); const form = ev.target; if (!form.reportValidity()) return;
     const v = Object.fromEntries(new FormData(form)); const caps = [...form.querySelectorAll('input[name=capability]:checked')].map((x) => x.value);
-    try { delegateAdmin({userId: v.userId, capabilities: caps, reason: v.reason}); notify('Administrative delegation saved and retained.'); render(); } catch (error) { notify(error.message); }
+    try { delegateAdmin({userId: v.userId, capabilities: caps, reason: v.reason}); globalThis.__SAVEN_AUDIT__?.({module: 'access', record: v.userId, action: 'Administrative delegation changed', category: 'Access', reason: v.reason}); notify('Administrative delegation saved and retained.'); render(); } catch (error) { notify(error.message); }
   });
   document.querySelectorAll('[data-access-user-search]').forEach((form) => form.addEventListener('submit', (ev) => { ev.preventDefault(); USER_SEARCH = Object.fromEntries(new FormData(form)).q || ''; render(); }));
   document.querySelectorAll('[data-access-role-search]').forEach((form) => form.addEventListener('submit', (ev) => { ev.preventDefault(); ROLE_SEARCH = Object.fromEntries(new FormData(form)).q || ''; render(); }));

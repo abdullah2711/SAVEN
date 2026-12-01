@@ -1,5 +1,5 @@
 {
-  "version": 18,
+  "version": 19,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -1344,7 +1344,33 @@
       "boundary": "A round-trip check does not re-import the data. Duplicate-file protection, row validation and atomic commit remain separate controls.",
       "openingControl": "Opening ledger batches retain debit/credit totals and show a balanced/difference badge; receivables, payables, inventory and asset carrying totals remain separate."
     },
-    "sampleEvidence": "tools/design-regression.mjs roundtrip journey; docs/design/evidence/2026-12-01-import-roundtrip.png"
+    "sampleEvidence": "tools/design-regression.mjs roundtrip journey; docs/design/evidence/2026-12-01-import-roundtrip.png",
+    "multiLine": {
+      "type": "documents-lines",
+      "fields": [
+        "Type",
+        "Party code",
+        "Reference",
+        "Date",
+        "Due date",
+        "Line",
+        "Item code",
+        "Description",
+        "Quantity",
+        "Unit price",
+        "Discount %",
+        "Tax %",
+        "Account code",
+        "Notes"
+      ],
+      "rules": [
+        "Rows sharing a reference form one document with consistent type/party/dates.",
+        "Each line uses an active account; quantity, price, discount and tax are validated.",
+        "Line totals post to the selected revenue/expense accounts with tax and control lines.",
+        "One document reference is created once; all rows link to it."
+      ],
+      "fieldDictionary": "Generated from authoritative import schemas with meaning, required flag and example."
+    }
   },
   "interfaceStandard": {
     "registers": [
@@ -2190,7 +2216,20 @@
       "tests through tools/design-regression.mjs print journey",
       "docs/design/evidence/2026-12-01-print-template-register.png",
       "docs/design/evidence/2026-12-01-print-template-designer.png"
-    ]
+    ],
+    "outputControl": {
+      "appliesTo": "standard party-facing invoice print",
+      "controls": [
+        "header/letterhead",
+        "footer",
+        "visible fields",
+        "paper/orientation",
+        "version label"
+      ],
+      "preview": "authorized sample invoice selection",
+      "retained": "template version and output evidence",
+      "boundary": "FBR/PRA statutory formats remain separately controlled and never use party template fields to fabricate authority content."
+    }
   },
   "communications": {
     "capability": "DOC-PRINT",
@@ -2232,7 +2271,15 @@
     "evidence": [
       "tools/design-regression.mjs comms journey",
       "docs/design/evidence/2026-12-01-communications.png"
-    ]
+    ],
+    "workspaces": [
+      "Channels",
+      "Templates",
+      "Consent",
+      "Compose",
+      "Delivery log"
+    ],
+    "separation": "Template and consent creation use dedicated editors; compose is a separate operation workspace; delivery and exceptions are a retained log."
   },
   "externalIntegrations": {
     "sources": [
@@ -2470,7 +2517,13 @@
         "correlation id",
         "policy version"
       ],
-      "confidentiality": "No secrets, tokens, passwords or other customer data in exports; request/processing/delivery are themselves audited."
+      "confidentiality": "No secrets, tokens, passwords or other customer data in exports; request/processing/delivery are themselves audited.",
+      "eventModel": {
+        "store": "logical audit events with standard fields",
+        "browser": "seeded event model plus instrumented WIP, BOQ, commission, communication, access and support actions",
+        "access": "administrative delegation; exports requested rather than unrestricted browsing",
+        "backend": "PostgreSQL append-only/partitioned audit with scoped export processing"
+      }
     },
     "support": {
       "customer": "Ticket register, dedicated new-ticket form, conversation, status and reopening.",

@@ -159,6 +159,7 @@ export function bindProjectBoq(rerender, notify) {
     PROJECT_BOQ.splice(0, PROJECT_BOQ.length, ...existing);
     if (projectRecord) projectRecord.boqVersion = version;
     BOQ_HISTORY.push({project, version, at: BUSINESS_TODAY, by: currentUser().name, lines: rows.length, budget: round2(rows.reduce((n, r) => n + r.qty * r.rate, 0))});
+    globalThis.__SAVEN_AUDIT__?.({module: 'projects', record: project, action: 'BOQ version saved', category: 'Master data', reason: 'Version ' + version});
     notify(`BOQ version ${version} saved for ${project}. Previous version retained.`);
     rerender();
   });

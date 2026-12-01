@@ -137,6 +137,7 @@ export function bindCommunications(rerender, notify, navigate, invoiceRows) {
     if ((v.body.match(/{{\s*(\w+)\s*}}/g) || []).some((m) => !['number', 'party', 'total', 'due', 'company'].includes(m.replace(/[{}]/g, '').trim()))) { notify('Use only the supported placeholders: number, party, total, due, company.'); return; }
     if (existing) {
       Object.assign(existing, {name: v.name, channel: v.channel, document: v.document, subject: v.subject, body: v.body, consent: v.consent, version: existing.version + 1});
+      globalThis.__SAVEN_AUDIT__?.({module: 'settings', record: existing.id, action: 'Communication template revised', category: 'Configuration', reason: 'Version ' + existing.version});
       notify(`${existing.name} saved as version ${existing.version}.`);
     } else {
       COMM_TEMPLATES.push({id: 'CT-' + String(COMM_TEMPLATES.length + 1).padStart(3, '0'), name: v.name, channel: v.channel, document: v.document, subject: v.subject, body: v.body, consent: v.consent, status: 'Active', version: 1});
@@ -150,6 +151,7 @@ export function bindCommunications(rerender, notify, navigate, invoiceRows) {
     if (!consentForm.reportValidity()) return;
     const v = Object.fromEntries(new FormData(consentForm));
     COMM_CONSENT.push({party: v.party, channel: v.channel, status: v.status, basis: v.basis, source: v.source, at: '2026-11-30'});
+    globalThis.__SAVEN_AUDIT__?.({module: 'settings', record: `${v.party}|${v.channel}`, action: 'Consent decision recorded', category: 'Privacy', reason: v.status});
     notify(`Consent decision recorded for ${v.party} · ${v.channel}.`);
     rerender();
   });

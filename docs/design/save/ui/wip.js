@@ -140,6 +140,7 @@ export function bind(render, notify, navigate) {
         PROJECT_COSTS.push({id, project: v.project === GENERAL_OBJECT ? '' : (v.project || ''), date: v.date, description: v.description, amount, classification: v.classification, sourceType: v.sourceType, sourceId: v.sourceId, sourceLine: v.sourceLine || '', sourceAccount: v.sourceAccount, sourceParty: v.sourceParty || '', sourceRef: `${v.sourceId}${v.sourceLine ? ':' + v.sourceLine : ''}`, journalId});
       }, 'wip-cost');
     } catch (error) { notify(`WIP cost was not saved: ${error.message}`); return; }
+    globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: id, action: 'WIP cost accumulated', category: 'Accounting', reason: v.classification});
     notify('WIP cost entry saved and linked.'); navigate({module: 'wip', tab: 'costs'});
   });
   document.querySelector('[data-wip-release-form]')?.addEventListener('submit', (ev) => {
@@ -159,6 +160,7 @@ export function bind(render, notify, navigate) {
         PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount: v.destination, journalId});
       }, 'wip-release');
     } catch (error) { notify(`WIP release failed: ${error.message}`); return; }
+    globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: id, action: 'WIP released', category: 'Accounting', reason: v.reason});
     notify('WIP released to the selected destination.'); navigate({module: 'wip', tab: 'release'});
   });
 }

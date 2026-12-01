@@ -747,6 +747,27 @@ async function communicationsScenario() {
   assert((await exec(`return document.body.innerText.includes('Retry of MSG-2026-0002')`)), 'Failed message retry did not retain the linked original');
 }
 
+async function logsSupportScenario() {
+  await nav('module=logs&tab=new');
+  await sleep(400);
+  await exec(`const f=document.querySelector('[data-log-request-form]'); f.elements.from.value='2026-11-01'; f.elements.to.value='2026-11-30'; f.elements.modules.value='Accounting, access'; f.elements.reason.value='Regression audit request'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  const requested = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(requested.toast.includes('submitted') && requested.body.includes('LOG-2026-0004'), `Log export request was not retained: ${requested.toast}`);
+  await nav('module=logs&tab=help');
+  await sleep(350);
+  assert((await exec(`return document.body.innerText.includes('Retained events')`)), 'Audit event model is not visible');
+  await nav('module=support&tab=new');
+  await sleep(400);
+  await exec(`const f=document.querySelector('[data-support-form]'); f.elements.subject.value='Regression support ticket'; f.elements.category.value='Accounting'; f.elements.priority.value='Normal'; f.elements.description.value='Please review the retained reconciliation evidence.'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  const ticket = await exec(`return {hash:location.hash,body:document.body.innerText}`);
+  assert(ticket.hash.includes('SUP-2026-0003') && ticket.body.includes('Regression support ticket'), 'Support ticket was not retained and opened');
+  await exec(`const f=document.querySelector('[data-support-reply]'); f.elements.text.value='Additional context retained.'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(450);
+  assert((await exec(`return document.body.innerText.includes('Additional context retained')`)), 'Support reply was not retained');
+}
+
 async function payrollScenario() {
   await nav('module=people&tab=payroll');
   await sleep(400);
@@ -1145,7 +1166,7 @@ async function historicalScenario() {
 }
 
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

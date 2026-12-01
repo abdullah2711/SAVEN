@@ -42,8 +42,7 @@ Date: 1 December 2026. Branch: `opencode/design-theme-v1`. Status: implementatio
 
 ## Remaining explicit gaps
 
-- Unified event capture for the Logs export model is documented, but the browser fixture does not yet instrument every action into a single audit stream.
-- Support entitlement gating is represented by capability/authorization; premium-support commercial entitlement enforcement remains backend/owner-defined.
+- The Logs fixture now retains a unified event model and instruments representative WIP, BOQ, commission, communication, access and support actions; comprehensive server-side instrumentation of every event remains a backend obligation.
 - Advanced print layout sections, logo placement and page numbering are not yet fully configurable; header/footer/fields/paper/version affect standard output and are covered by a retained test.
 - Advanced dashboard implementation remains deferred per owner direction.
 - Full accounting scenarios for production multi-account output, partial WIP without project, payroll partial settlement and commission-on-collection remain to be recorded as browser evidence beyond the domain tests.

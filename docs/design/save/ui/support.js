@@ -47,6 +47,7 @@ export function bind(render, notify, navigate) {
     const v = Object.fromEntries(new FormData(form));
     const id = 'SUP-2026-' + String(++SEQ).padStart(4, '0');
     SUPPORT_TICKETS.push({id, subject: v.subject, category: v.category, priority: v.priority, status: 'Open', openedBy: currentUser().name, opened: date(), updated: date(), related: v.related || v.attachment || '', description: v.description, messages: [{by: currentUser().name, at: date(), text: v.description}]});
+    globalThis.__SAVEN_AUDIT__?.({module: 'support', record: id, action: 'Support ticket submitted', category: 'Support', reason: v.category});
     notify(`Support ticket ${id} submitted.`); navigate({module: 'support', tab: 'tickets', code: id});
   });
   document.querySelectorAll('[data-support-reply]').forEach((form) => form.addEventListener('submit', (ev) => {
