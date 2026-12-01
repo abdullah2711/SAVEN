@@ -52,7 +52,9 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
 - Settings category-hub implementation commit: `4bdefbc`
   (`feat(settings): reconstruct category overview and scoped navigation`).
 - Items/stock simplification implementation commit: `421439e`
-  (`feat(stock): simplify inventory navigation and add quick issue`). Both pushed to
+  (`feat(stock): simplify inventory navigation and add quick issue`).
+- Asset basic/comprehensive view implementation commit: `b5bb9ba`
+  (`feat(assets): add basic and comprehensive register views`). All pushed to
   `origin/opencode/design-theme-v1`.
 - Preview `http://savenuitest.localhost:8795`; geckodriver port 4444.
 

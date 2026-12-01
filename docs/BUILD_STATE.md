@@ -953,3 +953,6 @@ Verification: 67 design Node tests, 24/24 browser journeys, 184 business routes 
 rendered checks at 1440/768/390 px light/dark with 0 failures, 72 portal routes, 184 parsed
 JavaScript files, 269 plan requirements and 71 native tests. Evidence refreshed; the asset
 register capture now shows the basic default.
+
+Implementation commit `b5bb9ba`, pushed to `origin/opencode/design-theme-v1`. Not merged
+or deployed.
