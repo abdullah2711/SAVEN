@@ -120,22 +120,25 @@ and a bounded Studio contract.
 
 ### Ordered next work
 
-1. Finish the current browser/audit/evidence run; fix any regressions; commit and push this
-   capability-foundation increment.
-2. Continue the shared shell/register/form rebuild and add typed Settings pages for
+1. The capability, Settings, stock, asset and payroll increments are verified and committed.
+   Continue with the remaining launch scope; do not restart those components.
+2. Implement basic project BOQ/WIP: project budget lines, cost classification (new,
+   previously recorded or existing WIP with source links), capitalisation/expense,
+   controlled recognition/release, project WIP reconciliation and no fictitious inventory
+   output. This is the next core operational gap.
+3. Continue the shared shell/register/form rebuild and add typed Settings pages for
    sales/purchases, assets, POS, tax, integrations and administration. The category hub is
    implemented; those category pages still deep-link to module settings.
-3. Complete the stock-entry consolidation and move inventory configuration into Settings →
-   Items & production. The primary navigation and quick issue are implemented.
-4. Add salable/damaged custody, asset basic/comprehensive switch, simple Production Entry
-   with eligible cost sources and rollback, and basic project BOQ/WIP with controlled
-   recognition.
+4. Complete stock-entry consolidation and move inventory configuration into Settings →
+   Items & production. Primary navigation and quick issue are implemented.
 5. Implement configurable Selling/Buying/POS flows and contextual statutory overflow actions.
 6. Build the document template register/designer, email/WhatsApp communication, integration
    mapping/log/exception journeys, onboarding and canonical import round-trips, and
    contextual AI proposal journeys.
 7. Build the per-capability acceptance matrix and run three distinct self-audit cycles across
    desktop/tablet/phone, themes, keyboard/touch, roles, failures and print.
+8. Revisit the recorded external blockers (Workers AI live inference, R2 bucket) when
+   authorized credentials/resources are available; do not simulate them as verified.
 
 ### Boundaries
 
