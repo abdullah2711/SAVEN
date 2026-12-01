@@ -49,6 +49,9 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
 - Mandate capability-foundation implementation commit: `9f199ad`
   (`feat(capabilities): govern launch scope and configuration transitions`), pushed to
   `origin/opencode/design-theme-v1`.
+- Settings category-hub implementation commit: `4bdefbc`
+  (`feat(settings): reconstruct category overview and scoped navigation`), pushed to
+  `origin/opencode/design-theme-v1`.
 - Preview `http://savenuitest.localhost:8795`; geckodriver port 4444.
 
 ### Completed in this increment

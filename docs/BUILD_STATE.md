@@ -904,4 +904,5 @@ sale, Tax, People & access, Documents & print, Integrations and Administration.
 
 This is a navigation and status reconstruction, not completion of the full Settings or UI
 rebuild. Typed category pages for sales/purchases, assets, POS, tax, integrations and
-administration remain.
+administration remain. Implementation commit `4bdefbc`, pushed to
+`origin/opencode/design-theme-v1`.
