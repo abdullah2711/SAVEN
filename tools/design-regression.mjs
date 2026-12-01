@@ -556,6 +556,14 @@ async function featuresScenario() {
   await sleep(500);
   const future = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',state:[...document.querySelectorAll('tr')].find((r)=>r.innerText.includes('PEOPLE-PAYROLL'))?.innerText||'',history:document.body.innerText.includes('Future effective disable')}`);
   assert(future.toast.includes('disabled') && future.state.includes('Enabled') && future.history, `Future-effective disable did not preserve today's state: ${JSON.stringify(future)}`);
+  await nav('module=settings&tab=overview');
+  await sleep(400);
+  const hub = await exec(`return {cards:document.querySelectorAll('.module-card').length,body:document.body.innerText}`);
+  assert(hub.cards === 12 && hub.body.includes('Business setup') && hub.body.includes('Administration'), `Settings category hub is incomplete: ${hub.cards}`);
+  await exec(`document.querySelector('.module-card [data-module="settings"][data-tab="company"]').click(); return true;`);
+  await sleep(400);
+  const scoped = await exec(`return {tabs:[...document.querySelectorAll('.tabs [data-module="settings"]')].map((b)=>b.textContent.trim()),body:document.body.innerText}`);
+  assert(scoped.tabs.includes('Company') && scoped.tabs.includes('Periods') && !scoped.tabs.includes('Roles') && scoped.body.includes('All settings'), `Settings category navigation is not scoped: ${scoped.tabs.join(', ')}`);
 }
 
 async function taxIntegrityScenario() {

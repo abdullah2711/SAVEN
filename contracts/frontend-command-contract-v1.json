@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 capability/configuration and launch-scope reconciliation. Not evidence of production authorization, persistence or independent acceptance.",
   "common": {
@@ -1617,7 +1617,7 @@
       "Integration"
     ],
     "independentGates": true,
-    "businessDestinations": 182,
+    "businessDestinations": 183,
     "portalDestinations": 72,
     "widths": [
       1440,
@@ -1628,7 +1628,7 @@
       "light",
       "dark"
     ],
-    "renderedChecks": 1092,
+    "renderedChecks": 1098,
     "finalCycleFailures": 0,
     "evidence": "docs/design/evidence/ (32 PNGs and route-audit.json)",
     "retainedCommands": [
@@ -1685,5 +1685,31 @@
       "docs/design/OWNER-MANDATE-2026-12-01.md",
       "docs/design/MANDATE-RECONCILIATION-2026-12-01.md"
     ]
+  },
+  "settingsArchitecture": {
+    "contract": "docs/design/save/ui/settings-ia.js",
+    "entryPoint": "settings/overview",
+    "categories": [
+      "Business setup",
+      "Features & workflows",
+      "Accounting",
+      "Sales & purchases",
+      "Items & production",
+      "Assets",
+      "Point of sale",
+      "Tax",
+      "People & access",
+      "Documents & print",
+      "Integrations",
+      "Administration"
+    ],
+    "rules": [
+      "Workspace settings opens the category overview, not a flat page strip.",
+      "A settings page shows All settings, its category and only that category pages.",
+      "Overview counts and links respect the selected user page, record and field access; unavailable counts are not shown as zero facts.",
+      "Category cards may deep-link to operational module settings until a typed Settings page exists; the UI must not imply duplicate controls.",
+      "Operational records and cumulative totals remain authoritative outside Settings."
+    ],
+    "status": "overview and category-scoped tabs implemented; typed pages for sales/purchases, assets, POS, tax, integrations and administration pending"
   }
 }

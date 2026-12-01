@@ -68,6 +68,9 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
   draft; the original remains posted. Posted closings are corrected in a later period.
 - Retained Node test `tests/design-capabilities.test.mjs`; browser access journey now
   activates a subsequent-release capability through Features and verifies the result.
+- Settings now opens on a twelve-category overview with permission-filtered status counts
+  and deep links. A settings page shows `All settings`, its category and only that
+  category's pages; the settings and access modules share `ui/settings-ia.js`.
 
 ### Verification
 
@@ -75,7 +78,7 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
 - `npm run check` — 184 JavaScript files parsed; capability contract/runtime match.
 - `npm run design:browser` — 23/23 journeys, including `features`, `tax-integrity` and the
   capability activation step in `access`.
-- `npm run design:audit` — 182 business routes, 1,092 rendered checks at 1440/768/390 px
+- `npm run design:audit` — 183 business routes, 1,098 rendered checks at 1440/768/390 px
   light/dark, 0 failures; 72 portal routes.
 - `python3 tools/validate_plan.py` — 269 requirements; `npm run native:test` — 71/71.
 - Evidence refreshed, including `2026-11-30-features-and-workflows.png`.
@@ -84,8 +87,9 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
 
 1. Finish the current browser/audit/evidence run; fix any regressions; commit and push this
    capability-foundation increment.
-2. Rebuild the shared shell, registers, forms and Settings into the mandated twelve
-   categories, with progressive disclosure, typed controls and no duplicate actions.
+2. Continue the shared shell/register/form rebuild and add typed Settings pages for
+   sales/purchases, assets, POS, tax, integrations and administration. The category hub is
+   implemented; those category pages still deep-link to module settings.
 3. Rebuild Items/Stock navigation: Items, Stock, Stock entries, Stock ledger, Batches; one
    operation-aware stock-entry form and minimal quick issue with contextual advanced fields.
 4. Add salable/damaged custody, asset basic/comprehensive switch, simple Production Entry

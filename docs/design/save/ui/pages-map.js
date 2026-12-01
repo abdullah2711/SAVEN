@@ -192,6 +192,7 @@ export const PAGE_MAP = {
     ['settings', 'Settings', 'Model routing, privacy boundaries, retention.', 'planned'],
   ],
   settings: [
+    ['overview', 'Overview', 'Business setup, features, accounting, operations, people/access, documents, integrations and administration in one place.', 'built'],
     ['company', 'Company', 'Legal identity, addresses, base currency, fiscal year and the active period.', 'built'],
     ['features', 'Features & workflows', 'Capability catalogue, presets, dependencies, impact previews, effective dates and configuration history.', 'built'],
     ['accounting', 'Accounting', 'Numbering, control accounts, dimensions and approval defaults for accounting.', 'built'],

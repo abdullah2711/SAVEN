@@ -808,3 +808,38 @@ history and reset rules), Settings → Features & workflows, capability-plus-per
 navigation/page gating, the capability-disabled explanation, and retained Node/browser
 regressions. The broader shell/settings/UI rebuild and remaining launch capabilities are
 in progress and are not claimed complete.
+
+## 19. Settings information architecture — 1 December 2026
+
+Settings is reconstructed around twelve business categories rather than one long page tab
+strip. The shared definition is `ui/settings-ia.js`; the Settings overview and the access
+module both use it.
+
+- Categories: Business setup; Features & workflows; Accounting; Sales & purchases;
+  Items & production; Assets; Point of sale; Tax; People & access; Documents & print;
+  Integrations; Administration.
+- `Workspace settings` opens the overview. It shows one card per category, with a short
+  purpose, permission-filtered counts or status, and deep links to the applicable settings
+  or operational module pages.
+- Selecting a settings page shows an `All settings` return action, the category badge and
+  only that category's pages. The previous flat fifteen-tab strip is removed.
+- Counts such as open invoices, open bills, accounts, items, assets, tax rules, people and
+  templates are hidden or labelled `Not in your access scope` when the selected user lacks
+  the corresponding view permission. Settings is not a route around record or field access.
+- Existing implemented settings remain under their category: Company and Periods under
+  Business setup; Features/workflows; Accounting, Forms and Saved views under Accounting;
+  Items and Production defaults under Items & production; Users, Roles, Resource access,
+  Approval authority, Effective access and Access history under People & access; Print &
+  templates under Documents & print.
+- Sales & purchases, Assets, POS, Tax, Integrations and Administration cards currently
+  deep-link to the operational module settings (for example Asset groups, Tax rules, POS
+  profiles, Integrations overview and Admin audit/export). Moving those controls into
+  dedicated typed Settings pages with real workflow effects is the next Settings
+  increment; the overview must not imply they are already duplicated in Settings.
+- The overview is a navigation and status surface, not a new source of financial truth.
+  Operational pages remain authoritative for their records and cumulative totals.
+
+Current status: overview, shared category definition, permission-filtered status counts and
+category-scoped tabs implemented and verified. Typed Settings pages for sales/purchases,
+assets, POS, tax, integrations and administration remain, together with the broader
+shell/register/form rebuild.

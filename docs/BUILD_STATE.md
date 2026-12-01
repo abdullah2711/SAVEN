@@ -877,3 +877,31 @@ independent acceptance is claimed.
 
 Implementation commit `9f199ad`, pushed to `origin/opencode/design-theme-v1`. Not merged
 or deployed.
+
+
+## Settings category hub - 1 December 2026
+
+Settings now opens on an overview of the twelve owner-mandated categories: Business setup,
+Features & workflows, Accounting, Sales & purchases, Items & production, Assets, Point of
+sale, Tax, People & access, Documents & print, Integrations and Administration.
+
+- Shared categories in `docs/design/save/ui/settings-ia.js` drive both the Settings overview
+  and the access module.
+- Each page shows `All settings`, its category and only the pages in that category, instead
+  of the previous flat fifteen-tab strip.
+- Overview counts are permission-filtered (open invoices/bills, accounts, items, assets, tax
+  rules, people, templates) and show `Not in your access scope` where the selected user
+  lacks the relevant view permission.
+- Sales & purchases, Assets, POS, Tax, Integrations and Administration currently deep-link
+  to their operational module settings; dedicated typed Settings pages for those categories
+  remain the next increment.
+- Retained browser coverage extended: the `features` journey verifies the 12-card hub and
+  category-scoped tabs; the `access-ui` journey verifies People & access pages.
+- Verification: 67 design Node tests, 23/23 browser journeys, 183 business routes and 1,098
+  rendered checks at 1440/768/390 px light/dark with 0 failures, 72 portal routes, 184
+  parsed JavaScript files, 269 plan requirements and 71 native tests. Evidence refreshed
+  with `2026-11-30-settings-overview.png`.
+
+This is a navigation and status reconstruction, not completion of the full Settings or UI
+rebuild. Typed category pages for sales/purchases, assets, POS, tax, integrations and
+administration remain.

@@ -60,6 +60,8 @@ try {
   await shot('2026-11-30-tax-ledger');
   await nav('module=pos&tab=discounts');
   await shot('2026-11-30-discount-rules');
+  await nav('module=settings&tab=overview');
+  await shot('2026-11-30-settings-overview');
   await nav('module=settings&tab=accounting');
   await shot('2026-11-30-accounting-settings');
   await nav('module=settings&tab=features');

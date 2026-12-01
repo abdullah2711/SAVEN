@@ -4,6 +4,7 @@
 import {escape as e} from './model.js';
 import {catalog} from './catalog.js';
 import {PAGE_MAP} from './pages-map.js';
+import {SETTINGS_TABS, settingsCategoryFor} from './settings-ia.js';
 import {
   ACCESS_USERS, ACCESS_ROLES, ACCESS_HISTORY, currentUser, userById, roleById,
   userRoleNames, roleUsage, pageActions, roleMatrix, visibleModules, visiblePages,
@@ -15,7 +16,6 @@ import {
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
 const plain = (n) => (n === Infinity ? 'Unlimited' : (n === null || n === undefined ? 'Not configured' : money(n)));
-const SETTINGS_TABS = [['company', 'Company'], ['accounting', 'Accounting'], ['inventory', 'Inventory'], ['manufacturing', 'Manufacturing'], ['people', 'Users'], ['roles', 'Roles'], ['resource-access', 'Resource access'], ['approval-authority', 'Approval authority'], ['effective-access', 'Effective access'], ['access-history', 'Access history'], ['periods', 'Periods'], ['forms', 'Forms & fields'], ['views', 'Saved views'], ['print', 'Print & templates']];
 const ACTIONS = ['view', 'create', 'edit', 'submit', 'approve', 'cancel', 'delete', 'export', 'configure', 'transmit', 'reconcile', 'print'];
 const ACTION_LABELS = {view: 'View', configure: 'Configure', transmit: 'Transmit', reconcile: 'Reconcile', print: 'Print', create: 'Create', edit: 'Edit draft', submit: 'Submit', approve: 'Approve', cancel: 'Cancel', delete: 'Delete eligible drafts', export: 'Export'};
 const LIMIT_KEYS = [['prepare', 'Prepare documents'], ['submit', 'Submit documents'], ['post', 'Post directly'], ['approve', 'Approve documents'], ['discountPercent', 'POS discount authority (%)'], ['posRefund', 'POS refund authority (PKR)']];
@@ -25,7 +25,12 @@ const TYPE_ORDER = ['companies', 'branches', 'projects', 'costCentres', 'warehou
 let RES_USER = currentUser().id, EFF_USER = currentUser().id, ROLE_SEARCH = '', USER_SEARCH = '', RESULT = null;
 
 const moduleTitle = (id) => (catalog.modules.find((m) => m.id === id) || {}).title || id;
-const settingsTabs = () => `<div class="tabs" role="tablist" aria-label="Settings sections">${SETTINGS_TABS.map(([id, label]) => `<button role="tab" aria-selected="${currentTab === id}" data-module="settings" data-tab="${id}">${e(label)}</button>`).join('')}</div>`;
+const settingsTabs = () => {
+  const category = settingsCategoryFor(currentTab);
+  const pages = category ? category.pages : SETTINGS_TABS;
+  return `<div class="related"><button type="button" class="text-button" data-module="settings" data-tab="overview">All settings</button>${category ? badge(category.name) : ''}</div>
+    <div class="tabs" role="tablist" aria-label="Settings sections">${pages.map(([id, label]) => `<button role="tab" aria-selected="${currentTab === id}" data-module="settings" data-tab="${id}">${e(label)}</button>`).join('')}</div>`;
+};
 let currentTab = 'people';
 
 function tabsFor(tab) { currentTab = tab; return settingsTabs(); }

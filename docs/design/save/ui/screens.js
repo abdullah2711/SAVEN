@@ -7,6 +7,7 @@ import {escape as e} from './model.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart,ADVANCES_SEED,ADVANCE_APPLIED_SEED} from './accounting-model.js';
 import {icon} from './icons.js';
 import {featureView, bindFeatures} from './features.js';
+import {SETTINGS_CATEGORIES, SETTINGS_TABS, settingsCategoryFor} from './settings-ia.js';
 import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
@@ -14,7 +15,7 @@ import {SETTINGS_STATE} from './settings-store.js';
 import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
 import {SESSION_JOURNALS, postJournal, setJournalProvider} from './ledger-store.js';
-import {registerImpactProvider} from './capabilities-store.js';
+import {registerImpactProvider, enabledCapabilities} from './capabilities-store.js';
 import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
@@ -6680,7 +6681,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   /* ----------------------------------------------------------- settings */
-  const SETTINGS_TABS = [['company', 'Company'], ['features', 'Features & workflows'], ['accounting', 'Accounting'], ['inventory', 'Inventory'], ['manufacturing', 'Manufacturing'], ['people', 'Users'], ['roles', 'Roles'], ['resource-access', 'Resource access'], ['approval-authority', 'Approval authority'], ['effective-access', 'Effective access'], ['access-history', 'Access history'], ['periods', 'Periods'], ['forms', 'Forms & fields'], ['views', 'Saved views'], ['print', 'Print & templates']];
   const field = (label, value, hint = '', name = '') => `<label>${e(label)}<input ${name ? `name="${name}"` : ''} value="${e(value)}">${hint ? `<small class="secondary">${e(hint)}</small>` : ''}</label>`;
   /* -------------------------------------- settings master-data editors */
   function accountEditor(code) {
@@ -6924,9 +6924,41 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }));
   }
 
+  function settingsOverview() {
+    const canSales = accessCan('sales', 'invoices', 'view');
+    const canBuy = accessCan('purchases', 'bills', 'view');
+    const canAccounting = accessCan('accounting', 'coa', 'view');
+    const canItems = accessCan('inventory', 'items', 'view');
+    const canAssets = accessCan('assets', 'register', 'view');
+    const canTax = accessCan('tax', 'rules', 'view');
+    const canPeople = accessCan('settings', 'people', 'view');
+    const canPrint = accessCan('settings', 'print', 'view');
+    const openSales = canSales ? invoiceRows('sales').filter((r) => r.balance > 0.005).length : 0;
+    const openBills = canBuy ? invoiceRows('purchase').filter((r) => r.balance > 0.005).length : 0;
+    const meta = (allowed, text) => allowed ? text : 'Not in your access scope';
+    const link = (label, module, tab) => `<button type="button" class="text-button" data-module="${module}" data-tab="${tab}">${label} →</button>`;
+    const card = (category, metaText, actions) => `<section class="module-card"><h3>${e(category.name)}</h3><p>${e(category.description)}</p><small>${e(metaText)}</small><div class="related">${actions.join('')}</div></section>`;
+    return `<div class="callout"><strong>Configure by business area.</strong> Common settings come first; advanced options stay inside their category. Capability changes are versioned and never rewrite posted history.</div>
+      <div class="module-grid">
+        ${card(SETTINGS_CATEGORIES[0], `${SETTINGS_STATE.company.legalName || 'Business'} · ${SETTINGS_STATE.company.fiscalYear || 'Fiscal year not set'}`, [link('Company', 'settings', 'company'), link('Periods', 'settings', 'periods')])}
+        ${card(SETTINGS_CATEGORIES[1], meta(accessCan('settings', 'features', 'view'), `${enabledCapabilities().length} capabilities enabled`), [link('Features & workflows', 'settings', 'features')])}
+        ${card(SETTINGS_CATEGORIES[2], meta(canAccounting, `${accounts().length} accounts · ${chart.length} chart heads`), [link('Accounting', 'settings', 'accounting'), link('Forms', 'settings', 'forms'), link('Saved views', 'settings', 'views')])}
+        ${card(SETTINGS_CATEGORIES[3], meta(canSales && canBuy, `${openSales} open sales · ${openBills} open bills`), [link('Sales', 'sales', 'dashboard'), link('Purchases', 'purchases', 'dashboard'), link('Approval policy', 'settings', 'approval-authority')])}
+        ${card(SETTINGS_CATEGORIES[4], meta(canItems, `${ITEMS.length} items · ${WAREHOUSES.length} warehouses`), [link('Items defaults', 'settings', 'inventory'), link('Production defaults', 'settings', 'manufacturing'), link('Stock balances', 'inventory', 'balances')])}
+        ${card(SETTINGS_CATEGORIES[5], meta(canAssets, `${ASSETS.length} assets · ${ASSET_CATEGORIES.length} groups`), [link('Asset groups', 'assets', 'categories'), link('Asset register', 'assets', 'register'), link('Depreciation', 'assets', 'depreciation')])}
+        ${card(SETTINGS_CATEGORIES[6], 'Profiles, methods, discounts and sessions', [link('Profiles', 'pos', 'profiles'), link('Payment methods', 'pos', 'tenders'), link('Discounts', 'pos', 'discounts'), link('Cash sessions', 'pos', 'tills')])}
+        ${card(SETTINGS_CATEGORIES[7], meta(canTax, `${TAX_RULES.length} rules · ${TAX_AUTHORITIES.length} authorities`), [link('Tax rules', 'tax', 'rules'), link('Authorities', 'tax', 'authorities'), link('Default accounts', 'tax', 'defaults')])}
+        ${card(SETTINGS_CATEGORIES[8], meta(canPeople, `${PEOPLE.length} people · ${ROLES.length} roles`), [link('Users', 'settings', 'people'), link('Roles', 'settings', 'roles'), link('Effective access', 'settings', 'effective-access'), link('Access history', 'settings', 'access-history')])}
+        ${card(SETTINGS_CATEGORIES[9], meta(canPrint, `${PRINT_TEMPLATES.length} print templates`), [link('Print & templates', 'settings', 'print')])}
+        ${card(SETTINGS_CATEGORIES[10], 'FBR, PRA, email and external systems', [link('Integrations', 'integrations', 'overview'), link('Reconciliation', 'integrations', 'reconciliation')])}
+        ${card(SETTINGS_CATEGORIES[11], 'Audit, export and recovery', [link('Audit log', 'admin', 'audit'), link('Data export', 'admin', 'export')])}
+      </div>`;
+  }
   function settingsView(page) {
-    const current = SETTINGS_TABS.some(([k]) => k === page) ? page : 'company';
-    const body = current === 'features' ? featureView()
+    const current = SETTINGS_TABS.some(([k]) => k === page) ? page : 'overview';
+    const category = current === 'overview' ? null : settingsCategoryFor(current);
+    const body = current === 'overview' ? settingsOverview()
+      : current === 'features' ? featureView()
       : current === 'accounting' ? setup()
       : current === 'inventory' ? `<section class="panel">
           <div class="panel-head"><h2>Inventory defaults</h2><span class="badge">Session values</span></div>
@@ -7081,7 +7113,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <p class="form-note">The business is chosen once at sign-in. Its identity prints on every document; changing the base currency or fiscal year after posting needs a migration, not a form.</p></div>
           </section>
         </form>`;
-    return `<div class="tabs" role="tablist" aria-label="Settings sections">${SETTINGS_TABS.map(([id, label]) => `<button role="tab" aria-selected="${current === id}" data-module="settings" data-tab="${id}">${label}</button>`).join('')}</div>
+    if (current === 'overview') return `<div id="settings-panel">${body}</div>`;
+    const pages = category ? category.pages : SETTINGS_TABS;
+    return `<div class="related"><button type="button" class="text-button" data-module="settings" data-tab="overview">All settings</button>${category ? `<span class="badge">${e(category.name)}</span>` : ''}</div>
+      <div class="tabs" role="tablist" aria-label="Settings sections">${pages.map(([id, label]) => `<button role="tab" aria-selected="${current === id}" data-module="settings" data-tab="${id}">${label}</button>`).join('')}</div>
       <div id="settings-panel">${body}</div>`;
   }
 
