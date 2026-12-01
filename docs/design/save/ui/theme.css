@@ -100,7 +100,7 @@ dialog{padding:0;border:0;border-radius:15px;background:var(--surface);color:var
 .dash-chart{padding-top:10px}
 .dash-actions{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 8px}
 .dash-actions .button{min-height:38px}
-.compact-table{padding:0}
+.compact-table{padding:0}.compact-table{overflow:auto}
 .compact-table table{font-size:12px}
 .compact-table th{font-size:9px;padding:8px 14px}
 .compact-table td{padding:8px 14px}
@@ -831,3 +831,26 @@ td .text-button + .text-button{margin-left:12px}
 .recon-register .recon-authority span,.recon-register .recon-authority strong,.recon-register .recon-authority small{display:block}
 .recon-register .recon-authority strong{margin-top:3px;font-size:11.5px}
 .recon-register .recon-authority small{margin-top:2px;font-size:9.5px}
+
+/* Print template designer: paper-like live preview plus compact field grid. */
+.print-template-preview{background:#fff;color:#222;border:1px solid var(--line);border-radius:8px;padding:26px 28px;box-shadow:0 10px 30px #00000012;font-size:11px;line-height:1.5;margin:0 auto;max-width:720px}
+.print-template-preview.receipt{padding:18px 16px;font-size:10px}
+.print-template-preview header{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;border-bottom:1px solid #d8d3cc;padding-bottom:14px;margin-bottom:12px}
+.print-template-preview header h3{font-size:15px;letter-spacing:.2px;margin:0 0 3px;color:#2c2028}
+.print-template-preview header small{color:#6a626c;display:block;font-size:9.5px}
+.preview-identity{display:grid;gap:3px}
+.preview-identity strong{font-size:12px}
+.preview-logo{display:inline-flex;align-items:center;justify-content:center;background:#38212b;color:#f1eaf2;font-size:8px;font-weight:700;letter-spacing:1.2px;border-radius:3px;padding:3px 5px;width:auto;justify-self:start;margin-bottom:3px}
+.preview-facts{display:flex;flex-wrap:wrap;gap:6px 16px;color:#4b444f;font-size:9.5px;margin-bottom:10px}
+.print-template-preview table{width:100%;white-space:normal;font-size:9.5px}
+.print-template-preview th{background:#f1eee9;color:#5b535f;font-size:8px;padding:5px 6px}
+.print-template-preview td{padding:5px 6px;border-bottom:1px solid #eee9e3;background:none}
+.print-template-preview tbody tr:nth-child(even){background:none}
+.print-template-preview tfoot td{border-top:1px solid #d8d3cc;border-bottom:0;padding-top:6px}
+.preview-note{font-size:9.5px;color:#5b535f;margin-top:8px;line-height:1.6}
+.print-template-preview footer{display:flex;justify-content:space-between;gap:14px;border-top:1px solid #d8d3cc;margin-top:12px;padding-top:8px;font-size:9px;color:#6a626c}
+.preview-status{background:#f6f1e6;color:#755522;border-radius:4px;padding:5px 7px;margin-top:10px;font-size:8.5px;line-height:1.5}
+.form-grid label.check-inline{flex-direction:row;align-items:center;gap:8px;font-size:12px;color:var(--ink);min-height:34px;background:var(--field);border-radius:7px;padding:6px 10px;box-shadow:inset 0 0 0 1px var(--line)}
+.form-grid label.check-inline input{width:auto;min-height:0;margin:0;accent-color:var(--accent)}
+@media(max-width:720px){.print-template-preview{padding:18px 14px}.print-template-preview header{flex-direction:column;gap:8px}}
+@media print{.print-template-preview{box-shadow:none;border:0;max-width:none}.print-template-preview .preview-status{display:none}}

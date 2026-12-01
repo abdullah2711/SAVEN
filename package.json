@@ -29,6 +29,7 @@
     "design:print-evidence": "node tools/design-print-evidence.mjs",
     "design:statutory-evidence": "node tools/design-statutory-evidence.mjs",
     "capability:build": "node tools/build-capability-catalog.mjs",
-    "capability:check": "node tools/build-capability-catalog.mjs --check"
+    "capability:check": "node tools/build-capability-catalog.mjs --check",
+    "design:discovery": "node tools/design-discovery.mjs"
   }
 }

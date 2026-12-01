@@ -69,3 +69,40 @@ contract available.
 These blockers do not stop independent frontend/domain work. Continue the remaining
 requirement register, deterministic tests, local adapters and documentation. Revisit each
 blocked item when the required access is available.
+
+
+## R2 / provider-neutral object storage — 1 December 2026
+
+- The local filesystem adapter (`LocalBucket`) and an R2-shaped binding adapter (`R2Bucket`)
+  now share one contract: validated company/UUID/hash keys, hash-before-write,
+  hash/size-after-read, traversal rejection and fail-closed integrity errors.
+- `createBucketProvider('local'|'r2', options)` is the selection point. `R2Bucket` accepts a
+  Cloudflare R2-shaped binding (`put`/`get`/`delete`) and makes no network call itself.
+- `tests/storage.test.mjs` exercises the R2-shaped adapter with a deterministic fake binding,
+  including tamper detection, invalid keys and provider selection.
+- **Blocked:** no authorized R2 bucket/binding/credentials exist in this environment, so live
+  R2 upload/download/lifecycle verification was not performed. The fake binding is not a live
+  integration claim.
+
+## Frontend deterministic assistant and communications — 1 December 2026
+
+The frontend now exercises the AI proposal/confirmation and communication delivery
+workflows with deterministic local adapters:
+
+- The assistant module is capability-gated (`AI-ASSISTANT`, default off, `ai-seat`
+  entitlement). Company consent must be recorded before any read or proposal. Typed tools
+  are allow-listed; write tools create proposals only. Confirmation rechecks consent,
+  permission, period, limit and account state before posting one balanced journal or
+  nothing. Reminder approval records a draft and never sends.
+- Every assistant run/refusal is retained in the session with simulated token/cost figures.
+  No Workers AI, OpenRouter or other model call is made; no prompt or record leaves the
+  browser.
+- Communications records channel configuration, consent, versioned templates and a delivery
+  log. Delivery/blocked/failed outcomes are simulated and labelled; no SMTP or WhatsApp
+  provider is contacted. Retry creates a linked attempt and never rewrites the original.
+- External integration journeys use local Shopify/bank fixtures with explicit mapping,
+  validation, append-only runs, exceptions and reconciliation. No external endpoint is
+  called and no journal is posted by a sync.
+
+These are implemented frontend workflows, not live provider verification. Live Workers AI,
+R2 and external provider testing remain blocked on the access dependencies recorded above.

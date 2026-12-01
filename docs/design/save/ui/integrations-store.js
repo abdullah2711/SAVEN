@@ -219,3 +219,219 @@ export function resetSubmission(invoiceId, authority) {
   const rows = SUBMISSIONS.filter((s) => s.invoiceId === invoiceId && s.authority === authority);
   return rows;
 }
+
+// ---------------------------------------------------------------------------
+// External integration journeys (synthetic sources, no network access).
+// Customers sync and bank-statement ingestion are represented end to end:
+// preview -> validate -> run -> retained outcome/exception -> reconciliation.
+// No accounting document is posted by these journeys.
+// ---------------------------------------------------------------------------
+
+export const EXTERNAL_SOURCES = {
+  SHOPIFY: {
+    id: 'SHOPIFY', name: 'Shopify (synthetic)', kind: 'Commerce', entity: 'Customers', direction: 'Inbound',
+    endpointRef: 'config://northstar/shopify-development', credentialRef: 'vault://northstar/shopify-dev',
+    status: 'Ready (synthetic)', lastRun: '2026-11-29 18:00', note: 'Development store export supplied as a local fixture. No Shopify API is called.',
+  },
+  BANK: {
+    id: 'BANK', name: 'Bank statement feed (synthetic)', kind: 'Banking', entity: 'Statement lines', direction: 'Inbound',
+    endpointRef: 'config://northstar/bank-statement-feed', credentialRef: 'vault://northstar/bank-feed-dev',
+    status: 'Ready (synthetic)', lastRun: '2026-11-30 08:15', note: 'Statement lines are supplied as a local fixture for matching. No bank connection is opened.',
+  },
+};
+
+export const EXTERNAL_TARGETS = {
+  SHOPIFY: ['party.externalId', 'party.name', 'party.email', 'party.phone', 'party.status'],
+  BANK: ['statement.date', 'statement.reference', 'statement.description', 'statement.amount'],
+};
+export const EXTERNAL_SOURCE_FIELDS = {
+  SHOPIFY: ['customer.id', 'customer.name', 'customer.email', 'customer.phone', 'customer.status'],
+  BANK: ['line.date', 'line.reference', 'line.description', 'line.amount'],
+};
+
+export const EXTERNAL_MAPPINGS = {
+  SHOPIFY: [
+    {source: 'customer.id', target: 'party.externalId', required: true, transform: 'trim'},
+    {source: 'customer.name', target: 'party.name', required: true, transform: 'trim'},
+    {source: 'customer.email', target: 'party.email', required: true, transform: 'lowercase'},
+    {source: 'customer.phone', target: 'party.phone', required: false, transform: 'trim'},
+    {source: 'customer.status', target: 'party.status', required: true, transform: 'lowercase'},
+  ],
+  BANK: [
+    {source: 'line.date', target: 'statement.date', required: true, transform: 'iso-date'},
+    {source: 'line.reference', target: 'statement.reference', required: true, transform: 'trim'},
+    {source: 'line.description', target: 'statement.description', required: false, transform: 'trim'},
+    {source: 'line.amount', target: 'statement.amount', required: true, transform: 'decimal'},
+  ],
+};
+
+const EXTERNAL_BATCHES = {
+  SHOPIFY: [
+    {sourceId: 'SHP-C-1001', name: 'Crescent Textiles', email: 'ap@crescent.example', phone: '+92 300 2222222', status: 'active'},
+    {sourceId: 'SHP-C-1002', name: 'Atlas Studio', email: 'billing@atlas.example', phone: '', status: 'active'},
+    {sourceId: 'SHP-C-1003', name: '', email: 'unknown@example.invalid', phone: '', status: 'active'},
+    {sourceId: 'SHP-C-1004', name: 'Orbit Retail', email: '', phone: '+92 300 3333333', status: 'active'},
+  ],
+  BANK: [
+    {sourceId: 'STMT-001', date: '2026-11-28', reference: 'RCPT-2026-0012', description: 'Atlas Studio receipt', amount: 16500},
+    {sourceId: 'STMT-002', date: '2026-11-29', reference: 'PAY-2026-0031', description: 'Willow Supplies payment', amount: -4200},
+    {sourceId: 'STMT-003', date: '2026-11-29', reference: 'UNKNOWN-778', description: 'Unidentified credit', amount: 900},
+  ],
+};
+
+export const EXTERNAL_CUSTOMERS = [
+  {party: 'Atlas Studio', externalId: 'SHP-C-0901', email: 'billing@atlas.example', status: 'linked', runId: 'RUN-2026-0001', at: '2026-11-29 18:00'},
+];
+
+let SAVEN_BANK_REFS = {'RCPT-2026-0012': 16500, 'PAY-2026-0031': -4200};
+export const EXTERNAL_RUNS = [
+  {id: 'RUN-2026-0001', source: 'SHOPIFY', at: '2026-11-29 18:00', actor: 'A. Rehman', received: 2, succeeded: 2, exceptions: 0, status: 'completed', correlation: 'CORR-SYNC-0001', detail: 'Customer records matched to the party master by external id and email.'},
+];
+export const EXTERNAL_OUTCOMES = [
+  {id: 'OUT-2026-0001', runId: 'RUN-2026-0001', source: 'SHOPIFY', sourceId: 'SHP-C-0901', targetRef: 'Atlas Studio', result: 'updated', reason: 'Existing customer linked by external id.'},
+  {id: 'OUT-2026-0002', runId: 'RUN-2026-0001', source: 'SHOPIFY', sourceId: 'SHP-C-0902', targetRef: 'Linden Design', result: 'created', reason: 'New customer created in the staging master.'},
+];
+export const EXTERNAL_EXCEPTIONS = [
+  {id: 'EXT-EX-0001', runId: 'RUN-2026-0001', source: 'BANK', sourceId: 'STMT-OLD-09', reason: 'Statement amount does not match the referenced SAVEN receipt.', status: 'open', resolution: '', at: '2026-11-29 08:10'},
+];
+
+let RUN_SEQ = 1;
+let OUT_SEQ = 2;
+let EX_SEQ = 1;
+const stamp = () => '2026-11-30 ' + new Date().toISOString().slice(11, 19);
+
+export function externalPreview(source) {
+  const records = (EXTERNAL_BATCHES[source] || []).map((record) => ({...record, problem: validateRecord(source, record)}));
+  const mappings = EXTERNAL_MAPPINGS[source] || [];
+  const missingRequired = mappings.filter((m) => m.required && !m.target).length;
+  return {records, mappings, missingRequired, source: EXTERNAL_SOURCES[source]};
+}
+
+function validateRecord(source, record) {
+  if (source === 'SHOPIFY') {
+    if (!record.sourceId) return 'Source customer id is missing.';
+    if (!record.name) return 'Customer name is required.';
+    if (!record.email) return 'Customer email is required for this mapping.';
+    return '';
+  }
+  if (source === 'BANK') {
+    if (!record.date) return 'Statement date is required.';
+    if (!record.reference) return 'Statement reference is required.';
+    if (!Number.isFinite(Number(record.amount)) || Number(record.amount) === 0) return 'Statement amount is missing or zero.';
+    return '';
+  }
+  return 'Unknown source entity.';
+}
+
+export function runExternalSync(source, actor = 'A. Rehman') {
+  const preview = externalPreview(source);
+  if (!EXTERNAL_SOURCES[source]) throw new Error('Unknown integration source.');
+  if (preview.missingRequired) throw new Error('Required mapping targets are missing. Validate the mapping before running the sync.');
+  const runId = 'RUN-2026-' + String(++RUN_SEQ).padStart(4, '0');
+  let succeeded = 0;
+  const outcomes = [];
+  runTransaction(() => {
+    for (const record of preview.records) {
+      const problem = validateRecord(source, record);
+      if (problem) {
+        EXTERNAL_EXCEPTIONS.push({id: 'EXT-EX-' + String(++EX_SEQ).padStart(4, '0'), runId, source, sourceId: record.sourceId, reason: problem, status: 'open', resolution: '', at: stamp()});
+        outcomes.push({id: 'OUT-2026-' + String(++OUT_SEQ).padStart(4, '0'), runId, source, sourceId: record.sourceId, targetRef: '', result: 'exception', reason: problem});
+        continue;
+      }
+      let targetRef = record.sourceId;
+      let result = 'created';
+      if (source === 'SHOPIFY') {
+        const existing = EXTERNAL_CUSTOMERS.find((c) => c.externalId === record.sourceId || c.party === record.name);
+        targetRef = record.name;
+        if (existing) { Object.assign(existing, {email: record.email, status: 'linked', runId, at: stamp()}); result = 'updated'; }
+        else EXTERNAL_CUSTOMERS.push({party: record.name, externalId: record.sourceId, email: record.email, status: 'linked', runId, at: stamp()});
+      } else {
+        const expected = SAVEN_BANK_REFS[record.reference];
+        if (expected === undefined) {
+          const reason = 'No SAVEN receipt or payment matches this statement reference.';
+          EXTERNAL_EXCEPTIONS.push({id: 'EXT-EX-' + String(++EX_SEQ).padStart(4, '0'), runId, source, sourceId: record.sourceId, reason, status: 'open', resolution: '', at: stamp()});
+          outcomes.push({id: 'OUT-2026-' + String(++OUT_SEQ).padStart(4, '0'), runId, source, sourceId: record.sourceId, targetRef: '', result: 'exception', reason});
+          continue;
+        }
+        if (Math.abs(Number(expected) - Number(record.amount)) > 0.005) {
+          const reason = 'Statement amount does not match the referenced SAVEN document.';
+          EXTERNAL_EXCEPTIONS.push({id: 'EXT-EX-' + String(++EX_SEQ).padStart(4, '0'), runId, source, sourceId: record.sourceId, reason, status: 'open', resolution: '', at: stamp()});
+          outcomes.push({id: 'OUT-2026-' + String(++OUT_SEQ).padStart(4, '0'), runId, source, sourceId: record.sourceId, targetRef: '', result: 'exception', reason});
+          continue;
+        }
+        targetRef = record.reference; result = 'matched';
+      }
+      succeeded += 1;
+      outcomes.push({id: 'OUT-2026-' + String(++OUT_SEQ).padStart(4, '0'), runId, source, sourceId: record.sourceId, targetRef, result, reason: 'Validated against the active mapping and local source records.'});
+    }
+    EXTERNAL_OUTCOMES.push(...outcomes);
+    const exceptions = outcomes.filter((o) => o.result === 'exception').length;
+    EXTERNAL_RUNS.push({id: runId, source, at: stamp(), actor, received: preview.records.length, succeeded, exceptions, status: exceptions ? 'completed with exceptions' : 'completed', correlation: 'CORR-SYNC-' + String(RUN_SEQ).padStart(4, '0'), detail: `${preview.source.entity} sync validated against the active mapping. No external network call was made.`});
+    EXTERNAL_SOURCES[source].lastRun = stamp();
+  }, 'external-sync');
+  return EXTERNAL_RUNS.at(-1);
+}
+
+export function saveExternalMapping(source, rows, actor = 'A. Rehman') {
+  if (!EXTERNAL_SOURCES[source]) throw new Error('Unknown integration source.');
+  if (!Array.isArray(rows) || rows.length !== EXTERNAL_MAPPINGS[source].length) throw new Error('Every existing mapping row must be retained.');
+  const allowedTargets = EXTERNAL_TARGETS[source] || [];
+  const allowedSources = EXTERNAL_SOURCE_FIELDS[source] || [];
+  const seenSources = new Set();
+  const seenTargets = new Set();
+  for (const row of rows) {
+    if (!allowedSources.includes(row.source)) throw new Error(`Source field ${row.source || '(blank)'} is not allow-listed.`);
+    if (!allowedTargets.includes(row.target)) throw new Error(`Target ${row.target || '(blank)'} is not allow-listed.`);
+    if (seenSources.has(row.source)) throw new Error(`Source field ${row.source} is mapped more than once.`);
+    if (seenTargets.has(row.target)) throw new Error(`Target ${row.target} is mapped more than once.`);
+    if (!String(row.transform || '').trim()) throw new Error(`Mapping ${row.source} needs a transform.`);
+    seenSources.add(row.source);
+    seenTargets.add(row.target);
+  }
+  if (EXTERNAL_SOURCE_FIELDS[source].some((field) => !seenSources.has(field))) throw new Error('Every source field must retain a mapping row.');
+  const required = new Set(EXTERNAL_MAPPINGS[source].filter((m) => m.required).map((m) => m.source));
+  if ([...required].some((field) => !rows.find((r) => r.source === field))) throw new Error('A required mapping row cannot be removed.');
+  EXTERNAL_MAPPINGS[source] = rows.map((r) => ({...r, required: required.has(r.source)}));
+  INTEGRATION_HISTORY.push({id: 'INT-H-' + String(++HISTORY_SEQ).padStart(3, '0'), at: stamp(), actor, authority: source, action: 'Mapping updated', detail: `${rows.length} allow-listed field mappings retained. No external call made.`});
+  return EXTERNAL_MAPPINGS[source];
+}
+
+export function resolveExternalException(id, resolution, actor = 'A. Rehman') {
+  const row = EXTERNAL_EXCEPTIONS.find((x) => x.id === id);
+  if (!row) throw new Error('Exception not found.');
+  if (!String(resolution || '').trim()) throw new Error('A resolution note is required.');
+  row.status = 'resolved';
+  row.resolution = String(resolution).trim();
+  row.resolvedBy = actor;
+  row.resolvedAt = stamp();
+  return row;
+}
+
+export function retryExternalException(id, actor = 'A. Rehman') {
+  const row = EXTERNAL_EXCEPTIONS.find((x) => x.id === id);
+  if (!row) throw new Error('Exception not found.');
+  const record = (EXTERNAL_BATCHES[row.source] || []).find((r) => r.sourceId === row.sourceId);
+  if (!record) {
+    const outcome = {id: 'OUT-2026-' + String(++OUT_SEQ).padStart(4, '0'), runId: row.runId, source: row.source, sourceId: row.sourceId, targetRef: '', result: 'exception', reason: 'The source record is no longer present in the staged batch.'};
+    EXTERNAL_OUTCOMES.push(outcome);
+    return outcome;
+  }
+  const problem = validateRecord(row.source, record);
+  if (problem) {
+    row.reason = problem;
+    return {result: 'exception', reason: problem};
+  }
+  const outcome = {id: 'OUT-2026-' + String(++OUT_SEQ).padStart(4, '0'), runId: row.runId, source: row.source, sourceId: row.sourceId, targetRef: record.reference || record.name, result: 'retried', reason: `Retry by ${actor}; the original exception remains retained.`};
+  EXTERNAL_OUTCOMES.push(outcome);
+  row.status = 'retried';
+  row.resolution = 'Retried after correction; original reason and evidence retained.';
+  return outcome;
+}
+
+export function externalSummary() {
+  const open = EXTERNAL_EXCEPTIONS.filter((x) => x.status === 'open').length;
+  const resolved = EXTERNAL_EXCEPTIONS.filter((x) => x.status !== 'open').length;
+  const customers = EXTERNAL_CUSTOMERS.length;
+  const matched = EXTERNAL_OUTCOMES.filter((o) => o.result === 'matched').length;
+  return {open, resolved, customers, matched, runs: EXTERNAL_RUNS.length};
+}

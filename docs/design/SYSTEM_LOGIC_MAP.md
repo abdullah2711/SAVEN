@@ -994,3 +994,144 @@ The Settings category hub now has real category pages rather than only module re
 Current status: typed sales/purchase and asset controls implemented; POS/Tax/Integrations/
 Administration are honest indexes to their authoritative module records. Deeper typed
 controls, search across settings and communication/mapping configuration remain.
+
+## 25. Document template designer — 1 December 2026
+
+Print formats now use a dedicated versioned designer rather than inline editing of a
+template row.
+
+- The register lists document, template, audience, paper/orientation, version, default,
+  status and last update. A row opens the dedicated editor; `New template` is the single
+  primary action on the register.
+- The editor retains template name, document type, audience, paper (A4/A5/80 mm),
+  orientation, margins, copies, logo, header/letterhead, footer, visible fields, QR setting
+  and default-for-document-type. The live preview updates from unsaved input.
+- Saving an existing template creates the next version; standard templates remain
+  available, and duplicate creates a custom version. Only one template per document type
+  can be default. Archiving retains historical output references and removes the template
+  from default selection.
+- Official statutory references and QR codes appear only from a real authority
+  acknowledgement. Preview output is labelled sample data and never fabricates an official
+  reference or verification code.
+- The retained `print` browser journey verifies row-to-editor navigation, live preview,
+  paper/field changes, version increment, duplication, archiving and the simulation label.
+- Backend contract: template identity/version rows, immutable historical version references,
+  per-company/default uniqueness, capability and permission checks, and retained
+  print/submission evidence. This fixture stores session-only template state.
+
+## 26. Document communications — 1 December 2026
+
+Communications is a Documents & print settings page covering channel configuration,
+consent, versioned templates and a retained delivery log.
+
+- **Channels:** Email sender/reply-to, SMTP host/port/security and WhatsApp business,
+  sender and provider. These are configuration records only. Credentials belong in the
+  server-side secret store; the browser fixture never calls SMTP or a WhatsApp provider.
+- **Consent:** recorded per party and channel with basis, evidence source and date.
+  Withdrawal affects subsequent messages and never erases the prior record. Marketing
+  consent is separate from transactional delivery.
+- **Templates:** channel, document, subject/body, consent requirement and version. Only the
+  supported placeholders (`number`, `party`, `total`, `due`, `company`) are accepted.
+  Saving an existing template records a new version.
+- **Compose:** requires a posted sales document, an active template matching channel and
+  document, a recipient and recorded/declared consent. Disabled channels, missing
+  recipients and withdrawn/absent consent are blocked and retained with a reason.
+- **Delivery log:** retains message id, time, channel, template, recipient, document,
+  consent, status, attempts, detail and correlation. A retry creates a new attempt linked to
+  the failed original. All outcomes in this fixture are simulated and labelled; no external
+  provider was contacted.
+- **Backend contract:** the adapter must independently recheck identity, company,
+  capability, permission, document state, consent/suppression, entitlement, rate limit and
+  idempotency; retain provider message IDs/callbacks/bounces; and keep historical attempts
+  immutable. WhatsApp Business template approval and opt-in are provider prerequisites.
+- The retained `comms` browser journey covers channel save, template versioning, consent
+  withdrawal blocking, simulated delivery, failure retry and the delivery log, plus the
+  no-consent path.
+
+## 27. External integrations and implementation guidance — 1 December 2026
+
+External integrations are separate from statutory e-invoicing and use synthetic local
+sources in the browser fixture.
+
+- **Sources:** Shopify customer export and a bank statement feed, each with a configuration
+  reference and server-side secret reference. No Shopify, bank or external endpoint is
+  called; every run states this.
+- **Mapping:** explicit source → allow-listed SAVEN targets with required flags and
+  transforms. Mappings cannot target accounts or posted documents. A required blank target
+  blocks the sync.
+- **Runs:** append-only with actor, time, received/succeeded/exception counts and
+  correlation. Customer sync links/creates staging-master records only. Bank lines match
+  only on exact retained receipt/payment reference and amount; unmatched value remains in
+  the exception queue and is never spread or auto-posted.
+- **Exceptions:** retained with reason/status/resolution evidence. Retry appends a linked
+  outcome and never rewrites the original; resolving records reviewer, time and note.
+- **Reconciliation:** statement total, matched value and unmatched value remain separate and
+  visible.
+- **Implementation guide (`settings/onboarding`):** evidence-based readiness across identity,
+  calendar, capabilities, control accounts, tax, cash/bank, opening imports, parties, items,
+  access, approval policy, print and communications. Each step links to its authoritative page
+  and shows current evidence. Opening balances count only from a completed opening import
+  batch. Optional steps are excluded when the capability is off. The recommended preset is a
+  suggestion routed to Features & workflows, not a hidden configuration change.
+- **Go-live checks:** complete sales → receipt → return and purchase → bill → payment cycles;
+  reconcile trial balance, debtors, creditors, stock and tax; import masters/openings once;
+  confirm tax/statutory/print requirements; treat the browser session as non-production.
+- **Backend obligations:** independent identity/company/capability/permission checks, secret
+  retrieval, mapping versions, idempotency by source id, rate limits, retained outcomes and
+  exceptions, reconciliation and audit.
+
+## 28. Import round-trips and opening controls — 1 December 2026
+
+The import module exports current master records with the same canonical columns used for
+import, then re-parses the CSV and compares every header and cell.
+
+- Datasets: chart of accounts, customers/suppliers, items/warehouses, and fixed assets.
+- The check proves schema, quoting/escaping, dates, decimals, row count and exported field
+  completeness. It does not re-import: duplicate-file protection, row validation and atomic
+  commit remain separate controls.
+- Template downloads remain blank canonical templates; `Export current` downloads live
+  session records. The templates page shows the latest verification result per dataset.
+- Opening balances show a ledger balance control (debit/credit and balanced/difference)
+  alongside separate receivables, payables, inventory and asset-carrying totals. Opening
+  receivables/payables create dated documents, so ageing derives from actual records.
+- The retained `roundtrip` browser journey verifies 4/4 identical canonical datasets and the
+  opening ledger balance control.
+
+## 29. Contextual assistant — 1 December 2026
+
+The assistant is an optional, capability-gated workspace (`AI-ASSISTANT`, default off,
+entitlement `ai-seat`) with a deterministic local adapter.
+
+- **Consent:** company processing is disabled by default and recorded with actor, time, policy
+  version and acknowledgement. Disabling blocks reads and proposals immediately; run history
+  remains.
+- **Tools:** read tools list overdue invoices, summarise one invoice and explain the trial
+  balance basis. Write tools draft an accrual journal or a payment reminder. Every tool is
+  scoped by the requesting user’s effective permission, company and resource access.
+- **Answers:** grounded in scoped posted invoice rows with record citations; unsupported
+  questions are declined rather than answered from guesswork. No external model, prompt log
+  or private database copy is used.
+- **Proposal → confirmation:** a journal proposal is balanced by construction and shows the
+  checks performed. Confirmation rechecks consent, permission, period lock, amount limit and
+  account state, then posts one balanced journal or nothing. Reminder approval records a
+  draft only; the fixture never sends.
+- **Exceptions/refusals:** consent, access and validation failures are retained with the run.
+- **Blocked:** live Workers AI remains blocked without an authenticated Worker/model or
+  verified free allocation; OpenRouter remains blocked without server-side credentials. No
+  live inference or model quality is claimed.
+- **Backend obligations:** server-side context assembly, identity/permission/field checks,
+  consent, budget reservation, typed response validation, proposal storage, fresh
+  confirmation checks, audit and retention.
+
+## 30. Provider-neutral object storage — 1 December 2026
+
+- `createBucketProvider(kind, options)` selects the local filesystem adapter or an R2-shaped
+  binding adapter. Both expose `put`, `get` and (where supported) `delete`.
+- Keys accept only a validated company, UUID object id and SHA-256, namespaced under a
+  configured prefix. Content is hashed before write and verified with byte size after read;
+  traversal, overwrite, missing and tampered objects fail closed.
+- The R2-shaped adapter accepts a Cloudflare binding (`put`/`get`/`delete`) and performs no
+  network call itself. `tests/storage.test.mjs` proves the shared contract with a deterministic
+  fake binding, including tamper and invalid-key rejection.
+- Live R2 verification remains blocked on an authorized bucket/binding/credentials. No live
+  object lifecycle, retention rule or provider quota is claimed.

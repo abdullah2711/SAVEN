@@ -4,10 +4,11 @@ Paste this file at the start of a new session. It is the whole context.
 
 ## What this is
 
-A working design build of the SAVEN/SA7EN accounting UI, served from the owner's
-machine. No database, no backend, no posting. Fixtures only. The owner reviews it
-through the live tunnel and gives feedback; every decision is recorded here and in
-`DECISIONS-2026-11-21.md`.
+A working design build of the SAVEN/SA7EN accounting/operations UI, served from the
+owner's machine. Browser state is session-only: simulated posting and workflows reset on
+reload. There is no durable application database or production backend in this preview.
+Fixtures and deterministic adapters only. The owner reviews it through the live tunnel and
+gives feedback; decisions are recorded here and in the retained decision records.
 
 - Repository: `/home/esc/saven/wt-design-theme`, branch **`opencode/design-theme-v1`**
   (never merge; push to origin after every change).
@@ -26,11 +27,11 @@ savenuitest.localhost` → `docs/design/save`.
 ## Current continuation checkpoint — owner mandate and capability foundation — 1 December 2026
 
 **Authoritative entry point for continuation.** Read `AGENTS.md`,
-`docs/ENGINEERING-STANDARDS.md`, `docs/design/OWNER-MANDATE-2026-12-01.md`,
+`docs/ENGINEERING-STANDARDS.md`, `docs/design/BACKEND-HANDOVER-2026-12-01.md`, `docs/design/OWNER-MANDATE-2026-12-01.md`,
 `docs/design/MANDATE-RECONCILIATION-2026-12-01.md`,
 `docs/design/SYSTEM_LOGIC_MAP.md` §17–22, `contracts/capability-catalog-v1.json` version 2,
 `contracts/commercial-model-v1.json`, `contracts/frontend-command-contract-v1.json` version
-10, `docs/pivot-notes/02-adr-postgresql-authoritative-2026-12-01.md` and
+17, `docs/pivot-notes/02-adr-postgresql-authoritative-2026-12-01.md` and
 `docs/design/AMENDMENT-BLOCKERS-2026-12-01.md`. Reconcile against the actual repository
 before acting.
 
@@ -52,6 +53,38 @@ and a bounded Studio contract.
 - Commercial prices are indicative/configurable; PostgreSQL is authoritative; AI is typed,
   permission-scoped tool calling; R2 is behind a provider abstraction. External AI/R2
   verification blockers are recorded separately.
+
+### Current increment — remaining frontend scope and self-audit — 1 December 2026
+
+Completed in the working tree on top of `b017ed9`:
+
+- Project BOQ, source-linked costs, WIP recognition/release and `103004` reconciliation.
+- Typed sales/purchase terms, asset defaults, communications settings and category pages.
+- Dedicated versioned print-template designer with live preview and version history.
+- Email/WhatsApp channel configuration, consent records, versioned templates, simulated
+  delivery log, blocked/failed/retry states.
+- External integration sources, allow-listed field mapping, staged validation, append-only
+  runs, exceptions, retry/resolution and bank reconciliation using synthetic fixtures.
+- Implementation guide with evidence-based readiness, next actions, preset suggestion and
+  go-live checks.
+- Import canonical round-trips (4/4 identical) and opening ledger balance control.
+- Capability-gated assistant with consent, deterministic local answers/citations, typed
+  proposals, confirmation, exception/refusal retention and simulated usage.
+- Provider-neutral object storage (`local` and R2-shaped adapters) with a fake-binding test.
+- Shared consistency corrections from the discovery audit (labels, scroll containment,
+  broken readiness link).
+
+Verification: 73 design tests, 33/33 browser journeys, 198 business routes/1,188 checks at
+three widths and two themes, 72 portal routes, 161 discovery routes, 185 parsed JS files,
+269 plan requirements, 71 native tests, 10 targeted storage/external tests and refreshed
+evidence. See `docs/design/AUDITS-2026-12-01.md`,
+`docs/design/COMPLETION-REGISTER-2026-12-01.md` and
+`docs/design/BACKEND-HANDOVER-2026-12-01.md`.
+
+Next action: commit and push this verified increment, then update this checkpoint with the
+commit hash. Independent project-supervisor review and owner acceptance follow separately.
+Live Workers AI/R2, PostgreSQL migration, external HR providers and commercial/statutory
+terms remain blocked or owner-decided; no live integration or acceptance is claimed.
 
 ### Repository state
 
@@ -851,11 +884,14 @@ Known traps:
 
 ## Next
 
-The completion program and its evidence are in `FRONTEND-COMPLETION-AUDIT.md`,
-`AUDIT-2026-11-29.md`, the fresh three-cycle `REAUDIT-2026-11-29.md`, the
-frontend completion audit `FRONTEND-COMPLETION-2026-11-29.md`, the scope reconciliation
-`SCOPE-RECONCILIATION-2026-11-29.md` and the integration contract `BACKEND-HANDOVER.md`. Latest commits: `fbd56c5`, `7143ec1`, `0cf40fb`, `e073dee`.
-The working tree and `origin/opencode/design-theme-v1` should be clean and equal.
+The current completion program and evidence are in `AUDITS-2026-12-01.md`,
+`COMPLETION-REGISTER-2026-12-01.md`, `BACKEND-HANDOVER-2026-12-01.md`,
+`AMENDMENT-BLOCKERS-2026-12-01.md` and the current checkpoint above. Historical audit
+records remain in `FRONTEND-COMPLETION-AUDIT.md`, `AUDIT-2026-11-29.md`,
+`REAUDIT-2026-11-29.md`, `FRONTEND-COMPLETION-2026-11-29.md`,
+`SCOPE-RECONCILIATION-2026-11-29.md` and `BACKEND-HANDOVER.md`.
+The working tree and `origin/opencode/design-theme-v1` should be clean and equal after the
+current commit.
 
 Completed frontend increments:
 
@@ -871,9 +907,11 @@ Completed frontend increments:
    transfer, disposal; multi-line BOM/routing, batch issues/output, cost absorption,
    subcontract send/receive.
 
-Remaining broader market modules are POS, broader finance/reporting, Drive, Apps and AI.
-They are not part of the completed frontend increment and must not be described as
-complete.
+Operational POS, accounting/reporting, Drive, payroll, projects, communications,
+integrations, import, print and the bounded assistant are implemented in this frontend
+increment. Broader/subsequent scope remains explicitly planned or blocked: CRM, Finance/BI,
+Apps/Studio, offline companion, advanced manufacturing/projects, subscription self-service
+and live external AI/R2. Planned pages must not be described as complete.
 
 The fixture remains browser-session only. Production requires the server contract,
 durable audit, permissions, database transactions and migration/restore evidence. Do

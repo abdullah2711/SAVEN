@@ -526,6 +526,194 @@ async function integrationsScenario() {
   assert(rejectedPrint.includes('NOT SUBMITTED TO FBR') && rejectedPrint.includes('HS-code classification'), 'Rejected FBR print does not state the true status and reason');
 }
 
+async function printScenario() {
+  await nav('module=settings&tab=print');
+  await sleep(450);
+  const register = await exec(`return {rows:document.querySelectorAll('[data-print-edit]').length,body:document.body.innerText,newButton:!!document.querySelector('[data-action=new]')}`);
+  assert(register.rows >= 17 && register.body.includes('Template register') && register.newButton, 'Print template register is incomplete');
+  await exec(`document.querySelector('[data-print-edit="Sales invoice template"]')?.click(); return true;`);
+  await sleep(600);
+  const editor = await exec(`return {h1:document.querySelector('h1')?.textContent||'',form:!!document.querySelector('[data-print-template-form]'),preview:!!document.querySelector('.print-template-preview'),version:document.querySelector('[name=version]')?.value,paper:document.querySelector('[name=paper]')?.value}`);
+  assert(editor.form && editor.preview && editor.h1.includes('print template') && editor.version === '1' && editor.paper === 'A4', `Print template editor is incomplete: ${JSON.stringify(editor)}`);
+  await exec(`const f=document.querySelector('[data-print-template-form]'); const set=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; set('paper','80 mm'); const cb=f.querySelector('input[name=fields][value="Bank details"]'); cb.checked=true; cb.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(350);
+  const live = await exec(`return {receipt:!!document.querySelector('.print-template-preview.receipt'),bank:document.querySelector('.print-template-preview')?.innerText.includes('Bank:'),status:document.querySelector('.preview-status')?.innerText||''}`);
+  assert(live.receipt && live.bank, `Live print preview did not reflect edits: ${JSON.stringify(live)}`);
+  assert(live.status.includes('no official QR'), 'Preview must not fabricate an authority QR');
+  await exec(`const f=document.querySelector('[data-print-template-form]'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(600);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('new version'), 'Template save did not record a new version');
+  await exec(`document.querySelector('[data-print-edit="Sales invoice template"]')?.click(); return true;`);
+  await sleep(500);
+  const saved = await exec(`return {version:document.querySelector('[name=version]')?.value,paper:document.querySelector('[name=paper]')?.value,badge:document.querySelector('.panel-head')?.innerText||''}`);
+  assert(saved.version === '2' && saved.paper === '80 mm' && saved.badge.includes('Version 2'), `Saved template version was not retained: ${JSON.stringify(saved)}`);
+  await exec(`document.querySelector('[data-print-duplicate]')?.click(); return true;`);
+  await sleep(600);
+  const copy = await exec(`return {name:document.querySelector('[name=name]')?.value||'',version:document.querySelector('[name=version]')?.value,toast:document.querySelector('#toast')?.textContent||''}`);
+  assert(copy.name === 'Sales invoice template copy' && copy.version === '1' && copy.toast.includes('Custom template'), `Template duplication failed: ${JSON.stringify(copy)}`);
+  await exec(`document.querySelector('[data-print-archive]')?.click(); return true;`);
+  await sleep(600);
+  assert((await exec(`return document.body.innerText.includes('Archived')`)), 'Archived template status was not retained in the register');
+}
+
+async function assistantScenario() {
+  await nav('module=settings&tab=features');
+  await sleep(450);
+  await exec(`const row=[...document.querySelectorAll('tbody tr')].find((r)=>r.innerText.includes('AI assistance')); row?.querySelector('[data-feature-open]')?.click(); return true;`);
+  await sleep(400);
+  assert(await exec(`return Boolean(document.querySelector('[data-feature-apply="AI-ASSISTANT"]'))`), 'AI capability could not be opened for review');
+  await exec(`const r=document.querySelector('[data-feature-reason]'); if(r) r.value='Assistant regression coverage'; document.querySelector('[data-feature-apply="AI-ASSISTANT"]').click(); return true;`);
+  await sleep(500);
+  const go = async (hash) => { await exec(`location.hash=arguments[0]; return true;`, [hash]); await sleep(450); };
+  await go('module=assistant&tab=dashboard');
+  assert((await exec(`return document.querySelector('h1')?.textContent||''`)).includes('Dashboard') && (await exec(`return document.body.innerText.includes('Typed tools')`)), 'Assistant dashboard did not open after enabling the capability');
+  assert((await exec(`return document.body.innerText.includes('AI processing is disabled')`)), 'Assistant did not start with consent disabled');
+  await go('module=assistant&tab=chat');
+  await exec(`const f=document.querySelector('[data-ai-chat-form]'); f.elements.question.value='Which invoices are overdue?'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(450);
+  assert((await exec(`return document.body.innerText.includes('Company AI processing is disabled')`)), 'Assistant answered while consent was disabled');
+  await go('module=assistant&tab=settings');
+  await exec(`const f=document.querySelector('[data-ai-consent-form]'); f.elements.enabled.value='yes'; f.elements.acknowledgement.value='Regression consent'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText.includes('Enabled')`)), 'AI consent was not recorded');
+  await go('module=assistant&tab=chat');
+  await exec(`const f=document.querySelector('[data-ai-chat-form]'); f.elements.question.value='Which invoices are overdue?'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  const answer = await exec(`return {body:document.body.innerText,answer:!!document.querySelector('[data-ai-chat-form]')}`);
+  assert(answer.body.includes('Answer') && (answer.body.includes('overdue') || answer.body.includes('No posted invoice')), 'Assistant chat did not return a grounded answer');
+  await go('module=assistant&tab=chat');
+  const contextId = await exec(`const s=document.querySelector('[data-ai-chat-form] [name=context]'); return s && s.options.length>1 ? s.options[1].value : '';`);
+  assert(contextId, 'Assistant context document selector is empty');
+  await exec(`const f=document.querySelector('[data-ai-chat-form]'); f.elements.context.value=arguments[0]; f.elements.question.value='Summarise this invoice'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [contextId]);
+  await sleep(500);
+  const contextual = await exec(`return {body:document.body.innerText,citation:[...document.querySelectorAll('[data-ai-open-invoice]')].map((b)=>b.getAttribute('data-ai-open-invoice'))}`);
+  assert(contextual.body.includes(contextId) && contextual.citation.includes(contextId), 'Assistant did not use the selected invoice context');
+  await go('module=assistant&tab=actions');
+  await exec(`const f=document.querySelector('[data-ai-accrual-form]'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  const proposal = await exec(`return {confirm:!!document.querySelector('[data-ai-confirm]'),body:document.body.innerText}`);
+  assert(proposal.confirm && proposal.body.includes('Journal create permission') && proposal.body.includes('Balance check'), 'Accrual proposal preview is incomplete');
+  await exec(`document.querySelector('[data-ai-confirm]').click(); return true;`);
+  await sleep(650);
+  const confirmed = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(confirmed.toast.includes('GL-AI-') && confirmed.body.includes('posted journal'), `Proposal was not confirmed into a journal: ${confirmed.toast}`);
+  await go('module=accounting&tab=journals');
+  assert((await exec(`return document.body.innerText.includes('GL-AI-AIP-2026-0001')`)), 'Confirmed assistant journal is missing from the journal register');
+  await go('module=reports&tab=trial');
+  assert((await exec(`return document.body.innerText.includes('Full ledger reconciles')`)), 'Assistant journal left the trial balance unreconciled');
+  await go('module=assistant&tab=actions');
+  await exec(`const f=document.querySelector('[data-ai-accrual-form]'); f.elements.date.value='2026-10-31'; f.elements.amount.value='500'; f.elements.narrative.value='Late accrual attempt'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  const blocked = await exec(`return {confirm:!!document.querySelector('[data-ai-confirm]'),body:document.body.innerText}`);
+  assert(!blocked.confirm && blocked.body.includes('blocked'), 'Locked-period proposal was not refused');
+}
+
+async function roundTripScenario() {
+  await nav('module=import&tab=templates');
+  await sleep(450);
+  const page = await exec(`return {h1:document.querySelector('h1')?.textContent||'',verify:!!document.querySelector('[data-import-roundtrip]'),exports:document.querySelectorAll('[data-import-export]').length}`);
+  assert(page.h1.includes('Data templates') && page.verify && page.exports >= 4, 'Template round-trip page is incomplete');
+  await exec(`document.querySelector('[data-import-roundtrip]').click(); return true;`);
+  await sleep(700);
+  const result = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(result.toast.includes('4 of 4') && result.body.includes('4/4 identical'), `Canonical round-trips are not identical: ${result.toast}`);
+  assert(result.body.includes('Chart of accounts') && result.body.includes('Fixed assets and historical balances'), 'Round-trip datasets are incomplete');
+  await nav('module=import&tab=opening');
+  await sleep(400);
+  assert((await exec(`return document.body.innerText.includes('GL balance')`)), 'Opening migration has no ledger balance control');
+}
+
+async function onboardingScenario() {
+  await nav('module=settings&tab=onboarding');
+  await sleep(450);
+  const page = await exec(`return {h1:document.querySelector('h1')?.textContent||'',body:document.body.innerText,rows:document.querySelectorAll('.quiet-row').length,stats:document.querySelector('.stats')?.innerText||''}`);
+  assert(page.h1.includes('Implementation guide') && page.body.includes('Guided implementation') && page.rows >= 13, 'Implementation guide is incomplete');
+  assert(page.stats.includes('Required readiness') && page.stats.includes('demo preset') && page.stats.includes('Opening not yet imported'), `Readiness evidence is wrong: ${page.stats}`);
+  assert(page.body.includes('Northstar Trading (Pvt) Ltd') && page.body.includes('NTN'), 'Identity evidence is missing');
+  const opened = await exec(`const row=[...document.querySelectorAll('.quiet-row')].find(r=>r.innerText.includes('Opening balances imported')); const b=row?.querySelector('button'); if(!b) return null; b.click(); return b.textContent.trim();`);
+  await sleep(450);
+  const route = await exec(`return location.hash`);
+  assert(opened && route.includes('module=import') && route.includes('tab=opening'), `Opening step did not navigate: ${opened} -> ${route}`);
+  await nav('module=settings&tab=onboarding');
+  await sleep(350);
+  assert((await exec(`return document.body.innerText.includes('Implementation checks')`)), 'Go-live checks are missing');
+}
+
+async function externalSyncScenario() {
+  await nav('module=integrations&tab=external');
+  await sleep(500);
+  const page = await exec(`return {h1:document.querySelector('h1')?.textContent||'',sources:document.querySelectorAll('[data-ext-select]').length,run:!!document.querySelector('[data-ext-run="SHOPIFY"]'),staged:document.body.innerText.includes('SHP-C-1003'),recon:document.body.innerText.includes('Bank statement reconciliation')}`);
+  assert(page.h1.includes('External sources') && page.sources >= 2 && page.run && page.staged && page.recon, 'External sources page is incomplete');
+  await exec(`document.querySelector('[data-ext-run="SHOPIFY"]').click(); return true;`);
+  await sleep(600);
+  const shopify = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(shopify.toast.includes('2 succeeded, 2 exceptions') && shopify.body.includes('RUN-2026-0002'), `Shopify sync did not retain a run: ${shopify.toast}`);
+  await nav('module=integrations&tab=mapping');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[data-ext-mapping-form]'))`), 'Field mapping editor is missing');
+  await exec(`const f=document.querySelector('[data-ext-mapping-form]'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('Field mapping saved'), 'Mapping save was not confirmed');
+  await nav('module=integrations&tab=sync-log');
+  await sleep(450);
+  const log = await exec(`return {body:document.body.innerText,retry:document.querySelectorAll('[data-ext-retry]').length,resolve:!!document.querySelector('[data-ext-resolve-form]')}`);
+  assert(log.body.includes('RUN-2026-0002') && log.retry >= 2 && log.resolve, 'Sync log or exception queue is incomplete');
+  await exec(`const f=document.querySelector('[data-ext-resolve-form]'); f.elements.resolution.value='Reviewed source evidence'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText.includes('Reviewed source evidence')`)), 'Exception resolution note was not retained');
+  await exec(`document.querySelector('[data-ext-retry]').click(); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).length > 0, 'Exception retry produced no result');
+  await nav('module=integrations&tab=external');
+  await sleep(400);
+  await exec(`document.querySelector('[data-ext-select="BANK"]').click(); return true;`);
+  await sleep(450);
+  assert((await exec(`return document.body.innerText.includes('UNKNOWN-778')`)), 'Bank source preview did not load');
+  await exec(`document.querySelector('[data-ext-run="BANK"]').click(); return true;`);
+  await sleep(600);
+  const bank = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(bank.toast.includes('2 succeeded, 1 exceptions') && bank.body.includes('2 matched'), `Bank sync outcome or reconciliation is wrong: ${bank.toast}`);
+  assert(bank.body.includes('Unmatched (retained)'), 'Bank reconciliation did not show unmatched value');
+}
+
+async function communicationsScenario() {
+  await nav('module=settings&tab=communications');
+  await sleep(500);
+  const page = await exec(`return {h1:document.querySelector('h1')?.textContent||'',channels:!!document.querySelector('[data-comm-channels]'),templates:document.querySelectorAll('[data-comm-template]').length,send:!!document.querySelector('[data-comm-send-form]'),log:document.querySelectorAll('[data-comm-retry]').length}`);
+  assert(page.h1.includes('Communications') && page.channels && page.templates >= 4 && page.send, 'Communications page is incomplete');
+  await exec(`const f=document.querySelector('[data-comm-send-form]'); const doc=f.elements.document; doc.selectedIndex=0; doc.dispatchEvent(new Event('change',{bubbles:true})); const ch=f.elements.channel; ch.value='WhatsApp'; ch.dispatchEvent(new Event('change',{bubbles:true})); f.elements.template.value='CT-INV-WA'; f.elements.recipient.value='+92 300 1111111'; f.elements.consent.value='granted'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('WhatsApp is disabled'), 'Disabled WhatsApp channel did not block a message');
+  await exec(`const f=document.querySelector('[data-comm-channels]'); f.querySelector('[name=waEnabled]').value='yes'; f.querySelector('[name=waProvider]').value='Synthetic provider (not connected)'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText.includes('WhatsApp configured')`)), 'WhatsApp channel configuration did not save');
+  await exec(`document.querySelector('[data-comm-template="CT-INV-EMAIL"]')?.click(); return true;`);
+  await sleep(300);
+  const editing = await exec(`const f=document.querySelector('[data-comm-template-form]'); return {id:f?.elements.templateId.value,name:f?.elements.name.value}`);
+  assert(editing.id === 'CT-INV-EMAIL' && editing.name === 'Invoice delivery', 'Template row did not open for editing');
+  await exec(`const f=document.querySelector('[data-comm-template-form]'); f.elements.subject.value='Invoice {{number}} — {{company}}'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText.includes('version 2')`)), 'Template save did not record a version');
+  await exec(`const f=document.querySelector('[data-comm-consent-form]'); f.elements.party.value='Harbour Textiles'; f.elements.channel.value='Email'; f.elements.status.value='Withdrawn'; f.elements.basis.value='Customer request'; f.elements.source.value='SR-REG-001'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText.includes('SR-REG-001')`)), 'Consent record was not retained');
+  const compose = async (consent) => {
+    await exec(`const f=document.querySelector('[data-comm-send-form]'); const doc=f.elements.document; doc.selectedIndex=0; doc.dispatchEvent(new Event('change',{bubbles:true})); const ch=f.elements.channel; ch.value='Email'; ch.dispatchEvent(new Event('change',{bubbles:true})); const t=f.elements.template; t.value='CT-INV-EMAIL'; f.elements.recipient.value='billing@atlas.example'; f.elements.consent.value='${consent}'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+    await sleep(600);
+    return exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  };
+  const blocked = await compose('none');
+  assert(blocked.toast.includes('Consent is not granted'), `No-consent send was not blocked: ${blocked.toast}`);
+  const delivered = await compose('granted');
+  assert(delivered.toast.includes('Simulated message accepted'), `Simulated delivery was not recorded: ${delivered.toast}`);
+  assert((await exec(`return document.body.innerText.includes('Simulated adapter acceptance')`)), 'Delivery log detail is missing the simulation label');
+  const before = await exec(`return document.body.innerText`);
+  await exec(`document.querySelector('[data-comm-retry="MSG-2026-0002"]')?.click(); return true;`);
+  await sleep(500);
+  const retried = await exec(`return document.body.innerText`);
+  assert(retried.includes('Retry of MSG-2026-0002') && retried.includes('MSG-2026-0002'), 'Failed message retry did not retain the linked original');
+}
+
 async function payrollScenario() {
   await nav('module=people&tab=payroll');
   await sleep(400);
@@ -559,6 +747,9 @@ async function payrollScenario() {
   await sleep(600);
   const remitted = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
   assert(remitted.toast.includes('remitted') && remitted.body.includes('REM-2026-001') && remitted.body.includes('EOBI-REG-001'), `Payroll remittance was not retained: ${JSON.stringify(remitted)}`);
+  await exec(`const f=document.querySelector('[data-hrm-form=remittance]'); f.querySelector('[name=account]').value='205002'; f.querySelector('[name=amount]').value='9999999'; f.querySelector('[name=reference]').value='OVER-REMITTANCE'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(450);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('more than'), 'Over-remittance was not refused');
   await nav('module=people&tab=commissions');
   await sleep(350);
   await exec(`document.querySelector('[data-hrm-open="commission:COM-2026-001"]').click(); return true;`);
@@ -608,6 +799,9 @@ async function projectsScenario() {
   await sleep(600);
   const costs = await exec(`return document.body.innerText`);
   assert(costs.includes('PC-2026-0001') && costs.includes('PC-2026-0002'), 'Project cost entries were not retained');
+  await exec(`const f=document.querySelector('[data-project-cost-form]'); const s=(n,v)=>{const el=f.querySelector('[name=\"'+n+'\"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; s('project','PRJ-FALCON'); s('description','Duplicate source attempt'); s('classification','capitalise'); s('sourceAccount','201001'); s('sourceParty','Willow Supplies'); s('amount','1000'); s('sourceRef','PC-REG-001'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('double capitalisation'), 'Duplicate project source capitalisation was not blocked');
   await exec(`const f=document.querySelector('[data-project-wip-form]'); const s=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; s('project','PRJ-FALCON'); s('date','2026-11-30'); s('amount','400'); s('reference','MILESTONE-1'); s('reason','Milestone completed'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(600);
   const released = await exec(`return {body:document.body.innerText,stats:document.querySelector('.stats')?.innerText||''}`);
@@ -905,7 +1099,8 @@ async function historicalScenario() {
   assert(before && before === after, `Posted invoice history changed after item default edit: ${before} -> ${after}`);
 }
 
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
+const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

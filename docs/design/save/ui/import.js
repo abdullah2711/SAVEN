@@ -3,12 +3,12 @@
 // and financial stores through the context supplied by accounting-ui.
 import {escape as e} from './model.js';
 import {PARTIES, ITEMS} from './accounting-model.js';
-import {ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, WAREHOUSES, BATCHES, STOCK_MOVES, addBatch, forceBatchTracking} from './ops-model.js';
+import {ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, WAREHOUSES, BATCHES, STOCK_MOVES, addBatch, forceBatchTracking, assetCost, assetAccumulated, assetRevaluation, assetImpairment} from './ops-model.js';
 import {EMPLOYEES} from './hrm.js';
 import {postJournal} from './ledger-store.js';
 import {
   IMPORT_TYPES, IMPORT_BATCHES, IMPORT_ATTEMPTS, templateFor, templateCsv,
-  validateImport, commitImport, recordAttempt, importSummary, autoMapping, batchByNumber,
+  validateImport, commitImport, recordAttempt, importSummary, autoMapping, batchByNumber, parseCsv,
 } from './import-store.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -16,7 +16,8 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const esc = e;
 const badge = (t, k = '') => `<span class="badge ${k}">${esc(t)}</span>`;
 const TABS = [['new', 'New import'], ['history', 'Import history'], ['opening', 'Opening balances'], ['templates', 'Data templates'], ['validation', 'Validation and reconciliation']];
-let TAB = 'new', TYPE = 'coa', CSV_TEXT = '', FILENAME = '', MAPPING = {}, VALIDATION = null, BATCH = '', HEADERS = [];
+let TAB = 'new', TYPE = 'coa', CSV_TEXT = '', FILENAME = '', MAPPING = {}, VALIDATION = null, BATCH = '', HEADERS = [], ROUNDTRIP = [];
+const CANONICAL_TYPES = ['coa', 'parties', 'items', 'assets'];
 
 const typeLabel = (id) => (templateFor(id) || {}).label || id;
 const recordByNumber = (number) => batchByNumber(number) || IMPORT_ATTEMPTS.find((b) => b.number === number) || null;
@@ -113,16 +114,45 @@ function opening() {
   const glDr = total('opening-gl', 'debit'), glCr = total('opening-gl', 'credit');
   const inv = total('opening-inventory', 'value'), asset = total('assets', 'carrying');
   return `${tabs()}${summaryStats()}<section class="panel"><div class="panel-head"><h2>Opening balances</h2><div class="related">${badge('Financial migration')}<button type="button" class="button primary" data-import-start="opening-gl">Import opening ledger</button></div></div>
-    <div class="panel-body"><div class="record-summary"><div><small>Opening receivables</small>${money(ar)}</div><div><small>Opening payables</small>${money(ap)}</div><div><small>Opening ledger debit</small>${money(glDr)}</div><div><small>Opening ledger credit</small>${money(glCr)}</div><div><small>Opening inventory value</small>${money(inv)}</div><div><small>Opening asset carrying</small>${money(asset)}</div></div>
+    <div class="panel-body"><div class="record-summary"><div><small>Opening receivables</small>${money(ar)}</div><div><small>Opening payables</small>${money(ap)}</div><div><small>Opening ledger debit</small>${money(glDr)}</div><div><small>Opening ledger credit</small>${money(glCr)}</div><div><small>GL balance</small>${Math.abs(glDr - glCr) < 0.005 ? badge('Balanced', 'good') : badge('Difference ' + money(glDr - glCr), 'warn')}</div><div><small>Opening inventory value</small>${money(inv)}</div><div><small>Opening asset carrying</small>${money(asset)}</div></div>
     <p class="form-note">Opening balances are posted through the same ledger and appear in the trial balance, ageing and asset register. Importing the same source again is blocked by file signature; importing a revised file is a separate numbered batch and must reconcile to the previous one.</p></div>
     <div class="table-scroll"><table><thead><tr><th>Opening type</th><th>Batches</th><th class="numeric">Rows</th><th>Last batch</th><th>Reconciliation</th><th></th></tr></thead><tbody>${IMPORT_TYPES.filter((t) => t.opening).map((t) => { const rows = completed.filter((b) => b.type === t.id); const last = rows.at(-1); return `<tr><td><strong>${esc(t.label)}</strong></td><td>${rows.length}</td><td class="numeric">${rows.reduce((n, b) => n + b.rowCount, 0)}</td><td class="mono">${esc(last?.number || '—')}</td><td>${last ? badge('Posted / register reconciled', 'good') : badge('Not imported', 'warn')}</td><td><button type="button" class="text-button" data-import-start="${t.id}">Start import</button></td></tr>`; }).join('')}</tbody></table></div>
     <div class="table-footer">Opening receivable and payable rows create posted opening documents with dated due dates, so ageing derives from actual records rather than a distributed control total. Opening ledger rows must balance before confirmation.</div></section>`;
 }
 
+const cell = (value) => '"' + String(value ?? '').replaceAll('"', '""') + '"';
+function canonicalRows(typeId, ctx) {
+  if (typeId === 'coa') return (ctx.accounts ? ctx.accounts() : []).map((a) => [a.code, a.name, a.type, a.group || '', a.control || '', a.currency || 'PKR']);
+  if (typeId === 'parties') return PARTIES.map((p) => [p.code, p.name, p.type, p.group || '', p.terms ?? 0, p.limit ?? 0]);
+  if (typeId === 'items') return ITEMS.map((i) => [i.code, i.name, i.unit || '', i.group || '', i.salePrice ?? 0, i.purchasePrice ?? 0, i.tracked ? 'yes' : 'no', i.barcode || '']);
+  if (typeId === 'assets') return ASSETS.map((a) => [a.code, a.name, a.category, a.date || a.inService || '', a.inService || a.date || '', assetCost(a) || a.cost || 0, assetAccumulated(a) || 0, assetRevaluation(a) || 0, assetImpairment(a) || 0, a.life || 0, a.method || '', a.rate || 0, a.location || '', a.custodian || '', a.supplier || '', a.invoiceRef || '']);
+  return [];
+}
+function canonicalCsv(typeId, ctx) {
+  const type = templateFor(typeId);
+  if (!type) throw new Error('Unknown canonical dataset.');
+  const rows = canonicalRows(typeId, ctx);
+  return {type, rows, csv: [type.columns.map(cell).join(','), ...rows.map((row) => row.map(cell).join(','))].join('\r\n')};
+}
+function verifyRoundTrip(typeId, ctx) {
+  const {type, rows, csv} = canonicalCsv(typeId, ctx);
+  const parsed = parseCsv(csv);
+  const differences = [];
+  if (parsed.headers.join('|') !== type.columns.join('|')) differences.push('Header row changed');
+  if (parsed.rows.length !== rows.length) differences.push(`Row count ${rows.length} → ${parsed.rows.length}`);
+  parsed.rows.forEach((cells, i) => rows[i].forEach((value, j) => {
+    if (String(cells[j] ?? '') !== String(value ?? '')) differences.push(`Row ${i + 2} · ${type.columns[j]}`);
+  }));
+  return {type: typeId, label: type.label, rows: rows.length, columns: parsed.headers.length, differences, ok: differences.length === 0, at: '2026-11-30 12:00'};
+}
+
 function templates() {
   return `${tabs()}<section class="panel"><div class="panel-head"><h2>Data templates</h2><span class="badge">${IMPORT_TYPES.length} templates</span></div>
-    <div class="table-scroll"><table><thead><tr><th>Import type</th><th>Columns</th><th>Handling</th><th></th></tr></thead><tbody>${IMPORT_TYPES.map((t) => `<tr><td><strong>${esc(t.label)}</strong><small class="secondary">${esc(t.id)}</small></td><td>${t.columns.map(esc).join(' · ')}</td><td>${t.opening ? badge('Opening — reconciliation required', 'warn') : badge('Master / document', 'good')}</td><td><button type="button" class="text-button" data-import-download="${t.id}">Download CSV</button> <button type="button" class="text-button" data-import-start="${t.id}">Use template</button></td></tr>`).join('')}</tbody></table></div>
-    <div class="panel-footer table-footer">Templates contain the accepted columns only. Extra source columns are ignored after mapping; required columns must be mapped before validation.</div></section>`;
+    <div class="table-scroll"><table><thead><tr><th>Import type</th><th>Columns</th><th>Handling</th><th></th></tr></thead><tbody>${IMPORT_TYPES.map((t) => `<tr><td><strong>${esc(t.label)}</strong><small class="secondary">${esc(t.id)}</small></td><td>${t.columns.map(esc).join(' · ')}</td><td>${t.opening ? badge('Opening — reconciliation required', 'warn') : badge('Master / document', 'good')}</td><td><button type="button" class="text-button" data-import-download="${t.id}">Blank template</button>${CANONICAL_TYPES.includes(t.id) ? ` <button type="button" class="text-button" data-import-export="${t.id}">Export current</button>` : ''} <button type="button" class="text-button" data-import-start="${t.id}">Use template</button></td></tr>`).join('')}</tbody></table></div>
+    <div class="panel-footer table-footer">Templates contain the accepted columns only. Extra source columns are ignored after mapping; required columns must be mapped before validation.</div></section>
+  <section class="panel"><div class="panel-head"><h2>Canonical round-trip</h2><div class="related">${ROUNDTRIP.length ? badge(ROUNDTRIP.filter((r) => r.ok).length + '/' + ROUNDTRIP.length + ' identical', ROUNDTRIP.every((r) => r.ok) ? 'good' : 'warn') : badge('Not verified')}<button type="button" class="button primary" data-import-roundtrip>Verify all</button></div></div>
+    <div class="table-scroll"><table><thead><tr><th>Dataset</th><th class="numeric">Rows</th><th class="numeric">Columns</th><th>Result</th><th>Differences</th><th></th></tr></thead><tbody>${(ROUNDTRIP.length ? ROUNDTRIP : CANONICAL_TYPES.map((id) => ({type: id, label: templateFor(id).label, rows: null, columns: null, ok: null, differences: []}))).map((r) => `<tr><td>${esc(r.label)}<small class="secondary">${esc(r.type)}</small></td><td class="numeric">${r.rows === null ? '—' : r.rows}</td><td class="numeric">${r.columns === null ? '—' : r.columns}</td><td>${r.ok === null ? badge('Not run') : r.ok ? badge('Identical', 'good') : badge('Difference', 'warn')}</td><td class="secondary">${esc(r.differences.length ? r.differences.slice(0, 3).join(' · ') : '—')}</td><td><button type="button" class="text-button" data-import-export="${r.type}">Export current</button></td></tr>`).join('')}</tbody></table></div>
+    <div class="panel-body"><p class="form-note">The round-trip exports current master records with the canonical columns, re-parses the CSV and compares every cell. It proves schema, quoting, dates, decimals and row fidelity. It does not import the file again: duplicate-file protection and record-level validation remain separate controls.</p></div></section>`;
 }
 
 function validationView() {
@@ -219,6 +249,14 @@ export function bind(render, notify, navigate, ctx = {}) {
   document.querySelectorAll('[data-import-start]').forEach((b) => b.addEventListener('click', () => { TYPE = b.dataset.importStart; CSV_TEXT = ''; FILENAME = ''; MAPPING = {}; VALIDATION = null; HEADERS = []; BATCH = ''; TAB = 'new'; navigate({module: 'import', tab: 'new'}); }));
   document.querySelectorAll('[data-import-template]').forEach((b) => b.addEventListener('click', () => download('SA7EN-import-' + TYPE + '.csv', templateCsv(TYPE))));
   document.querySelectorAll('[data-import-download]').forEach((b) => b.addEventListener('click', () => download('SA7EN-import-' + b.dataset.importDownload + '.csv', templateCsv(b.dataset.importDownload))));
+  document.querySelectorAll('[data-import-export]').forEach((b) => b.addEventListener('click', () => {
+    try { const out = canonicalCsv(b.dataset.importExport, ctx); download('SA7EN-current-' + b.dataset.importExport + '.csv', out.csv); notify(`${out.rows.length} current ${out.type.label.toLowerCase()} rows exported with the canonical columns.`); }
+    catch (error) { notify(error.message); }
+  }));
+  document.querySelectorAll('[data-import-roundtrip]').forEach((b) => b.addEventListener('click', () => {
+    try { ROUNDTRIP = CANONICAL_TYPES.map((id) => verifyRoundTrip(id, ctx)); render(); notify(`${ROUNDTRIP.filter((r) => r.ok).length} of ${ROUNDTRIP.length} canonical round-trips are identical.`); }
+    catch (error) { notify(error.message); }
+  }));
   document.querySelectorAll('[data-import-batch]').forEach((row) => row.addEventListener('click', () => navigate({module: 'import', tab: 'history', code: row.dataset.importBatch})));
   document.querySelector('[data-import-history]')?.addEventListener('click', () => navigate({module: 'import', tab: 'history'}));
   document.querySelector('[data-import-type]')?.addEventListener('change', (ev) => { TYPE = ev.target.value; MAPPING = {}; VALIDATION = null; HEADERS = []; CSV_TEXT = ''; FILENAME = ''; render(); });

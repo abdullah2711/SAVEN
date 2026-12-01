@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 17,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -1325,7 +1325,26 @@
       "timestamp",
       "source signature"
     ],
-    "duplicateProtection": "completed source signature blocks an identical re-import; revised files create a new numbered batch"
+    "duplicateProtection": "completed source signature blocks an identical re-import; revised files create a new numbered batch",
+    "canonicalRoundTrip": {
+      "datasets": [
+        "chart of accounts",
+        "customers and suppliers",
+        "items and warehouses",
+        "fixed assets and historical balances"
+      ],
+      "method": "Export current master records using the canonical import columns, re-parse the CSV and compare every header and cell.",
+      "proves": [
+        "column schema",
+        "CSV quoting and escaping",
+        "dates and decimal text",
+        "row count",
+        "field completeness for exported rows"
+      ],
+      "boundary": "A round-trip check does not re-import the data. Duplicate-file protection, row validation and atomic commit remain separate controls.",
+      "openingControl": "Opening ledger batches retain debit/credit totals and show a balanced/difference badge; receivables, payables, inventory and asset carrying totals remain separate."
+    },
+    "sampleEvidence": "tools/design-regression.mjs roundtrip journey; docs/design/evidence/2026-12-01-import-roundtrip.png"
   },
   "interfaceStandard": {
     "registers": [
@@ -2011,7 +2030,27 @@
     ],
     "providers": "Cloudflare Workers AI for authorized development testing where credentials/allocation allow; replaceable external/private providers. No paid fallback or unapproved consumption.",
     "testing": "Synthetic data only; representative onboarding, import, accounting, inventory, payroll, integration, permission, ambiguity, invalid-argument and provider-failure workflows.",
-    "blockerRule": "If free allocation/credentials are unavailable, use deterministic adapters, record the blocker and continue independent work."
+    "blockerRule": "If free allocation/credentials are unavailable, use deterministic adapters, record the blocker and continue independent work.",
+    "frontendFixture": {
+      "moduleEnabledBy": "AI-ASSISTANT capability, default off, entitlement ai-seat",
+      "consent": "Company processing consent is recorded with actor, time, policy version and acknowledgement; disabling blocks reads and proposals immediately while history is retained.",
+      "adapter": "Deterministic local adapter only. No Cloudflare Workers AI, OpenRouter or other network/model call is made by the browser fixture.",
+      "tools": [
+        "list_overdue_invoices",
+        "get_invoice_summary",
+        "read_trial_balance",
+        "draft_accrual_journal",
+        "propose_payment_reminder"
+      ],
+      "writeBoundary": "Write tools create proposals only. Confirmation rechecks consent, permission, period, amount limit and account state before one balanced journal is posted or nothing happens. Reminder approval records a draft and never sends.",
+      "refusals": "Consent, access and validation refusals are retained with the run.",
+      "blocked": "Live Workers AI inference remains blocked: no authenticated Worker/model or verified free allocation. OpenRouter remains blocked: no server-side credential/authorization."
+    },
+    "evidence": [
+      "tools/design-regression.mjs assistant journey",
+      "docs/design/evidence/2026-12-01-assistant-dashboard.png",
+      "docs/design/evidence/2026-12-01-assistant-proposal.png"
+    ]
   },
   "objectStorage": {
     "abstraction": "Provider-neutral object storage with Cloudflare R2, other approved providers and local deterministic adapters.",
@@ -2033,7 +2072,24 @@
       "lifecycle/retention",
       "no public confidential objects"
     ],
-    "simulationBoundary": "A simulated storage operation is not verified external integration."
+    "simulationBoundary": "A simulated storage operation is not verified external integration.",
+    "providerContract": {
+      "factory": "createBucketProvider(kind, options)",
+      "adapters": [
+        "local (filesystem, hash/size/integrity checks, traversal rejection)",
+        "r2-shaped binding (put/get/delete, hash/size/integrity checks)"
+      ],
+      "interface": [
+        "kind",
+        "put(company,id,meta,bytes)",
+        "get(company,id,meta)",
+        "delete(company,id,meta) where supported"
+      ],
+      "keys": "Validated company, UUID object id and SHA-256 only; keys are namespaced under a configured prefix.",
+      "integrity": "Content hash is verified before write and after read; stored byte size is rechecked. Tampered or missing objects fail closed.",
+      "testing": "tests/storage.test.mjs uses a deterministic fake R2 binding; no network call is made.",
+      "blocked": "Live R2 verification requires an authorized bucket/binding/credentials and remains unverified here."
+    }
   },
   "projectCosting": {
     "capability": "PROJ-BASIC",
@@ -2068,6 +2124,185 @@
     "evidence": [
       "tests/design-regression.mjs projects journey",
       "docs/design/evidence/2026-11-30-project-costs-wip.png"
+    ]
+  },
+  "documentDesigner": {
+    "capability": "DOC-PRINT",
+    "register": {
+      "columns": [
+        "document",
+        "template",
+        "audience",
+        "paper",
+        "version",
+        "default",
+        "status",
+        "updated"
+      ],
+      "rowOpens": "dedicated template editor"
+    },
+    "template": {
+      "identity": [
+        "template name",
+        "document type",
+        "audience"
+      ],
+      "stock": "A4, A5 and 80 mm; portrait/landscape; margins 0-30 mm; copies 1-5",
+      "content": [
+        "logo",
+        "header/letterhead",
+        "footer",
+        "visible fields",
+        "default for document type"
+      ],
+      "fields": [
+        "Document number",
+        "Date",
+        "Party",
+        "Reference",
+        "Due date",
+        "Lines",
+        "Totals",
+        "Page number",
+        "Bank details",
+        "Terms"
+      ],
+      "qr": "only rendered after a real authority acknowledgement; simulation labels it and never fabricates an official reference"
+    },
+    "actions": [
+      "New template",
+      "Save template version",
+      "Duplicate as custom",
+      "Archive",
+      "Print preview",
+      "Back to templates"
+    ],
+    "rules": [
+      "A template is associated with exactly one document type; historical documents retain the template/version used when printed.",
+      "Saving an existing template creates the next version; standard templates remain available and duplicate creates a custom version.",
+      "Only one default template per document type; making a template default clears the previous default.",
+      "Archiving retains historical output references and removes the template from default selection.",
+      "The live preview updates from unsaved form input and is labelled as sample output.",
+      "Official statutory QR/reference is never fabricated in preview or print; a simulation banner/label applies.",
+      "Template configuration remains capability- and permission-gated; it does not bypass document access."
+    ],
+    "evidence": [
+      "tests through tools/design-regression.mjs print journey",
+      "docs/design/evidence/2026-12-01-print-template-register.png",
+      "docs/design/evidence/2026-12-01-print-template-designer.png"
+    ]
+  },
+  "communications": {
+    "capability": "DOC-PRINT",
+    "channels": [
+      "Email (sender, reply-to, SMTP host/port/security)",
+      "WhatsApp (business, sender, provider)"
+    ],
+    "states": [
+      "configured",
+      "disabled",
+      "queued",
+      "delivered (simulated)",
+      "failed",
+      "blocked",
+      "retry-linked",
+      "consent-withdrawn"
+    ],
+    "rules": [
+      "Channel configuration records settings only; credentials belong in the server-side secret store and no browser or fixture may call an external provider.",
+      "Every message requires a posted source document, an active template matching channel and document, a recipient, and consent where required.",
+      "Consent is recorded per party and channel with basis, evidence source and date. Withdrawal applies to subsequent messages and never erases history.",
+      "Blocked, invalid and failed attempts are retained with a reason; a retry is a new attempt linked to the original and never rewrites it.",
+      "Delivery status in the browser fixture is simulated and labelled; real provider message IDs, callbacks, bounces, complaints and suppression are backend adapter obligations.",
+      "Templates are versioned; historical messages retain the subject/body version used, and only supported placeholders are accepted.",
+      "Templates and consent are capability- and permission-scoped; hiding a control is never authorization."
+    ],
+    "backend": {
+      "adapter": "server-side email/WhatsApp adapter",
+      "required": [
+        "entitlement and permission recheck",
+        "consent and suppression enforcement",
+        "secret retrieval",
+        "rate limiting",
+        "idempotency/correlation",
+        "provider callbacks and error mapping",
+        "retained attempt history and audit"
+      ]
+    },
+    "evidence": [
+      "tools/design-regression.mjs comms journey",
+      "docs/design/evidence/2026-12-01-communications.png"
+    ]
+  },
+  "externalIntegrations": {
+    "sources": [
+      "Shopify customers (synthetic development fixture)",
+      "Bank statement feed (synthetic development fixture)"
+    ],
+    "journey": [
+      "configure source/secret reference",
+      "map source fields to allow-listed targets",
+      "preview staged records",
+      "validate required targets and records",
+      "run sync",
+      "retain run/outcomes/exceptions",
+      "retry or resolve with evidence",
+      "reconcile matched and unmatched value"
+    ],
+    "rules": [
+      "No browser fixture calls Shopify, a bank or any external endpoint. Sources are local synthetic fixtures and every run states that no network call was made.",
+      "Mappings target only the party master or statement matching fields; they cannot target accounting accounts or posted documents.",
+      "Every sync run is append-only with actor, time, received/succeeded/exception counts and correlation.",
+      "A retry appends a linked outcome and never rewrites the original run, outcome or exception reason.",
+      "Customer sync links or creates staging-master records; it does not post journals.",
+      "Bank statement matching requires the exact retained SAVEN reference and amount. Unmatched value stays in the exception queue and is never spread or auto-posted.",
+      "Server adapters must independently enforce identity, company, capability, permission, secret retrieval, rate limits, idempotency, mapping versions and retained evidence."
+    ],
+    "backend": {
+      "adapter": "server-side source adapters with webhook or scheduled pull",
+      "required": [
+        "credential/secret references",
+        "mapping versioning",
+        "record validation",
+        "idempotency by source id",
+        "retained outcomes and exceptions",
+        "reconciliation and audit"
+      ]
+    },
+    "evidence": [
+      "tools/design-regression.mjs external-sync journey",
+      "docs/design/evidence/2026-12-01-integrations-external.png",
+      "docs/design/evidence/2026-12-01-integrations-sync-log.png"
+    ]
+  },
+  "onboarding": {
+    "entry": "settings/onboarding",
+    "readiness": [
+      "identity and tax registration",
+      "fiscal calendar/period",
+      "capabilities/preset",
+      "chart/control accounts",
+      "tax rules/authorities",
+      "cash/bank accounts",
+      "opening balances imported",
+      "customers/suppliers",
+      "items/warehouses where inventory enabled",
+      "users/roles/effective access",
+      "approval policy",
+      "print templates",
+      "communication channels/consent"
+    ],
+    "rules": [
+      "Readiness is derived from current configuration and records, not page existence.",
+      "Each step shows evidence and a direct link to the authoritative page.",
+      "Opening balances count only when a completed opening import batch exists; trial figures alone are not evidence.",
+      "Optional steps are excluded when the capability is disabled.",
+      "The recommended preset is a suggestion; applying it remains a Features & workflows action with dependencies and effective dates.",
+      "Go-live checks include a complete sales/receipt/return and purchase/payment cycle plus reconciliations; the browser session is not production configuration."
+    ],
+    "evidence": [
+      "tools/design-regression.mjs onboarding journey",
+      "docs/design/evidence/2026-12-01-implementation-guide.png"
     ]
   }
 }

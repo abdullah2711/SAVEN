@@ -23,18 +23,18 @@ external dependency without stopping unrelated work.
 
 | Requirement | Status | Next evidence required |
 |---|---|---|
-| Typed Settings pages for sales/purchases, assets, POS, tax, integrations and administration | Implemented for sales terms and asset defaults; POS/Tax/Integrations/Administration are dedicated status/index pages | Deeper typed controls/mapping/communication settings |
-| Shared shell/register/form consistency and job-based navigation | Partial | Full interaction review; keyboard/touch/mobile |
-| Document template register and dedicated print designer | Partial — existing print page/previews | Designer, versions, A4/receipt, conditional fields, page fit |
-| Email/WhatsApp communication and delivery workflows | Not implemented | Provider configuration, templates, consent, status, failure |
-| Integration configuration, mapping, logs, exceptions, reconciliation and two synthetic external journeys | Partial — statutory connectors and overview | Mapping UI, execution log, exception queue, reconciliation, synthetic sources |
-| Business onboarding and implementation assistance | Not implemented | Guided activity/config proposal, readiness checklist |
-| Complete Import and verified round-trips | Partial — import module/templates/history | Canonical schema round-trip, opening balances, invalid rows, atomic commit |
-| Contextual AI assistance and typed tool-calling workflows | Partial — contracts/edge assistant only | Proposal/preview/confirm/exception journeys with deterministic adapter |
+| Typed Settings pages for sales/purchases, assets, POS, tax, integrations and administration | Implemented: typed sales terms, asset defaults, communications and category pages; POS/Tax/Integrations/Administration index authoritative module records | `settings`, `comms`; discovery audit |
+| Shared shell/register/form consistency and job-based navigation | Implemented and discovery-audited | `design:discovery` 161 routes PASS; route audit; keyboard row links |
+| Document template register and dedicated print designer | Implemented and verified | `print` journey; print register/designer captures; version history |
+| Email/WhatsApp communication and delivery workflows | Implemented (simulated delivery) | `comms` journey; channel/template/consent/log evidence |
+| Integration configuration, mapping, logs, exceptions, reconciliation and two synthetic external journeys | Implemented (synthetic sources) | `external-sync` journey; external/sync-log captures |
+| Business onboarding and implementation assistance | Implemented | `onboarding` journey; implementation guide capture |
+| Complete Import and verified round-trips | Implemented | `roundtrip` journey; canonical export/re-parse, opening control, atomic import tests |
+| Contextual AI assistance and typed tool-calling workflows | Implemented with deterministic adapter; live inference blocked | `assistant` journey; consent, proposal/confirm/exception and journal evidence |
 | External HR/payroll integration | Contract only | Authorized provider/synthetic connector |
-| R2 storage adapter and live verification | Local adapter only; blocked | Authorized bucket; adapter tests; synthetic file lifecycle |
+| R2 storage adapter and live verification | Provider abstraction + local/R2-shaped adapter tested; live R2 blocked | `tests/storage.test.mjs`; authorized bucket/binding for live lifecycle |
 | Cloudflare Workers AI live inference | Blocked | Authorized test Worker/model; representative measured runs |
-| Three system-wide acceptance audits | Not started | Discovery, critical challenge, final acceptance |
+| Three system-wide acceptance audits | Completed as self-audit: discovery PASS, critical challenge PASS, final acceptance checks PASS | `AUDITS-2026-12-01.md`; route/discovery evidence; refreshed captures |
 
 ## External blockers
 
@@ -46,6 +46,6 @@ external dependency without stopping unrelated work.
 
 ## Next action
 
-Commit the verified project BOQ/WIP increment, then implement typed Settings controls and
-the shared shell/register/form consistency. Continue through the remaining register; do not
-treat any row as final acceptance.
+Commit and push the verified frontend increment, update the checkpoint with the commit
+hash, and hand over for independent project-supervisor review and owner acceptance. Do not
+treat any row as owner or independent acceptance.

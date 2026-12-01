@@ -12,10 +12,12 @@ import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicy
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE} from './settings-store.js';
+import {communicationsView, bindCommunications, COMM_CHANNELS} from './communications.js';
 import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
 import {SESSION_JOURNALS, postJournal, setJournalProvider} from './ledger-store.js';
-import {registerImpactProvider, enabledCapabilities} from './capabilities-store.js';
+import {registerImpactProvider, enabledCapabilities, moduleEnabled, CAPABILITY_STATE, preset} from './capabilities-store.js';
+import {IMPORT_BATCHES} from './import-store.js';
 import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
@@ -469,7 +471,7 @@ const SAVED_VIEWS = [
   {name: 'Customer balances', scope: 'Parties', detail: 'Customers only · balance descending'},
 ];
 const PRINT_DOCUMENTS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt', 'Payment', 'Delivery note', 'Goods receipt', 'Stock transfer', 'Stock count', 'Stock adjustment', 'Work order', 'Bill of material', 'Asset register', 'Depreciation schedule', 'Party statement', 'Trial balance', 'Financial statements'];
-const PRINT_TEMPLATES = PRINT_DOCUMENTS.map((doc) => ({document: doc, name: doc + ' template', size: doc === 'Receipt' || doc === 'Payment' ? '80 mm' : 'A4', logo: true, qr: doc !== 'Journal entry', copies: doc === 'Sales invoice' || doc === 'Delivery note' ? 2 : 1, margin: 12, footer: 'Northstar Trading (Pvt) Ltd'}));
+const PRINT_TEMPLATES = PRINT_DOCUMENTS.map((doc, index) => ({document: doc, name: doc + ' template', audience: doc === 'Journal entry' ? 'Internal' : 'Party', size: doc === 'Receipt' || doc === 'Payment' ? '80 mm' : 'A4', paper: doc === 'Receipt' || doc === 'Payment' ? '80 mm' : 'A4', orientation: 'Portrait', logo: true, qr: doc !== 'Journal entry', copies: doc === 'Sales invoice' || doc === 'Delivery note' ? 2 : 1, margin: 12, header: 'Northstar Trading (Pvt) Ltd', footer: 'Northstar Trading (Pvt) Ltd', fields: ['Document number', 'Date', 'Party', 'Lines', 'Totals'], version: 1, status: 'Active', defaultFor: doc, updated: '2026-11-30', versions: [{version: 1, at: '2026-11-30', status: 'Active', summary: 'Initial standard template'}]}));
 let ITEM_IMAGE_DRAFT = '';
 let ITEM_IMAGE_FILE_DRAFT = '';
 let ITEM_IMAGE_CONTEXT = '';
@@ -749,11 +751,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <section class="panel">
           <div class="panel-head"><h2>Ageing</h2><button class="text-button" data-module="reports" data-tab="ageing">Open reports ↗</button></div>
           <div class="panel-body compact-table">
-            <table>
+            <div class="table-scroll"><table>
               <thead><tr><th>Bucket</th><th class="numeric">Receivable</th><th class="numeric">Payable</th></tr></thead>
               <tbody>${BUCKETS.map((b) => `<tr><td>${b}</td><td class="numeric">${arB.out[b] ? money(arB.out[b]) : '—'}</td><td class="numeric">${apB.out[b] ? money(apB.out[b]) : '—'}</td></tr>`).join('')}</tbody>
               <tfoot><tr><td>Total open documents</td><td class="numeric">${money(arOpen)}</td><td class="numeric">${money(apOpen)}</td></tr></tfoot>
-            </table>
+            </table></div>
             <p class="form-note">Open documents only. Control-account balances are shown above; any difference is reviewed in reconciliation.</p>
           </div>
         </section>
@@ -791,15 +793,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <section class="panel">
           <div class="panel-head"><h2>Largest customers</h2><button class="text-button" data-module="accounting" data-tab="parties">All parties ↗</button></div>
           <div class="panel-body compact-table">
-            <table><thead><tr><th>Customer</th><th class="numeric">Balance</th><th>Oldest</th></tr></thead>
-            <tbody>${arB.parts.slice(0, 5).map((p) => `<tr><td>${e(p.name)}</td><td class="numeric">${money(p.balance)}</td><td>${p.age > 0 ? `<span class="badge ${p.age > 60 ? 'warn' : ''}">${p.age}d</span>` : '<span class="badge good">Current</span>'}</td></tr>`).join('')}</tbody></table>
+            <div class="table-scroll"><table><thead><tr><th>Customer</th><th class="numeric">Balance</th><th>Oldest</th></tr></thead>
+            <tbody>${arB.parts.slice(0, 5).map((p) => `<tr><td>${e(p.name)}</td><td class="numeric">${money(p.balance)}</td><td>${p.age > 0 ? `<span class="badge ${p.age > 60 ? 'warn' : ''}">${p.age}d</span>` : '<span class="badge good">Current</span>'}</td></tr>`).join('')}</tbody></table></div>
           </div>
         </section>
         <section class="panel">
           <div class="panel-head"><h2>Largest suppliers</h2><button class="text-button" data-module="accounting" data-tab="parties">All parties ↗</button></div>
           <div class="panel-body compact-table">
-            <table><thead><tr><th>Supplier</th><th class="numeric">Balance</th><th>Oldest</th></tr></thead>
-            <tbody>${apB.parts.slice(0, 5).map((p) => `<tr><td>${e(p.name)}</td><td class="numeric">${money(p.balance)}</td><td>${p.age > 0 ? `<span class="badge ${p.age > 60 ? 'warn' : ''}">${p.age}d</span>` : '<span class="badge good">Current</span>'}</td></tr>`).join('')}</tbody></table>
+            <div class="table-scroll"><table><thead><tr><th>Supplier</th><th class="numeric">Balance</th><th>Oldest</th></tr></thead>
+            <tbody>${apB.parts.slice(0, 5).map((p) => `<tr><td>${e(p.name)}</td><td class="numeric">${money(p.balance)}</td><td>${p.age > 0 ? `<span class="badge ${p.age > 60 ? 'warn' : ''}">${p.age}d</span>` : '<span class="badge good">Current</span>'}</td></tr>`).join('')}</tbody></table></div>
           </div>
         </section>
         <section class="panel">
@@ -1609,7 +1611,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               return `<th class="col col-${key} ${cls || ''}"><div class="th-flex"><button class="sortable" data-jr-sort="${key}" aria-sort="${J.sort.key === key ? (J.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}<span class="sort-mark">${J.sort.key === key ? (J.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></button><button type="button" class="col-filter-btn" data-jrf="${key}" aria-label="Filter ${e(label)}" aria-expanded="false">${icon('chevron')}${sel.length ? `<b>${sel.length}</b>` : ''}</button></div>
                 <div class="col-filter-panel" data-jrp="${key}" hidden>
                   <div class="gl-sortrow"><span class="gl-sortlabel">Sort</span><button type="button" class="sort-toggle ${J.sort.key === key ? 'active' : ''}" data-jrtoggle="${key}">${J.sort.key === key ? (J.sort.dir === 'asc' ? '↑' : '↓') : '↕'}</button></div>
-                  <div class="ms-searchrow"><input class="ms-search jr-filter-search" type="search" placeholder="Search values"></div>
+                  <div class="ms-searchrow"><input class="ms-search jr-filter-search" type="search" placeholder="Search values" aria-label="Search values"></div>
                   <div class="ms-head"><button type="button" class="text-button" data-jrall="${key}">Select all</button><span class="ms-count">${journalColValues(key).length}</span><button type="button" class="text-button" data-jrnone="${key}">Clear</button></div>
                   <div class="ms-list">${journalColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(v)}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
                   <div class="gl-applyrow"><button type="button" class="button primary" data-jrapply="${key}">Apply filter</button></div>
@@ -2073,7 +2075,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             const sel = (f.cf && f.cf[key]) || [];
             return `<th class="col col-${key} ${cls || ''}"><div class="th-flex"><button class="sortable" data-cash-sort="${key}" aria-sort="${f.sort.key === key ? (f.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}<span class="sort-mark">${f.sort.key === key ? (f.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></button><button type="button" class="col-filter-btn" data-cashf="${key}" aria-label="Filter ${e(label)}" aria-expanded="false">${icon('chevron')}${sel.length ? `<b>${sel.length}</b>` : ''}</button></div>
               <div class="col-filter-panel" data-cashp="${key}" hidden><div class="gl-sortrow"><span class="gl-sortlabel">Sort</span><button type="button" class="sort-toggle ${f.sort.key === key ? 'active' : ''}" data-cashtoggle="${key}">${f.sort.key === key ? (f.sort.dir === 'asc' ? '↑' : '↓') : '↕'}</button></div>
-              <div class="ms-searchrow"><input class="ms-search cash-filter-search" type="search" placeholder="Search values"></div>
+              <div class="ms-searchrow"><input class="ms-search cash-filter-search" type="search" placeholder="Search values" aria-label="Search values"></div>
               <div class="ms-head"><button type="button" class="text-button" data-cashall="${key}">Select all</button><span class="ms-count">${cashColValues(key).length}</span><button type="button" class="text-button" data-cashnone="${key}">Clear</button></div>
               <div class="ms-list">${cashColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(cashColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-cashapply="${key}">Apply filter</button></div></div></th>`;
@@ -2142,7 +2144,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const sel = (rf.cf && rf.cf[key]) || [];
         return `<th class="col col-${key} ${cls || ''}"><div class="th-flex"><button class="sortable" data-recon-sort="${key}" aria-sort="${rf.sort.key === key ? (rf.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}<span class="sort-mark">${rf.sort.key === key ? (rf.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></button><button type="button" class="col-filter-btn" data-reconf="${key}" aria-label="Filter ${e(label)}" aria-expanded="false">${icon('chevron')}${sel.length ? `<b>${sel.length}</b>` : ''}</button></div>
           <div class="col-filter-panel" data-reconp="${key}" hidden><div class="gl-sortrow"><span class="gl-sortlabel">Sort</span><button type="button" class="sort-toggle ${rf.sort.key === key ? 'active' : ''}" data-recontoggle="${key}">${rf.sort.key === key ? (rf.sort.dir === 'asc' ? '↑' : '↓') : '↕'}</button></div>
-          <div class="ms-searchrow"><input class="ms-search recon-filter-search" type="search" placeholder="Search values"></div>
+          <div class="ms-searchrow"><input class="ms-search recon-filter-search" type="search" placeholder="Search values" aria-label="Search values"></div>
           <div class="ms-head"><button type="button" class="text-button" data-reconall="${key}">Select all</button><span class="ms-count">${reconColValues(kind, key).length}</span><button type="button" class="text-button" data-reconnone="${key}">Clear</button></div>
           <div class="ms-list">${reconColValues(kind, key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(reconColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
           <div class="gl-applyrow"><button type="button" class="button primary" data-reconapply="${key}">Apply filter</button></div></div></th>`;
@@ -2569,7 +2571,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             const sel = (pf.cf && pf.cf[key]) || [];
             return `<th class="col col-${key} ${['terms','limit','balance'].includes(key) ? 'numeric' : ''}"><div class="th-flex"><button class="sortable" data-party-sort="${key}" aria-sort="${pf.sort.key === key ? (pf.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}<span class="sort-mark">${pf.sort.key === key ? (pf.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></button><button type="button" class="col-filter-btn" data-partf="${key}" aria-label="Filter ${label}" aria-expanded="false">${icon('chevron')}${sel.length ? `<b>${sel.length}</b>` : ''}</button></div>
               <div class="col-filter-panel" data-partp="${key}" hidden><div class="gl-sortrow"><span class="gl-sortlabel">Sort</span><button type="button" class="sort-toggle ${pf.sort.key === key ? 'active' : ''}" data-parttoggle="${key}">${pf.sort.key === key ? (pf.sort.dir === 'asc' ? '↑' : '↓') : '↕'}</button></div>
-              <div class="ms-searchrow"><input class="ms-search party-filter-search" type="search" placeholder="Search values"></div>
+              <div class="ms-searchrow"><input class="ms-search party-filter-search" type="search" placeholder="Search values" aria-label="Search values"></div>
               <div class="ms-head"><button type="button" class="text-button" data-partall="${key}">Select all</button><span class="ms-count">${partyColValues(key).length}</span><button type="button" class="text-button" data-partnone="${key}">Clear</button></div>
               <div class="ms-list">${partyColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(partyColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-partapply="${key}">Apply filter</button></div></div></th>`;
@@ -2826,7 +2828,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             const sel = (f.cf && f.cf[key]) || [];
             return `<th class="col col-${key} ${cls || ''}"><div class="th-flex"><button class="sortable" data-pay-sort="${key}" aria-sort="${f.sort.key === key ? (f.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}<span class="sort-mark">${f.sort.key === key ? (f.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></button><button type="button" class="col-filter-btn" data-payf="${key}" aria-label="Filter ${e(label)}" aria-expanded="false">${icon('chevron')}${sel.length ? `<b>${sel.length}</b>` : ''}</button></div>
               <div class="col-filter-panel" data-payp="${key}" hidden><div class="gl-sortrow"><span class="gl-sortlabel">Sort</span><button type="button" class="sort-toggle ${f.sort.key === key ? 'active' : ''}" data-paytoggle="${key}">${f.sort.key === key ? (f.sort.dir === 'asc' ? '↑' : '↓') : '↕'}</button></div>
-              <div class="ms-searchrow"><input class="ms-search pay-filter-search" type="search" placeholder="Search values"></div>
+              <div class="ms-searchrow"><input class="ms-search pay-filter-search" type="search" placeholder="Search values" aria-label="Search values"></div>
               <div class="ms-head"><button type="button" class="text-button" data-payall="${key}">Select all</button><span class="ms-count">${payColValues(key).length}</span><button type="button" class="text-button" data-paynone="${key}">Clear</button></div>
               <div class="ms-list">${payColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(payColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-payapply="${key}">Apply filter</button></div></div></th>`;
@@ -3755,7 +3757,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               const sel = (f.cf && f.cf[key]) || [];
               return `<th class="col col-${key} ${cls || ''}"><div class="th-flex"><button class="sortable" data-inv-sort="returns:${key}" aria-sort="${f.sort.key === key ? (f.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}<span class="sort-mark">${f.sort.key === key ? (f.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></button><button type="button" class="col-filter-btn" data-invf="returns:${key}" aria-label="Filter ${e(label)}" aria-expanded="false">${icon('chevron')}${sel.length ? `<b>${sel.length}</b>` : ''}</button></div>
                 <div class="col-filter-panel" data-invp="returns:${key}" hidden><div class="gl-sortrow"><span class="gl-sortlabel">Sort</span><button type="button" class="sort-toggle ${f.sort.key === key ? 'active' : ''}" data-invtoggle="returns:${key}">${f.sort.key === key ? (f.sort.dir === 'asc' ? '↑' : '↓') : '↕'}</button></div>
-                <div class="ms-searchrow"><input class="ms-search inv-filter-search" type="search" placeholder="Search values"></div>
+                <div class="ms-searchrow"><input class="ms-search inv-filter-search" type="search" placeholder="Search values" aria-label="Search values"></div>
                 <div class="ms-head"><button type="button" class="text-button" data-invall="returns:${key}">Select all</button><span class="ms-count">${returnColValues(key).length}</span><button type="button" class="text-button" data-invnone="returns:${key}">Clear</button></div>
                 <div class="ms-list">${returnColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(returnColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
                 <div class="gl-applyrow"><button type="button" class="button primary" data-invapply="returns:${key}">Apply filter</button></div></div></th>`;
@@ -3808,7 +3810,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             const sel = (f.cf && f.cf[key]) || [];
             return `<th class="col col-${key} ${cls || ''}"><div class="th-flex"><button class="sortable" data-inv-sort="main:${key}" aria-sort="${f.sort.key === key ? (f.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}<span class="sort-mark">${f.sort.key === key ? (f.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></button><button type="button" class="col-filter-btn" data-invf="main:${key}" aria-label="Filter ${e(label)}" aria-expanded="false">${icon('chevron')}${sel.length ? `<b>${sel.length}</b>` : ''}</button></div>
               <div class="col-filter-panel" data-invp="main:${key}" hidden><div class="gl-sortrow"><span class="gl-sortlabel">Sort</span><button type="button" class="sort-toggle ${f.sort.key === key ? 'active' : ''}" data-invtoggle="main:${key}">${f.sort.key === key ? (f.sort.dir === 'asc' ? '↑' : '↓') : '↕'}</button></div>
-              <div class="ms-searchrow"><input class="ms-search inv-filter-search" type="search" placeholder="Search values"></div>
+              <div class="ms-searchrow"><input class="ms-search inv-filter-search" type="search" placeholder="Search values" aria-label="Search values"></div>
               <div class="ms-head"><button type="button" class="text-button" data-invall="main:${key}">Select all</button><span class="ms-count">${invoiceColValues(kind, key).length}</span><button type="button" class="text-button" data-invnone="main:${key}">Clear</button></div>
               <div class="ms-list">${invoiceColValues(kind, key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(invoiceColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-invapply="main:${key}">Apply filter</button></div></div></th>`;
@@ -4639,9 +4641,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     return `<section class="panel">
       <div class="panel-head"><h2>Default item accounts</h2><span class="badge">Rules by event and group</span></div>
       <div class="table-scroll"><table><thead><tr><th>Default account for</th><th>Item group</th><th>Account</th><th></th></tr></thead>
-        <tbody>${ITEM_ACCOUNT_RULES.map((r, i) => `<tr data-item-rule="${i}"><td><select data-rule-field="event" class="inline-input">${events.map(([k, l]) => `<option value="${k}" ${r.event === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
-          <td><select data-rule-field="group" class="inline-input"><option value="">All items</option>${groups.map((g) => `<option value="${e(g)}" ${r.group === g ? 'selected' : ''}>${e(g)}</option>`).join('')}</select></td>
-          <td><select data-rule-field="account" class="inline-input">${accounts().map((a) => `<option value="${a.code}" ${a.code === r.account ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></td>
+        <tbody>${ITEM_ACCOUNT_RULES.map((r, i) => `<tr data-item-rule="${i}"><td><select data-rule-field="event" class="inline-input" aria-label="Rule ${i + 1} event">${events.map(([k, l]) => `<option value="${k}" ${r.event === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+          <td><select data-rule-field="group" class="inline-input" aria-label="Rule ${i + 1} item group"><option value="">All items</option>${groups.map((g) => `<option value="${e(g)}" ${r.group === g ? 'selected' : ''}>${e(g)}</option>`).join('')}</select></td>
+          <td><select data-rule-field="account" class="inline-input" aria-label="Rule ${i + 1} account">${accounts().map((a) => `<option value="${a.code}" ${a.code === r.account ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></td>
           <td><button type="button" class="text-button" data-rule-remove="${i}">Remove</button></td></tr>`).join('')}</tbody></table></div>
       <div class="related"><button type="button" class="button" data-rule-add>Add rule</button><button type="button" class="button primary" data-rule-save>Save defaults</button></div>
       <div class="table-footer">A group rule wins over the all-items rule. These accounts fill item lines and the inventory and cost-of-sales entries; an item form can still name its own income or expense head. Stored for this session.</div>
@@ -7010,7 +7012,54 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     </section>`;
   }
 
+  function printTemplatePreview(t) {
+    const fields = new Set(t.fields || []);
+    const narrow = (t.paper || t.size) === '80 mm';
+    return `<div class="print-template-preview ${narrow ? 'receipt' : ''}" style="max-width:${narrow ? '320px' : '720px'}">
+      <header><div class="preview-identity">${t.logo ? '<span class="preview-logo">SA7EN</span>' : ''}<strong>${e(t.header || SETTINGS_STATE.company.legalName || 'Business')}</strong><small>${e(SETTINGS_STATE.company.address || '')} · ${e(SETTINGS_STATE.company.phone || '')}</small></div><div><h3>${e(t.document)}</h3><small>${t.audience === 'Internal' ? 'Internal voucher' : 'Party copy'}</small></div></header>
+      <div class="preview-facts">${fields.has('Document number') ? '<span>No. DEMO-2026-001</span>' : ''}${fields.has('Date') ? '<span>Date 30 Nov 2026</span>' : ''}${fields.has('Party') ? '<span>Atlas Studio</span>' : ''}${fields.has('Reference') ? '<span>Ref. DEMO-REF</span>' : ''}${fields.has('Due date') ? '<span>Due 30 Dec 2026</span>' : ''}</div>
+      <table><thead><tr><th>Description</th><th class="numeric">Qty</th><th class="numeric">Rate</th><th class="numeric">Amount</th></tr></thead><tbody><tr><td>Professional services</td><td class="numeric">1</td><td class="numeric">10,000.00</td><td class="numeric">10,000.00</td></tr><tr><td>Support retainer</td><td class="numeric">1</td><td class="numeric">5,000.00</td><td class="numeric">5,000.00</td></tr></tbody>${fields.has('Totals') ? '<tfoot><tr><td colspan="3">Tax 10%</td><td class="numeric">1,500.00</td></tr><tr><td colspan="3"><strong>Total</strong></td><td class="numeric"><strong>16,500.00</strong></td></tr></tfoot>' : ''}</table>
+      ${fields.has('Bank details') ? '<p class="preview-note">Bank: Standard Bank — current 0123456789</p>' : ''}${fields.has('Terms') ? '<p class="preview-note">Payment terms 30 days. Please quote the document number.</p>' : ''}
+      <footer><span>${e(t.footer || SETTINGS_STATE.company.legalName || 'Business')}</span>${fields.has('Page number') ? '<span>Page 1 of 1</span>' : ''}</footer>
+      <div class="preview-status">${t.qr ? 'QR only after a real authority acknowledgement; simulation has no official QR.' : 'No authority QR or official reference in this preview.'}</div>
+    </div>`;
+  }
+  function printTemplateEditor(code) {
+    const t = code ? PRINT_TEMPLATES.find((x) => x.name === code) : null;
+    if (code && !t) return `<section class="panel"><div class="panel-body"><p>Template not found.</p><div class="related"><button class="button" data-print-designer-back>Back to templates</button></div></div></section>`;
+    const d = t || {document: PRINT_DOCUMENTS[0], name: '', audience: 'Party', paper: 'A4', orientation: 'Portrait', margin: 12, copies: 1, logo: true, qr: false, header: SETTINGS_STATE.company.legalName || 'Northstar Trading (Pvt) Ltd', footer: SETTINGS_STATE.company.legalName || 'Northstar Trading (Pvt) Ltd', fields: ['Document number', 'Date', 'Party', 'Lines', 'Totals', 'Terms'], version: 1, status: 'Draft', defaultFor: ''};
+    const fieldChoices = ['Document number', 'Date', 'Party', 'Reference', 'Due date', 'Lines', 'Totals', 'Page number', 'Bank details', 'Terms'];
+    return `<section class="panel"><div class="panel-head"><h2>${t ? e(t.name) : 'New print template'}</h2><div class="related">${t ? badge('Version ' + (t.version || 1)) : ''}${t ? badge(t.status || 'Active', t.status === 'Archived' ? 'warn' : 'good') : ''}<button type="button" class="icon-button" data-print-preview-print aria-label="Print preview">${icon('printer')}</button></div></div>
+      <form data-print-template-form class="panel-body form-grid">
+        <input type="hidden" name="editingName" value="${e(t ? t.name : '')}">
+        <input type="hidden" name="version" value="${e(t ? t.version || 1 : 1)}">
+        <label>Template name<input name="name" required maxlength="50" value="${e(d.name)}" placeholder="A4 invoice"></label>
+        <label>Document type<select name="document" class="inline-input">${PRINT_DOCUMENTS.map((doc) => `<option ${doc === d.document ? 'selected' : ''}>${e(doc)}</option>`).join('')}</select></label>
+        <label>Audience<select name="audience" class="inline-input"><option ${d.audience === 'Party' ? 'selected' : ''}>Party</option><option ${d.audience === 'Internal' ? 'selected' : ''}>Internal</option></select></label>
+        <label>Paper<select name="paper" class="inline-input"><option ${d.paper === 'A4' ? 'selected' : ''}>A4</option><option ${d.paper === 'A5' ? 'selected' : ''}>A5</option><option ${d.paper === '80 mm' ? 'selected' : ''}>80 mm</option></select></label>
+        <label>Orientation<select name="orientation" class="inline-input"><option ${d.orientation !== 'Landscape' ? 'selected' : ''}>Portrait</option><option ${d.orientation === 'Landscape' ? 'selected' : ''}>Landscape</option></select></label>
+        <label>Margin (mm)<input name="margin" type="number" min="0" max="30" value="${e(d.margin)}"></label>
+        <label>Copies<input name="copies" type="number" min="1" max="5" value="${e(d.copies)}"></label>
+        <label>Status<select name="status" class="inline-input"><option ${d.status !== 'Archived' ? 'selected' : ''}>Active</option><option ${d.status === 'Archived' ? 'selected' : ''}>Archived</option></select></label>
+        <label>Show logo<select name="logo" class="inline-input"><option value="yes" ${d.logo ? 'selected' : ''}>Yes</option><option value="no" ${d.logo ? '' : 'selected'}>No</option></select></label>
+        <label>QR<select name="qr" class="inline-input"><option value="no" ${d.qr ? '' : 'selected'}>No</option><option value="yes" ${d.qr ? 'selected' : ''}>After real acknowledgement</option></select></label>
+        <label class="wide">Header / letterhead<input name="header" maxlength="120" value="${e(d.header || '')}"></label>
+        <label class="wide">Footer<input name="footer" maxlength="120" value="${e(d.footer || '')}"></label>
+        <div class="wide"><div class="section-title">Visible fields</div><div class="form-grid">${fieldChoices.map((field) => `<label class="check-inline"><input type="checkbox" name="fields" value="${field}" ${(d.fields || []).includes(field) ? 'checked' : ''}> ${field}</label>`).join('')}</div></div>
+        <label class="check-inline wide"><input type="checkbox" name="isDefault" value="yes" ${d.defaultFor === d.document ? 'checked' : ''}> Default template for this document type</label>
+        <div class="related"><button class="button primary">${t ? 'Save template version' : 'Create template'}</button>${t ? '<button type="button" class="button" data-print-duplicate>Duplicate as custom</button><button type="button" class="button" data-print-archive>Archive</button>' : ''}<button type="button" class="button" data-print-designer-back>Back to templates</button></div>
+        <p class="form-note wide">Saving an existing template creates a new version and retains prior versions in the backend contract. Standard formats stay available; duplicate creates a custom version. Official QR/reference is never fabricated.</p>
+      </form>
+      <div class="panel-body"><div class="section-title">Live preview</div><div data-print-preview>${printTemplatePreview(d)}</div></div>
+      <div class="panel-body"><div class="section-title">Version history</div><div class="table-scroll"><table><thead><tr><th class="numeric">Version</th><th>Saved</th><th>Status</th><th>Change</th></tr></thead><tbody>${(t?.versions || []).slice().reverse().map((ver) => `<tr><td class="numeric">${ver.version}</td><td>${e(ver.at)}</td><td>${badge(ver.status || 'Active', ver.status === 'Archived' ? 'warn' : 'good')}</td><td class="secondary">${e(ver.summary || 'Saved template version')}</td></tr>`).join('') || '<tr><td colspan="4">Version 1 will be created when this template is saved.</td></tr>'}</tbody></table></div><p class="form-note">Historical documents retain the template version used when they were printed. This fixture keeps version metadata in the session; the backend must retain the full immutable body and output evidence.</p></div>
+    </section>`;
+  }
+  function readPrintTemplate(form) {
+    const v = Object.fromEntries(new FormData(form));
+    return {...v, margin: Number(v.margin) || 0, copies: Number(v.copies) || 1, version: Number(v.version) || 1, logo: v.logo === 'yes', qr: v.qr === 'yes', fields: [...form.querySelectorAll('input[name=fields]:checked')].map((x) => x.value), defaultFor: v.isDefault === 'yes' ? v.document : ''};
+  }
   function settingsEditor(form, code) {
+    if (form === 'print-template') return printTemplateEditor(code);
     if (form === 'heads') return accountEditor(code);
     if (form === 'project') return projectEditorForm(code);
     if (form === 'location') return locationEditorForm(code);
@@ -7021,6 +7070,51 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function bindSettingsEditors(rerender, notify, navigate) {
+    const printForm = document.querySelector('[data-print-template-form]');
+    if (printForm) {
+      const backToPrint = () => navigate({module: 'settings', tab: 'print'});
+      const refresh = () => { const box = document.querySelector('[data-print-preview]'); if (box) box.innerHTML = printTemplatePreview(readPrintTemplate(printForm)); };
+      printForm.addEventListener('input', refresh);
+      printForm.addEventListener('change', refresh);
+      document.querySelector('[data-print-designer-back]')?.addEventListener('click', backToPrint);
+      document.querySelector('[data-print-preview-print]')?.addEventListener('click', () => window.print());
+      printForm.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        if (!printForm.reportValidity()) return;
+        const v = readPrintTemplate(printForm);
+        if (!v.name || !v.document) { notify('Template name and document type are required.'); return; }
+        const editing = v.editingName || '';
+        if (PRINT_TEMPLATES.some((t) => t.name === v.name && t.name !== editing)) { notify('That template name already exists.'); return; }
+        if (v.defaultFor) PRINT_TEMPLATES.forEach((t) => { if (t.document === v.document && t.name !== editing) t.defaultFor = ''; });
+        const nextVersion = editing ? (Number(v.version) || 1) + 1 : 1;
+        const rec = {document: v.document, name: v.name, audience: v.audience, paper: v.paper, size: v.paper, orientation: v.orientation, margin: v.margin, copies: v.copies, logo: v.logo, qr: v.qr, header: v.header, footer: v.footer, fields: v.fields, version: nextVersion, status: v.status || 'Active', defaultFor: v.defaultFor, updated: BUSINESS_TODAY};
+        const existing = PRINT_TEMPLATES.find((t) => t.name === editing);
+        if (existing) {
+          const versions = existing.versions || [{version: existing.version || 1, at: existing.updated || BUSINESS_TODAY, status: existing.status || 'Active', summary: 'Initial template'}];
+          Object.assign(existing, rec, {versions: [...versions, {version: nextVersion, at: BUSINESS_TODAY, status: v.status || 'Active', summary: `Saved by ${currentUser().name}`}]});
+        } else {
+          PRINT_TEMPLATES.push({...rec, versions: [{version: 1, at: BUSINESS_TODAY, status: v.status || 'Active', summary: `Created by ${currentUser().name}`}]});
+        }
+        notify(existing ? 'Template saved as a new version.' : 'Template created.');
+        navigate({module: 'settings', tab: 'print'});
+      });
+      document.querySelector('[data-print-duplicate]')?.addEventListener('click', () => {
+        const src = PRINT_TEMPLATES.find((t) => t.name === printForm.querySelector('[name=editingName]').value);
+        if (!src) return;
+        let name = src.name + ' copy'; let n = 2;
+        while (PRINT_TEMPLATES.some((t) => t.name === name)) name = src.name + ' copy ' + n++;
+        PRINT_TEMPLATES.push({...src, name, version: 1, status: 'Active', defaultFor: '', updated: BUSINESS_TODAY, versions: [{version: 1, at: BUSINESS_TODAY, status: 'Active', summary: `Duplicated from ${src.name}`}]});
+        notify(`Custom template ${name} created.`);
+        navigate({module: 'settings', tab: 'print', mode: 'editor', form: 'print-template', code: name});
+      });
+      document.querySelector('[data-print-archive]')?.addEventListener('click', () => {
+        const src = PRINT_TEMPLATES.find((t) => t.name === printForm.querySelector('[name=editingName]').value);
+        if (!src) return;
+        src.status = 'Archived'; src.defaultFor = ''; notify('Template archived. Historical output references remain.');
+        backToPrint();
+      });
+      return;
+    }
     const back = () => navigate({module: 'settings', tab: 'accounting'});
     document.querySelector('[data-settings-cancel]')?.addEventListener('click', back);
     document.querySelectorAll('[data-settings-form]').forEach((form) => form.addEventListener('submit', (ev) => {
@@ -7083,7 +7177,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const card = (category, metaText, actions) => `<section class="module-card"><h3>${e(category.name)}</h3><p>${e(category.description)}</p><small>${e(metaText)}</small><div class="related">${actions.join('')}</div></section>`;
     return `<div class="callout"><strong>Configure by business area.</strong> Common settings come first; advanced options stay inside their category. Capability changes are versioned and never rewrite posted history.</div>
       <div class="module-grid">
-        ${card(SETTINGS_CATEGORIES[0], `${SETTINGS_STATE.company.legalName || 'Business'} · ${SETTINGS_STATE.company.fiscalYear || 'Fiscal year not set'}`, [link('Company', 'settings', 'company'), link('Periods', 'settings', 'periods')])}
+        ${card(SETTINGS_CATEGORIES[0], `${SETTINGS_STATE.company.legalName || 'Business'} · ${SETTINGS_STATE.company.fiscalYear || 'Fiscal year not set'}`, [link('Implementation guide', 'settings', 'onboarding'), link('Company', 'settings', 'company'), link('Periods', 'settings', 'periods')])}
         ${card(SETTINGS_CATEGORIES[1], meta(accessCan('settings', 'features', 'view'), `${enabledCapabilities().length} capabilities enabled`), [link('Features & workflows', 'settings', 'features')])}
         ${card(SETTINGS_CATEGORIES[2], meta(canAccounting, `${accounts().length} accounts · ${chart.length} chart heads`), [link('Accounting', 'settings', 'accounting'), link('Forms', 'settings', 'forms'), link('Saved views', 'settings', 'views')])}
         ${card(SETTINGS_CATEGORIES[3], meta(canSales && canBuy, `${openSales} open sales · ${openBills} open bills`), [link('Sales settings', 'settings', 'sales-purchases'), link('Sales', 'sales', 'dashboard'), link('Purchases', 'purchases', 'dashboard'), link('Approval policy', 'settings', 'approval-authority')])}
@@ -7092,12 +7186,59 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         ${card(SETTINGS_CATEGORIES[6], 'Profiles, methods, discounts and sessions', [link('POS settings', 'settings', 'pos-settings'), link('Profiles', 'pos', 'profiles'), link('Payment methods', 'pos', 'tenders'), link('Discounts', 'pos', 'discounts'), link('Cash sessions', 'pos', 'tills')])}
         ${card(SETTINGS_CATEGORIES[7], meta(canTax, `${TAX_RULES.length} rules · ${TAX_AUTHORITIES.length} authorities`), [link('Tax settings', 'settings', 'tax-settings'), link('Tax rules', 'tax', 'rules'), link('Authorities', 'tax', 'authorities'), link('Default accounts', 'tax', 'defaults')])}
         ${card(SETTINGS_CATEGORIES[8], meta(canPeople, `${PEOPLE.length} people · ${ROLES.length} roles`), [link('Users', 'settings', 'people'), link('Roles', 'settings', 'roles'), link('Effective access', 'settings', 'effective-access'), link('Access history', 'settings', 'access-history')])}
-        ${card(SETTINGS_CATEGORIES[9], meta(canPrint, `${PRINT_TEMPLATES.length} print templates`), [link('Print & templates', 'settings', 'print')])}
+        ${card(SETTINGS_CATEGORIES[9], meta(canPrint, `${PRINT_TEMPLATES.length} print templates`), [link('Print & templates', 'settings', 'print'), link('Communications', 'settings', 'communications')])}
         ${card(SETTINGS_CATEGORIES[10], 'FBR, PRA, email and external systems', [link('Integration settings', 'settings', 'integration-settings'), link('Integrations', 'integrations', 'overview'), link('Reconciliation', 'integrations', 'reconciliation')])}
         ${card(SETTINGS_CATEGORIES[11], 'Audit, export and recovery', [link('Administration', 'settings', 'administration-settings'), link('Audit log', 'admin', 'audit'), link('Data export', 'admin', 'export')])}
       </div>`;
   }
   const settingsLink = (label, description, module, tab) => `<div class="quiet-row"><div><strong>${e(label)}</strong><small>${e(description)}</small></div><button type="button" class="text-button" data-module="${module}" data-tab="${tab}">Open</button></div>`;
+  function onboardingView() {
+    const company = SETTINGS_STATE.company;
+    const accountCodes = new Set(accounts().map((a) => a.code));
+    const controls = ['102001', '201001', '103001', '202001', '401001'];
+    const customers = PARTIES.filter((p) => p.type === 'customer').length;
+    const suppliers = PARTIES.filter((p) => p.type === 'supplier').length;
+    const ledgerAccounts = accounts();
+    const imports = IMPORT_BATCHES.filter((b) => b.state === 'completed');
+    const openingDone = imports.some((b) => String(b.type || '').startsWith('opening'));
+    const inventoryOn = moduleEnabled('inventory');
+    const financeReady = COMM_CHANNELS.email.enabled && Boolean(COMM_CHANNELS.email.sender) && Boolean(COMM_CHANNELS.email.host);
+    const capPreset = CAPABILITY_STATE.preset && CAPABILITY_STATE.preset !== 'demo' ? preset(CAPABILITY_STATE.preset) : null;
+    const steps = [
+      {group: 'Foundation', title: 'Business identity and tax registration', why: 'Every document, tax report and statutory submission uses this legal identity.', done: Boolean(company.legalName && company.taxId), evidence: `${company.legalName || 'Not set'} · NTN ${company.taxId || 'Not set'}`, module: 'settings', tab: 'company'},
+      {group: 'Foundation', title: 'Fiscal calendar and active period', why: 'Posting, periods, tax returns and payroll runs depend on the same calendar.', done: Boolean(company.fiscalYear && company.currentPeriod), evidence: `${company.fiscalYear || 'Not set'} · current ${company.currentPeriod || 'Not set'}`, module: 'settings', tab: 'periods'},
+      {group: 'Foundation', title: 'Starting capabilities and workflow preset', why: 'Capabilities decide which modules and controls are active; dependencies and effective dates are versioned.', done: Boolean(capPreset), evidence: capPreset ? `${capPreset.name} preset selected` : 'Demo preset — review the business shape', module: 'settings', tab: 'features'},
+      {group: 'Accounting', title: 'Chart of accounts and control accounts', why: 'Receivables, payables, inventory, tax and revenue need distinct control accounts before posting.', done: controls.every((c) => accountCodes.has(c)), evidence: `${ledgerAccounts.length} heads · ${controls.filter((c) => accountCodes.has(c)).length}/${controls.length} key controls`, module: 'accounting', tab: 'coa'},
+      {group: 'Accounting', title: 'Tax rules and authorities', why: 'Rates, effective dates, authority balances and returns depend on reviewed tax configuration.', done: TAX_RULES.length > 0, evidence: `${TAX_RULES.length} rules · ${TAX_AUTHORITIES.length} authorities`, module: 'tax', tab: 'rules'},
+      {group: 'Accounting', title: 'Cash and bank accounts', why: 'Receipts, payments and reconciliation require at least one controlled cash/bank account with references.', done: CASH_BANK.length > 0, evidence: `${CASH_BANK.length} accounts`, module: 'accounting', tab: 'cash'},
+      {group: 'Accounting', title: 'Opening balances imported and reconciled', why: 'Opening receivables, payables, stock and ledger must balance once; control differences must be zero before trading.', done: openingDone, evidence: openingDone ? `${imports.length} completed import batches` : 'No completed opening import', module: 'import', tab: 'opening'},
+      {group: 'Operations', title: 'Customers and suppliers', why: 'Sales, buying, receipts and payments need party records with terms, limits and access scope.', done: customers > 0 && suppliers > 0, evidence: `${customers} customers · ${suppliers} suppliers`, module: 'accounting', tab: 'parties'},
+      {group: 'Operations', title: 'Items, services and warehouses', why: 'Stock, pricing and cost of sales need a defined catalogue before invoicing or production.', done: ITEMS.length > 0, optional: !inventoryOn, evidence: inventoryOn ? `${ITEMS.length} items · ${WAREHOUSES.length} warehouses` : 'Inventory capability is off', module: 'inventory', tab: 'items'},
+      {group: 'Access & documents', title: 'Users, roles and effective access', why: 'Navigation, actions, approvals and resources must match each person’s authority; hiding a control is not security.', done: Boolean(currentUser()?.roleIds?.length), evidence: `${(currentUser()?.roleIds || []).length} role assignment(s) for the selected user`, module: 'settings', tab: 'effective-access'},
+      {group: 'Access & documents', title: 'Approval policy', why: 'Review thresholds, self-approval and stages must be defined before higher-value documents are posted.', done: Boolean(APPROVAL_POLICY.reviewAbove), evidence: `Independent review above ${money(Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0)}`, module: 'settings', tab: 'approval-authority'},
+      {group: 'Access & documents', title: 'Document print templates', why: 'Invoices, receipts and statements need a default template, letterhead and truthful statutory status.', done: PRINT_TEMPLATES.length > 0, evidence: `${PRINT_TEMPLATES.filter((t) => t.status !== 'Archived').length} active templates`, module: 'settings', tab: 'print'},
+      {group: 'Access & documents', title: 'Communication channels and consent', why: 'Delivering documents requires a configured sender, consent records and a retained delivery log.', done: financeReady, evidence: financeReady ? `${COMM_CHANNELS.email.sender} · simulation only` : 'Email sender or SMTP host not configured', module: 'settings', tab: 'communications'},
+    ];
+    const required = steps.filter((s) => !s.optional);
+    const done = required.filter((s) => s.done).length;
+    const open = required.filter((s) => !s.done);
+    const pct = Math.round((done / required.length) * 100);
+    const groups = ['Foundation', 'Accounting', 'Operations', 'Access & documents'];
+    const recommended = moduleEnabled('manufacturing') ? 'production' : moduleEnabled('pos') ? 'retail' : moduleEnabled('projects') ? 'projects' : 'trading';
+    const recommendedPreset = preset(recommended);
+    const rowFor = (step) => `<div class="quiet-row"><div><strong>${e(step.title)}</strong><small>${e(step.why)}</small><small class="secondary">${e(step.evidence)}</small></div><div class="related">${step.optional ? badge('Optional', '') : step.done ? badge('Done', 'good') : badge('Open', 'warn')}<button type="button" class="text-button" data-module="${step.module}" data-tab="${step.tab}">${step.done ? 'Review' : 'Set up'} →</button></div></div>`;
+    return `<div class="callout"><strong>Guided implementation, not a completion badge.</strong> Readiness is derived from the current configuration and records in this session. A page existing is never counted as setup; evidence is shown beside every step.</div>
+    <div class="stats">
+      <section class="stat"><span class="stat-label">Required readiness</span><strong class="value numeric">${pct}%</strong><small>${done} of ${required.length} steps</small></section>
+      <section class="stat"><span class="stat-label">Open required steps</span><strong class="value numeric">${open.length}</strong><small>Ordered below</small></section>
+      <section class="stat"><span class="stat-label">Enabled capabilities</span><strong class="value numeric">${enabledCapabilities().length}</strong><small>${e(CAPABILITY_STATE.preset || 'demo')} preset</small></section>
+      <section class="stat"><span class="stat-label">Completed imports</span><strong class="value numeric">${imports.length}</strong><small>${openingDone ? 'Opening recorded' : 'Opening not yet imported'}</small></section>
+    </div>
+    ${groups.map((group) => `<section class="panel"><div class="panel-head"><h2>${e(group)}</h2><span class="badge">${steps.filter((s) => s.group === group && !s.optional).length} required</span></div><div class="panel-body">${steps.filter((s) => s.group === group).map(rowFor).join('')}</div></section>`).join('')}
+    <section class="panel"><div class="panel-head"><h2>Next actions</h2><span class="badge">${open.length ? 'Finish these first' : 'All required steps recorded'}</span></div><div class="panel-body">${open.length ? open.slice(0, 5).map((step, i) => `<div class="quiet-row"><div><strong>${i + 1}. ${e(step.title)}</strong><small>${e(step.why)}</small></div><button type="button" class="button" data-module="${step.module}" data-tab="${step.tab}">Open step →</button></div>`).join('') : `<p>Every required readiness step has evidence in this session. Continue with a representative sale, receipt, return, purchase, payment and reconciliation before any production data is used.</p>`}</div></section>
+    <section class="panel"><div class="panel-head"><h2>Recommended configuration</h2><div class="related">${badge('Suggestion only')}</div></div><div class="panel-body"><p><strong>${e(recommendedPreset?.name || 'Trading')}</strong> — ${e(recommendedPreset?.description || 'Sell and buy with inventory and payments.')}</p><p class="form-note">Presets change capability activation and remain subject to dependencies, effective dates, package entitlement and owner review. Open Features &amp; workflows to preview the exact changes before applying anything.</p><div class="related"><button type="button" class="button" data-module="settings" data-tab="features">Review presets →</button></div></div></section>
+    <section class="panel"><div class="panel-head"><h2>Implementation checks</h2></div><div class="panel-body"><ul class="task-list"><li><span>Run one complete sales → receipt → return and purchase → bill → payment cycle in the current period.</span>${badge('Required', 'warn')}</li><li><span>Reconcile trial balance, debtors, creditors, stock and tax before using real data.</span>${badge('Required', 'warn')}</li><li><span>Import master data and opening balances through numbered batches; never create duplicates manually as well.</span>${badge('Required', 'warn')}</li><li><span>Confirm tax rates, statutory onboarding and print/reference formats with the taxpayer’s adviser.</span>${badge('Required', 'warn')}</li><li><span>Do not treat this browser session as production configuration; server persistence, audit and backup are separate.</span>${badge('Boundary')}</li></ul></div></section>`;
+  }
   function settingsView(page) {
     const current = SETTINGS_TABS.some(([k]) => k === page) ? page : 'overview';
     const category = current === 'overview' ? null : settingsCategoryFor(current);
@@ -7137,6 +7278,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <div class="panel-body"><p class="form-note">Audit, export and recovery evidence are administrative capabilities. Backup/recovery and production support remain server operations with separate authorization.</p></div>
           <div class="panel-body">${settingsLink('Audit log', 'Every state change with actor, before/after and correlation', 'admin', 'audit')}${settingsLink('Data export', 'Scoped company or tenant export with evidence', 'admin', 'export')}${settingsLink('People & access', 'Users, roles, resource scope and effective access', 'settings', 'people')}${settingsLink('Approvals', 'Pending, decided and returned requests', 'approvals', 'pending')}</div>
         </section>`
+      : current === 'onboarding' ? onboardingView()
+      : current === 'communications' ? communicationsView(invoiceRows)
       : current === 'accounting' ? setup()
       : current === 'inventory' ? `<section class="panel">
           <div class="panel-head"><h2>Inventory defaults</h2><span class="badge">Session values</span></div>
@@ -7242,22 +7385,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           </form>
         </section>`
       : current === 'print' ? `<section class="panel">
-          <div class="panel-head"><h2>Template register</h2><span class="badge">${PRINT_TEMPLATES.length} templates</span></div>
-          <div class="table-scroll" data-hscroll><table><thead><tr><th>Document</th><th>Template</th><th>Size</th><th>Logo</th><th>QR</th><th class="numeric">Copies</th><th class="numeric">Margin</th><th>Footer</th><th></th></tr></thead><tbody>${PRINT_TEMPLATES.filter((t) => hit(FILTERS.print.q, t.document, t.name, t.size, t.footer)).map((t) => `<tr class="row-link" data-print-edit="${e(t.name)}"><td>${e(t.document)}</td><td>${e(t.name)}</td><td>${e(t.size)}</td><td>${t.logo ? 'Yes' : 'No'}</td><td>${t.qr ? '<span title="Only after a real authority acknowledgement">Conditional</span>' : 'No'}</td><td class="numeric">${t.copies || 1}</td><td class="numeric">${t.margin || 12}</td><td>${e(t.footer)}</td><td class="row-go">›</td></tr>`).join('')}</tbody></table></div>
-          <div class="panel-body"><div class="section-title">Add a print template</div></div>
-          <form data-print-form class="panel-body form-grid">
-            <input type="hidden" name="editingName" value="">
-            <label>Document<select name="document" class="inline-input">${PRINT_DOCUMENTS.map((d) => `<option>${d}</option>`).join('')}</select></label>
-            <label>Template name<input name="name" required maxlength="40" placeholder="A5 invoice"></label>
-            <label>Size<select name="size" class="inline-input"><option>A4</option><option>A5</option><option>80 mm</option></select></label>
-            <label>Copies<input name="copies" type="number" min="1" max="5" value="1"></label>
-            <label>Footer<input name="footer" maxlength="70" value="Northstar Trading (Pvt) Ltd"></label>
-            <label>Show logo<select name="logo" class="inline-input"><option value="yes">Yes</option><option value="no">No</option></select></label>
-            <label>QR after acknowledgement<select name="qr" class="inline-input"><option value="no">No</option><option value="yes">After acknowledgement</option></select></label>
-            <label>Margin (mm)<input name="margin" type="number" min="0" max="30" value="12"></label>
-            <div class="related"><button class="button primary">Save template</button><button type="button" class="button" data-print-cancel>Cancel</button></div>
-          </form>
-          <div class="panel-body"><p class="form-note">Templates control presentation only. Official QR and reference data appear only after a real authority acknowledgement; the browser cannot prove a document.</p></div>
+          <div class="panel-head"><h2>Template register</h2><div class="related"><span class="badge">${PRINT_TEMPLATES.length} templates</span><button type="button" class="button primary" data-action="new">New template</button><button type="button" class="button" data-export-table>Export CSV</button></div></div>
+          <div class="table-scroll" data-hscroll><table><thead><tr><th>Document</th><th>Template</th><th>Audience</th><th>Paper</th><th class="numeric">Version</th><th>Default</th><th>Status</th><th>Updated</th><th></th></tr></thead><tbody>${PRINT_TEMPLATES.filter((t) => hit(FILTERS.print.q, t.document, t.name, t.size, t.footer, t.audience)).map((t) => `<tr class="row-link" data-print-edit="${e(t.name)}"><td>${e(t.document)}</td><td>${e(t.name)}</td><td>${e(t.audience || 'Party')}</td><td>${e(t.paper || t.size)} ${e(t.orientation || 'Portrait')}</td><td class="numeric">${t.version || 1}</td><td>${t.defaultFor === t.document ? badge('Default', 'good') : '—'}</td><td>${badge(t.status || 'Active', t.status === 'Archived' ? 'warn' : 'good')}</td><td>${e(t.updated || '—')}</td><td class="row-go">›</td></tr>`).join('')}</tbody></table></div>
+          <div class="panel-body"><p class="form-note">A template is associated with one document type. Open a template for versioned fields, paper/orientation, letterhead, header/footer, column visibility, page numbering and preview. Standard templates remain immutable; duplicate creates a custom version.</p></div>
         </section>`
       : `<form class="two-column" data-settings-save="company">
           <section class="panel">
@@ -7344,6 +7474,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       btn.className = 'ss-trigger';
       btn.setAttribute('aria-haspopup', 'listbox');
       btn.setAttribute('aria-expanded', 'false');
+      const labelNode = sel.closest('label')?.childNodes[0];
+      const labelText = sel.getAttribute('aria-label') || (labelNode && labelNode.nodeType === 3 ? labelNode.textContent.trim() : '') || sel.name || 'option';
+      btn.setAttribute('aria-label', 'Choose ' + labelText);
       const text = document.createElement('span');
       text.className = 'ss-text';
       const caret = document.createElement('span');
@@ -7508,6 +7641,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function bindSettingsView(rerender, notify) {
+    bindCommunications(rerender, notify, navigate, invoiceRows);
     if (document.querySelector('[data-feature-preset], [data-feature-open], [data-feature-apply]')) bindFeatures({rerender, notify});
     document.querySelectorAll('[data-settings-save="inventory"], [data-settings-save="manufacturing"]').forEach((form) => {
       const saved = SETTINGS_STATE[form.dataset.settingsSave];
@@ -7664,7 +7798,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       rerender();
     });
     document.querySelectorAll('[data-print-edit]').forEach((tr) => tr.addEventListener('click', () => {
-      const t = PRINT_TEMPLATES.find((x) => x.name === tr.dataset.printEdit);
+      navigate({module: 'settings', tab: 'print', mode: 'editor', form: 'print-template', code: tr.dataset.printEdit});
+    }));
+    document.querySelectorAll('[data-print-edit-old]').forEach((tr) => tr.addEventListener('click', () => {
+      const t = PRINT_TEMPLATES.find((x) => x.name === tr.dataset.printEditOld);
       const form = document.querySelector('[data-print-form]');
       if (!t || !form) return;
       form.elements.editingName.value = t.name;

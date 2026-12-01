@@ -1038,3 +1038,57 @@ and honest status/index pages where the authoritative records still live in thei
   parsed JavaScript files, 269 plan requirements and 71 native tests. Evidence refreshed
   with asset and sales/purchase settings captures. Implementation commit `fea183c`, pushed
   to `origin/opencode/design-theme-v1`.
+
+
+## Dedicated print-template designer - 1 December 2026
+
+The print workspace now opens a dedicated versioned template designer instead of editing
+fields inline in the register.
+
+- Register columns: document, template, audience, paper/orientation, version, default,
+  status and updated. `New template` is the single primary register action.
+- Editor: template name, document type, audience, A4/A5/80 mm paper, orientation, margins,
+  copies, logo, header/letterhead, footer, visible fields, default-for-document-type and QR
+  setting. The live preview updates from unsaved input and is labelled sample output.
+- Saving an existing template records the next version; duplicate creates a custom version;
+  archive retains historical references and clears default selection.
+- No official statutory QR/reference is fabricated. The preview states that a QR appears
+  only after a real authority acknowledgement.
+- Retained `print` browser journey verifies the register, editor, live preview, version
+  increment, duplication and archiving. Final suite/audit/evidence counts for this increment
+  follow the current run.
+
+
+## Communications, integrations, onboarding, import round-trips and assistant - 1 December 2026
+
+This increment completes the remaining frontend gaps named in the completion register.
+
+- **Communications:** Documents & print gains Email/WhatsApp channel configuration, consent
+  records, versioned templates, compose/queue and a retained delivery log. Disabled channels,
+  missing recipients and absent/withdrawn consent are blocked and retained with a reason; a
+  retry is a new linked attempt. Every delivery outcome is simulated and labelled; no SMTP or
+  WhatsApp provider is contacted.
+- **External integrations:** Integrations gains two synthetic sources (Shopify customers and
+  bank statements), explicit field mapping, staged-record preview/validation, append-only sync
+  runs, outcomes, exceptions, retry/resolve and bank matching/reconciliation. No external
+  endpoint is called and no journal is posted by a sync.
+- **Implementation guide:** Settings/onboarding derives readiness from current configuration
+  and records, shows evidence per step, excludes optional steps when the capability is off,
+  lists next actions, recommends (not applies) a preset and records go-live checks.
+- **Import round-trips:** canonical export/re-parse verification for chart of accounts,
+  parties, items and fixed assets (4/4 identical), plus an opening ledger balance control.
+  Blank template downloads, row validation, duplicate protection and atomic commit remain.
+- **Assistant:** capability-gated AI workspace with company consent, deterministic local
+  answers and citations, typed read/write tools, journal and reminder proposals, explicit
+  confirmation, exception/refusal retention and simulated usage. No Workers AI/OpenRouter
+  call is made; live inference remains blocked.
+- **Object storage:** provider-neutral `createBucketProvider('local'|'r2')`; local filesystem
+  and R2-shaped binding adapters share validated keys, hash-before-write and hash/size-after-
+  read. `tests/storage.test.mjs` uses a deterministic fake binding. Live R2 remains blocked
+  on an authorized bucket/binding.
+- **Shared consistency corrections:** the chart-of-accounts readiness link was repaired,
+  searchable selects gained accessible names, dynamic filter searches and editable table
+  controls gained labels, and dashboard tables were placed in scroll containers. The
+  discovery audit passes 161 built business routes with no structural failures.
+- Final suite/audit/evidence counts for this increment follow the current run. No live
+  external integration, deployment, merge or acceptance is claimed.

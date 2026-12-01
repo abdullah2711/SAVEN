@@ -15,8 +15,8 @@ async function request(method, path, body) {
 }
 const exec = (script, args = []) => request('POST', `/session/${session}/execute/sync`, {script, args});
 async function nav(hash) { await request('POST', `/session/${session}/url`, {url: `${BASE}?#${hash}`}); await sleep(450); }
-async function shot(name) {
-  await exec(`const t=document.querySelector('#toast'); if(t){t.textContent='';t.hidden=true;} return true;`);
+async function shot(name, top = true) {
+  await exec(`const t=document.querySelector('#toast'); if(t){t.textContent='';t.hidden=true;} if(arguments[0]) window.scrollTo(0,0); return true;`, [top]);
   await sleep(120);
   const png = await request('GET', `/session/${session}/screenshot`);
   await writeFile(`${OUT}/${name}.png`, Buffer.from(png, 'base64'));
@@ -42,6 +42,12 @@ try {
   await shot('2026-11-30-asset-register');
   await nav('module=import&tab=new');
   await shot('2026-11-30-import-workspace');
+  await nav('module=import&tab=templates');
+  await shot('2026-12-01-import-roundtrip');
+  await nav('module=integrations&tab=external');
+  await shot('2026-12-01-integrations-external');
+  await nav('module=integrations&tab=sync-log');
+  await shot('2026-12-01-integrations-sync-log');
   await nav('module=integrations&tab=overview');
   await shot('2026-11-30-integrations-overview');
   await nav('module=integrations&tab=fbr');
@@ -76,10 +82,36 @@ try {
   await shot('2026-11-30-asset-settings');
   await nav('module=settings&tab=sales-purchases');
   await shot('2026-11-30-sales-purchase-settings');
+  await nav('module=settings&tab=onboarding');
+  await shot('2026-12-01-implementation-guide');
+  await nav('module=settings&tab=communications');
+  await shot('2026-12-01-communications');
+  await nav('module=settings&tab=print');
+  await shot('2026-12-01-print-template-register');
+  await nav('module=settings&tab=print&mode=editor&form=print-template&code=Sales%20invoice%20template');
+  await shot('2026-12-01-print-template-designer');
   await nav('module=settings&tab=accounting');
   await shot('2026-11-30-accounting-settings');
   await nav('module=settings&tab=features');
   await shot('2026-11-30-features-and-workflows');
+  await exec(`const row=[...document.querySelectorAll('tbody tr')].find((r)=>r.innerText.includes('AI assistance')); row?.querySelector('[data-feature-open]')?.click(); return true;`);
+  await sleep(250);
+  await exec(`const r=document.querySelector('[data-feature-reason]'); if(r) r.value='Evidence capture'; document.querySelector('[data-feature-apply="AI-ASSISTANT"]')?.click(); return true;`);
+  await sleep(400);
+  await exec(`location.hash='module=assistant&tab=settings'; return true;`);
+  await sleep(400);
+  await exec(`const f=document.querySelector('[data-ai-consent-form]'); f.elements.enabled.value='yes'; f.elements.acknowledgement.value='Evidence capture consent'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(350);
+  await exec(`location.hash='module=assistant&tab=dashboard'; return true;`);
+  await sleep(450);
+  await shot('2026-12-01-assistant-dashboard');
+  await exec(`location.hash='module=assistant&tab=actions'; return true;`);
+  await sleep(400);
+  await exec(`const f=document.querySelector('[data-ai-accrual-form]'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(400);
+  await exec(`document.querySelector('[data-ai-confirm]')?.scrollIntoView({block:'center'}); return true;`);
+  await sleep(150);
+  await shot('2026-12-01-assistant-proposal', false);
   await nav('module=settings&tab=forms');
   await shot('2026-11-30-forms-and-fields');
   await request('POST', `/session/${session}/url`, {url: 'http://savenuitest.localhost:8795/operator/#module=operator&tab=workspace'});
@@ -96,6 +128,15 @@ try {
   await exec(`document.querySelector('[data-pos-quick="ITM-PACK"]').click(); return true;`);
   await sleep(300);
   await shot('2026-11-30-mobile-pos-cart');
+  await nav('module=settings&tab=onboarding');
+  await exec(`document.documentElement.dataset.theme='dark'; return true;`);
+  await shot('2026-12-01-mobile-implementation-guide');
+  await nav('module=settings&tab=communications');
+  await exec(`document.documentElement.dataset.theme='dark'; return true;`);
+  await shot('2026-12-01-mobile-communications');
+  await nav('module=settings&tab=print&mode=editor&form=print-template&code=Sales%20invoice%20template');
+  await exec(`document.documentElement.dataset.theme='dark'; return true;`);
+  await shot('2026-12-01-mobile-print-template');
   await nav('module=settings&tab=roles');
   await shot('2026-11-30-mobile-roles');
   await nav('module=reports&tab=trial');
