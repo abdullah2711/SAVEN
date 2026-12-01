@@ -906,3 +906,26 @@ This is a navigation and status reconstruction, not completion of the full Setti
 rebuild. Typed category pages for sales/purchases, assets, POS, tax, integrations and
 administration remain. Implementation commit `4bdefbc`, pushed to
 `origin/opencode/design-theme-v1`.
+
+
+## Items and stock navigation simplification - 1 December 2026
+
+Inventory now leads with Items, Stock entries, Stock, Stock ledger and Batches. Specialist
+registers remain reachable by direct route or contextual action but are no longer primary
+navigation.
+
+- New Stock entries page: quick issue (date, warehouse, item, quantity, optional reference)
+  with average cost and default accounts derived; available-at-warehouse and total on-hand
+  quantities; full receipt/issue/transfer/count/adjustment/valuation forms remain available.
+- Quick issue uses the same atomic movement/journal path, resource scope, period lock and
+  negative-stock policy as the full forms.
+- Capability contract INV-CORE includes `inventory:entries`; page and nav visibility stay
+  capability-plus-permission gated.
+- Retained browser journey `stock` covers primary navigation, quick issue, ledger visibility,
+  inventory-to-ledger reconciliation and over-issue refusal.
+
+Verification: 67 design Node tests, 24/24 browser journeys, 184 business routes and 1,104
+rendered checks at 1440/768/390 px light/dark with 0 failures, 72 portal routes, 184 parsed
+JavaScript files, 269 plan requirements and 71 native tests. Evidence refreshed with
+`2026-11-30-stock-entries.png`. Broader stock-form consolidation and Settings → Items &
+production remain in progress.

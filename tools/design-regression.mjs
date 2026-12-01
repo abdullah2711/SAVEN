@@ -528,6 +528,38 @@ async function integrationsScenario() {
   assert(rejectedPrint.includes('NOT SUBMITTED TO FBR') && rejectedPrint.includes('HS-code classification'), 'Rejected FBR print does not state the true status and reason');
 }
 
+async function stockScenario() {
+  await nav('module=inventory&tab=items');
+  await sleep(400);
+  const children = await exec(`return [...document.querySelectorAll('.nav-child')].map((x)=>x.textContent.trim())`);
+  assert(JSON.stringify(children) === JSON.stringify(['Items', 'Stock entries', 'Stock', 'Stock ledger', 'Batches']), `Inventory primary navigation is not simplified: ${children.join(', ')}`);
+  await nav('module=inventory&tab=entries');
+  await sleep(400);
+  assert(await exec(`return Boolean(document.querySelector('[data-quick-issue]'))`), 'Stock entries page has no quick issue form');
+  await exec(`const f=document.querySelector('[data-quick-issue]'); const item=f.querySelector('[name=item]'); item.value='ITM-PACK'; item.dispatchEvent(new Event('change',{bubbles:true})); f.querySelector('[name=qty]').value='1'; f.querySelector('[name=reference]').value='REG-QUICK'; return true;`);
+  await sleep(250);
+  const onhand = await exec(`return document.querySelector('[data-quick-onhand]')?.textContent||''`);
+  assert(/Available .*on hand/i.test(onhand), `Quick issue does not show available stock: ${onhand}`);
+  await exec(`document.querySelector('[data-quick-issue]').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  const issued = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',recent:document.body.innerText.includes('REG-QUICK')}`);
+  assert(issued.toast.includes('issued') && issued.recent, `Quick issue did not post and appear in recent entries: ${JSON.stringify(issued)}`);
+  await nav('module=inventory&tab=movements');
+  await sleep(400);
+  const ledger = await exec(`return document.body.innerText`);
+  assert(ledger.includes('Quick issue') && ledger.includes('REG-QUICK'), 'Quick issue is missing from the stock ledger');
+  await nav('module=inventory&tab=balances');
+  await sleep(350);
+  const recon = await exec(`return document.querySelector('.silent-chips')?.innerText||''`);
+  assert(recon.includes('difference 0.00'), `Quick issue broke the stock-to-ledger reconciliation: ${recon}`);
+  await nav('module=inventory&tab=entries');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-quick-issue]'); const item=f.querySelector('[name=item]'); item.value='ITM-PACK'; item.dispatchEvent(new Event('change',{bubbles:true})); f.querySelector('[name=qty]').value='999999'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  const refused = await exec(`return document.querySelector('#toast')?.textContent||''`);
+  assert(/Only .* available|Cannot issue/i.test(refused), `Over-issue was not refused: ${refused}`);
+}
+
 async function featuresScenario() {
   await nav('module=home&tab=workspace');
   await sleep(350);
@@ -779,7 +811,7 @@ async function historicalScenario() {
   assert(before && before === after, `Posted invoice history changed after item default edit: ${before} -> ${after}`);
 }
 
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
 const results = [];
 try {
   for (const [name, run] of scenarios) {

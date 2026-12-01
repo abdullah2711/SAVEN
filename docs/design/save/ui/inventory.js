@@ -224,9 +224,39 @@ export const DRAFT = {
   ledger: {date: '2026-11-30', warehouse: 'WH-KHI', direction: 'receipt', reference: '', lines: [{item: 'ITM-PACK', qty: '10', cost: '0.00'}, {item: '', qty: '', cost: ''}]},
 };
 
+function entriesPage() {
+  const items = tracked().filter((i) => resourceAllowed('items', i.code));
+  const warehouses = WAREHOUSES.filter((w) => resourceAllowed('warehouses', w.code));
+  const recent = STOCK_MOVES.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id))).slice(0, 8);
+  const operation = (label, form, hint) => `<button type="button" class="button" data-inv-new="${form}" title="${esc(hint)}">${label}</button>`;
+  return `<section class="panel">
+    <div class="panel-head"><h2>Quick issue</h2><div class="related"><span class="badge">Minimum details</span></div></div>
+    <form data-quick-issue class="panel-body form-grid">
+      <label>Date<input name="date" type="date" value="${BUSINESS_TODAY}" required></label>
+      <label>Warehouse<select name="warehouse" class="inline-input" required>${warehouses.map((w) => `<option value="${esc(w.code)}">${esc(w.code)} · ${esc(w.name)}</option>`).join('')}</select></label>
+      <label>Item<select name="item" class="inline-input" required><option value="">Choose an item</option>${items.map((i) => `<option value="${esc(i.code)}">${esc(i.code)} · ${esc(i.name)}</option>`).join('')}</select><small class="secondary" data-quick-onhand></small></label>
+      <label>Quantity<input name="qty" inputmode="decimal" required placeholder="0.00"></label>
+      <label class="wide">Reference<input name="reference" maxlength="60" placeholder="Optional delivery note, department or reason"></label>
+      <div class="related"><button class="button primary" ${items.length && warehouses.length ? '' : 'disabled'}>Issue stock</button></div>
+    </form>
+    <div class="panel-body"><p class="form-note">Quick issue derives the average cost and the default inventory/cost-of-sales accounts. Use the full entry forms when a specific cost, project, transfer, count or adjustment is required.</p></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Other stock entries</h2><div class="related"><span class="badge">Full control when needed</span></div></div>
+    <div class="panel-body"><div class="related">${operation('Receive stock', 'receipt', 'Goods receipt with batch and cost detail')}${operation('Issue with details', 'issue', 'Delivery note with party and reference')}${operation('Transfer', 'transfer', 'Move quantity between warehouses')}${operation('Stock count', 'count', 'Counted quantity and variance')}${operation('Adjustment', 'adjust', 'Reasoned quantity correction')}${operation('Shared entry form', 'ledger', 'Receipt or issue with multiple lines')}<button type="button" class="button" data-module="inventory" data-tab="valuation">Value adjustment</button></div>
+      <p class="form-note">These forms remain the authoritative stock commands. The quick-issue path uses the same movement and journal rules.</p>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Recent stock entries</h2><div class="related"><span class="badge">${recent.length} latest</span><button type="button" class="button" data-module="inventory" data-tab="movements">Open stock ledger</button></div></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Movement</th><th>Item</th><th>Warehouse</th><th class="numeric">Quantity</th><th>Source</th><th>Reference</th></tr></thead><tbody>${recent.map((m) => `<tr class="row-link" data-mv-open="${esc(m.id)}"><td>${esc(m.date)}</td><td class="mono">${esc(m.id)}</td><td>${esc(itemName(m.item))}</td><td>${esc(whName(m.warehouse))}</td><td class="numeric">${m.qty}</td><td>${esc(m.source)}</td><td class="mono">${esc(m.reference || '—')}</td></tr>`).join('') || '<tr><td colspan="7">No stock movement has been recorded.</td></tr>'}</tbody></table></div>
+  </section>`;
+}
+
 export function view(tab) {
   if (tab === 'items') return itemsPage();
   if (tab === 'batches') return batchesPage();
+  if (tab === 'entries') return entriesPage();
   if (tab === 'groups') return groupsPage();
   if (tab === 'warehouses') return warehousesPage();
   if (tab === 'balances') return balancesPage();
@@ -387,6 +417,40 @@ export function bind(render, notify, navigate, invoiceRows) {
     form.querySelector('[name="type"]')?.addEventListener('change', (ev) => { F.type = ev.target.value; render(); });
   });
   document.querySelector('[data-inv-reset]')?.addEventListener('click', () => { F.q = ''; F.warehouse = ''; F.type = ''; render(); });
+  const quick = document.querySelector('[data-quick-issue]');
+  if (quick) {
+    const itemSelect = quick.querySelector('[name="item"]');
+    const onhand = quick.querySelector('[data-quick-onhand]');
+    const warehouseSelect = quick.querySelector('[name="warehouse"]');
+    const showOnhand = () => {
+      const item = ITEMS.find((i) => i.code === itemSelect.value);
+      if (onhand) onhand.textContent = item ? `Available ${availableAt(item.code, warehouseSelect.value)} ${item.unit || ''} · on hand ${stockOf(item.code)}` : '';
+    };
+    itemSelect?.addEventListener('change', showOnhand);
+    warehouseSelect?.addEventListener('change', showOnhand);
+    showOnhand();
+    quick.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (!quick.reportValidity()) return;
+      const v = Object.fromEntries(new FormData(quick));
+      if (!accessCan('inventory', 'delivery', 'create')) { notify('The current user is not permitted to issue stock.'); return; }
+      const item = ITEMS.find((i) => i.code === v.item && i.tracked);
+      if (!item) { notify('Choose a tracked item.'); return; }
+      if (!resourceAllowed('items', item.code) || !resourceAllowed('warehouses', v.warehouse)) { notify('The item or warehouse is outside the current user\'s resource scope.'); return; }
+      const lock = postingProblem(v.date);
+      if (lock) { notify(lock); return; }
+      const qty = Number(v.qty);
+      if (!(qty > 0)) { notify('Enter a quantity greater than zero.'); return; }
+      try {
+        runTransaction(() => {
+          pushIssue({date: v.date, item: item.code, warehouse: v.warehouse, qty, cost: averageCost(item.code), source: 'Quick issue', reference: v.reference || '—', project: '', location: v.warehouse, reason: 'Quick issue'});
+        }, 'quick-issue');
+      } catch (error) { notify(error.message); return; }
+      auditStock('quick-issue', item.code, `${qty} ${item.unit || ''} from ${v.warehouse}${v.reference ? ` · ${v.reference}` : ''}`);
+      notify(`${qty} ${item.unit || ''} of ${item.name} issued from ${whName(v.warehouse)}.`);
+      render();
+    });
+  }
   document.querySelectorAll('[data-inv-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'inventory', tab: routeTab(b.dataset.invNew), mode: 'editor', form: b.dataset.invNew, code: ''})));
   document.querySelectorAll('[data-inv-edit]').forEach((tr) => tr.addEventListener('click', () => { const [form, code] = tr.dataset.invEdit.split(':'); navigate({module: 'inventory', tab: form === 'warehouse' ? 'warehouses' : 'dashboard', mode: 'editor', form, code}); }));
   document.querySelector('[data-ops-cancel]')?.addEventListener('click', () => navigate({module: 'inventory', tab: 'movements'}));

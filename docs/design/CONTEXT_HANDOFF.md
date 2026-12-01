@@ -74,17 +74,22 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
 - Settings now opens on a twelve-category overview with permission-filtered status counts
   and deep links. A settings page shows `All settings`, its category and only that
   category's pages; the settings and access modules share `ui/settings-ia.js`.
+- Inventory now leads with Items, Stock entries, Stock, Stock ledger and Batches. Stock
+  entries provides quick issue with derived average cost/accounts and keeps the full
+  receipt/issue/transfer/count/adjustment forms contextual. The `stock` browser journey
+  verifies posting, ledger visibility, reconciliation and over-issue refusal.
 
 ### Verification
 
 - `npm run design:test` — 67/67.
 - `npm run check` — 184 JavaScript files parsed; capability contract/runtime match.
-- `npm run design:browser` — 23/23 journeys, including `features`, `tax-integrity` and the
-  capability activation step in `access`.
-- `npm run design:audit` — 183 business routes, 1,098 rendered checks at 1440/768/390 px
+- `npm run design:browser` — 24/24 journeys, including `features`, `stock`,
+  `tax-integrity` and the capability activation step in `access`.
+- `npm run design:audit` — 184 business routes, 1,104 rendered checks at 1440/768/390 px
   light/dark, 0 failures; 72 portal routes.
 - `python3 tools/validate_plan.py` — 269 requirements; `npm run native:test` — 71/71.
-- Evidence refreshed, including `2026-11-30-features-and-workflows.png`.
+- Evidence refreshed, including `2026-11-30-features-and-workflows.png`,
+  `2026-11-30-settings-overview.png` and `2026-11-30-stock-entries.png`.
 
 ### Ordered next work
 
@@ -93,8 +98,8 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
 2. Continue the shared shell/register/form rebuild and add typed Settings pages for
    sales/purchases, assets, POS, tax, integrations and administration. The category hub is
    implemented; those category pages still deep-link to module settings.
-3. Rebuild Items/Stock navigation: Items, Stock, Stock entries, Stock ledger, Batches; one
-   operation-aware stock-entry form and minimal quick issue with contextual advanced fields.
+3. Complete the stock-entry consolidation and move inventory configuration into Settings →
+   Items & production. The primary navigation and quick issue are implemented.
 4. Add salable/damaged custody, asset basic/comprehensive switch, simple Production Entry
    with eligible cost sources and rollback, and basic project BOQ/WIP with controlled
    recognition.

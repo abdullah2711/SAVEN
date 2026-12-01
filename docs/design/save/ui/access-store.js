@@ -10,6 +10,7 @@ import {EMPLOYEES, DEPARTMENTS} from './hrm.js';
 import {registerArray, registerObject, runTransaction} from './transaction.js';
 
 const BUILT = (module, pageId) => (PAGE_MAP[module] || []).some(([id, , , state]) => id === pageId && state === 'built');
+const PRIMARY_PAGES = {inventory: new Set(['items', 'entries', 'balances', 'movements', 'batches'])};
 const ACTIONS = ['view', 'create', 'edit', 'submit', 'approve', 'cancel', 'delete', 'export'];
 const APPROVE_PAGES = new Set(['accounting:journals', 'accounting:payments', 'sales:invoices', 'purchases:bills', 'tax:entries', 'people:payroll', 'assets:depreciation', 'inventory:adjustments', 'approvals:pending']);
 const NO_CREATE = new Set(['accounting:dashboard', 'accounting:ledger', 'sales:dashboard', 'purchases:dashboard', 'inventory:dashboard', 'inventory:balances', 'inventory:reorder', 'inventory:reports', 'manufacturing:dashboard', 'pos:dashboard', 'assets:dashboard', 'people:dashboard', 'tax:parties', 'tax:entries', 'reports:ageing', 'reports:trial', 'reports:profit', 'reports:position', 'reports:cashflow', 'reports:equity', 'reports:revenue', 'reports:library', 'approvals:pending', 'approvals:mine', 'approvals:returned', 'approvals:rejected', 'approvals:completed', 'approvals:policy', 'import:history', 'import:opening', 'import:templates', 'import:validation', 'drive:dashboard', 'drive:quotas', 'drive:retention', 'settings:company', 'settings:accounting', 'settings:inventory', 'settings:manufacturing', 'settings:people', 'settings:roles', 'settings:periods', 'settings:forms', 'settings:views', 'settings:print', 'settings:resource-access', 'settings:approval-authority', 'settings:effective-access', 'settings:access-history']);
@@ -128,7 +129,7 @@ export function visibleModules(user = currentUser()) {
   return Object.keys(PAGE_MAP).filter((module) => moduleEnabled(module) && (PAGE_MAP[module] || []).some(([page, , , state]) => state === 'built' && can(module, page, 'view', user)));
 }
 export function visiblePages(module, user = currentUser()) {
-  return (PAGE_MAP[module] || []).filter(([page, , , state]) => state === 'built' && pageEnabled(module, page) && can(module, page, 'view', user));
+  return (PAGE_MAP[module] || []).filter(([page, , , state]) => state === 'built' && pageEnabled(module, page) && can(module, page, 'view', user) && (!PRIMARY_PAGES[module] || PRIMARY_PAGES[module].has(page)));
 }
 export function canField(key, user = currentUser()) {
   if (!user || user.status !== 'Active') return false;

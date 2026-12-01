@@ -572,6 +572,7 @@ export const CAPABILITY_CONTRACT = {
       "pages": [
         "inventory:dashboard",
         "inventory:items",
+        "inventory:entries",
         "inventory:balances",
         "inventory:movements",
         "inventory:receipts",

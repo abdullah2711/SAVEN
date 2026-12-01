@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 capability/configuration and launch-scope reconciliation. Not evidence of production authorization, persistence or independent acceptance.",
   "common": {
@@ -1474,7 +1474,8 @@
       "failure",
       "historical",
       "tax-integrity",
-      "features"
+      "features",
+      "stock"
     ]
   },
   "statutoryInvoicing": {
@@ -1617,7 +1618,7 @@
       "Integration"
     ],
     "independentGates": true,
-    "businessDestinations": 183,
+    "businessDestinations": 184,
     "portalDestinations": 72,
     "widths": [
       1440,
@@ -1628,7 +1629,7 @@
       "light",
       "dark"
     ],
-    "renderedChecks": 1098,
+    "renderedChecks": 1104,
     "finalCycleFailures": 0,
     "evidence": "docs/design/evidence/ (32 PNGs and route-audit.json)",
     "retainedCommands": [
@@ -1711,5 +1712,46 @@
       "Operational records and cumulative totals remain authoritative outside Settings."
     ],
     "status": "overview and category-scoped tabs implemented; typed pages for sales/purchases, assets, POS, tax, integrations and administration pending"
+  },
+  "stockEntry": {
+    "primaryPages": [
+      "items",
+      "entries",
+      "balances",
+      "movements",
+      "batches"
+    ],
+    "sharedEntry": true,
+    "quickIssue": {
+      "fields": [
+        "date",
+        "warehouse",
+        "item",
+        "quantity",
+        "reference"
+      ],
+      "defaults": [
+        "average cost",
+        "inventory account",
+        "cost-of-sales account",
+        "warehouse location"
+      ],
+      "purpose": "Issue one item with the minimum operation-relevant details; advanced fields remain available in the full forms."
+    },
+    "advancedForms": [
+      "goods receipt",
+      "delivery issue",
+      "transfer",
+      "stock count",
+      "adjustment",
+      "valuation adjustment"
+    ],
+    "rules": [
+      "Items, Stock entries, Stock and Stock ledger and Batches are the primary inventory pages; configuration and specialist registers remain contextual.",
+      "Quick issue and the full forms use the same movement, valuation, journal, permission and period rules.",
+      "Every stock entry is atomic across movement, batch, valuation and journal effects.",
+      "Quick issue derives average cost and accounts; it does not invent a specific cost or bypass negative-stock policy.",
+      "Stock balances and value reconcile to the inventory control account after quick and full entries."
+    ]
   }
 }

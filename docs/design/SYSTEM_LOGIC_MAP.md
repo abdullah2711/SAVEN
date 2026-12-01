@@ -843,3 +843,30 @@ Current status: overview, shared category definition, permission-filtered status
 category-scoped tabs implemented and verified. Typed Settings pages for sales/purchases,
 assets, POS, tax, integrations and administration remain, together with the broader
 shell/register/form rebuild.
+
+## 20. Items and stock navigation simplification — 1 December 2026
+
+Inventory primary navigation is now Items, Stock entries, Stock, Stock ledger and Batches.
+The capability-gated module still exposes specialist registers by direct route/context, but
+the rail does not lead with configuration pages.
+
+- **Stock entries** is one shared surface. Quick issue is the minimum path: date, warehouse,
+  item, quantity and an optional reference. The item's average cost and default inventory/
+  cost-of-sales accounts are derived; the warehouse location is retained as the dimension.
+- Quick issue and the full receipt, issue, transfer, count, adjustment and valuation forms
+  use the same movement, batch, valuation, journal, permission, period and atomicity rules.
+  Quick issue does not invent a specific cost or bypass negative-stock policy.
+- The quick form shows available quantity at the selected warehouse and total on hand. It
+  refuses an item or warehouse outside the current user's resource scope.
+- Advanced forms remain available from Stock entries for specific cost, party/reference,
+  transfer, count, adjustment or valuation work. Configuration moves toward Settings →
+  Items & production rather than primary inventory navigation.
+- Stock, Stock ledger and Batches remain primary. The stock subledger continues to reconcile
+  to the inventory control account after quick and full entries.
+- Retained browser regression `stock` verifies the five primary pages, the quick-issue
+  on-hand/availability display, posting, ledger visibility, inventory reconciliation and
+  over-issue refusal.
+
+Current status: navigation, quick issue and retained regression implemented; final browser,
+audit and evidence results follow the current verification run. Broader stock-form
+consolidation and Settings → Items & production remain in progress.
