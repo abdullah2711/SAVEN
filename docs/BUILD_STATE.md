@@ -1012,4 +1012,5 @@ Basic project accounting is implemented as a launch capability.
 - Verification: 67 design Node tests, 26/26 browser journeys (including `projects`), 187
   business routes and 1,122 rendered checks at 1440/768/390 px light/dark with 0 failures,
   72 portal routes, 184 parsed JavaScript files, 269 plan requirements and 71 native tests.
-  Evidence refreshed with the project costs/WIP capture.
+  Evidence refreshed with the project costs/WIP capture. Implementation commit `c30c74a`,
+  pushed to `origin/opencode/design-theme-v1`.
