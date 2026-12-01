@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 capability/configuration and launch-scope reconciliation. Not evidence of production authorization, persistence or independent acceptance.",
   "common": {
@@ -1151,7 +1151,53 @@
       "postedLedgerDataset": "the same posted journal set consumed by the trial balance and general ledger",
       "acquisitionJournalsOnAcquisitionDate": true,
       "openingAccumulatedDepreciationSeparate": true,
-      "differencesInvestigated": true
+      "differencesInvestigated": true,
+      "defaultView": "basic",
+      "views": [
+        "basic",
+        "comprehensive"
+      ],
+      "basicColumns": [
+        "Asset code",
+        "Asset name",
+        "Asset group",
+        "Acquisition date",
+        "In-service date",
+        "Location",
+        "Useful life",
+        "Depreciation method",
+        "Depreciation rate",
+        "Original cost",
+        "Capitalised additions",
+        "Gross carrying amount",
+        "Total accumulated depreciation",
+        "Accumulated impairment",
+        "Net book value",
+        "Status"
+      ],
+      "comprehensiveColumns": [
+        "Asset code",
+        "Asset name",
+        "Asset group",
+        "Acquisition date",
+        "In-service date",
+        "Location",
+        "Useful life",
+        "Depreciation method",
+        "Depreciation rate",
+        "Original cost",
+        "Capitalised additions",
+        "Revaluation",
+        "Gross carrying amount",
+        "Accumulated depreciation — original cost",
+        "Accumulated depreciation — additions",
+        "Accumulated depreciation — revaluation",
+        "Total accumulated depreciation",
+        "Accumulated impairment",
+        "Net book value",
+        "Status"
+      ],
+      "viewRule": "Basic is the default sensible subset; comprehensive adds revaluation and component depreciation columns. Both read the same dated movements and posted ledger, support as-at, sorting and the column chooser."
     },
     "generalLedger": {
       "lineDimensions": [

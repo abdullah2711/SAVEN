@@ -929,3 +929,27 @@ rendered checks at 1440/768/390 px light/dark with 0 failures, 72 portal routes,
 JavaScript files, 269 plan requirements and 71 native tests. Evidence refreshed with
 `2026-11-30-stock-entries.png`. Broader stock-form consolidation and Settings → Items &
 production remain in progress.
+
+Implementation commit `421439e`, pushed to `origin/opencode/design-theme-v1`. Not merged
+or deployed.
+
+
+## Asset basic and comprehensive views - 1 December 2026
+
+The asset register now defaults to a compact basic view and exposes the full comprehensive
+register on demand from the same page.
+
+- Basic view: 16 identification, cost, gross, accumulated depreciation, impairment, NBV and
+  status columns; original cost, additions, depreciation and carrying value remain clear.
+- Comprehensive view: the full 20 columns including revaluation and component depreciation.
+- Both views use the same dated movements, posted journals, as-at date, sorting, column
+  chooser, export and reconciliation. No duplicated balance calculation.
+- The retained `assets` browser journey now verifies the basic default, the comprehensive
+  toggle, both column sets and the existing reconciliation/detail behaviour.
+- Advanced asset actions/pages remain capability-gated; historical columns and detail remain
+  visible.
+
+Verification: 67 design Node tests, 24/24 browser journeys, 184 business routes and 1,104
+rendered checks at 1440/768/390 px light/dark with 0 failures, 72 portal routes, 184 parsed
+JavaScript files, 269 plan requirements and 71 native tests. Evidence refreshed; the asset
+register capture now shows the basic default.

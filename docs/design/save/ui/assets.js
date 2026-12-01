@@ -22,6 +22,8 @@ const F = {q: '', category: '', status: ''};
 const AS_AT = {value: BUSINESS_TODAY};
 let AS_TAB = 'overview';
 const AS_OPT = new Set();
+const AS_VIEW = {mode: 'basic'};
+const BASIC_ASSET_COLUMNS = new Set(['code', 'name', 'category', 'date', 'inService', 'location', 'life', 'method', 'rate', 'original', 'additions', 'gross', 'totalDep', 'impairment', 'carrying', 'status']);
 const AS_SORT = {key: 'code', dir: 'asc'};
 const DEP_RUNS = [{id: 'DEP-2026-11', period: 'November 2026', date: '2026-11-30', status: 'posted', source: 'Seeded operational run'}];
 let MOVESEQ = ASSET_MOVEMENTS.length;
@@ -113,14 +115,15 @@ const OPTIONAL_COLUMNS = [
 ];
 function selectableColumns() {
   const required = registerColumns();
+  const base = AS_VIEW.mode === 'basic' ? required.filter(([key]) => BASIC_ASSET_COLUMNS.has(key)) : required;
   const optional = OPTIONAL_COLUMNS.filter(([key]) => AS_OPT.has(key));
-  return required.slice(0, 9).concat(optional).concat(required.slice(9));
+  return base.slice(0, 9).concat(optional).concat(base.slice(9));
 }
 function filterBar() {
   return `<form class="filterbar" data-as-filter><label>Search<input type="search" name="q" value="${esc(F.q)}" placeholder="Code, asset, custodian"></label><label>Category<select name="category"><option value="">All categories</option>${ASSET_CATEGORIES.map((c) => `<option value="${esc(c.code)}" ${F.category === c.code ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label><label>Status<select name="status"><option value="">All states</option><option value="in use" ${F.status === 'in use' ? 'selected' : ''}>in use</option><option value="disposed" ${F.status === 'disposed' ? 'selected' : ''}>disposed</option></select></label><label>As at<input type="date" name="asof" value="${esc(asOf())}" data-as-at></label><button class="button" type="button" data-as-reset>Reset</button></form>`;
 }
 function columnChooser() {
-  return `<details class="review-controls"><summary>Columns (${registerColumns().length + AS_OPT.size} shown)</summary><div class="panel-body form-grid">${OPTIONAL_COLUMNS.map(([key, label]) => `<label class="check-inline"><input type="checkbox" data-as-col="${key}" ${AS_OPT.has(key) ? 'checked' : ''}> ${esc(label)}</label>`).join('')}</div></details>`;
+  return `<details class="review-controls"><summary>Columns (${selectableColumns().length} shown)</summary><div class="panel-body form-grid">${OPTIONAL_COLUMNS.map(([key, label]) => `<label class="check-inline"><input type="checkbox" data-as-col="${key}" ${AS_OPT.has(key) ? 'checked' : ''}> ${esc(label)}</label>`).join('')}</div></details>`;
 }
 function dashboard() {
   const live = ASSETS.filter((a) => financial(a).status !== 'disposed');
@@ -156,7 +159,8 @@ function registerPage() {
   }, {original: 0, additions: 0, revaluation: 0, gross: 0, depCost: 0, depAdditions: 0, depRevaluation: 0, totalDep: 0, impairment: 0, carrying: 0});
   const ledgerCost = ledgerBalance('105', at), ledgerAccum = round2(-ledgerBalance('106', at) - ledgerBalance('107', at));
   const costDiff = round2(ledgerCost - totals.gross), accumDiff = round2(ledgerAccum - totals.totalDep - totals.impairment);
-  return filterBar() + `<section class="panel"><div class="panel-head"><h2>Asset register</h2><div class="related"><span class="badge">${rows.length} assets</span>${badge('As at ' + at)}${exportBtn}</div></div>
+  return filterBar() + `<section class="panel"><div class="panel-head"><h2>Asset register</h2><div class="related"><span class="badge">${rows.length} assets</span>${badge('As at ' + at)}${badge(AS_VIEW.mode === 'basic' ? 'Basic view' : 'Comprehensive view')}${exportBtn}</div></div>
+    <div class="related" role="group" aria-label="Asset register columns"><button type="button" class="button" data-as-view="basic" aria-pressed="${AS_VIEW.mode === 'basic'}">Basic</button><button type="button" class="button" data-as-view="comprehensive" aria-pressed="${AS_VIEW.mode === 'comprehensive'}">Comprehensive</button></div>
     ${columnChooser()}
     <div class="table-scroll" data-hscroll><table class="asset-register"><thead><tr>${columns.map(([key, label, , kind]) => `<th class="${kind === 'numeric' ? 'numeric' : ''}"><button type="button" class="text-button" data-as-sort="${key}" title="Sort by ${esc(label)}">${esc(label)}${AS_SORT.key === key ? (AS_SORT.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(({a, f}) => `<tr class="row-link" data-as-edit="asset:${esc(a.code)}">${columns.map(([key, , get, kind]) => { let value; if (key === 'totalDep') value = money(f.totalAccumulated); else if (['original', 'additions', 'revaluation', 'gross', 'impairment', 'carrying'].includes(key)) value = money(f[key]); else if (['depCost', 'depAdditions', 'depRevaluation'].includes(key)) value = money(f.components[key.replace('dep', '').toLowerCase()]); else value = get(a, f); return `<td class="${kind === 'numeric' ? 'numeric' : ''}">${value}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${columns.length}">No assets match these filters.</td></tr>`}</tbody>
     <tfoot><tr><td colspan="9">Grand total</td>${columns.slice(9).map(([key]) => { const value = {original: totals.original, additions: totals.additions, revaluation: totals.revaluation, gross: totals.gross, depCost: totals.depCost, depAdditions: totals.depAdditions, depRevaluation: totals.depRevaluation, totalDep: totals.totalDep, impairment: totals.impairment, carrying: totals.carrying}[key]; return `<td class="numeric">${value === undefined ? '' : money(value)}</td>`; }).join('')}</tr></tfoot></table></div>
@@ -277,6 +281,7 @@ export function bind(render, notify, navigate, dirty) {
   document.querySelector('[data-as-at]')?.addEventListener('change', (ev) => { AS_AT.value = ev.target.value || BUSINESS_TODAY; render(); });
   document.querySelector('[data-as-reset]')?.addEventListener('click', () => { F.q = ''; F.category = ''; F.status = ''; AS_AT.value = BUSINESS_TODAY; render(); });
   document.querySelectorAll('[data-as-sort]').forEach((b) => b.addEventListener('click', () => { const same = AS_SORT.key === b.dataset.asSort; AS_SORT.key = b.dataset.asSort; AS_SORT.dir = same ? (AS_SORT.dir === 'asc' ? 'desc' : 'asc') : 'asc'; render(); }));
+  document.querySelectorAll('[data-as-view]').forEach((b) => b.addEventListener('click', () => { AS_VIEW.mode = b.dataset.asView === 'comprehensive' ? 'comprehensive' : 'basic'; render(); }));
   document.querySelectorAll('[data-as-col]').forEach((input) => input.addEventListener('change', () => { if (input.checked) AS_OPT.add(input.dataset.asCol); else AS_OPT.delete(input.dataset.asCol); render(); }));
   document.querySelectorAll('[data-as-detail-tab]').forEach((b) => b.addEventListener('click', () => { AS_TAB = b.dataset.asDetailTab; render(); }));
   document.querySelectorAll('[data-as-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'assets', tab: tabFor(b.dataset.asNew), mode: 'editor', form: b.dataset.asNew, code: ''})));

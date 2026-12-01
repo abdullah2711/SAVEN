@@ -50,7 +50,9 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
   (`feat(capabilities): govern launch scope and configuration transitions`), pushed to
   `origin/opencode/design-theme-v1`.
 - Settings category-hub implementation commit: `4bdefbc`
-  (`feat(settings): reconstruct category overview and scoped navigation`), pushed to
+  (`feat(settings): reconstruct category overview and scoped navigation`).
+- Items/stock simplification implementation commit: `421439e`
+  (`feat(stock): simplify inventory navigation and add quick issue`). Both pushed to
   `origin/opencode/design-theme-v1`.
 - Preview `http://savenuitest.localhost:8795`; geckodriver port 4444.
 
@@ -78,6 +80,10 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
   entries provides quick issue with derived average cost/accounts and keeps the full
   receipt/issue/transfer/count/adjustment forms contextual. The `stock` browser journey
   verifies posting, ledger visibility, reconciliation and over-issue refusal.
+- The asset register now defaults to a compact basic view and offers the full 20-column
+  comprehensive view from the same page. Both use the same movements, posted journals,
+  as-at date, sorting, column chooser and reconciliation; the `assets` journey verifies
+  both column sets.
 
 ### Verification
 

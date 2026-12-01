@@ -870,3 +870,25 @@ the rail does not lead with configuration pages.
 Current status: navigation, quick issue and retained regression implemented; final browser,
 audit and evidence results follow the current verification run. Broader stock-form
 consolidation and Settings → Items & production remain in progress.
+
+## 21. Asset basic and comprehensive views — 1 December 2026
+
+The asset register defaults to a compact basic view and offers the full comprehensive view
+without a second calculation path.
+
+- Basic columns: asset code, name, group, acquisition date, in-service date, location, life,
+  method, rate, original cost, capitalised additions, gross carrying amount, total accumulated
+  depreciation, accumulated impairment, net book value and status. Original cost, additions,
+  depreciation and carrying value remain explicit.
+- Comprehensive columns add revaluation and accumulated depreciation split by original cost,
+  additions and revaluation. The full owner-mandated 20-column register remains available.
+- Both views read the same dated movement history and posted asset journals, support the
+  as-at date, sorting, column chooser, export, reconciliation and row drill-down.
+- Advanced treatment (revaluation, impairment/reversal, components, borrowing costs) remains
+  capability-gated for actions and pages; applicable historical columns and detail remain
+  visible.
+- The retained `assets` browser journey verifies the basic default, the comprehensive toggle,
+  both column sets, as-at reconciliation and the existing asset detail controls.
+
+Current status: view switch and retained regression implemented; final browser, audit and
+evidence results follow the current verification run.

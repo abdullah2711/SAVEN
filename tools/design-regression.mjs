@@ -176,9 +176,16 @@ async function ageingScenario() {
 async function assetScenario() {
   await nav('module=assets&tab=register');
   await sleep(350);
+  const basicHeaders = await exec(`return [...document.querySelectorAll('table.asset-register thead th')].map((h)=>h.textContent.replace(/[ ↑↓]+$/,'').trim())`);
+  const basicExpected = ['Asset code', 'Asset name', 'Asset group', 'Acquisition date', 'In-service date', 'Location', 'Useful life', 'Depreciation method', 'Depreciation rate', 'Original cost', 'Capitalised additions', 'Gross carrying amount', 'Total accumulated depreciation', 'Accumulated impairment', 'Net book value', 'Status'];
+  assert(JSON.stringify(basicHeaders) === JSON.stringify(basicExpected), `Basic asset register columns wrong: ${basicHeaders.join(' | ')}`);
+  assert(!basicHeaders.includes('Revaluation') && !basicHeaders.includes('Accumulated depreciation — additions'), 'Basic asset view still exposes component columns');
+  assert(await exec(`return Boolean(document.querySelector('[data-as-view="basic"]')) && Boolean(document.querySelector('[data-as-view="comprehensive"]'))`), 'Asset basic/comprehensive view switch missing');
+  await exec(`document.querySelector('[data-as-view="comprehensive"]').click(); return true;`);
+  await sleep(400);
   const headers = await exec(`return [...document.querySelectorAll('table.asset-register thead th')].map((h)=>h.textContent.replace(/[ ↑↓]+$/,'').trim())`);
   const expected = ['Asset code', 'Asset name', 'Asset group', 'Acquisition date', 'In-service date', 'Location', 'Useful life', 'Depreciation method', 'Depreciation rate', 'Original cost', 'Capitalised additions', 'Revaluation', 'Gross carrying amount', 'Accumulated depreciation — original cost', 'Accumulated depreciation — additions', 'Accumulated depreciation — revaluation', 'Total accumulated depreciation', 'Accumulated impairment', 'Net book value', 'Status'];
-  assert(JSON.stringify(headers) === JSON.stringify(expected), `Asset register columns wrong: ${headers.join(' | ')}`);
+  assert(JSON.stringify(headers) === JSON.stringify(expected), `Comprehensive asset register columns wrong: ${headers.join(' | ')}`);
   assert(await exec(`return Boolean(document.querySelector('[data-as-col]'))`), 'Asset column chooser missing');
   assert(await exec(`return Boolean(document.querySelector('[data-as-at]'))`), 'Asset as-at control missing');
   const assetRecon = await exec(`return document.querySelector('.silent-chips')?.innerText || ''`);
