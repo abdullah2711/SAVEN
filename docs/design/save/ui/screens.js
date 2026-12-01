@@ -3566,6 +3566,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <label>Terms (days)<input name="terms" type="number" min="0" max="365" value="${e(draft ? draft.terms || '30' : '30')}"></label>
           <label>${isSales ? 'Customer reference' : 'Supplier invoice no'}<input name="reference" maxlength="40" value="${e(draft ? draft.reference || '' : '')}"></label>
           <label>Location<select name="location" class="inline-input">${LOCATIONS.map((l) => `<option value="${e(l.code)}" ${draft && l.code === (draft.location || 'HQ') ? 'selected' : ''}>${e(l.code)} · ${e(l.name)}</option>`).join('')}</select></label>
+          ${CUSTOM_FIELDS.filter((f) => f.form === (isSales ? 'Sales invoice' : 'Purchase bill')).map((f) => `<label>${e(f.name)}${f.type === 'date' ? `<input type="date" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((draft && draft.custom && draft.custom[f.name]) || '')}">` : f.type === 'number' ? `<input inputmode="decimal" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((draft && draft.custom && draft.custom[f.name]) || '')}">` : f.type === 'checkbox' ? `<select name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}"><option value="">—</option><option value="yes" ${draft && draft.custom && draft.custom[f.name] === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${draft && draft.custom && draft.custom[f.name] === 'no' ? 'selected' : ''}>No</option></select>` : `<input name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" maxlength="120" value="${e((draft && draft.custom && draft.custom[f.name]) || '')}">`}${f.required ? '<small class="secondary">Required</small>' : ''}${f.help ? `<small class="secondary">${e(f.help)}</small>` : ''}</label>`).join('')}
           <label class="wide">Description<textarea name="description" maxlength="200" placeholder="What this document is for">${e(draft ? draft.description || '' : '')}</textarea></label>
           
         </div>
@@ -3932,7 +3933,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       advance: (tr.querySelector('[data-inv-adv]') || {}).value || '',
       amount: (tr.querySelector('[data-inv-adv-amount]') || {}).value || '',
     }));
-    Object.assign(draft, {party: v.party, date: v.date, due: v.due, terms: v.terms, reference: v.reference, location: v.location, description: v.description, lines, withholding, advances, taxAuthority: v.taxAuthority || draft.taxAuthority || '', stockMove: v.stockMove || 'no', warehouse: v.warehouse || 'HQ'});
+    const custom = {};
+    form.querySelectorAll('[name^="custom_"]').forEach((el) => { const field = CUSTOM_FIELDS.find((f) => f.form === (isSales ? 'Sales invoice' : 'Purchase bill') && 'custom_' + f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') === el.name); if (field) custom[field.name] = el.value; });
+    Object.assign(draft, {party: v.party, date: v.date, due: v.due, terms: v.terms, reference: v.reference, location: v.location, description: v.description, lines, withholding, advances, taxAuthority: v.taxAuthority || draft.taxAuthority || '', stockMove: v.stockMove || 'no', warehouse: v.warehouse || 'HQ', custom});
     return draft;
   }
   function bindInvoices(kind, rerender, notify, navigate, dirty) {
@@ -4302,7 +4305,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const editing = form.querySelector('[name="editingCode"]')?.value || '';
         const existing = editing ? INVOICES.find((x) => x.id === editing) : null;
         if (existing && existing.state === 'posted') { notify('A posted document is read-only. Duplicate it or cancel it before editing.'); return; }
-        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
+        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
         let invId = editing;
         if (existing) Object.assign(existing, values);
         else {

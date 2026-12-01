@@ -880,3 +880,23 @@ td .text-button + .text-button{margin-left:12px}
 .statutory-print-sheet.paper-80-mm{max-width:80mm}
 .statutory-print-sheet.paper-A5{max-width:148mm}
 .statutory-print-sheet.landscape{max-width:297mm}
+
+/* Ledger columns must grow the scrollable table, never collapse to slivers. */
+.ledger-register{table-layout:auto;width:max-content;min-width:100%}
+.ledger-register th,.ledger-register td{min-width:110px}
+.ledger-register th.col-date,.ledger-register td.col-date{min-width:96px}
+.ledger-register th.col-account,.ledger-register td.col-account{min-width:190px;max-width:240px}
+.ledger-register th.col-desc,.ledger-register td.col-desc{min-width:240px;max-width:340px}
+.ledger-register th.col-debit,.ledger-register th.col-credit,.ledger-register td.col-debit,.ledger-register td.col-credit{min-width:100px}
+.ledger-register th.col-voucher,.ledger-register td.col-voucher{min-width:120px}
+.ledger-register th.col-party,.ledger-register th.col-project,.ledger-register th.col-location,.ledger-register th.col-centre,.ledger-register th.col-againstVoucher,.ledger-register th.col-supplierRef{min-width:130px}
+
+/* Compact professional trial balance */
+.trial-register{font-size:11.5px}
+.trial-register td{padding:6px 8px;line-height:1.35}
+.trial-register th{padding:7px 8px;font-size:9px}
+.trial-register th:nth-child(1){width:58px}
+.trial-register th:nth-child(2){width:150px}
+.trial-register th:nth-child(3){width:78px}
+.trial-register th:nth-child(n+5){width:84px}
+.trial-register td:nth-child(4){white-space:normal;overflow-wrap:anywhere}

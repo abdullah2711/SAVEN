@@ -145,6 +145,18 @@ async function trialScenario() {
   assert(!filtered.includes('Closing difference'), 'Filtered trial view was described as an imbalance');
 }
 
+async function ledgerColumnsScenario() {
+  await nav('module=accounting&tab=ledger');
+  await sleep(450);
+  await exec(`document.querySelector('[data-ms="columns"] .ms-trigger')?.click(); return true;`);
+  await sleep(200);
+  await exec(`document.querySelector('[data-ms="columns"] [data-ms-all]')?.click(); return true;`);
+  await sleep(400);
+  const table = await exec(`const t=document.querySelector('.gl-table'); return {hide:t?.dataset.hide||'',widths:[...t.querySelectorAll('thead th')].map((h)=>Math.round(h.getBoundingClientRect().width)),scroll:t?.parentElement.scrollWidth,client:t?.parentElement.clientWidth,headings:[...t.querySelectorAll('thead th')].map((h)=>h.innerText.trim())}`);
+  assert(table.widths.length >= 13 && table.widths.every((w)=>w >= 60), `Selected ledger columns collapsed: ${JSON.stringify(table)}`);
+  assert(table.scroll > table.client, 'All selected ledger columns did not increase horizontal table width');
+}
+
 async function ageingScenario() {
   await nav('module=reports&tab=ageing');
   await sleep(350);
@@ -249,6 +261,17 @@ async function importScenario() {
   await sleep(350);
   body = await exec(`return document.body.innerText`);
   assert(body.includes('IMP-OR-2026-900'), 'Imported opening receivable did not appear in ageing');
+}
+
+async function posSpeedScenario() {
+  await nav('module=pos&tab=checkout');
+  await sleep(400);
+  const typing = await exec(`const i=document.querySelector('[data-pos-search] [name=q]'); i.dataset.keep='yes'; i.focus(); for (const value of ['I','IT','ITM','ITM-P']) { i.value=value; i.dispatchEvent(new Event('input',{bubbles:true})); } const same=document.querySelector('[data-pos-search] [name=q]'); return {same:same?.dataset.keep==='yes',focus:document.activeElement===same,value:same?.value,visible:[...document.querySelectorAll('[data-pos-quick]')].filter((b)=>!b.hidden).length};`);
+  assert(typing.same && typing.focus && typing.value === 'ITM-P' && typing.visible > 0, `POS search replaced the input or lost focus: ${JSON.stringify(typing)}`);
+  await exec(`const i=document.querySelector('[data-pos-search] [name=q]'); i.value='ITM-PACK'; i.dispatchEvent(new Event('input',{bubbles:true})); i.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  const cart = await exec(`return {lines:document.querySelectorAll('[data-pos-qty]').length,body:document.body.innerText}`);
+  assert(cart.lines >= 1 && cart.body.includes('Packaging carton'), 'Exact barcode/code search did not add the cart line');
 }
 
 async function posProfileScenario() {
@@ -768,6 +791,29 @@ async function logsSupportScenario() {
   assert((await exec(`return document.body.innerText.includes('Additional context retained')`)), 'Support reply was not retained');
 }
 
+async function wipReleaseScenario() {
+  await nav('module=wip&tab=costs&mode=editor&form=cost');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-wip-cost-form]'); f.elements.project.value='PRJ-FALCON'; f.elements.sourceId.value='BILL-REL-REG-1'; f.elements.description.value='Release regression cost'; f.elements.classification.value='capitalise'; f.elements.sourceAccount.value='502001'; f.elements.amount.value='1000'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  await nav('module=wip&tab=release&mode=editor&form=release');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-wip-release-form]'); f.elements.project.value='PRJ-FALCON'; f.elements.amount.value='600'; f.elements.destination.value='103001'; f.elements.outputItem.value='ITM-PACK'; f.elements.outputQty.value='10'; f.elements.outputWarehouse.value='WH-KHI'; f.elements.reference.value='REL-INV-REG'; f.elements.reason.value='Finished goods release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(600);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('released'), 'Inventory WIP release did not complete');
+  await nav('module=wip&tab=release&mode=editor&form=release');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-wip-release-form]'); f.elements.project.value='PRJ-FALCON'; f.elements.amount.value='400'; f.elements.destination.value='104002'; f.elements.assetCode.value='AST-WIP-REG'; f.elements.assetName.value='WIP constructed asset'; f.elements.assetCategory.value='CAT-FF'; f.elements.reference.value='REL-AST-REG'; f.elements.reason.value='Own-use asset release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(600);
+  await nav('module=assets&tab=register');
+  await sleep(400);
+  assert((await exec(`return document.body.innerText.includes('AST-WIP-REG')`)), 'Asset WIP release did not create the asset register record');
+  await nav('module=wip&tab=reconciliation');
+  await sleep(400);
+  const recon = await exec(`return document.body.innerText`);
+  assert(recon.includes('Difference') && recon.includes('0.00') && recon.includes('Control agrees'), 'WIP reconciliation did not agree after operational releases');
+}
+
 async function payrollScenario() {
   await nav('module=people&tab=payroll');
   await sleep(400);
@@ -1166,7 +1212,7 @@ async function historicalScenario() {
 }
 
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

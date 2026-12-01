@@ -2,7 +2,10 @@
 // objects are optional relationships; the operational subledger and its posted
 // control account are the same records used by project costing.
 import {escape as e} from './model.js';
-import {PROJECTS, chart} from './accounting-model.js';
+import {PROJECTS, chart, fixture, ITEMS} from './accounting-model.js';
+import {SESSION_JOURNALS} from './ledger-store.js';
+import {WAREHOUSES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, STOCK_MOVES, addBatch} from './ops-model.js';
+import {setting} from './settings-store.js';
 import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './screens.js';
 import {postJournal} from './ledger-store.js';
 import {runTransaction} from './transaction.js';
@@ -23,13 +26,10 @@ const DESTINATIONS = [
 const objectName = (code) => code === GENERAL_OBJECT ? 'General WIP — no project' : ((PROJECTS.find((p) => p.code === code) || {}).name || code || 'Unassigned WIP');
 export const wipBalance = (object) => round2(PROJECT_COSTS.filter((c) => (!object || c.project === object) && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => !object || r.project === object).reduce((n, r) => n + r.amount, 0));
 export const wipTotal = () => wipBalance('');
-function wipGl() {
-  return round2(PROJECT_COSTS.reduce((n, c) => n + (c.journalId ? 0 : 0), 0) + PROJECT_WIP_RELEASES.reduce((n, r) => n, 0));
-}
-function ledgerWip(company = 'Northstar Trading') {
-  // The posted control account is read from the same ledger fixture the
-  // accounting module uses. Imported lazily to keep this module independent.
-  return null;
+function controlWip(company = 'Northstar Trading', asOf = '2026-11-30') {
+  return round2(fixture(company).concat(SESSION_JOURNALS)
+    .filter((d) => !d.date || d.date <= asOf)
+    .reduce((n, d) => n + (d.lines || []).filter((l) => l.account === WIP_ACCOUNT).reduce((m, l) => m + (Number(l.debit) || 0) - (Number(l.credit) || 0), 0), 0));
 }
 function pageTabs() { return ''; }
 function objectRows() {
@@ -69,7 +69,10 @@ function releaseView() {
 }
 
 function reconciliationView() {
-  return `<section class="panel"><div class="panel-head"><h2>WIP reconciliation</h2>${badge('Control account 103004')}</div><div class="panel-body"><div class="record-summary"><div><small>Operational WIP</small>${money(wipTotal())}</div><div><small>Posted control account</small><span class="muted">Read from the posted ledger</span></div><div><small>Difference</small><span class="muted">Shown in the accounting ledger</span></div></div><p class="form-note">The operational subledger derives from cost entries less releases. Reconciliation must compare it to posted journals by account and date; the browser fixture does not hide a difference or spread it across objects.</p><div class="related"><button class="button" data-module="reports" data-tab="trial">Open trial balance</button></div></div></section>`;
+  const operational = wipTotal();
+  const control = controlWip();
+  const difference = round2(operational - control);
+  return `<section class="panel"><div class="panel-head"><h2>WIP reconciliation</h2><div class="related">${badge(Math.abs(difference) < 0.005 ? 'Reconciled' : 'Difference', Math.abs(difference) < 0.005 ? 'good' : 'warn')}${badge('As at 30 Nov 2026')}</div></div><div class="panel-body"><div class="record-summary"><div><small>Operational WIP subledger</small>${money(operational)}</div><div><small>Posted control account 103004</small>${money(control)}</div><div><small>Difference</small>${money(difference)}</div></div><p class="form-note">The operational subledger derives from capitalised cost entries less releases. The control balance is read from posted journals to the same date. A difference is shown here and is never spread across cost objects or hidden by a plug.</p><div class="related"><button class="button" data-module="reports" data-tab="trial">Open trial balance</button><button class="button" data-module="accounting" data-tab="ledger">Open general ledger</button></div></div><div class="table-scroll"><table><thead><tr><th>Cost object</th><th class="numeric">Operational WIP</th><th>Status</th></tr></thead><tbody>${objectRows().map((r) => `<tr><td>${e(r.code)} · ${e(r.name)}</td><td class="numeric">${money(r.balance)}</td><td>${badge(r.balance ? 'Open' : 'Released', r.balance ? '' : 'good')}</td></tr>`).join('')}</tbody><tfoot><tr><td>Total</td><td class="numeric">${money(operational)}</td><td>${badge(Math.abs(difference) < 0.005 ? 'Control agrees' : 'Investigate ' + money(difference), Math.abs(difference) < 0.005 ? 'good' : 'warn')}</td></tr></tfoot></table></div></section>`;
 }
 
 function openingView() {
@@ -103,6 +106,12 @@ function releaseEditor() {
     <label>Date<input name="date" type="date" value="2026-11-30" required></label>
     <label>Amount<input name="amount" inputmode="decimal" required></label>
     <label>Destination<select name="destination">${DESTINATIONS.map(([code, label]) => `<option value="${code}">${code} · ${e(label)}</option>`).join('')}</select></label>
+    <label>Inventory output item<select name="outputItem"><option value="">Not an inventory release</option>${ITEMS.filter((i) => i.tracked && (i.status || 'Active') !== 'Archived').map((i) => `<option value="${e(i.code)}">${e(i.code)} · ${e(i.name)}</option>`).join('')}</select></label>
+    <label>Inventory quantity<input name="outputQty" inputmode="decimal" placeholder="Required for inventory"></label>
+    <label>Inventory warehouse<select name="outputWarehouse"><option value="">Not an inventory release</option>${WAREHOUSES.map((w) => `<option value="${e(w.code)}">${e(w.code)} · ${e(w.name)}</option>`).join('')}</select></label>
+    <label>Asset code<input name="assetCode" maxlength="20" placeholder="Required for fixed asset"></label>
+    <label>Asset name<input name="assetName" maxlength="70" placeholder="Required for fixed asset"></label>
+    <label>Asset category<select name="assetCategory">${ASSET_CATEGORIES.map((c) => `<option value="${e(c.code)}">${e(c.name)}</option>`).join('')}</select></label>
     <label>Reference<input name="reference" maxlength="60" required></label>
     <label class="wide">Reason<input name="reason" maxlength="120" required></label>
     <div class="related"><button class="button primary">Post release</button><button type="button" class="button" data-wip-cancel>Cancel</button></div>
@@ -152,12 +161,38 @@ export function bind(render, notify, navigate) {
     const lock = postingProblem(v.date); if (lock) { notify(lock); return; }
     const destination = DESTINATIONS.find(([code]) => code === v.destination);
     if (!destination) { notify('Choose a valid release destination.'); return; }
+    if (v.destination === '103001') {
+      const item = ITEMS.find((i) => i.code === v.outputItem);
+      if (!item || !item.tracked) { notify('Choose a tracked inventory item for an inventory release.'); return; }
+      if (!(Number(v.outputQty) > 0)) { notify('Inventory quantity must be greater than zero.'); return; }
+      if (!WAREHOUSES.some((w) => w.code === v.outputWarehouse)) { notify('Choose a valid output warehouse.'); return; }
+    }
+    if (v.destination === '104002') {
+      if (!String(v.assetCode || '').trim() || !String(v.assetName || '').trim()) { notify('An asset release needs an asset code and name.'); return; }
+      if (ASSETS.some((a) => a.code === String(v.assetCode).trim())) { notify('That asset code already exists.'); return; }
+      if (!ASSET_CATEGORIES.some((c) => c.code === v.assetCategory)) { notify('Choose a valid asset category.'); return; }
+    }
     const id = 'WIP-R-' + String(PROJECT_WIP_RELEASES.length + 1).padStart(3, '0');
     try {
       runTransaction(() => {
         const journalId = 'GL-' + id;
-        postJournal({id: journalId, date: v.date, narrative: `WIP release ${v.project} · ${v.reason}`, source: 'WIP', subtype: 'Release', reference: v.reference, lines: [{account: v.destination, project: v.project === GENERAL_OBJECT ? '' : v.project, debit: amount, credit: 0}, {account: WIP_ACCOUNT, project: v.project === GENERAL_OBJECT ? '' : v.project, debit: 0, credit: amount}]});
-        PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount: v.destination, journalId});
+        const project = v.project === GENERAL_OBJECT ? '' : v.project;
+        postJournal({id: journalId, date: v.date, narrative: `WIP release ${v.project} · ${v.reason}`, source: 'WIP', subtype: 'Release', reference: v.reference, lines: [{account: v.destination, project, debit: amount, credit: 0}, {account: WIP_ACCOUNT, project, debit: 0, credit: amount}]});
+        let outputRef = '';
+        if (v.destination === '103001') {
+          const qty = Number(v.outputQty); const unitCost = amount / qty;
+          const batch = addBatch({item: v.outputItem, warehouse: v.outputWarehouse, qty, unitCost, source: 'WIP release', reference: id, received: v.date});
+          batch.unitCost = unitCost; batch.value = amount;
+          STOCK_MOVES.push({id: 'MV-WIP-' + id, date: v.date, type: 'receipt', item: v.outputItem, warehouse: v.outputWarehouse, qty, unitCost, value: amount, source: 'WIP release', reference: id, project, location: v.outputWarehouse, reason: v.reason, batch: batch.id});
+          outputRef = batch.id;
+        }
+        if (v.destination === '104002') {
+          const asset = {code: String(v.assetCode).trim(), name: String(v.assetName).trim(), category: v.assetCategory, location: 'HQ', custodian: currentUser().name, date: v.date, inService: v.date, cost: amount, residual: 0, life: setting('assets', 'defaultLife', 7), method: setting('assets', 'defaultMethod', 'straight line'), rate: 0, status: 'in use', serial: '', supplier: '', invoiceRef: id};
+          ASSETS.push(asset);
+          ASSET_MOVEMENTS.push({id: 'AM-WIP-' + id, asset: asset.code, date: v.date, type: 'acquisition', amount, source: 'WIP release', reference: id, notes: v.reason});
+          outputRef = asset.code;
+        }
+        PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount: v.destination, journalId, outputRef, outputItem: v.outputItem || '', outputQty: Number(v.outputQty) || 0, outputWarehouse: v.outputWarehouse || '', assetCode: v.assetCode || ''});
       }, 'wip-release');
     } catch (error) { notify(`WIP release failed: ${error.message}`); return; }
     globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: id, action: 'WIP released', category: 'Accounting', reason: v.reason});

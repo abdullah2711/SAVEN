@@ -1150,8 +1150,16 @@ Logs now expose a retained audit-event model and instrumented WIP, BOQ, commissi
 access and support actions; support access is capability/entitlement controlled. Communication
 workspaces and multi-line import are browser-verified.
 
-Verification: 83 design tests; 36/36 browser journeys (including `import-lines` and
-`logs-support`); 172 discovery routes with 0 failures; 219 business routes/1,314 checks at
-1440/768/390 light/dark with 0 failures; 72 portal routes; refreshed evidence. Known remaining
-gaps are listed in `docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md`. No live AI/R2, PostgreSQL migration,
+Systemic interaction/accounting corrections in this increment: POS search now filters locally
+without replacing the input; ledger optional columns grow the table instead of collapsing;
+trial balance is more compact and readable; WIP reconciliation is calculated from the posted
+control account; inventory and asset WIP releases create real batch/stock/asset records; WIP
+supports a general no-project object; manufacturing input/cost rows are dynamic; invoice/bill
+custom fields render and persist; multi-line import and template-driven print are verified.
+
+Verification: 83 design tests; 39/39 browser journeys (including `pos-speed`, `ledger-columns`,
+`wip-release`, `import-lines` and `logs-support`); 172 discovery routes with 0 failures; 219
+business routes/1,314 checks at 1440/768/390 light/dark with 0 failures; 72 portal routes;
+refreshed evidence. Known remaining gaps are listed in
+`docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md`. No live AI/R2, PostgreSQL migration,
 deployment, merge, supervisor or owner acceptance is claimed.

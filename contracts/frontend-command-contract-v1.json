@@ -1,5 +1,5 @@
 {
-  "version": 19,
+  "version": 20,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2392,6 +2392,13 @@
         "Print template designer",
         "Communication template/consent editors"
       ]
+    },
+    "performance": {
+      "principle": "Registers, search fields, POS catalogue and selectors must not rebuild the whole application or rebind unrelated modules for every keystroke.",
+      "pos": "Product filtering is local to the catalogue; input identity, focus and cursor position are preserved.",
+      "ledger": "Optional columns use fixed readable minimum widths and a horizontally scrolling table; selecting columns increases table width rather than compressing columns.",
+      "trialBalance": "Compact accounting register with the mandated columns, readable alignment, filters and drill-through.",
+      "registers": "Large datasets must use efficient filtering/rendering and retained saved views; full-page rerenders are reserved for genuine navigation or record changes."
     }
   },
   "globalSearch": {
@@ -2454,14 +2461,16 @@
       "materialCredit": "Each consumed item credits its own inventory/valuation account; aggregate material is never credited to the first input account.",
       "costRecord": "Itemized additional costs are retained in `costs`; aggregate is `costTotal`/`totalCost`; both are preserved.",
       "rounding": "Output stock value equals material plus additional cost exactly; unit cost is display precision only.",
-      "optionalAdvanced": "BOM versions, work orders, routing and centres remain available without blocking simple production."
+      "optionalAdvanced": "BOM versions, work orders, routing and centres remain available without blocking simple production.",
+      "dynamicLines": "Material inputs and additional costs have dynamic add/remove rows; no fixed row cap."
     },
     "wip": {
       "independence": "WIP register, accumulation, allocation, release, reconciliation and opening WIP are a separate workspace; Projects are optional.",
       "oneEngine": "Project and WIP screens read the same operational WIP costs and releases; no competing project/manufacturing/asset WIP balance engine.",
       "sources": "Source document/line identity and eligible remaining amount control duplicate capitalisation.",
       "release": "Release destination is policy-specific: inventory, asset, cost of sales or expense; not forced to operating expense.",
-      "reconciliation": "Operational subledger and posted control account are compared by account and date; differences remain visible."
+      "reconciliation": "Operational subledger and posted control account are compared by account and date; differences remain visible.",
+      "releaseEffects": "Inventory release creates a batch and stock movement; asset release creates asset and acquisition movement; both post atomically with the WIP control journal."
     },
     "projects": {
       "boq": "Structured versioned BOQ editor with dynamic lines, explicit save, version history and derived actuals.",
