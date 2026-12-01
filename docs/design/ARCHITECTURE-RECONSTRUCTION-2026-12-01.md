@@ -44,6 +44,7 @@ Date: 1 December 2026. Branch: `opencode/design-theme-v1`. Status: implementatio
 
 - The Logs fixture now retains a unified event model and instruments representative WIP, BOQ, commission, communication, access and support actions; comprehensive server-side instrumentation of every event remains a backend obligation.
 - Advanced print layout sections, logo placement and page numbering are not yet fully configurable; header/footer/fields/paper/version affect standard output and are covered by a retained test.
+- Invoice/bill custom fields are captured but not yet exposed as working register columns. Marketing/conditional custom-field rules and dynamic form visibility remain incomplete.
 - Advanced dashboard implementation remains deferred per owner direction.
 - Browser evidence now covers POS input identity/fast filtering, readable all-column general ledger, independent WIP release into inventory and the asset register, and WIP reconciliation. Still outstanding: production multi-account browser scenario, payroll partial settlement and commission-on-collection.
 - Capability disable/re-enable with open obligations and true disposable-fixture import/accounting reconciliation remain to be completed before final acceptance.

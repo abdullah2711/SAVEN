@@ -2766,7 +2766,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-list">${payColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(payColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-payapply="${key}">Apply filter</button></div></div></th>`;
           }).join('')}</tr></thead>
-          <tbody>${rows.map((r) => `<tr class="row-link" data-pay-open="${e(r.id)}">${cols.map(([key]) => cells[key](r)).join('')}</tr>`).join('') || '<tr><td colspan="11">No payments match these filters.</td></tr>'}</tbody>
+          <tbody>${rows.map((r) => `<tr class="row-link" data-pay-open="${e(r.id)}">${cols.map(([key]) => key.startsWith('custom:') ? `<td class="col col-custom">${e((r.custom || {})[key.slice(7)] || '—')}</td>` : cells[key](r)).join('')}</tr>`).join('') || '<tr><td colspan="11">No payments match these filters.</td></tr>'}</tbody>
           <tfoot><tr><td colspan="7">Total shown · ${rows.length} of ${all.length}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.amount, 0)))}</td><td></td></tr></tfoot>
         </table></div>
         <div class="table-footer">A receipt brings money in, a payment sends it out. The document may use more than one method — bank, cash or an existing advance — and the total is allocated across the party's open invoices, oldest first. Anything left is an advance.</div>
@@ -3437,7 +3437,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
         return {id: d.id, docType: d.docType, kind, sourceOrder: '', date: d.date, party: d.party, due: d.due || due, net, tax, gross, project: projects.join(', ') || d.project || '', projects, locations, returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), session: false, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
       });
-    const session = INVOICES.filter((x) => x.kind === kind).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', session: true, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
+    const session = INVOICES.filter((x) => x.kind === kind).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', session: true, custom: x.custom || {}, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
     const operational = OPERATIONAL_DOCUMENTS.filter((d) => d.kind === kind).map((d) => {
       const projects = [...new Set((d.lines || []).map((l) => l.project).filter(Boolean))];
       const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
@@ -3901,6 +3901,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     </section>`;
   }
   function captureInvoice(kind, root) {
+    const isSales = kind === 'sales';
     const form = root.querySelector('[data-invoice-form]');
     const draft = INV_DRAFT[invKey(kind)];
     if (!form) return draft;
@@ -4368,7 +4369,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           notify(needsReview ? `${invId} updated and resubmitted for approval.` : 'Document updated for this session.');
         } else {
           invId = nextInvoiceNumber(kind);
-          INVOICES.push({id: invId, kind, state: needsReview ? 'pending' : 'posted', party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, files: INV_FILES[kind].slice(), session: true});
+          INVOICES.push({id: invId, kind, state: needsReview ? 'pending' : 'posted', party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, files: INV_FILES[kind].slice(), session: true});
           auditDoc('create', invId, needsReview ? 'Saved and submitted for review' : 'Document posted', kind);
           notify(needsReview ? `${invId} is above the ${money(reviewThreshold)} review threshold and was submitted for approval.` : `Saved for this session: ${draft.party} · ${kind === 'sales' ? 'net receivable' : 'net payable'} ${netDue.toFixed(2)}.`);
         }
