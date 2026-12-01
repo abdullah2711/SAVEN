@@ -23,9 +23,7 @@ const invoiceRows = (ctx) => (ctx?.invoiceRows ? ctx.invoiceRows('sales') : []).
 const creditRows = (ctx) => (ctx?.returns ? ctx.returns() : []).filter((r) => r.status !== 'cancelled').map((r) => ({id: r.id, kind: 'credit-note', state: 'posted', date: r.date, party: r.party, net: -Number(r.net || 0), tax: -Number(r.tax || 0), gross: -Number(r.gross || 0), lines: (r.lines || []).map((l) => ({item: l.item, description: l.description || l.item, qty: l.returnQty || l.qty, price: l.price, discount: l.discount || 0, tax: l.tax || 0})), originalInvoice: r.invoiceId, buyerRegistrationType: 'Unregistered'}));
 const allStatutoryDocs = (ctx) => [...invoiceRows(ctx), ...creditRows(ctx)];
 
-function tabs() {
-  return `<div class="tabs" role="tablist" aria-label="Integrations views">${TABS.map(([id, label]) => `<button type="button" role="tab" aria-selected="${TAB === id}" data-integrations-tab="${id}">${e(label)}</button>`).join('')}</div>`;
-}
+function tabs() { return ''; }
 function statusBanner() {
   return `<div class="callout"><strong>Simulation boundary.</strong> This build validates configuration and records simulated submission outcomes only. It never calls FBR or PRA and never fabricates an official invoice number or verification QR. Production activation requires the authorized backend connector, credentials and authority registration.</div>`;
 }
@@ -235,18 +233,18 @@ function posReceiptHtml(invoice, submission = null) {
     <footer class="receipt-foot"><span>Thank you for your business.</span><span>${submission?.simulated ? 'Statutory submission simulated — not an official acknowledgement.' : 'SAVEN sales receipt'}</span></footer></article>`;
 }
 
-export function invoicePrintHtml(invoice, format = 'standard', submission = null) {
+export function invoicePrintHtml(invoice, format = 'standard', submission = null, template = null) {
   if (format === 'pos') return posReceiptHtml(invoice, submission);
   const authority = format === 'FBR' || format === 'PRA' ? format : '';
   const config = authority ? INTEGRATION_CONFIG[authority] : null;
   const company = SETTINGS_STATE.company;
-  const sellerName = authority ? (config?.sellerBusinessName || config?.businessName || company.legalName) : company.legalName;
+  const sellerName = authority ? (config?.sellerBusinessName || config?.businessName || company.legalName) : (template?.header || company.legalName);
   const sellerAddress = authority ? (config?.sellerAddress || `${company.address}, ${company.city}`) : `${company.address}, ${company.city}, ${company.country}`;
   const sellerTax = authority === 'FBR' ? config?.sellerNTNCNIC : authority === 'PRA' ? config?.registrationNo : company.taxId;
   const accountLabel = (code) => (chart.find((a) => a.code === code) || {}).name || '';
   const lineLabel = (line) => line.description || line.item || ((invoice.lines || []).length === 1 && invoice.description ? invoice.description : line.account ? `${accountLabel(line.account) || 'Account'} · ${line.account}` : 'Line item');
   const docLabel = invoice.kind === 'credit-note' ? 'credit note' : invoice.kind === 'debit-note' ? 'debit note' : 'invoice';
-  const title = authority ? `${authority} electronic ${docLabel}` : 'SAVEN tax invoice';
+  const title = authority ? `${authority} electronic ${docLabel}` : (template?.name || 'SAVEN tax invoice');
   const simulated = submission?.simulated;
   return `<article class="statutory-print-sheet"><header><div><span class="eyebrow">SA7EN${authority ? ' · ' + authority : ''}</span><h1>${e(title)}</h1><p>${e(sellerName)}</p><p class="print-seller-meta">${e(sellerAddress)}</p>${authority ? '' : `<p class="print-seller-meta">Tax registration ${e(sellerTax || 'Not configured')}</p>`}</div><div class="print-meta"><strong>${e(invoice.id)}</strong><span>${e(invoice.date)}</span></div></header>
     <div class="print-banner">${authority && simulated ? 'SIMULATED STATUTORY DOCUMENT — NOT SUBMITTED TO ' + authority + '. NOT VERIFIABLE.' : authority ? 'NOT SUBMITTED TO ' + authority : 'SAVEN BUSINESS DOCUMENT'}</div>
@@ -254,7 +252,7 @@ export function invoicePrintHtml(invoice, format = 'standard', submission = null
     ${authority ? `<section class="print-registration">${authority === 'FBR' ? `<div><small>Seller NTN / CNIC</small>${e(config?.sellerNTNCNIC || 'Not configured')}</div><div><small>Buyer registration type</small>${e(invoice.buyerRegistrationType || 'Unregistered')}</div><div><small>Licensed route</small>${e(AUTHORITIES.FBR.integrationRoute.split('.')[0])}</div>` : `<div><small>PRA registration</small>${e(config?.registrationNo || 'Not configured')}</div><div><small>POS ID</small>${e(config?.posId || 'Not configured')}</div><div><small>Service category</small>${e(config?.serviceCategory || 'Not configured')}</div>`}</section>` : ''}
     <table class="print-lines"><thead><tr><th>Description</th>${authority === 'FBR' ? '<th>HS code</th>' : ''}<th class="numeric">Qty</th><th class="numeric">Rate</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Total</th></tr></thead><tbody>${(invoice.lines || []).map((l) => `<tr><td>${e(lineLabel(l))}</td>${authority === 'FBR' ? `<td>${e((config.itemMappings[l.item] || {}).hsCode || '—')}</td>` : ''}<td class="numeric">${e(l.qty)}</td><td class="numeric">${money(l.price)}</td><td class="numeric">${money(Number(l.qty) * Number(l.price) * (1 - (Number(l.discount) || 0) / 100))}</td><td class="numeric">${money(Number(l.qty) * Number(l.price) * (1 - (Number(l.discount) || 0) / 100) * (Number(l.tax) || 0) / 100)}</td><td class="numeric">${money(Number(l.qty) * Number(l.price) * (1 - (Number(l.discount) || 0) / 100) * (1 + (Number(l.tax) || 0) / 100))}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="${authority === 'FBR' ? 4 : 3}">Totals</td><td class="numeric">${money(invoice.net)}</td><td class="numeric">${money(invoice.tax)}</td><td class="numeric"><strong>${money(invoice.gross)}</strong></td></tr></tfoot></table>
     ${authority ? `<section class="print-authority"><div><small>${e(AUTHORITIES[authority].officialReferenceLabel)}</small><strong>${e(submission?.authorityReference || 'Not submitted')}</strong></div><div><small>${e(AUTHORITIES[authority].verificationLabel)}</small>${submission?.qrPayload ? '<div class="print-qr-placeholder">Simulated acknowledgement: verification QR is not available and must not be treated as official.</div>' : '<div class="print-qr-placeholder">No official QR. Not submitted.</div>'}</div><div><small>Response</small><span>${e(submission?.responseMessage || 'No authority response')}</span></div></section>` : ''}
-    <footer><div><span>${authority ? AUTHORITIES[authority].legalBasis : 'SAVEN business document · not a statutory e-invoice'}</span><small class="print-contact">${e(company.phone)} · ${e(company.email)} · ${e(company.website)}</small></div><span>Printed ${new Date().toISOString().slice(0, 10)} · ${e(currentUser().name)}</span></footer></article>`;
+    <footer><div><span>${authority ? AUTHORITIES[authority].legalBasis : (template?.footer || 'SAVEN business document · not a statutory e-invoice')}${template ? ' · template v' + template.version : ''}</span><small class="print-contact">${e(company.phone)} · ${e(company.email)} · ${e(company.website)}</small></div><span>Printed ${new Date().toISOString().slice(0, 10)} · ${e(currentUser().name)}${template ? ' · ' + e(template.paper || 'A4') : ''}</span></footer></article>`;
 }
 
 export function printDocument(html) {

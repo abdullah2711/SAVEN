@@ -119,6 +119,15 @@ export function explain(userOrId, module, page, action = 'view') {
   if (denied(user, module, page, action)) return {allowed: false, reason: `Explicit denial on ${module}/${page}:${action} overrides every granted role.`};
   const roles = userRoles(user);
   if (roles.some((role) => role.protected)) return {allowed: true, reason: `${user.name} holds the protected owner role.`, role: 'Business owner'};
+  if (module === 'access') {
+    const caps = adminCapabilities(user);
+    const needed = page === 'approval-authority' ? 'manageApprovalAuthority' : page === 'access-history' || page === 'administrators' ? 'viewHistory' : action === 'view' ? 'viewAccess' : page === 'roles' ? 'manageRoles' : 'manageUsers';
+    return caps.includes(needed) ? {allowed: true, reason: `Administrative delegation grants ${needed}.`, role: 'Delegated administrator'} : {allowed: false, reason: `Access administration is not delegated (${needed} required).`};
+  }
+  if (module === 'logs') {
+    return adminCapabilities(user).includes('viewHistory') ? {allowed: true, reason: 'Administrative delegation permits audit-log requests.', role: 'Audit administrator'} : {allowed: false, reason: 'Comprehensive log exports require administrative delegation.'};
+  }
+  if (module === 'support' && ['view', 'create'].includes(action)) return {allowed: true, reason: 'Active business user may raise and read permitted support tickets.', role: 'Support user'};
   const role = roles.find((r) => (r.grants?.[module]?.[page] || []).includes(action));
   if (role) return {allowed: true, reason: `${role.name} grants ${module}/${page}:${action}.`, role: role.name};
   return {allowed: false, reason: `No assigned role grants ${module}/${page}:${action}.`};
@@ -257,4 +266,38 @@ export function labelForResource(type, value) {
 /** Transactional wrapper for multi-record access edits. */
 export function applyAccessChange(fn, label = 'access-change') {
   return runTransaction(fn, label);
+}
+
+// Administrative access to the Roles & Access workspace is separate from
+// ordinary business-role permissions. Only explicit delegations grant it.
+export const ADMIN_CAPABILITIES = [
+  ['viewAccess', 'View access'], ['reviewPermissions', 'Review effective permissions'], ['viewHistory', 'View access history'],
+  ['manageUsers', 'Manage users'], ['manageRoles', 'Manage roles'], ['assignPermissions', 'Assign permissions'], ['manageApprovalAuthority', 'Manage approval authority'],
+];
+export const ADMIN_DELEGATIONS = [
+  {userId: 'u-owner', capabilities: ADMIN_CAPABILITIES.map(([id]) => id), grantedBy: 'Protected owner definition', grantedAt: '2026-07-01', reason: 'Ultimate business owner'},
+  {userId: 'u-auditor', capabilities: ['viewAccess', 'reviewPermissions', 'viewHistory'], grantedBy: 'u-owner', grantedAt: '2026-11-01', reason: 'Independent internal audit'},
+];
+export const ADMIN_HISTORY = [
+  {at: '2026-11-01 09:00', actor: 'A. Rehman', target: 'R. Auditor', detail: 'Granted view access, effective-permission review and access-history review.'},
+];
+export function adminCapabilities(user = currentUser()) {
+  if (!user) return [];
+  const row = [...ADMIN_DELEGATIONS].reverse().find((d) => d.userId === user.id);
+  return row ? row.capabilities : [];
+}
+export function adminCan(capability, user = currentUser()) {
+  return adminCapabilities(user).includes(capability);
+}
+export function delegateAdmin({userId, capabilities, reason, actor = currentUser()}) {
+  const target = userById(userId);
+  if (!target) throw new Error('Choose a valid user.');
+  if (!adminCan('viewAccess', actor)) throw new Error('Only an authorized administrator may delegate access administration.');
+  if (!capabilities.length) throw new Error('Choose at least one administrative capability.');
+  if (target.id === actor.id && !target.roleIds.includes('owner')) throw new Error('A delegated administrator cannot elevate their own authority.');
+  const previous = adminCapabilities(target);
+  ADMIN_DELEGATIONS.push({userId, capabilities, grantedBy: actor.id, grantedAt: '2026-11-30', reason: String(reason || '').trim()});
+  ADMIN_HISTORY.push({at: '2026-11-30 12:00', actor: actor.name, target: target.name, detail: `Administrative capabilities set to ${capabilities.join(', ')}. Previously ${previous.join(', ') || 'none'}. Reason: ${String(reason || '').trim() || 'not stated'}.`});
+  recordAccessChange({actor: actor.name, target: target.name, kind: 'Administrative delegation', detail: `Capabilities: ${capabilities.join(', ')}. Reason: ${String(reason || '').trim() || 'not stated'}`});
+  return adminCapabilities(target);
 }

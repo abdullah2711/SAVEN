@@ -854,3 +854,23 @@ td .text-button + .text-button{margin-left:12px}
 .form-grid label.check-inline input{width:auto;min-height:0;margin:0;accent-color:var(--accent)}
 @media(max-width:720px){.print-template-preview{padding:18px 14px}.print-template-preview header{flex-direction:column;gap:8px}}
 @media print{.print-template-preview{box-shadow:none;border:0;max-width:none}.print-template-preview .preview-status{display:none}}
+
+/* Expandable sidebar hierarchy: module expansion is separate from the active page. */
+.nav-item{position:relative}
+.nav-caret{margin-left:auto;display:grid;place-items:center;color:var(--rail-muted)}
+.nav-caret .ui-icon{width:14px;height:14px;transform:rotate(90deg);transition:transform .14s ease}
+.nav-item[aria-expanded="true"] .nav-caret .ui-icon{transform:rotate(-90deg)}
+.nav-item.nav-module-current:not([aria-expanded="true"]){background:#ffffff08}
+.nav-child{padding-left:38px}
+@media(max-width:720px){.nav-caret{display:none}}
+
+/* Global search grouped results */
+.search-group-label{position:sticky;top:0;z-index:1;background:var(--surface);padding:12px 18px 6px;font-size:9px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);font-weight:650}
+.search-results{max-height:62vh}
+
+/* BOQ editor: keep the dynamic line table compact and usable. */
+.boq-editor{min-width:860px}
+.boq-editor th,.boq-editor td{padding:7px 8px}
+.boq-editor input,.boq-editor select{width:100%;min-width:0;padding:7px 9px;min-height:33px;font-size:12px}
+.boq-editor th:nth-child(1){width:140px}.boq-editor th:nth-child(2){width:70px}.boq-editor th:nth-child(3){width:230px}
+.boq-editor th:nth-child(4){width:70px}.boq-editor th:nth-child(5),.boq-editor th:nth-child(6),.boq-editor th:nth-child(7){width:100px}.boq-editor th:nth-child(8){width:110px}

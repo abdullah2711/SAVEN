@@ -446,14 +446,14 @@ function remittancesPage() {
 function commissionForm(rec) {
   return `<form data-hrm-form="commission" class="panel-body form-grid">
     <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
-    <label>Employee<select name="employee" class="inline-input">${EMPLOYEES.filter((x) => x.status === 'Active' || x.code === rec.employee).map((x) => `<option value="${esc(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></label>
-    <label>Plan<select name="plan" class="inline-input">${COMMISSION_PLANS.filter((p) => p.active !== false).map((p) => `<option value="${esc(p.code)}" ${p.code === rec.plan ? 'selected' : ''}>${esc(p.name)} · ${esc(p.metric)} · ${p.basis === 'percent' ? p.rate + '%' : money(p.rate)}</option>`).join('')}</select></label>
-    <label>Period<input name="period" type="month" value="${esc(rec.period || '2026-11')}" required></label>
-    <label>Date<input name="date" type="date" value="${esc(rec.date || '2026-11-30')}" required></label>
-    <label>Metric base<input name="base" inputmode="decimal" value="${esc(rec.base ?? '')}" required></label>
-    <label>Amount<input name="amount" inputmode="decimal" value="${esc(rec.amount ?? '')}" placeholder="Blank = calculate from plan"></label>
-    <label class="wide">Source reference<input name="source" maxlength="60" value="${esc(rec.source || '')}" placeholder="Collection, invoice, customer or lead source"></label>
-    <label class="wide">Notes<input name="notes" maxlength="160" value="${esc(rec.notes || '')}"></label>
+    <label>Employee<select name="employee" class="inline-input">${EMPLOYEES.filter((x) => x.status === 'Active' || x.code === rec.employee).map((x) => `<option value="${e(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${e(x.code)} · ${e(x.name)}</option>`).join('')}</select></label>
+    <label>Plan<select name="plan" class="inline-input">${COMMISSION_PLANS.filter((p) => p.active !== false).map((p) => `<option value="${e(p.code)}" ${p.code === rec.plan ? 'selected' : ''}>${e(p.name)} · ${e(p.metric)} · ${p.basis === 'percent' ? p.rate + '%' : money(p.rate)}</option>`).join('')}</select></label>
+    <label>Period<input name="period" type="month" value="${e(rec.period || '2026-11')}" required></label>
+    <label>Date<input name="date" type="date" value="${e(rec.date || '2026-11-30')}" required></label>
+    <label>Metric base<input name="base" inputmode="decimal" value="${e(rec.base ?? '')}" required></label>
+    <label>Amount<input name="amount" inputmode="decimal" value="${e(rec.amount ?? '')}" placeholder="Blank = calculate from plan"></label>
+    <label class="wide">Source reference<input name="source" maxlength="60" value="${e(rec.source || '')}" placeholder="Collection, invoice, customer or lead source"></label>
+    <label class="wide">Notes<input name="notes" maxlength="160" value="${e(rec.notes || '')}"></label>
     <div class="related"><button class="button primary">${rec.id ? 'Save commission' : 'Create commission draft'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
     <p class="form-note wide">The plan supplies the metric, percentage or fixed rate. A percentage amount is base × rate; a fixed plan is base × fixed amount. Approval is required before payroll includes it.</p>
   </form>`;
@@ -806,6 +806,20 @@ function save(form, notify, navigate, render, dirty) {
     if (dirty) dirty(false);
     notify(existing ? 'Commission draft updated.' : 'Commission draft created; approve it before payroll includes it.');
     navigate({module: 'people', tab: 'commissions', mode: 'editor', form: 'commission', code: rec.id}); return;
+  }
+  if (kind === 'commission-plan') {
+    const code = String(v.code || '').trim().toUpperCase();
+    if (!code || !v.name || !(Number(v.rate) >= 0 || Number(v.rate) < 0)) { notify('Policy code, name and rate are required.'); return; }
+    if (!v.from) { notify('An effective date is required.'); return; }
+    if (v.to && v.to < v.from) { notify('The effective-to date cannot precede the effective-from date.'); return; }
+    const existing = COMMISSION_PLANS.find((p) => p.code === code);
+    if (!existing && COMMISSION_PLANS.some((p) => p.code === code)) { notify('That policy code already exists.'); return; }
+    const employees = String(v.employees || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const record = {code, name: v.name, metric: v.metric, basis: v.basis, rate: Number(v.rate), source: v.source || '', from: v.from, to: v.to || '', active: v.active === 'yes', employees, version: existing ? (existing.version || 1) + 1 : 1, history: existing ? [...(existing.history || []), {version: existing.version || 1, at: '2026-11-30', by: 'A. Rehman'}] : []};
+    if (existing) Object.assign(existing, record); else COMMISSION_PLANS.push(record);
+    if (dirty) dirty(false);
+    notify(existing ? `Commission policy saved as version ${record.version}.` : 'Commission policy created.');
+    navigate({module: 'people', tab: 'commission-plans', mode: 'editor', form: 'commission-plan', code}); return;
   }
   if (kind === 'remittance') {
     const liability = liabilities().find((r) => r.account === v.account);

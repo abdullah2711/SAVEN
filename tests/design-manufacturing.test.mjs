@@ -29,3 +29,15 @@ test('already accumulated WIP is credited only when explicitly selected', () => 
   assert.ok(lines.some((l) => l.account === '103002' && l.credit === 20));
   assert.equal(lines.reduce((n, l) => n + Number(l.debit || 0), 0), lines.reduce((n, l) => n + Number(l.credit || 0), 0));
 });
+
+test('material inputs from different inventory accounts retain their own credits', () => {
+  const lines = productionPostingLines({
+    outputAccount: '103001', total: 170, material: 150,
+    materials: [{account: '103003', amount: 100}, {account: '103005', amount: 50}],
+    costs: [{account: '205001', amount: 20, treatment: 'incur'}],
+  });
+  assert.ok(lines.some((l) => l.account === '103003' && l.credit === 100));
+  assert.ok(lines.some((l) => l.account === '103005' && l.credit === 50));
+  assert.equal(lines.filter((l) => l.account === '103003').length, 1);
+  assert.equal(lines.reduce((n, l) => n + Number(l.debit || 0), 0), lines.reduce((n, l) => n + Number(l.credit || 0), 0));
+});

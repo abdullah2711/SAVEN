@@ -73,31 +73,11 @@ export function communicationsView(invoiceRows) {
       <p class="form-note wide">These controls record configuration only. Credentials must live in the server-side secret store, never in the browser. No SMTP or WhatsApp network call is made by this fixture; delivery status is simulated and labelled as such. The backend adapter must recheck entitlement, permission, consent, suppression and rate limits before sending.</p>
     </form>
   </section>
-  <section class="panel"><div class="panel-head"><h2>Templates</h2><span class="badge">${COMM_TEMPLATES.length} templates</span></div>
+  <section class="panel"><div class="panel-head"><h2>Templates</h2><div class="related"><span class="badge">${COMM_TEMPLATES.length} templates</span><button type="button" class="button primary" data-module="settings" data-tab="communications" data-mode="editor" data-form="comm-template">New template</button></div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Template</th><th>Channel</th><th>Document</th><th>Subject</th><th>Consent</th><th>Status</th><th class="numeric">Version</th></tr></thead><tbody>${COMM_TEMPLATES.map((t) => `<tr class="row-link" data-comm-template="${e(t.id)}"><td>${e(t.name)}</td><td>${e(t.channel)}</td><td>${e(t.document)}</td><td>${e(t.subject || '—')}</td><td>${e(t.consent)}</td><td>${badge(t.status)}</td><td class="numeric">${t.version}</td></tr>`).join('')}</tbody></table></div>
-    <form class="panel-body form-grid" data-comm-template-form>
-      <input type="hidden" name="templateId" value="">
-      <label>Template name<input name="name" required maxlength="60" placeholder="Invoice delivery"></label>
-      <label>Channel<select name="channel" class="inline-input"><option>Email</option><option>WhatsApp</option></select></label>
-      <label>Document<select name="document" class="inline-input"><option>Sales invoice</option><option>Sales order</option><option>Quotation</option><option>Sales receipt</option><option>Statement</option></select></label>
-      <label>Consent<select name="consent" class="inline-input"><option>Required</option><option>Transactional exemption</option></select></label>
-      <label class="wide">Subject<input name="subject" maxlength="140" placeholder="Invoice {{number}} from {{company}}"></label>
-      <label class="wide">Body<textarea name="body" required maxlength="1200" placeholder="Dear {{party}}, ..."></textarea></label>
-      <div class="related"><button class="button primary">Save template</button><button type="button" class="button" data-comm-template-reset>New template</button></div>
-      <p class="form-note wide">Placeholders: {{number}}, {{party}}, {{total}}, {{due}}, {{company}}. Templates are versioned on save; historical messages retain the subject/body version used when they were sent. A WhatsApp template must match an approved provider template before live use.</p>
-    </form>
   </section>
-  <section class="panel"><div class="panel-head"><h2>Consent records</h2><span class="badge">${COMM_CONSENT.length} records</span></div>
+  <section class="panel"><div class="panel-head"><h2>Consent records</h2><div class="related"><span class="badge">${COMM_CONSENT.length} records</span><button type="button" class="button primary" data-module="settings" data-tab="communications" data-mode="editor" data-form="comm-consent">Record consent</button></div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Party</th><th>Channel</th><th>Status</th><th>Basis</th><th>Source</th><th>Recorded</th></tr></thead><tbody>${COMM_CONSENT.slice().reverse().map((c) => `<tr><td>${e(c.party)}</td><td>${e(c.channel)}</td><td>${badge(c.status)}</td><td>${e(c.basis)}</td><td>${e(c.source)}</td><td>${e(c.at)}</td></tr>`).join('')}</tbody></table></div>
-    <form class="panel-body form-grid" data-comm-consent-form>
-      <label>Party<select name="party">${partyOptions}</select></label>
-      <label>Channel<select name="channel" class="inline-input"><option>Email</option><option>WhatsApp</option></select></label>
-      <label>Status<select name="status" class="inline-input"><option>Granted</option><option>Withdrawn</option><option>Not recorded</option></select></label>
-      <label>Basis<input name="basis" required maxlength="80" value="Customer request"></label>
-      <label class="wide">Source/evidence<input name="source" required maxlength="80" placeholder="Signed form, support request or counter confirmation"></label>
-      <div class="related"><button class="button primary">Record consent decision</button></div>
-      <p class="form-note wide">Withdrawal takes effect for subsequent messages and never erases the prior record. Marketing consent is separate from transactional document delivery. The backend must enforce suppression before any adapter is invoked.</p>
-    </form>
   </section>
   <section class="panel"><div class="panel-head"><h2>Compose and queue</h2><div class="related"><span class="badge">Simulation only</span></div></div>
     <form class="panel-body form-grid" data-comm-send-form>
@@ -128,18 +108,7 @@ export function bindCommunications(rerender, notify, navigate, invoiceRows) {
     rerender();
   });
   const templateForm = document.querySelector('[data-comm-template-form]');
-  document.querySelectorAll('[data-comm-template]').forEach((row) => row.addEventListener('click', () => {
-    const t = COMM_TEMPLATES.find((x) => x.id === row.dataset.commTemplate);
-    if (!t || !templateForm) return;
-    templateForm.elements.templateId.value = t.id;
-    templateForm.elements.name.value = t.name;
-    templateForm.elements.channel.value = t.channel;
-    templateForm.elements.document.value = t.document;
-    templateForm.elements.consent.value = t.consent;
-    templateForm.elements.subject.value = t.subject || '';
-    templateForm.elements.body.value = t.body;
-    notify(`Editing ${t.name}. Saving records a new template version.`);
-  }));
+  document.querySelectorAll('[data-comm-template]').forEach((row) => row.addEventListener('click', () => navigate({module: 'settings', tab: 'communications', mode: 'editor', form: 'comm-template', code: row.dataset.commTemplate})));
   document.querySelector('[data-comm-template-reset]')?.addEventListener('click', () => {
     templateForm?.reset();
     if (templateForm) templateForm.elements.templateId.value = '';
@@ -232,4 +201,19 @@ export function bindCommunications(rerender, notify, navigate, invoiceRows) {
     notify(`Retry attempt recorded for ${original.id}. The failed attempt is retained.`);
     rerender();
   }));
+}
+
+
+export function templateEditor(code) {
+  const t = code ? COMM_TEMPLATES.find((x) => x.id === code) : null;
+  const d = t || {document: 'Sales invoice', channel: 'Email', consent: 'Required', subject: '', body: '', name: ''};
+  return `<section class="panel"><div class="panel-head"><h2>${t ? e(t.name) : 'New communication template'}</h2><div class="related">${t ? badge('Version ' + t.version) : badge('Draft')}<button type="button" class="button" data-module="settings" data-tab="communications">Back to communications</button></div></div><form class="panel-body form-grid" data-comm-template-form><input type="hidden" name="templateId" value="${e(t ? t.id : '')}">
+    <label>Template name<input name="name" required maxlength="60" value="${e(d.name)}"></label><label>Channel<select name="channel" class="inline-input"><option ${d.channel === 'Email' ? 'selected' : ''}>Email</option><option ${d.channel === 'WhatsApp' ? 'selected' : ''}>WhatsApp</option></select></label>
+    <label>Document<select name="document" class="inline-input"><option>Sales invoice</option><option>Sales order</option><option>Quotation</option><option>Sales receipt</option><option>Statement</option></select></label><label>Consent<select name="consent" class="inline-input"><option ${d.consent === 'Required' ? 'selected' : ''}>Required</option><option ${d.consent === 'Transactional exemption' ? 'selected' : ''}>Transactional exemption</option></select></label>
+    <label class="wide">Subject<input name="subject" maxlength="140" value="${e(d.subject || '')}"></label><label class="wide">Body<textarea name="body" required maxlength="1200">${e(d.body || '')}</textarea></label>
+    <div class="related"><button class="button primary">Save template version</button><button type="button" class="button" data-module="settings" data-tab="communications">Cancel</button></div><p class="form-note wide">Supported placeholders: {{number}}, {{party}}, {{total}}, {{due}}, {{company}}. Saving retains the previous version; historical messages keep the version used.</p></form></section>`;
+}
+export function consentEditor() {
+  const parties = [...new Set(PARTIES.filter((p) => p.type === 'customer').map((p) => p.name))];
+  return `<section class="panel"><div class="panel-head"><h2>Record consent decision</h2><div class="related"><button type="button" class="button" data-module="settings" data-tab="communications">Back to communications</button></div></div><form class="panel-body form-grid" data-comm-consent-form><label>Party<select name="party">${parties.map((name) => `<option value="${e(name)}">${e(name)}</option>`).join('')}</select></label><label>Channel<select name="channel" class="inline-input"><option>Email</option><option>WhatsApp</option></select></label><label>Status<select name="status" class="inline-input"><option>Granted</option><option>Withdrawn</option><option>Not recorded</option></select></label><label>Basis<input name="basis" required maxlength="80" value="Customer request"></label><label class="wide">Source/evidence<input name="source" required maxlength="80"></label><div class="related"><button class="button primary">Record decision</button><button type="button" class="button" data-module="settings" data-tab="communications">Cancel</button></div><p class="form-note wide">Withdrawal affects subsequent messages and never erases the prior record.</p></form></section>`;
 }

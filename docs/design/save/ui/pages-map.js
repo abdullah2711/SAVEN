@@ -14,23 +14,23 @@ export const PAGE_MAP = {
     ['validation', 'Validation and reconciliation', 'Retained row-level errors, duplicate-file protection and reconciliation of imported opening information.', 'built'],
   ],
   sales: [
-    ['dashboard', 'Dashboard', 'Open sales orders, quotation pipeline, order value and orders awaiting an invoice.', 'built'],
+    ['invoices', 'Sales invoices', 'Invoice register and editor with document, payment and inventory status, returns and linked conversions.', 'built'],
+    ['dashboard', 'Dashboard', 'Open sales orders, quotation pipeline, order value and orders awaiting an invoice.', 'hidden'],
     ['quotations', 'Quotations', 'Quotations with lines, validity, status and conversion to a sales order.', 'built'],
     ['orders', 'Sales orders', 'Confirmed and draft sales orders with partial fulfilment, invoicing and cancellation.', 'built'],
-    ['invoices', 'Sales invoices', 'Invoice register and editor with document, payment and inventory status, returns and linked conversions.', 'built'],
     ['deliveries', 'Deliveries', 'Delivery documents created from confirmed sales orders; stock issues with batch links.', 'built'],
     ['parties', 'Customers', 'Customer master shared with Accounting, with terms and status.', 'built'],
   ],
   purchases: [
-    ['dashboard', 'Dashboard', 'Open purchase orders, RFQs, order value and orders awaiting a bill.', 'built'],
+    ['bills', 'Purchase bills', 'Supplier bill register and editor with payment and inventory status, returns and linked conversions.', 'built'],
+    ['dashboard', 'Dashboard', 'Open purchase orders, RFQs, order value and orders awaiting a bill.', 'hidden'],
     ['rfqs', 'Requests for quotation', 'RFQs with lines, validity, supplier replies and conversion to a purchase order.', 'built'],
     ['orders', 'Purchase orders', 'Draft and confirmed purchase orders with partial receipts, billing and cancellation.', 'built'],
-    ['bills', 'Purchase bills', 'Supplier bill register and editor with payment and inventory status, returns and linked conversions.', 'built'],
     ['receipts', 'Goods receipts', 'Receipt documents created from confirmed purchase orders; stock receipts with batch links.', 'built'],
     ['parties', 'Suppliers', 'Supplier master shared with Accounting, with terms and status.', 'built'],
   ],
   accounting: [
-    ['dashboard', 'Dashboard', 'Cash, receivables and payables with the work needing attention and recent journals.', 'built'],
+    ['dashboard', 'Dashboard', 'Cash, receivables and payables with the work needing attention and recent journals.', 'hidden'],
     ['ledger', 'General ledger', 'One account or all accounts, running balance, column view and full record, import.', 'built'],
     ['journals', 'Journal entries', 'Register of every journal with state, source, party and totals; new journal opens a full page form.', 'built'],
     ['parties', 'Parties', 'Customers and suppliers with terms, credit limits, balances and status; a row opens the party page with its statement and access.', 'built'],
@@ -43,8 +43,8 @@ export const PAGE_MAP = {
     ['coa', 'Chart of accounts', 'Accounts and accounting groups: 40-account six-digit chart with head, group, control, currency, state and closing balance; six-digit new-account validation; group register and form.', 'built'],
   ],
   inventory: [
-    ['dashboard', 'Dashboard', 'Stock value, value by warehouse, below reorder, movements today, movers.', 'built'],
     ['items', 'Items', 'The shared item master with stock fields: tracked, costing, reorder point.', 'built'],
+    ['dashboard', 'Dashboard', 'Stock value, value by warehouse, below reorder, movements today, movers.', 'hidden'],
     ['entries', 'Stock entries', 'One shared stock-entry surface for quick issue and the full receipt, issue, transfer, count and adjustment forms.', 'built'],
     ['defaults', 'Default accounts', 'Default inventory, cost-of-sales, income and expense accounts by event and item group.', 'built'],
     ['groups', 'Item groups', 'Tree for reporting, default accounts and tax defaults.', 'built'],
@@ -63,12 +63,12 @@ export const PAGE_MAP = {
     ['settings', 'Settings', 'Default accounts per movement type, units, costing, negative stock.', 'built'],
   ],
   manufacturing: [
-    ['dashboard', 'Dashboard', 'Open work orders, material shortages, capacity load, cost variance.', 'built'],
+    ['production', 'Simple production', 'Consume stock inputs, absorb eligible costs and receive a finished batch without a mandatory BOM.', 'built'],
+    ['dashboard', 'Dashboard', 'Open work orders, material shortages, capacity load, cost variance.', 'hidden'],
     ['boms', 'Bills of material', 'Versioned components and operations per finished item.', 'built'],
     ['routings', 'Routings', 'Operation sequence, work centres and standard times.', 'built'],
     ['work-centres', 'Work centres', 'Capacity, cost rate and calendar per centre.', 'built'],
     ['planning', 'Planning', 'Demand, shortages, suggested production and purchase.', 'built'],
-    ['production', 'Simple production', 'Consume stock inputs, absorb eligible costs and receive a finished batch without a mandatory BOM.', 'built'],
     ['orders', 'Work orders', 'Release, material issue, production receipt, close.', 'built'],
     ['scrap', 'Scrap & rework', 'Loss, rework loops and their cost effect.', 'built'],
     ['subcontracting', 'Subcontracting', 'Send material out, receive the finished item, reconcile cost.', 'built'],
@@ -76,9 +76,9 @@ export const PAGE_MAP = {
     ['reports', 'Reports', 'Order status, material consumption, efficiency, yield.', 'built'],
   ],
   pos: [
-    ['dashboard', 'Dashboard', 'Sales today, till status, top items, voids and discounts.', 'built'],
-    ['transactions', 'Transactions', 'One register of completed sales and returns with tender, refund and linked records.', 'built'],
     ['checkout', 'Checkout', 'Fast sale: items, quantity, price, tender, receipt.', 'built'],
+    ['dashboard', 'Dashboard', 'Sales today, till status, top items, voids and discounts.', 'hidden'],
+    ['transactions', 'Transactions', 'One register of completed sales and returns with tender, refund and linked records.', 'built'],
     ['tills', 'Till sessions', 'Open, count, close and reconcile a till against its sales.', 'built'],
     ['tenders', 'Tenders', 'Cash, card and mixed tender handling with change.', 'built'],
     ['discounts', 'Discounts & overrides', 'Rules, limits and who may approve an override.', 'built'],
@@ -87,8 +87,8 @@ export const PAGE_MAP = {
     ['profiles', 'Profiles', 'Receipt identity, tax defaults, price list and permitted actions.', 'built'],
   ],
   assets: [
-    ['dashboard', 'Dashboard', 'Net book value, depreciation this period, assets due, disposals.', 'built'],
     ['register', 'Asset register', 'Every asset with cost, accumulated depreciation and location.', 'built'],
+    ['dashboard', 'Dashboard', 'Net book value, depreciation this period, assets due, disposals.', 'hidden'],
     ['categories', 'Categories', 'Depreciation method and accounts per class of asset.', 'built'],
     ['acquisitions', 'Acquisitions & CWIP', 'Capitalise cost, including capital work in progress.', 'built'],
     ['depreciation', 'Depreciation', 'Run the period charge, review before posting.', 'built'],
@@ -98,36 +98,37 @@ export const PAGE_MAP = {
     ['opening', 'Opening assets', 'Opening asset import and reconciliation without duplicating opening GL balances.', 'built'],
   ],
   people: [
-    ['dashboard', 'HR dashboard', 'Headcount, salary cost, pending leave, last payroll and contracts ending soon.', 'built'],
+    ['payroll', 'Payroll runs', 'Draft, calculate, approve and pay payroll runs with linked payslips.', 'built'],
+    ['dashboard', 'HR dashboard', 'Headcount, salary cost, pending leave, last payroll and contracts ending soon.', 'hidden'],
     ['employees', 'Employees', 'Employee master with department, position, manager, join and separation dates, bank and salary package.', 'built'],
     ['contracts', 'Contracts', 'Versioned employment contracts with dates, structure, leave entitlement, benefits and description.', 'built'],
     ['structures', 'Pay structures', 'Pay structures and components with fixed, percent, attendance, units and custom formula rules.', 'built'],
     ['attendance', 'Attendance', 'Dated attendance register feeding payroll present, absent, leave and overtime inputs.', 'built'],
     ['calendars', 'Working calendars', 'Working-day schedules applied to payroll periods and proration.', 'built'],
     ['leave', 'Leave', 'Leave types, entitlement, requests, approval and rejection with overlap guards.', 'built'],
-    ['payroll', 'Payroll runs', 'Draft, calculate, approve and pay payroll runs with linked payslips.', 'built'],
     ['payslips', 'Payslips', 'Employee payslips with earnings, deductions, gross and net.', 'built'],
     ['benefits', 'Benefits', 'Contract-linked benefits with amount, taxable flag and effective dates.', 'built'],
     ['commissions', 'Commissions', 'Commission plans and approved, paid or clawed-back commissions attributed to employees, periods, metrics and source evidence.', 'built'],
     ['remittances', 'Payroll liabilities & remittances', 'Payroll withholding and contribution liabilities, remittance history and settlement reconciliation.', 'built'],
   ],
   projects: [
-    ['projects', 'Projects', 'Every project with its code, status, manager, accounts and ledger totals.', 'built'],
+    ['projects', 'Projects', 'Every project with its code, status, manager, accounts and ledger totals.', 'hidden'],
     ['costs', 'Project costs & WIP', 'BOQ budget lines, source-linked project costs, project WIP recognition/release and reconciliation to the project WIP control account.', 'built'],
-    ['dashboard', 'Dashboard', 'Project profit, cost against budget, unbilled work, overdue deliverables.', 'planned'],
+    ['boq', 'Project BOQ', 'Structured, versioned bill-of-quantities document with editable lines and retained version history.', 'built'],
+    ['dashboard', 'Dashboard', 'Project profit, cost against budget, unbilled work, overdue deliverables.', 'hidden'],
     ['accounts', 'Project accounts', 'Which accounts belong to which project, and which are head office.', 'planned'],
     ['budget', 'Budget', 'Cost and revenue budget per project against actual.', 'planned'],
     ['access', 'Project access', 'Which people may see or post to which projects.', 'planned'],
   ],
   crm: [
-    ['dashboard', 'Dashboard', 'Pipeline value, win rate, activities due.', 'planned'],
+    ['dashboard', 'Dashboard', 'Pipeline value, win rate, activities due.', 'hidden'],
     ['leads', 'Leads', 'Unqualified contacts and their source.', 'planned'],
     ['opportunities', 'Opportunities', 'Qualified deals with stage, value and owner.', 'planned'],
     ['contacts', 'Contacts', 'People and their organisations.', 'planned'],
     ['activities', 'Activities', 'Calls, meetings and follow-ups with outcomes.', 'planned'],
   ],
   finance: [
-    ['dashboard', 'Dashboard', 'Cash position, runway, working capital, covenant headroom.', 'planned'],
+    ['dashboard', 'Dashboard', 'Cash position, runway, working capital, covenant headroom.', 'hidden'],
     ['cash-position', 'Cash position', 'Balances, committed outflows and available cash.', 'planned'],
     ['forecast', 'Liquidity forecast', 'Rolling forecast from open items and commitments.', 'planned'],
     ['working-capital', 'Working capital', 'Receivable days, payable days, inventory days.', 'planned'],
@@ -163,7 +164,7 @@ export const PAGE_MAP = {
     ['library', 'Report library', 'All implemented reports with direct drill-through to their registers and schedules.', 'built'],
   ],
   drive: [
-    ['dashboard', 'Dashboard', 'Storage used, recent files, expiring links.', 'built'],
+    ['dashboard', 'Dashboard', 'Storage used, recent files, expiring links.', 'hidden'],
     ['folders', 'Folders', 'Folder tree with access rules per folder.', 'built'],
     ['files', 'Files', 'Upload, version and classify a file.', 'built'],
     ['evidence', 'Evidence links', 'System evidence linked to source documents, retained by source-record policy.', 'built'],
@@ -198,8 +199,40 @@ export const PAGE_MAP = {
     ['usage', 'Usage', 'Simulated tokens, cost, refusals and retention of assistant runs.', 'built'],
     ['settings', 'Settings', 'Company consent, model routing, privacy boundaries and retention.', 'built'],
   ],
+  overview: [
+    ['overview', 'Overview', 'Business overview, everyday work and future configurable dashboards.', 'built'],
+    ['standard', 'Standard dashboards', 'Professional default dashboards drawn from authoritative report datasets.', 'built'],
+    ['mine', 'My dashboards', 'Personal and shared dashboards for the signed-in user.', 'built'],
+    ['designer', 'Dashboard designer', 'Configurable KPIs, charts, tables, filters and drill-through from approved datasets.', 'built'],
+  ],
+  wip: [
+    ['register', 'WIP register', 'Work in progress by cost object, classification, status and reconciliation state.', 'built'],
+    ['costs', 'Cost accumulation', 'Eligible source costs accumulated against WIP cost objects.', 'built'],
+    ['release', 'Completion & release', 'Partial or full WIP recognition into output, asset or expense destinations.', 'built'],
+    ['reconciliation', 'WIP reconciliation', 'Operational WIP subledger reconciled independently to posted control accounts.', 'built'],
+    ['opening', 'Opening WIP', 'Opening WIP balances with source evidence and reconciliation.', 'built'],
+  ],
+  access: [
+    ['users', 'Users', 'Users, invitations, account status and role assignments.', 'built'],
+    ['roles', 'Roles', 'Standard and custom roles with page and action permissions.', 'built'],
+    ['resource-access', 'Resource restrictions', 'Company, branch, project, warehouse, account, item and party restrictions.', 'built'],
+    ['approval-authority', 'Approval authority', 'Financial limits and approval authority by user and role.', 'built'],
+    ['effective-access', 'Effective access', 'Explain and review effective permissions for a user.', 'built'],
+    ['access-history', 'Access history', 'Retained permission and assignment changes with actor, reason and dates.', 'built'],
+    ['administrators', 'Administrative delegation', 'Grant view, review, user, role, permission and approval-authority administration within this module.', 'built'],
+  ],
+  logs: [
+    ['requests', 'Log export requests', 'Request, review and delivery status for authorized audit-log exports.', 'built'],
+    ['new', 'New log export request', 'Choose dates, users, modules, categories and an export format.', 'built'],
+    ['help', 'What is logged', 'Event categories, confidentiality and retention boundaries.', 'built'],
+  ],
+  support: [
+    ['tickets', 'Support tickets', 'Support ticket register, status, priority and response history.', 'built'],
+    ['new', 'New support ticket', 'Describe an issue, attach permitted evidence and relate SAVEN records.', 'built'],
+    ['closed', 'Resolved tickets', 'Resolved and reopened ticket history.', 'built'],
+  ],
   settings: [
-    ['overview', 'Overview', 'Business setup, features, accounting, operations, people/access, documents, integrations and administration in one place.', 'built'],
+    ['overview', 'Overview', 'Business setup, features, accounting, operations, documents, integrations and administration in one place. Access governance lives in Roles & Access.', 'built'],
     ['onboarding', 'Implementation guide', 'Evidence-based readiness checklist, next actions, recommended preset and go-live checks.', 'built'],
     ['company', 'Company', 'Legal identity, addresses, base currency, fiscal year and the active period.', 'built'],
     ['features', 'Features & workflows', 'Capability catalogue, presets, dependencies, impact previews, effective dates and configuration history.', 'built'],
@@ -212,12 +245,6 @@ export const PAGE_MAP = {
     ['accounting', 'Accounting', 'Numbering, control accounts, dimensions and approval defaults for accounting.', 'built'],
     ['inventory', 'Inventory', 'Costing method, negative stock, default warehouse and the inventory accounts.', 'built'],
     ['manufacturing', 'Manufacturing', 'Material issue policy, BOM requirement, default work centre and the manufacturing accounts.', 'built'],
-    ['people', 'Users', 'Application identities, invitations, status, employee links and assigned roles.', 'built'],
-    ['roles', 'Roles & permissions', 'Role definitions and a page/action access matrix with field restrictions and default limits.', 'built'],
-    ['resource-access', 'Resource access', 'Per-user company, branch, project, warehouse, item, party, account, employee, POS and Drive scope.', 'built'],
-    ['approval-authority', 'Approval authority', 'Preparation, submission, posting and approval limits by configured user.', 'built'],
-    ['effective-access', 'Effective access', 'Deterministic review of roles, scopes, limits, field restrictions and proposed-operation decisions.', 'built'],
-    ['access-history', 'Access history', 'Retained changes to users, roles, resource scopes and financial authority.', 'built'],
     ['periods', 'Periods', 'Every period with its state; the lock is the same switch as the close checklist.', 'built'],
     ['forms', 'Forms & fields', 'Standard field counts per form and the custom fields added to them.', 'built'],
     ['views', 'Saved views', 'Named list views with their filters, columns and sorting.', 'built'],
@@ -270,9 +297,12 @@ export const PAGE_MAP = {
   ],
 };
 
-/** Modules that open on their first page; everything else uses 'workspace'. */
+/** Navigation pages exclude optional legacy dashboards. */
+export const NAV_PAGES = (moduleId) => (PAGE_MAP[moduleId] || []).filter(([, , , state]) => state !== 'hidden');
+
+/** Modules open on their first navigable work page. */
 export const MODULE_HOME = Object.fromEntries(
-  Object.entries(PAGE_MAP).map(([id, pages]) => [id, pages[0][0]]),
+  Object.entries(PAGE_MAP).map(([id, pages]) => [id, (NAV_PAGES(id)[0] || pages[0])[0]]),
 );
 
 export const PAGE = (moduleId, pageId) =>

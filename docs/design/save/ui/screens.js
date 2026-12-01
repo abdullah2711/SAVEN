@@ -12,7 +12,7 @@ import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicy
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE} from './settings-store.js';
-import {communicationsView, bindCommunications, COMM_CHANNELS} from './communications.js';
+import {communicationsView, bindCommunications, COMM_CHANNELS, templateEditor, consentEditor} from './communications.js';
 import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
 import {SESSION_JOURNALS, postJournal, setJournalProvider} from './ledger-store.js';
@@ -111,126 +111,58 @@ function projectWipGl(company) {
 function projectCostRows() {
   return PROJECT_COSTS.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 }
+export const BOQ_HISTORY = [];
+export function projectBoqEditor(code) {
+  const project = PROJECTS.find((p) => p.code === code);
+  if (code && !project) return `<section class="panel"><div class="panel-body"><p>Project not found.</p><div class="related"><button class="button" data-module="projects" data-tab="costs">Back to project costs</button></div></div></section>`;
+  const lines = PROJECT_BOQ.filter((b) => b.project === (code || '')).slice();
+  const version = project?.boqVersion || 1;
+  const row = (b, index) => `<tr data-boq-line><td><input data-boq-field="id" value="${e(b.id || '')}" readonly aria-label="BOQ line id"></td><td><input data-boq-field="code" value="${e(b.code || '')}" maxlength="12" aria-label="Line code"></td><td><input data-boq-field="description" value="${e(b.description || '')}" maxlength="100" aria-label="Description"></td><td><input data-boq-field="unit" value="${e(b.unit || 'lot')}" maxlength="10" aria-label="Unit"></td><td><input data-boq-field="qty" value="${e(b.qty ?? 1)}" inputmode="decimal" aria-label="Quantity"></td><td><input data-boq-field="rate" value="${e(b.rate ?? 0)}" inputmode="decimal" aria-label="Rate"></td><td class="numeric" data-boq-budget>${money(round2((Number(b.qty) || 0) * (Number(b.rate) || 0)))}</td><td><select data-boq-field="costClass" aria-label="Cost class"><option ${b.costClass === 'material' ? 'selected' : ''}>material</option><option ${b.costClass === 'labour' ? 'selected' : ''}>labour</option><option ${b.costClass === 'subcontract' ? 'selected' : ''}>subcontract</option><option ${b.costClass === 'service' ? 'selected' : ''}>service</option><option ${b.costClass === 'other' ? 'selected' : ''}>other</option></select></td><td><button type="button" class="text-button" data-boq-remove aria-label="Remove line ${index + 1}">Remove</button></td></tr>`;
+  return `<section class="panel"><div class="panel-head"><h2>${project ? e(project.code + ' · ' + project.name) : 'New BOQ'}</h2><div class="related">${badge('Version ' + version)}${badge(lines.length + ' lines')}<button type="button" class="button" data-module="projects" data-tab="costs">Back to project costs</button></div></div>
+    <form data-boq-form class="panel-body"><input type="hidden" name="project" value="${e(code)}"><div class="table-scroll"><table class="boq-editor"><thead><tr><th>Line</th><th>Code</th><th>Description</th><th>Unit</th><th class="numeric">Quantity</th><th class="numeric">Rate</th><th class="numeric">Budget</th><th>Cost class</th><th></th></tr></thead><tbody data-boq-lines>${lines.map(row).join('') || row({code: '01', unit: 'lot', qty: 1, rate: 0, costClass: 'service'}, 0)}</tbody></table></div><div class="related"><button type="button" class="button" data-boq-add>Add line</button><button class="button primary">Save BOQ version</button><button type="button" class="button" data-boq-cancel>Cancel</button></div><p class="form-note">Saving creates a new version and retains the previous lines. Budget is quantity × rate. Actual cost is derived from source-linked WIP costs, not typed here. A project can have no BOQ when its workflow does not require one.</p></form>
+    <div class="panel-body"><div class="section-title">Version history</div><div class="table-scroll"><table><thead><tr><th class="numeric">Version</th><th>Saved</th><th>By</th><th class="numeric">Lines</th><th class="numeric">Budget</th></tr></thead><tbody>${BOQ_HISTORY.filter((h) => h.project === code).slice().reverse().map((h) => `<tr><td class="numeric">${h.version}</td><td>${e(h.at)}</td><td>${e(h.by)}</td><td class="numeric">${h.lines}</td><td class="numeric">${money(h.budget)}</td></tr>`).join('') || '<tr><td colspan="5">No saved BOQ version yet.</td></tr>'}</tbody></table></div></div></section>`;
+}
 export function projectCostsScreen(company) {
-  const boqActual = (id) => round2(PROJECT_COSTS.filter((c) => c.boq === id).reduce((n, c) => n + c.amount, 0));
-  const budget = round2(PROJECT_BOQ.reduce((n, b) => n + b.budget, 0));
   const actual = round2(PROJECT_COSTS.reduce((n, c) => n + c.amount, 0));
   const wip = projectWipTotal();
   const glWip = projectWipGl(company);
   const difference = round2(wip - glWip);
-  const projectOptions = PROJECTS.map((p) => `<option value="${e(p.code)}">${e(p.code)} · ${e(p.name)}</option>`).join('');
-  const boqOptions = PROJECT_BOQ.map((b) => `<option value="${e(b.id)}">${e(b.project)} · ${e(b.code)} · ${e(b.description)}</option>`).join('');
-  const sourceOptions = [['201001', 'Trade payables'], ['101002', 'Operating bank'], ['502001', 'Operating expenses']].map(([code, label]) => `<option value="${code}">${code} · ${e(label)}</option>`).join('');
-  return `<div class="stats">
-    <section class="stat"><span class="stat-label">BOQ budget</span><strong class="value numeric">${money(budget)}</strong><small>${PROJECT_BOQ.length} lines</small></section>
-    <section class="stat"><span class="stat-label">Project cost recorded</span><strong class="value numeric">${money(actual)}</strong><small>Source-linked entries</small></section>
-    <section class="stat"><span class="stat-label">Project WIP</span><strong class="value numeric">${money(wip)}</strong><small>Capitalised less recognised</small></section>
-    <section class="stat"><span class="stat-label">GL 103004 difference</span><strong class="value numeric">${money(difference)}</strong><small>${Math.abs(difference) < 0.01 ? 'Reconciled' : 'Investigate posting or release'}</small></section>
-  </div>
-  <section class="panel"><div class="panel-head"><h2>Bill of quantities</h2><div class="related"><span class="badge">${PROJECT_BOQ.length} lines</span><button type="button" class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Line</th><th>Project</th><th>Code</th><th>Description</th><th>Unit</th><th class="numeric">Quantity</th><th class="numeric">Rate</th><th class="numeric">Budget</th><th class="numeric">Actual</th><th class="numeric">Variance</th><th>Class</th></tr></thead><tbody>${PROJECT_BOQ.map((b) => { const used = boqActual(b.id); return `<tr><td class="mono">${e(b.id)}</td><td class="mono">${e(b.project)}</td><td class="mono">${e(b.code)}</td><td>${e(b.description)}</td><td>${e(b.unit)}</td><td class="numeric">${b.qty}</td><td class="numeric">${money(b.rate)}</td><td class="numeric">${money(b.budget)}</td><td class="numeric">${money(used)}</td><td class="numeric">${money(round2(b.budget - used))}</td><td>${e(b.costClass)}</td></tr>`; }).join('') || '<tr><td colspan="11">No BOQ lines.</td></tr>'}</tbody></table></div>
-    <div class="panel-body"><div class="section-title">Add BOQ line</div><form data-project-boq-form class="form-grid">
-      <label>Project<select name="project">${projectOptions}</select></label>
-      <label>Line code<input name="code" required maxlength="12" placeholder="03"></label>
-      <label>Description<input name="description" required maxlength="100" placeholder="Work package"></label>
-      <label>Unit<input name="unit" required maxlength="10" value="lot"></label>
-      <label>Quantity<input name="qty" inputmode="decimal" required value="1"></label>
-      <label>Rate<input name="rate" inputmode="decimal" required placeholder="0.00"></label>
-      <label>Cost class<select name="costClass"><option>material</option><option>labour</option><option>subcontract</option><option>service</option><option>other</option></select></label>
-      <div class="related"><button class="button primary">Add BOQ line</button></div>
-    </form></div></section>
-  <section class="panel"><div class="panel-head"><h2>Project costs and WIP</h2><div class="related"><span class="badge">${PROJECT_COSTS.length} entries</span><button type="button" class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Entry</th><th>Date</th><th>Project</th><th>BOQ</th><th>Description</th><th>Class</th><th class="numeric">Amount</th><th>Source</th><th>Journal</th></tr></thead><tbody>${projectCostRows().map((c) => `<tr><td class="mono">${e(c.id)}</td><td>${e(c.date)}</td><td class="mono">${e(c.project)}</td><td class="mono">${e(c.boq)}</td><td>${e(c.description)}</td><td>${e(c.classification)}</td><td class="numeric">${money(c.amount)}</td><td class="mono">${e(c.sourceAccount)} · ${e(c.sourceRef || '—')}</td><td class="mono">${e(c.journalId || 'linked WIP')}</td></tr>`).join('') || '<tr><td colspan="9">No project cost recorded.</td></tr>'}</tbody></table></div>
-    <div class="panel-body"><div class="section-title">Record project cost</div><form data-project-cost-form class="form-grid">
-      <label>Project<select name="project">${projectOptions}</select></label>
-      <label>BOQ line<select name="boq"><option value="">No BOQ line</option>${boqOptions}</select></label>
-      <label>Date<input name="date" type="date" value="2026-11-30" required></label>
-      <label>Description<input name="description" required maxlength="100" placeholder="Purchased service or material"></label>
-      <label>Classification<select name="classification"><option value="capitalise">Capitalise to project WIP</option><option value="expense">Expense in the period</option><option value="wip">Already in WIP — link only</option></select></label>
-      <label>Source account<select name="sourceAccount">${sourceOptions}</select></label>
-      <label>Source party<input name="sourceParty" maxlength="60" placeholder="Supplier or bank sub-account where required"></label>
-      <label>Amount<input name="amount" inputmode="decimal" required placeholder="0.00"></label>
-      <label class="wide">Source reference<input name="sourceRef" maxlength="60" required placeholder="Purchase invoice, payment, approved expense or WIP reference"></label>
-      <div class="related"><button class="button primary">Record cost</button></div>
-      <p class="form-note wide">Capitalise debits Project WIP 103004 and credits the selected source; Expense debits operating expense; Linked WIP records the source allocation without a second journal. A source reference can be linked only once.</p>
-    </form></div></section>
-  <section class="panel"><div class="panel-head"><h2>WIP recognition and release</h2><div class="related"><span class="badge">${PROJECT_WIP_RELEASES.length} releases</span></div></div>
-    <div class="table-scroll"><table><thead><tr><th>Release</th><th>Date</th><th>Project</th><th class="numeric">Amount</th><th>Reference</th><th>Reason</th><th>Journal</th></tr></thead><tbody>${PROJECT_WIP_RELEASES.slice().reverse().map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.project)}</td><td class="numeric">${money(r.amount)}</td><td class="mono">${e(r.reference)}</td><td>${e(r.reason)}</td><td class="mono">${e(r.journalId)}</td></tr>`).join('') || '<tr><td colspan="7">No WIP released.</td></tr>'}</tbody></table></div>
-    <div class="panel-body"><div class="section-title">Recognise/release project WIP</div><form data-project-wip-form class="form-grid">
-      <label>Project<select name="project">${projectOptions}</select></label>
-      <label>Date<input name="date" type="date" value="2026-11-30" required></label>
-      <label>Amount<input name="amount" inputmode="decimal" required placeholder="0.00"></label>
-      <label>Reference<input name="reference" required maxlength="60" placeholder="Milestone, completion or release reference"></label>
-      <label class="wide">Reason<input name="reason" required maxlength="120" placeholder="Why this cost is recognised now"></label>
-      <div class="related"><button class="button primary">Release WIP</button></div>
-      <p class="form-note wide">Release debits operating expense/cost of sales and credits Project WIP 103004. It never creates inventory output for a project. The release cannot exceed that project's WIP balance.</p>
-    </form></div></section>
-  <section class="panel"><div class="panel-head"><h2>Reconciliation</h2><span class="badge ${Math.abs(difference) < 0.01 ? 'good' : 'warn'}">${Math.abs(difference) < 0.01 ? 'Project WIP reconciles' : 'Difference visible'}</span></div>
-    <div class="panel-body"><div class="record-summary"><div><small>Project WIP subledger</small>${money(wip)}</div><div><small>GL 103004</small>${money(glWip)}</div><div><small>Difference</small>${money(difference)}</div></div><p class="form-note">The project WIP subledger derives from capitalised cost entries less retained releases. The GL is read from posted journals. A difference is investigated as a posting or linkage defect, never spread across projects.</p></div></section>`;
+  const effort = PROJECTS.map((p) => ({...p, boq: round2(PROJECT_BOQ.filter((b) => b.project === p.code).reduce((n, b) => n + b.budget, 0)), actual: round2(PROJECT_COSTS.filter((c) => c.project === p.code).reduce((n, c) => n + c.amount, 0)), wip: projectWip(p.code)})).filter((p) => p.boq || p.actual || p.wip);
+  return `<div class="stats"><section class="stat"><span class="stat-label">BOQ budget</span><strong class="value numeric">${money(round2(PROJECT_BOQ.reduce((n, b) => n + b.budget, 0)))}</strong><small>${PROJECT_BOQ.length} structured lines</small></section><section class="stat"><span class="stat-label">Project cost recorded</span><strong class="value numeric">${money(actual)}</strong><small>Source-linked WIP costs</small></section><section class="stat"><span class="stat-label">Project WIP</span><strong class="value numeric">${money(wip)}</strong><small>Capitalised less released</small></section><section class="stat"><span class="stat-label">GL 103004 difference</span><strong class="value numeric">${money(difference)}</strong><small>${Math.abs(difference) < 0.01 ? 'Reconciled' : 'Investigate posting or release'}</small></section></div>
+  <section class="panel"><div class="panel-head"><h2>Project BOQ and WIP</h2><div class="related">${badge(effort.length + ' projects')}<button type="button" class="button primary" data-module="wip" data-tab="costs">Open WIP cost accumulation</button></div></div><div class="table-scroll"><table><thead><tr><th>Project</th><th>Name</th><th class="numeric">BOQ budget</th><th class="numeric">Actual cost</th><th class="numeric">WIP</th><th>BOQ version</th><th></th></tr></thead><tbody>${effort.map((p) => `<tr><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td class="numeric">${money(p.boq)}</td><td class="numeric">${money(p.actual)}</td><td class="numeric">${money(p.wip)}</td><td>${badge('v' + (p.boqVersion || 1))}</td><td><button type="button" class="text-button" data-module="projects" data-tab="boq" data-mode="editor" data-code="${e(p.code)}">Edit BOQ →</button></td></tr>`).join('') || '<tr><td colspan="7">No project BOQ or WIP activity yet.</td></tr>'}</tbody></table></div><div class="table-footer">BOQ is a structured, versioned document. Cost accumulation and WIP release are dedicated WIP entries, not forms embedded under this register.</div></section>
+  <section class="panel"><div class="panel-head"><h2>WIP releases</h2><div class="related">${badge(PROJECT_WIP_RELEASES.length + ' releases')}<button type="button" class="button" data-module="wip" data-tab="release">Open WIP releases</button></div></div><div class="table-scroll"><table><thead><tr><th>Release</th><th>Date</th><th>Project</th><th class="numeric">Amount</th><th>Destination</th><th>Reference</th><th>Journal</th></tr></thead><tbody>${PROJECT_WIP_RELEASES.slice().reverse().map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.project)}</td><td class="numeric">${money(r.amount)}</td><td>${e(r.destination || '—')}</td><td>${e(r.reference)}</td><td class="mono">${e(r.journalId)}</td></tr>`).join('') || '<tr><td colspan="7">No WIP releases.</td></tr>'}</tbody></table></div></section>`;
 }
-export function bindProjectCosts(rerender, notify) {
-  const boqForm = document.querySelector('[data-project-boq-form]');
-  boqForm?.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    if (!boqForm.reportValidity()) return;
-    const v = Object.fromEntries(new FormData(boqForm));
-    const qty = Number(v.qty), rate = Number(v.rate);
-    if (!PROJECTS.some((p) => p.code === v.project)) { notify('Choose a valid project.'); return; }
-    if (!(qty > 0) || !(rate >= 0)) { notify('Quantity must be positive and rate cannot be negative.'); return; }
-    const id = 'BOQ-' + v.project.replace('PRJ-', '') + '-' + String(v.code).toUpperCase();
-    if (PROJECT_BOQ.some((b) => b.id === id)) { notify('That BOQ line already exists.'); return; }
-    PROJECT_BOQ.push({id, project: v.project, code: v.code, description: v.description, unit: v.unit, qty, rate, budget: round2(qty * rate), costClass: v.costClass, status: 'active'});
-    notify('BOQ line added.'); rerender();
+export function bindProjectBoq(rerender, notify) {
+  const form = document.querySelector('[data-boq-form]');
+  if (!form) return;
+  const recalc = () => form.querySelectorAll('[data-boq-line]').forEach((tr) => { const qty = Number(tr.querySelector('[data-boq-field=qty]').value) || 0; const rate = Number(tr.querySelector('[data-boq-field=rate]').value) || 0; tr.querySelector('[data-boq-budget]').textContent = money(round2(qty * rate)); });
+  form.addEventListener('input', recalc);
+  document.querySelector('[data-boq-add]')?.addEventListener('click', () => {
+    const body = form.querySelector('[data-boq-lines]'); const index = body.querySelectorAll('[data-boq-line]').length;
+    const tr = document.createElement('tr'); tr.setAttribute('data-boq-line', '');
+    tr.innerHTML = `<td><input data-boq-field="id" value="" readonly aria-label="BOQ line id"></td><td><input data-boq-field="code" maxlength="12" value="${String(index + 1).padStart(2, '0')}" aria-label="Line code"></td><td><input data-boq-field="description" maxlength="100" aria-label="Description"></td><td><input data-boq-field="unit" maxlength="10" value="lot" aria-label="Unit"></td><td><input data-boq-field="qty" inputmode="decimal" value="1" aria-label="Quantity"></td><td><input data-boq-field="rate" inputmode="decimal" value="0" aria-label="Rate"></td><td class="numeric" data-boq-budget>0.00</td><td><select data-boq-field="costClass" aria-label="Cost class"><option>material</option><option>labour</option><option>subcontract</option><option>service</option><option>other</option></select></td><td><button type="button" class="text-button" data-boq-remove>Remove</button></td>`;
+    body.appendChild(tr); recalc();
   });
-  const costForm = document.querySelector('[data-project-cost-form]');
-  costForm?.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    if (!costForm.reportValidity()) return;
-    const v = Object.fromEntries(new FormData(costForm));
-    const amount = round2(Number(v.amount) || 0);
-    if (!PROJECTS.some((p) => p.code === v.project)) { notify('Choose a valid project.'); return; }
-    if (v.boq && !PROJECT_BOQ.some((b) => b.id === v.boq && b.project === v.project)) { notify('The BOQ line does not belong to the selected project.'); return; }
-    if (!(amount > 0)) { notify('Enter a cost greater than zero.'); return; }
-    if (!v.sourceRef) { notify('A source reference is required.'); return; }
-    if (['capitalise', 'wip'].includes(v.classification) && PROJECT_COSTS.some((c) => c.sourceRef === v.sourceRef && ['capitalise', 'wip'].includes(c.classification))) { notify('That source is already linked to project WIP; double capitalisation is blocked.'); return; }
-    const lock = postingProblem(v.date); if (lock) { notify(lock); return; }
-    if (!['201001', '101002', '502001'].includes(v.sourceAccount)) { notify('Choose a valid source account.'); return; }
-    if (['201001', '101002'].includes(v.sourceAccount) && !v.sourceParty) { notify('A party/sub-account is required for a control source account.'); return; }
-    const id = 'PC-2026-' + String(PROJECT_COSTS.length + 1).padStart(4, '0');
-    const debit = v.classification === 'capitalise' ? '103004' : '502001';
-    const lines = v.classification === 'wip' ? [] : [{account: debit, party: '', project: v.project, debit: amount, credit: 0}, {account: v.sourceAccount, party: v.sourceParty || '', project: v.project, debit: 0, credit: amount}];
-    try {
-      runTransaction(() => {
-        let journalId = '';
-        if (lines.length) {
-          journalId = 'GL-' + id;
-          postJournal({id: journalId, date: v.date, narrative: `Project cost ${v.project} · ${v.description}`, party: v.sourceParty || '', source: 'Project cost', subtype: v.classification === 'capitalise' ? 'Project WIP' : 'Project expense', lines, reference: v.sourceRef, project: v.project, location: ''});
-        }
-        PROJECT_COSTS.push({id, project: v.project, boq: v.boq || '', date: v.date, description: v.description, amount, classification: v.classification, sourceAccount: v.sourceAccount, sourceParty: v.sourceParty || '', sourceRef: v.sourceRef, journalId});
-      }, 'project-cost');
-    } catch (error) { notify(`Project cost was not recorded: ${error.message}`); return; }
-    notify('Project cost recorded and linked.'); rerender();
-  });
-  const wipForm = document.querySelector('[data-project-wip-form]');
-  wipForm?.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    if (!wipForm.reportValidity()) return;
-    const v = Object.fromEntries(new FormData(wipForm));
-    const amount = round2(Number(v.amount) || 0);
-    if (!(amount > 0)) { notify('Enter a release amount greater than zero.'); return; }
-    if (amount > projectWip(v.project) + 0.005) { notify(`The release is more than the ${money(projectWip(v.project))} project WIP balance.`); return; }
-    const lock = postingProblem(v.date); if (lock) { notify(lock); return; }
-    const id = 'PWR-2026-' + String(PROJECT_WIP_RELEASES.length + 1).padStart(3, '0');
-    try {
-      runTransaction(() => {
-        postJournal({id: 'GL-' + id, date: v.date, narrative: `Project WIP release ${v.project} · ${v.reason}`, party: '', source: 'Project WIP', subtype: 'Recognition', lines: [{account: '502001', project: v.project, debit: amount, credit: 0}, {account: '103004', project: v.project, debit: 0, credit: amount}], reference: v.reference, project: v.project});
-        PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, journalId: 'GL-' + id});
-      }, 'project-wip-release');
-    } catch (error) { notify(`WIP release failed: ${error.message}`); return; }
-    notify('Project WIP released and posted.'); rerender();
+  form.addEventListener('click', (ev) => { const b = ev.target.closest('[data-boq-remove]'); if (!b) return; const rows = form.querySelectorAll('[data-boq-line]'); if (rows.length <= 1) { notify('Keep at least one BOQ line or cancel the document.'); return; } b.closest('tr').remove(); recalc(); });
+  document.querySelector('[data-boq-cancel]')?.addEventListener('click', () => rerender());
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault(); if (!form.reportValidity()) return;
+    const project = form.querySelector('[name=project]').value;
+    if (!project) { notify('Choose a project before saving a BOQ.'); return; }
+    const rows = [...form.querySelectorAll('[data-boq-line]')].map((tr, index) => ({id: tr.querySelector('[data-boq-field=id]').value || 'BOQ-' + project.replace('PRJ-', '') + '-' + String(index + 1).padStart(2, '0'), code: tr.querySelector('[data-boq-field=code]').value.trim(), description: tr.querySelector('[data-boq-field=description]').value.trim(), unit: tr.querySelector('[data-boq-field=unit]').value.trim(), qty: Number(tr.querySelector('[data-boq-field=qty]').value), rate: Number(tr.querySelector('[data-boq-field=rate]').value), costClass: tr.querySelector('[data-boq-field=costClass]').value}));
+    const bad = rows.find((r) => !r.code || !r.description || !r.unit || !(r.qty > 0) || !(r.rate >= 0));
+    if (bad) { notify('Every BOQ line needs a code, description, unit, positive quantity and a non-negative rate.'); return; }
+    const projectRecord = PROJECTS.find((p) => p.code === project);
+    const version = (projectRecord?.boqVersion || 1) + 1;
+    const existing = PROJECT_BOQ.filter((b) => b.project !== project);
+    rows.forEach((r) => existing.push({...r, project, budget: round2(r.qty * r.rate), status: 'active', version}));
+    PROJECT_BOQ.splice(0, PROJECT_BOQ.length, ...existing);
+    if (projectRecord) projectRecord.boqVersion = version;
+    BOQ_HISTORY.push({project, version, at: BUSINESS_TODAY, by: currentUser().name, lines: rows.length, budget: round2(rows.reduce((n, r) => n + r.qty * r.rate, 0))});
+    notify(`BOQ version ${version} saved for ${project}. Previous version retained.`);
+    rerender();
   });
 }
-
 export function projectsScreen(company) {
   const rows = projectTotals(company);
   return `<section class="panel">
@@ -4009,7 +3941,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       statutorySection.querySelectorAll('[data-stat-print]').forEach((b) => b.addEventListener('click', () => {
         if (!statSource) return;
         const authority = b.dataset.statPrint === 'standard' ? '' : b.dataset.statPrint;
-        printDocument(invoicePrintHtml(statSource, authority || 'standard', authority ? submissionFor(statSource.id, authority) : null));
+        const printTemplate = authority ? null : (PRINT_TEMPLATES.find((t) => t.document === 'Sales invoice' && t.defaultFor === 'Sales invoice' && t.status !== 'Archived') || PRINT_TEMPLATES.find((t) => t.document === 'Sales invoice' && t.status !== 'Archived'));
+        printDocument(invoicePrintHtml(statSource, authority || 'standard', authority ? submissionFor(statSource.id, authority) : null, printTemplate));
       }));
     }
     const openInvoicePayment = (target) => {
@@ -4179,7 +4112,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         if (!sourceNow) return;
         const authority = b.dataset.statPrint === 'standard' ? '' : b.dataset.statPrint;
         const submission = authority ? submissionFor(sourceNow.id, authority) : null;
-        printDocument(invoicePrintHtml(sourceNow, authority || 'standard', submission));
+        const printTemplateNow = authority ? null : (PRINT_TEMPLATES.find((t) => t.document === 'Sales invoice' && t.defaultFor === 'Sales invoice' && t.status !== 'Archived') || PRINT_TEMPLATES.find((t) => t.document === 'Sales invoice' && t.status !== 'Archived'));
+        printDocument(invoicePrintHtml(sourceNow, authority || 'standard', submission, printTemplateNow));
       }));
       root.querySelector('[data-inv-menu-return]')?.addEventListener('click', () => { if (sourceNow) navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'return', code: sourceNow.id}); });
       root.querySelector('[data-inv-menu-duplicate]')?.addEventListener('click', () => { if (!sourceNow) return; if ((sourceNow.lines || []).some((l) => !l.item || !ITEMS.some((i) => i.code === l.item))) { notify('This sample document has no item codes; create a new document instead of duplicating it.'); return; } const copy = {...sourceNow, id: nextInvoiceNumber(kind), date: '2026-11-30', due: '2026-12-30', session: true, state: 'draft'}; INVOICES.push({...copy, kind, net: sourceNow.net, tax: sourceNow.tax, gross: sourceNow.gross, netDue: sourceNow.netDue ?? sourceNow.gross}); notify('Document duplicated into a new draft.'); navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'invoice', code: copy.id}); });
@@ -6003,8 +5937,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function taxesView() {
     const current = TAX_TABS.some(([k]) => k === TAX_ACTIVE) ? TAX_ACTIVE : 'rules';
-    return `<div class="tabs" role="tablist" aria-label="Tax views">${TAX_TABS.map(([id, label]) => `<button role="tab" aria-selected="${current === id}" data-tax-tab="${id}">${label}</button>`).join('')}</div>
-      <div id="tax-panel">${taxPanel(current)}</div>`;
+    return '';
   }
   function bindTaxes(rerender, notify, navigate) {
     const goRules = () => navigate({module: 'tax', tab: 'rules'});
@@ -6727,8 +6660,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function reportsView() {
     const current = REPORT_TABS.some(([k]) => k === REPORT_TAB) ? REPORT_TAB : 'ageing';
     const body = current === 'trial' ? (trialView ? trialView() : '') : current === 'profit' ? reportProfit() : current === 'position' ? reportPosition() : current === 'cashflow' ? reportCashflow() : current === 'equity' ? reportEquity() : ageing();
-    return `<div class="tabs" role="tablist" aria-label="Report views">${REPORT_TABS.map(([id, label]) => `<button role="tab" aria-selected="${current === id}" data-report-tab="${id}">${label}</button>`).join('')}</div>
-      <div id="report-panel">${body}</div>`;
+    return '';
   }
 
   function bindReports(rerender, navigate) {
@@ -7060,6 +6992,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function settingsEditor(form, code) {
     if (form === 'print-template') return printTemplateEditor(code);
+    if (form === 'comm-template') return templateEditor(code);
+    if (form === 'comm-consent') return consentEditor();
     if (form === 'heads') return accountEditor(code);
     if (form === 'project') return projectEditorForm(code);
     if (form === 'location') return locationEditorForm(code);
@@ -7168,27 +7102,26 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const canItems = accessCan('inventory', 'items', 'view');
     const canAssets = accessCan('assets', 'register', 'view');
     const canTax = accessCan('tax', 'rules', 'view');
-    const canPeople = accessCan('settings', 'people', 'view');
     const canPrint = accessCan('settings', 'print', 'view');
     const openSales = canSales ? invoiceRows('sales').filter((r) => r.balance > 0.005).length : 0;
     const openBills = canBuy ? invoiceRows('purchase').filter((r) => r.balance > 0.005).length : 0;
     const meta = (allowed, text) => allowed ? text : 'Not in your access scope';
     const link = (label, module, tab) => `<button type="button" class="text-button" data-module="${module}" data-tab="${tab}">${label} →</button>`;
+    const cat = (id) => SETTINGS_CATEGORIES.find((c) => c.id === id) || {name: id, description: ''};
     const card = (category, metaText, actions) => `<section class="module-card"><h3>${e(category.name)}</h3><p>${e(category.description)}</p><small>${e(metaText)}</small><div class="related">${actions.join('')}</div></section>`;
     return `<div class="callout"><strong>Configure by business area.</strong> Common settings come first; advanced options stay inside their category. Capability changes are versioned and never rewrite posted history.</div>
       <div class="module-grid">
-        ${card(SETTINGS_CATEGORIES[0], `${SETTINGS_STATE.company.legalName || 'Business'} · ${SETTINGS_STATE.company.fiscalYear || 'Fiscal year not set'}`, [link('Implementation guide', 'settings', 'onboarding'), link('Company', 'settings', 'company'), link('Periods', 'settings', 'periods')])}
-        ${card(SETTINGS_CATEGORIES[1], meta(accessCan('settings', 'features', 'view'), `${enabledCapabilities().length} capabilities enabled`), [link('Features & workflows', 'settings', 'features')])}
-        ${card(SETTINGS_CATEGORIES[2], meta(canAccounting, `${accounts().length} accounts · ${chart.length} chart heads`), [link('Accounting', 'settings', 'accounting'), link('Forms', 'settings', 'forms'), link('Saved views', 'settings', 'views')])}
-        ${card(SETTINGS_CATEGORIES[3], meta(canSales && canBuy, `${openSales} open sales · ${openBills} open bills`), [link('Sales settings', 'settings', 'sales-purchases'), link('Sales', 'sales', 'dashboard'), link('Purchases', 'purchases', 'dashboard'), link('Approval policy', 'settings', 'approval-authority')])}
-        ${card(SETTINGS_CATEGORIES[4], meta(canItems, `${ITEMS.length} items · ${WAREHOUSES.length} warehouses`), [link('Items defaults', 'settings', 'inventory'), link('Production defaults', 'settings', 'manufacturing'), link('Stock balances', 'inventory', 'balances')])}
-        ${card(SETTINGS_CATEGORIES[5], meta(canAssets, `${ASSETS.length} assets · ${ASSET_CATEGORIES.length} groups`), [link('Asset settings', 'settings', 'assets-settings'), link('Asset groups', 'assets', 'categories'), link('Asset register', 'assets', 'register'), link('Depreciation', 'assets', 'depreciation')])}
-        ${card(SETTINGS_CATEGORIES[6], 'Profiles, methods, discounts and sessions', [link('POS settings', 'settings', 'pos-settings'), link('Profiles', 'pos', 'profiles'), link('Payment methods', 'pos', 'tenders'), link('Discounts', 'pos', 'discounts'), link('Cash sessions', 'pos', 'tills')])}
-        ${card(SETTINGS_CATEGORIES[7], meta(canTax, `${TAX_RULES.length} rules · ${TAX_AUTHORITIES.length} authorities`), [link('Tax settings', 'settings', 'tax-settings'), link('Tax rules', 'tax', 'rules'), link('Authorities', 'tax', 'authorities'), link('Default accounts', 'tax', 'defaults')])}
-        ${card(SETTINGS_CATEGORIES[8], meta(canPeople, `${PEOPLE.length} people · ${ROLES.length} roles`), [link('Users', 'settings', 'people'), link('Roles', 'settings', 'roles'), link('Effective access', 'settings', 'effective-access'), link('Access history', 'settings', 'access-history')])}
-        ${card(SETTINGS_CATEGORIES[9], meta(canPrint, `${PRINT_TEMPLATES.length} print templates`), [link('Print & templates', 'settings', 'print'), link('Communications', 'settings', 'communications')])}
-        ${card(SETTINGS_CATEGORIES[10], 'FBR, PRA, email and external systems', [link('Integration settings', 'settings', 'integration-settings'), link('Integrations', 'integrations', 'overview'), link('Reconciliation', 'integrations', 'reconciliation')])}
-        ${card(SETTINGS_CATEGORIES[11], 'Audit, export and recovery', [link('Administration', 'settings', 'administration-settings'), link('Audit log', 'admin', 'audit'), link('Data export', 'admin', 'export')])}
+        ${card(cat('business'), `${SETTINGS_STATE.company.legalName || 'Business'} · ${SETTINGS_STATE.company.fiscalYear || 'Fiscal year not set'}`, [link('Implementation guide', 'settings', 'onboarding'), link('Company', 'settings', 'company'), link('Periods', 'settings', 'periods')])}
+        ${card(cat('features'), meta(accessCan('settings', 'features', 'view'), `${enabledCapabilities().length} capabilities enabled`), [link('Features & workflows', 'settings', 'features')])}
+        ${card(cat('accounting'), meta(canAccounting, `${accounts().length} accounts · ${chart.length} chart heads`), [link('Accounting', 'settings', 'accounting'), link('Forms', 'settings', 'forms'), link('Saved views', 'settings', 'views')])}
+        ${card(cat('sales-purchases'), meta(canSales && canBuy, `${openSales} open sales · ${openBills} open bills`), [link('Sales settings', 'settings', 'sales-purchases'), link('Sales invoices', 'sales', 'invoices'), link('Purchase bills', 'purchases', 'bills'), link('Approval authority', 'access', 'approval-authority')])}
+        ${card(cat('items-production'), meta(canItems, `${ITEMS.length} items · ${WAREHOUSES.length} warehouses`), [link('Items defaults', 'settings', 'inventory'), link('Production defaults', 'settings', 'manufacturing'), link('Stock balances', 'inventory', 'balances')])}
+        ${card(cat('assets'), meta(canAssets, `${ASSETS.length} assets · ${ASSET_CATEGORIES.length} groups`), [link('Asset settings', 'settings', 'assets-settings'), link('Asset groups', 'assets', 'categories'), link('Asset register', 'assets', 'register'), link('Depreciation', 'assets', 'depreciation')])}
+        ${card(cat('pos'), 'Profiles, methods, discounts and sessions', [link('POS settings', 'settings', 'pos-settings'), link('Profiles', 'pos', 'profiles'), link('Payment methods', 'pos', 'tenders'), link('Discounts', 'pos', 'discounts'), link('Cash sessions', 'pos', 'tills')])}
+        ${card(cat('tax'), meta(canTax, `${TAX_RULES.length} rules · ${TAX_AUTHORITIES.length} authorities`), [link('Tax settings', 'settings', 'tax-settings'), link('Tax rules', 'tax', 'rules'), link('Authorities', 'tax', 'authorities'), link('Default accounts', 'tax', 'defaults')])}
+        ${card(cat('documents-print'), meta(canPrint, `${PRINT_TEMPLATES.length} print templates`), [link('Print & templates', 'settings', 'print'), link('Communications', 'settings', 'communications')])}
+        ${card(cat('integrations'), 'FBR, PRA, email and external systems', [link('Integration settings', 'settings', 'integration-settings'), link('Integrations', 'integrations', 'overview'), link('Reconciliation', 'integrations', 'reconciliation')])}
+        ${card(cat('administration'), 'Audit, export and recovery', [link('Administration', 'settings', 'administration-settings'), link('Roles & Access', 'access', 'users'), link('Log export requests', 'logs', 'requests'), link('Support tickets', 'support', 'tickets'), link('Data export', 'admin', 'export')])}
       </div>`;
   }
   const settingsLink = (label, description, module, tab) => `<div class="quiet-row"><div><strong>${e(label)}</strong><small>${e(description)}</small></div><button type="button" class="text-button" data-module="${module}" data-tab="${tab}">Open</button></div>`;
@@ -7214,8 +7147,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       {group: 'Accounting', title: 'Opening balances imported and reconciled', why: 'Opening receivables, payables, stock and ledger must balance once; control differences must be zero before trading.', done: openingDone, evidence: openingDone ? `${imports.length} completed import batches` : 'No completed opening import', module: 'import', tab: 'opening'},
       {group: 'Operations', title: 'Customers and suppliers', why: 'Sales, buying, receipts and payments need party records with terms, limits and access scope.', done: customers > 0 && suppliers > 0, evidence: `${customers} customers · ${suppliers} suppliers`, module: 'accounting', tab: 'parties'},
       {group: 'Operations', title: 'Items, services and warehouses', why: 'Stock, pricing and cost of sales need a defined catalogue before invoicing or production.', done: ITEMS.length > 0, optional: !inventoryOn, evidence: inventoryOn ? `${ITEMS.length} items · ${WAREHOUSES.length} warehouses` : 'Inventory capability is off', module: 'inventory', tab: 'items'},
-      {group: 'Access & documents', title: 'Users, roles and effective access', why: 'Navigation, actions, approvals and resources must match each person’s authority; hiding a control is not security.', done: Boolean(currentUser()?.roleIds?.length), evidence: `${(currentUser()?.roleIds || []).length} role assignment(s) for the selected user`, module: 'settings', tab: 'effective-access'},
-      {group: 'Access & documents', title: 'Approval policy', why: 'Review thresholds, self-approval and stages must be defined before higher-value documents are posted.', done: Boolean(APPROVAL_POLICY.reviewAbove), evidence: `Independent review above ${money(Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0)}`, module: 'settings', tab: 'approval-authority'},
+      {group: 'Access & documents', title: 'Users, roles and effective access', why: 'Navigation, actions, approvals and resources must match each person’s authority; hiding a control is not security.', done: Boolean(currentUser()?.roleIds?.length), evidence: `${(currentUser()?.roleIds || []).length} role assignment(s) for the selected user`, module: 'access', tab: 'effective-access'},
+      {group: 'Access & documents', title: 'Approval policy', why: 'Review thresholds, self-approval and stages must be defined before higher-value documents are posted.', done: Boolean(APPROVAL_POLICY.reviewAbove), evidence: `Independent review above ${money(Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0)}`, module: 'access', tab: 'approval-authority'},
       {group: 'Access & documents', title: 'Document print templates', why: 'Invoices, receipts and statements need a default template, letterhead and truthful statutory status.', done: PRINT_TEMPLATES.length > 0, evidence: `${PRINT_TEMPLATES.filter((t) => t.status !== 'Archived').length} active templates`, module: 'settings', tab: 'print'},
       {group: 'Access & documents', title: 'Communication channels and consent', why: 'Delivering documents requires a configured sender, consent records and a retained delivery log.', done: financeReady, evidence: financeReady ? `${COMM_CHANNELS.email.sender} · simulation only` : 'Email sender or SMTP host not configured', module: 'settings', tab: 'communications'},
     ];
@@ -7250,7 +7183,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             <div class="related"><button class="button primary">Save sales &amp; purchase defaults</button></div>
             <p class="form-note wide">The default term fills new sales invoice and purchase bill drafts. Existing posted documents retain their own dates, due dates and terms.</p>
           </form>
-          <div class="panel-body"><div class="section-title">Connected workflows</div>${settingsLink('Sales invoices and returns', 'Customer invoices, returns, allocations and receipts', 'sales', 'invoices')}${settingsLink('Purchase bills and returns', 'Supplier bills, returns, allocations and payments', 'purchases', 'bills')}${settingsLink('Approval policy', 'Review thresholds, stages and assigned approvers', 'settings', 'approval-authority')}</div>
+          <div class="panel-body"><div class="section-title">Connected workflows</div>${settingsLink('Sales invoices and returns', 'Customer invoices, returns, allocations and receipts', 'sales', 'invoices')}${settingsLink('Purchase bills and returns', 'Supplier bills, returns, allocations and payments', 'purchases', 'bills')}${settingsLink('Approval authority', 'Review thresholds, stages and delegated authority', 'access', 'approval-authority')}</div>
         </section>`
       : current === 'assets-settings' ? `<section class="panel"><div class="panel-head"><h2>Asset defaults</h2><span class="badge">Applies to new assets and register view</span></div>
           <form class="panel-body form-grid" data-settings-save="assets-settings">
@@ -7276,7 +7209,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         </section>`
       : current === 'administration-settings' ? `<section class="panel"><div class="panel-head"><h2>Administration</h2><span class="badge">Operational boundaries</span></div>
           <div class="panel-body"><p class="form-note">Audit, export and recovery evidence are administrative capabilities. Backup/recovery and production support remain server operations with separate authorization.</p></div>
-          <div class="panel-body">${settingsLink('Audit log', 'Every state change with actor, before/after and correlation', 'admin', 'audit')}${settingsLink('Data export', 'Scoped company or tenant export with evidence', 'admin', 'export')}${settingsLink('People & access', 'Users, roles, resource scope and effective access', 'settings', 'people')}${settingsLink('Approvals', 'Pending, decided and returned requests', 'approvals', 'pending')}</div>
+          <div class="panel-body">${settingsLink('Audit log', 'Every state change with actor, before/after and correlation', 'admin', 'audit')}${settingsLink('Data export', 'Scoped company or tenant export with evidence', 'admin', 'export')}${settingsLink('Roles & Access', 'Users, roles, resource scope and effective access', 'access', 'users')}${settingsLink('Approvals', 'Pending, decided and returned requests', 'approvals', 'pending')}</div>
         </section>`
       : current === 'onboarding' ? onboardingView()
       : current === 'communications' ? communicationsView(invoiceRows)
@@ -7313,39 +7246,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           </form>
           <div class="panel-body"><p class="form-note">These defaults drive the BOM and work-order forms. Posting to the accounts is backend work.</p></div>
         </section>`
-      : current === 'people' ? (() => {
-          const person = PERSON_EDIT ? PEOPLE.find((p) => p.email === PERSON_EDIT) : null;
-          return `<section class="panel">
-          <div class="panel-head"><h2>People &amp; access</h2><div class="related"><span class="badge">${PEOPLE.length} people</span><button type="button" class="button" data-person-new>New person</button></div></div>
-          <div class="table-scroll" data-hscroll><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Scope</th><th>Status</th><th></th></tr></thead><tbody>${PEOPLE.map((p) => `<tr class="row-link" data-person-open="${e(p.email)}"><td>${e(p.name)}</td><td>${e(p.email)}</td><td>${e(p.role)}</td><td>${e(p.scope)}</td><td>${badge(p.status, p.status === 'Active' ? 'good' : 'warn')}</td><td><button type="button" class="text-button" data-person-toggle="${e(p.email)}">${p.status === 'Active' ? 'Suspend' : 'Reactivate'}</button></td></tr>`).join('')}</tbody></table></div>
-          <form data-people-form class="panel-body form-grid">
-            <input type="hidden" name="editingEmail" value="${e(person ? person.email : '')}">
-            <label>Name<input name="name" required maxlength="50" value="${e(person ? person.name : '')}"></label>
-            <label>Email<input name="email" type="email" required maxlength="70" value="${e(person ? person.email : '')}" ${person ? 'readonly' : ''}></label>
-            <label>Phone<input name="phone" maxlength="30" placeholder="+92 300 0000000" value="${e(person ? person.phone || '' : '')}"></label>
-            <label>Role<select name="role" class="inline-input">${ROLES.map((r) => `<option ${person && person.role === r.name ? 'selected' : ''}>${e(r.name)}</option>`).join('')}</select></label>
-            <label>Scope<input name="scope" maxlength="50" value="${e(person ? person.scope : 'Accounting')}"></label>
-            <label>Status<select name="status" class="inline-input"><option ${person && person.status === 'Invited' ? 'selected' : ''}>Invited</option><option ${!person || person.status === 'Active' ? 'selected' : ''}>Active</option><option ${person && person.status === 'Suspended' ? 'selected' : ''}>Suspended</option></select></label>
-            <div class="related"><button class="button primary">${person ? 'Save person' : 'Invite person'}</button>${person ? `<button type="button" class="button" data-person-cancel>Cancel edit</button>` : ''}</div>
-          </form>
-          <div class="panel-body"><p class="form-note">A person's role determines module and action access; scope narrows it. The protected owner role cannot be renamed, archived or granted to a second person here. Invitations are session-only in this frontend.</p></div>
-        </section>`;
-        })()
-      : current === 'roles' ? (() => {
-          const role = ROLE_EDIT ? ROLES.find((r) => r.id === ROLE_EDIT) : null;
-          return `<section class="panel">
-          <div class="panel-head"><h2>Roles &amp; permissions</h2><div class="related"><span class="badge">${ROLES.length} roles</span><button type="button" class="button" data-role-new>New role</button></div></div>
-          <div class="table-scroll" data-hscroll><table><thead><tr><th>Role</th><th>Permissions</th><th class="numeric">People</th><th>State</th></tr></thead><tbody>${ROLES.map((r) => `<tr class="row-link" data-role-open="${e(r.id)}"><td>${e(r.name)}${r.protected ? ' · protected' : ''}</td><td>${e(r.permissions.join(', '))}</td><td class="numeric">${PEOPLE.filter((p) => p.role === r.name).length}</td><td>${badge(r.protected ? 'Protected' : 'Configurable', r.protected ? 'good' : '')}</td></tr>`).join('')}</tbody></table></div>
-          <form data-role-form class="panel-body form-grid">
-            <input type="hidden" name="editingId" value="${e(role ? role.id : '')}">
-            <label>Role name<input name="name" required maxlength="50" value="${e(role ? role.name : '')}" ${role && role.protected ? 'disabled' : ''}></label>
-            <label class="wide">Description<input name="description" maxlength="120" value="${e(role ? role.description : '')}" ${role && role.protected ? 'disabled' : ''}></label>
-            <div class="wide"><div class="section-title">Permissions</div><div class="form-grid">${PERMISSIONS.map((permission) => `<label class="check-inline"><input type="checkbox" name="permissions" value="${e(permission)}" ${role && role.permissions.includes(permission) ? 'checked' : ''} ${role && role.protected ? 'disabled' : ''}> ${e(permission)}</label>`).join('')}</div></div>
-            <div class="related"><button class="button primary" ${role && role.protected ? 'disabled' : ''}>${role ? 'Save role' : 'Create role'}</button>${role ? `<button type="button" class="button" data-role-cancel>Cancel edit</button>` : ''}</div>
-          </form>
-          <div class="panel-body"><p class="form-note">The owner role is a fixed protected definition with exactly one active holder. Custom role names never grant owner authority. Backend enforcement must match these permission names.</p></div>
-        </section><section class="panel"><div class="panel-head"><h2>Permission check</h2><span class="badge">Configuration effect</span></div><form data-role-check class="panel-body form-grid"><label>Role<select name="role">${ROLES.map((r) => `<option value="${e(r.id)}">${e(r.name)}${r.protected ? " · protected" : ""}</option>`).join("")}</select></label><label>Permission<select name="permission">${PERMISSIONS.map((p) => `<option>${e(p)}</option>`).join("")}</select></label><div class="related"><button class="button primary">Check access</button></div></form><div class="panel-body" data-role-check-result><p class="form-note">Choose a role and permission to see the configured decision. This is a configuration check, not a login or an authorization claim.</p></div></section>`;
-        })()
       : current === 'periods' ? `<section class="panel">
           <div class="panel-head"><h2>Periods</h2><span class="badge ${periodLocked('2026-11-30') ? 'good' : ''}">${periodLocked('2026-11-30') ? 'November locked' : 'November open'}</span></div>
           <div class="table-scroll" data-hscroll><table><thead><tr><th>Period</th><th>From</th><th>To</th><th>State</th><th></th></tr></thead><tbody>

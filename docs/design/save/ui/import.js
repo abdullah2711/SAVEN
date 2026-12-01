@@ -28,9 +28,7 @@ function download(name, text, type = 'text/csv') {
   setTimeout(() => URL.revokeObjectURL(url), 500);
 }
 
-function tabs() {
-  return `<div class="tabs" role="tablist" aria-label="Import views">${TABS.map(([id, label]) => `<button type="button" role="tab" aria-selected="${TAB === id}" data-import-tab="${id}">${label}</button>`).join('')}</div>`;
-}
+function tabs() { return ''; }
 
 function summaryStats() {
   const s = importSummary();

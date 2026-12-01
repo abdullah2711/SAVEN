@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2303,6 +2303,183 @@
     "evidence": [
       "tools/design-regression.mjs onboarding journey",
       "docs/design/evidence/2026-12-01-implementation-guide.png"
+    ]
+  },
+  "interactionArchitecture": {
+    "pageTypes": [
+      "Business overview",
+      "Register",
+      "Record editor",
+      "Report",
+      "Settings",
+      "Wizard",
+      "Dialog"
+    ],
+    "navigation": {
+      "primary": "Expandable left sidebar; module toggles expansion without navigating; page selection navigates.",
+      "noDuplicateTabs": "Module-level horizontal tab strips are removed. Local tabs are limited to closely related views inside one record or report, e.g. ageing receivables/payables.",
+      "defaults": "Modules open their primary working register or task surface, not a dashboard. Legacy dashboards are hidden from navigation.",
+      "groups": "Business, Accounting, Controls, Operations, Insights, Workspace. Import, Approvals, Roles & Access, Logs and Support are Controls.",
+      "settings": "Category overview with local category navigation; access governance lives in the Roles & Access module."
+    },
+    "editors": {
+      "rule": "Ordinary creation and transaction forms are not embedded beneath registers.",
+      "requirements": [
+        "identity and lifecycle",
+        "sensible defaults",
+        "searchable selectors",
+        "dynamic lines",
+        "calculated totals",
+        "contextual validation",
+        "explicit save/submit/approve/post",
+        "source and accounting links",
+        "unsaved-change protection",
+        "permission-aware actions",
+        "retained saved record on screen"
+      ],
+      "examples": [
+        "Project BOQ versioned editor",
+        "WIP cost and release editors",
+        "Payroll remittance editor",
+        "Commission policy editor",
+        "Print template designer",
+        "Communication template/consent editors"
+      ]
+    }
+  },
+  "globalSearch": {
+    "status": "implemented in the browser fixture; PostgreSQL index/pagination contract defined",
+    "registry": [
+      "accounts",
+      "parties",
+      "items",
+      "warehouses",
+      "batches",
+      "quotations/orders/invoices/bills",
+      "returns",
+      "journals",
+      "stock movements",
+      "assets",
+      "production",
+      "projects",
+      "BOQ",
+      "WIP cost",
+      "employees",
+      "payroll runs",
+      "commissions",
+      "commission plans",
+      "tax rules",
+      "approvals",
+      "import batches",
+      "permitted files",
+      "integration runs",
+      "statutory submissions",
+      "communication templates",
+      "consent records",
+      "log requests",
+      "support tickets",
+      "built pages and settings"
+    ],
+    "rules": [
+      "Search actual records only; never synthetic catalogue or planned pages.",
+      "Apply effective module/page/resource permission before matching, ranking, display or counts.",
+      "Normalize case and punctuation; match id, code, name, reference, aliases and all tokens.",
+      "Rank exact identifier, exact name, prefix, then relevant partial matches.",
+      "Group by type but preserve exact-identifier group priority.",
+      "Search the whole eligible set before rendering; do not pre-slice providers.",
+      "Selecting a record opens its dedicated editor/detail; selecting a page/setting opens the exact destination.",
+      "Recent destinations are permission-filtered and stored locally."
+    ],
+    "backend": {
+      "authority": "PostgreSQL scoped search/projection index; permission changes invalidate results.",
+      "pagination": "Stable cursor pagination and full result counts after scoping.",
+      "fields": "No confidential salary, bank, cost or resource-restricted snippets in labels, recents or suggestions.",
+      "freshness": "Create/update/archive/import reflect immediately through authoritative projection updates."
+    },
+    "evidence": [
+      "tests/design-search.test.mjs",
+      "tools/design-regression.mjs search journey"
+    ]
+  },
+  "operationsReconstruction": {
+    "manufacturing": {
+      "simpleProduction": "Independent of BOM, work order, work centre, plan and project; dynamic input, cost and output lines.",
+      "materialCredit": "Each consumed item credits its own inventory/valuation account; aggregate material is never credited to the first input account.",
+      "costRecord": "Itemized additional costs are retained in `costs`; aggregate is `costTotal`/`totalCost`; both are preserved.",
+      "rounding": "Output stock value equals material plus additional cost exactly; unit cost is display precision only.",
+      "optionalAdvanced": "BOM versions, work orders, routing and centres remain available without blocking simple production."
+    },
+    "wip": {
+      "independence": "WIP register, accumulation, allocation, release, reconciliation and opening WIP are a separate workspace; Projects are optional.",
+      "oneEngine": "Project and WIP screens read the same operational WIP costs and releases; no competing project/manufacturing/asset WIP balance engine.",
+      "sources": "Source document/line identity and eligible remaining amount control duplicate capitalisation.",
+      "release": "Release destination is policy-specific: inventory, asset, cost of sales or expense; not forced to operating expense.",
+      "reconciliation": "Operational subledger and posted control account are compared by account and date; differences remain visible."
+    },
+    "projects": {
+      "boq": "Structured versioned BOQ editor with dynamic lines, explicit save, version history and derived actuals.",
+      "dimension": "Projects remain a financial dimension; project costing does not require WIP and WIP does not require projects."
+    }
+  },
+  "accessGovernance": {
+    "module": "Roles & Access under Controls is the single user-facing access workspace.",
+    "adminAuthority": "Separate from ordinary business roles; owner or explicit delegation only.",
+    "capabilities": [
+      "viewAccess",
+      "reviewPermissions",
+      "viewHistory",
+      "manageUsers",
+      "manageRoles",
+      "assignPermissions",
+      "manageApprovalAuthority"
+    ],
+    "constraints": [
+      "Delegated administrators cannot exceed delegation or elevate themselves.",
+      "Protected owner definition cannot be acquired or modified.",
+      "Access, logs and support visibility are independently controlled."
+    ],
+    "evidence": [
+      "tests/design-access-admin.test.mjs"
+    ]
+  },
+  "logsAndSupport": {
+    "logs": {
+      "customerWorkspace": "Log export request register and new request; not an unrestricted live event browser.",
+      "operatorWorkflow": [
+        "Requested",
+        "Under review",
+        "Processing",
+        "Ready",
+        "Delivered",
+        "Failed",
+        "Rejected",
+        "Cancelled"
+      ],
+      "fields": [
+        "event id",
+        "timestamp",
+        "business/company",
+        "actor/role",
+        "module/record",
+        "action",
+        "category",
+        "before/after",
+        "outcome",
+        "reason",
+        "source",
+        "correlation id",
+        "policy version"
+      ],
+      "confidentiality": "No secrets, tokens, passwords or other customer data in exports; request/processing/delivery are themselves audited."
+    },
+    "support": {
+      "customer": "Ticket register, dedicated new-ticket form, conversation, status and reopening.",
+      "operator": "Receive, assign, respond and resolve; ticket access never grants accounting access.",
+      "entitlement": "Support module visibility gated by commercial support entitlement and authorization; essential security/recovery channels remain separate."
+    },
+    "evidence": [
+      "tools/design-regression.mjs search/access journeys",
+      "operator portal routes"
     ]
   }
 }

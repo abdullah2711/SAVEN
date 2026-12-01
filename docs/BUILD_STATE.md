@@ -1096,3 +1096,43 @@ This increment completes the remaining frontend gaps named in the completion reg
   tests, 10 targeted storage/external-sync tests and refreshed evidence. Implementation
   commit `1c7f741`, pushed to `origin/opencode/design-theme-v1`. No live external
   integration, deployment, merge or acceptance is claimed.
+
+
+## Independent product-supervisor correction — architectural reconstruction, 2 December 2026
+
+The production-supervisor rejection of `5e7b69e` is being addressed as a functional and
+interaction reconstruction, not a visual restyle.
+
+- Sidebar is expandable: module click toggles expansion without navigating; page click
+  navigates. Module dashes are hidden from navigation and `MODULE_HOME` opens the primary
+  working register. Import, Approvals, Roles & Access, Logs and Support are Controls.
+- Module-level horizontal tab strips were removed from Import, Integrations, Tax and Reports;
+  Settings keeps only local category navigation.
+- Business overview now owns Overview, Standard dashboards, My dashboards and Dashboard
+  designer destinations; advanced dashboards remain deliberately deferred.
+- Independent WIP workspace: register, cost accumulation, release, reconciliation and opening,
+  with dedicated cost/release editors and policy-specific destinations. Project WIP reads the
+  same engine; projects remain optional.
+- Project BOQ is a structured versioned editor with dynamic lines, explicit save and retained
+  version history; embedded project cost/WIP forms were removed.
+- Manufacturing simple production fixes: each material account is credited separately; the
+  duplicate `costs` property is split into itemized `costs` and `costTotal`/`totalCost`;
+  output valuation equals total cost; saved production records have a dedicated detail view.
+- Payroll: removed the `esc` ReferenceError in the commission editor; added commission policy
+  register/versioned editor; remittance form moved to a dedicated editor.
+- Roles & Access is a dedicated Controls module with users, roles, restrictions, approval
+  authority, effective access, history and administrative delegation. Administrative authority
+  is separate from business roles and cannot self-elevate.
+- Logs module provides scoped export requests and operator processing statuses; Support module
+  provides tickets, conversations and resolution, with operator queues.
+- Global search is a new registry over actual records and exact destinations. It searches the
+  full eligible set, filters capability/page/resource access before matching, ranks exact
+  identifiers first, groups results, supports keyboard selection and opens dedicated records.
+- Communication template and consent forms now open dedicated settings editors; standard print
+  output uses the selected template header/footer and version.
+
+Verification at this checkpoint: 82 design tests; 33/33 browser journeys; 168 discovery routes
+with 0 failures; 215 business routes/1,290 checks at 1440/768/390 light/dark with 0 failures;
+72 portal routes. Final suite/audit/evidence counts after the last correction follow the
+current run. No live AI/R2, PostgreSQL migration, deployment, merge, supervisor or owner
+acceptance is claimed.

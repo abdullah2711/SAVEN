@@ -18,18 +18,19 @@ export const AI_TOOLS = [
   {id: 'list_overdue_invoices', label: 'List overdue invoices', mode: 'read', scope: 'Accounts receivable', description: 'Reads posted sales invoices and their open balances within the user’s resource scope.'},
   {id: 'get_invoice_summary', label: 'Summarise one invoice', mode: 'read', scope: 'Sales invoices', description: 'Returns header, lines, tax and balance for one posted invoice.'},
   {id: 'read_trial_balance', label: 'Read trial balance', mode: 'read', scope: 'General ledger', description: 'Reads posted account balances; never returns payroll or bank credentials.'},
-  {id: 'draft_accrual_journal', label: 'Draft accrual journal', mode: 'write', scope: 'Accounting journals', description: 'Creates a balanced draft proposal. Posting requires explicit confirmation and the user’s posting authority.'},
+  {id: 'prepare_accrual_journal', label: 'Prepare accrual journal', mode: 'prepare', scope: 'Accounting journals', description: 'Creates a balanced proposal only. It never posts; a separate confirmation command rechecks submit, approval and period authority.'},
+  {id: 'post_journal', label: 'Post confirmed journal', mode: 'write', scope: 'Accounting journals', description: 'Confirmation command for an authorized prepared proposal. It cannot execute from the model response alone.'},
   {id: 'propose_payment_reminder', label: 'Draft payment reminder', mode: 'write', scope: 'Communications', description: 'Prepares a reminder proposal with consent and document checks. This fixture never sends it.'},
 ];
 export const AI_RUNS = [
   {id: 'AIR-2026-0001', at: '2026-11-30 09:12', user: 'A. Rehman', kind: 'chat', tool: 'list_overdue_invoices', question: 'Which invoices are overdue?', status: 'answered', citations: ['INV-2026-0041'], tokens: 184, cost: 0.04, model: 'local-deterministic-v1', external: false},
-  {id: 'AIR-2026-0002', at: '2026-11-30 09:20', user: 'A. Rehman', kind: 'proposal', tool: 'draft_accrual_journal', question: 'Accrue November electricity', status: 'cancelled', citations: [], tokens: 0, cost: 0, model: 'local-deterministic-v1', external: false},
+  {id: 'AIR-2026-0002', at: '2026-11-30 09:20', user: 'A. Rehman', kind: 'proposal', tool: 'prepare_accrual_journal', question: 'Accrue November electricity', status: 'cancelled', citations: [], tokens: 0, cost: 0, model: 'local-deterministic-v1', external: false},
 ];
 export const AI_PROPOSALS = [];
 
 let RUN_SEQ = 2;
 let PROP_SEQ = 0;
-let FORM = {tool: 'draft_accrual_journal', date: '2026-11-30', amount: '12000', expense: '502001', payable: '201001', narrative: 'Accrued electricity for November', invoice: '', channel: 'Email'};
+let FORM = {tool: 'prepare_accrual_journal', date: '2026-11-30', amount: '12000', expense: '502001', payable: '201001', narrative: 'Accrued electricity for November', invoice: '', channel: 'Email'};
 let CONTEXT = '';
 let UI = {answer: '', citations: [], lastProposal: '', routeTab: 'dashboard'};
 
@@ -85,7 +86,7 @@ function answerQuestion(ctx, question, contextId = '') {
     tool = 'read_trial_balance';
   } else if (/journal|accrual|post/i.test(q)) {
     answer = 'Journal proposals are created in Actions & approvals. The assistant can prepare a balanced draft, but posting requires an explicit confirmation and the same permission, period and limit checks as manual entry.';
-    tool = 'draft_accrual_journal';
+    tool = 'prepare_accrual_journal';
   } else {
     answer = 'I can answer questions about overdue invoices, one posted invoice, or the trial balance using your effective access. I will not guess an unsupported total, and I cannot post, send or change a record without a confirmed proposal.';
   }
@@ -115,10 +116,10 @@ function proposalPreview(p) {
   if (!p) return '';
   return `<section class="panel"><div class="panel-head"><h2>${e(p.id)} · proposal</h2><div class="related">${badge(p.status === 'preview' ? 'Preview' : p.status, p.status === 'confirmed' ? 'good' : p.status === 'preview' ? '' : 'warn')}</div></div><div class="panel-body">
     <div class="record-summary"><div><small>Tool</small><span class="mono">${e(p.tool)}</span></div><div><small>Requested by</small>${e(p.user)}</div><div><small>Source/context</small>${e(p.source || '—')}</div></div>
-    ${p.tool === 'draft_accrual_journal' ? `<div class="table-scroll" style="margin-top:18px"><table><thead><tr><th>Account</th><th>Description</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead><tbody>${p.lines.map((l) => `<tr><td class="mono">${e(l.account)}</td><td>${e(l.description || p.narrative)}</td><td class="numeric">${l.debit ? money(l.debit) : ''}</td><td class="numeric">${l.credit ? money(l.credit) : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="2">Balance check</td><td class="numeric">${money(p.lines.reduce((n, l) => n + Number(l.debit || 0), 0))}</td><td class="numeric">${money(p.lines.reduce((n, l) => n + Number(l.credit || 0), 0))}</td></tr></tfoot></table></div>` : `<p><strong>Recipient:</strong> ${e(p.recipient)}<br><strong>Channel:</strong> ${e(p.channel)}<br><strong>Message:</strong> ${e(p.message)}</p>`}
+    ${['draft_accrual_journal','prepare_accrual_journal'].includes(p.tool) ? `<div class="table-scroll" style="margin-top:18px"><table><thead><tr><th>Account</th><th>Description</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead><tbody>${p.lines.map((l) => `<tr><td class="mono">${e(l.account)}</td><td>${e(l.description || p.narrative)}</td><td class="numeric">${l.debit ? money(l.debit) : ''}</td><td class="numeric">${l.credit ? money(l.credit) : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="2">Balance check</td><td class="numeric">${money(p.lines.reduce((n, l) => n + Number(l.debit || 0), 0))}</td><td class="numeric">${money(p.lines.reduce((n, l) => n + Number(l.credit || 0), 0))}</td></tr></tfoot></table></div>` : `<p><strong>Recipient:</strong> ${e(p.recipient)}<br><strong>Channel:</strong> ${e(p.channel)}<br><strong>Message:</strong> ${e(p.message)}</p>`}
     <div class="section-title" style="margin-top:22px">Checks performed</div><ul class="task-list">${(p.checks || []).map((c) => `<li><span>${e(c.label)}</span>${badge(c.ok ? 'Pass' : 'Blocked', c.ok ? 'good' : 'warn')}</li>`).join('')}</ul>
     ${p.reason ? `<p class="error" role="alert">${e(p.reason)}</p>` : ''}
-    ${p.status === 'preview' ? `<div class="related"><button type="button" class="button primary" data-ai-confirm="${e(p.id)}">Confirm and ${p.tool === 'draft_accrual_journal' ? 'post journal' : 'approve draft'}</button><button type="button" class="button" data-ai-cancel="${e(p.id)}">Cancel proposal</button></div><p class="form-note">Confirmation rechecks consent, the user’s permission, period, amount limit and account state. A posting proposal creates one balanced journal or nothing; a reminder proposal records an approved draft and does not send it.</p>` : ''}
+    ${p.status === 'preview' ? `<div class="related"><button type="button" class="button primary" data-ai-confirm="${e(p.id)}">Confirm and ${['draft_accrual_journal','prepare_accrual_journal'].includes(p.tool) ? 'post journal' : 'approve draft'}</button><button type="button" class="button" data-ai-cancel="${e(p.id)}">Cancel proposal</button></div><p class="form-note">Confirmation rechecks consent, the user’s permission, period, amount limit and account state. A posting proposal creates one balanced journal or nothing; a reminder proposal records an approved draft and does not send it.</p>` : ''}
     ${p.status === 'confirmed' ? `<p class="form-note">Confirmed ${e(p.confirmedAt)}${p.journalId ? ' · posted journal ' + e(p.journalId) : ' · no message was sent'}. The audit run and proposal remain retained.</p>` : ''}
   </div></section>`;
 }
@@ -194,8 +195,10 @@ function buildAccrual(notify, rerender, ctx) {
   const reason = [];
   if (!consentOn()) reason.push('Company AI processing is disabled.');
   const permission = can('accounting', 'journals', 'create');
-  checks.push({label: 'Journal create permission', ok: permission});
-  if (!permission) reason.push('The selected user cannot create journals.');
+  checks.push({label: 'Journal create/prepare permission', ok: permission});
+  const approvalOk = can('accounting', 'journals', 'approve') && withinLimit('approve', amount);
+  checks.push({label: 'Posting approval authority', ok: approvalOk});
+  if (!permission) reason.push('The selected user cannot prepare a journal proposal.');
   const lock = postingProblem(FORM.date);
   checks.push({label: 'Period open for posting', ok: !lock});
   if (lock) reason.push(lock);
@@ -203,13 +206,13 @@ function buildAccrual(notify, rerender, ctx) {
   if (!(amount > 0)) reason.push('Enter an amount greater than zero.');
   checks.push({label: 'Different debit and credit accounts', ok: FORM.expense !== FORM.payable});
   if (FORM.expense === FORM.payable) reason.push('The expense and liability accounts must differ.');
-  const limitOk = withinLimit('post', amount);
-  checks.push({label: limitFor('post') === Infinity ? 'Within posting limit (unlimited)' : `Within posting limit ${money(limitFor('post'))}`, ok: limitOk});
-  if (!limitOk) reason.push('The amount exceeds the selected user’s posting limit.');
-  const proposal = {id: proposalId(), tool: 'draft_accrual_journal', status: reason.length ? 'exception' : 'preview', user: currentUser().name, at: now(), source: 'Accounting · accrual', date: FORM.date, amount, narrative: FORM.narrative, expense: FORM.expense, payable: FORM.payable, lines: [{account: FORM.expense, debit: amount, credit: 0, description: FORM.narrative}, {account: FORM.payable, debit: 0, credit: amount, description: FORM.narrative}], checks, reason: reason.join(' ')};
+  const limitOk = withinLimit('submit', amount);
+  checks.push({label: limitFor('submit') === Infinity ? 'Preparer submit limit (unlimited)' : `Preparer submit limit ${money(limitFor('submit'))}`, ok: limitOk});
+  if (!limitOk) reason.push('The amount exceeds the selected user’s submit limit.');
+  const proposal = {id: proposalId(), tool: 'prepare_accrual_journal', status: reason.length ? 'exception' : 'preview', user: currentUser().name, at: now(), source: 'Accounting · accrual', date: FORM.date, amount, narrative: FORM.narrative, expense: FORM.expense, payable: FORM.payable, lines: [{account: FORM.expense, debit: amount, credit: 0, description: FORM.narrative}, {account: FORM.payable, debit: 0, credit: amount, description: FORM.narrative}], checks, reason: reason.join(' ')};
   AI_PROPOSALS.push(proposal);
   UI.lastProposal = proposal.id;
-  recordRun({kind: 'proposal', tool: 'draft_accrual_journal', question: FORM.narrative, status: reason.length ? 'exception' : 'preview', citations: [], tokens: 160, cost: costFor(FORM.narrative)});
+  recordRun({kind: 'proposal', tool: 'prepare_accrual_journal', question: FORM.narrative, status: reason.length ? 'exception' : 'preview', citations: [], tokens: 160, cost: costFor(FORM.narrative)});
   notify(reason.length ? `Proposal blocked: ${reason[0]}` : `Proposal ${proposal.id} prepared. Review and confirm it explicitly.`);
   rerender();
 }
@@ -239,13 +242,13 @@ function confirmProposal(id, notify, rerender) {
   const p = AI_PROPOSALS.find((x) => x.id === id);
   if (!p || p.status !== 'preview') { notify('This proposal is no longer awaiting confirmation.'); return; }
   if (!consentOn()) { p.status = 'exception'; p.reason = 'Company AI processing was disabled after the preview.'; recordRun({kind: 'proposal', tool: p.tool, question: p.narrative || p.source, status: 'exception', citations: [], tokens: 0, cost: 0}); notify('Confirmation refused: AI processing consent is disabled.'); rerender(); return; }
-  if (p.tool === 'draft_accrual_journal') {
+  if (['draft_accrual_journal','prepare_accrual_journal'].includes(p.tool)) {
     const lock = postingProblem(p.date);
-    const permission = can('accounting', 'journals', 'create');
-    const limitOk = withinLimit('post', p.amount);
+    const permission = can('accounting', 'journals', 'submit');
+    const limitOk = withinLimit('submit', p.amount);
     if (lock || !permission || !limitOk) {
       p.status = 'exception';
-      p.reason = lock || (!permission ? 'Journal create permission was revoked.' : 'The amount now exceeds the posting limit.');
+      p.reason = lock || (!permission ? 'Posting approval authority was revoked.' : 'The amount now exceeds the approval limit.');
       recordRun({kind: 'proposal', tool: p.tool, question: p.narrative, status: 'exception', citations: [], tokens: 0, cost: 0});
       notify(`Confirmation refused: ${p.reason}`);
       rerender();

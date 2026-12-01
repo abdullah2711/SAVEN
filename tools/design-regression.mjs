@@ -217,7 +217,7 @@ async function assetScenario() {
 async function importScenario() {
   await nav('module=import&tab=new');
   await sleep(400);
-  assert(await exec(`return [...document.querySelectorAll('[data-import-tab]')].length >= 5`), 'Import module tabs missing');
+  assert(await exec(`return [...document.querySelectorAll('.nav-child')].map((x)=>x.textContent.trim()).join('|').includes('Import history')`), 'Import pages are missing from the sidebar hierarchy');
   const csv = 'Code,Name,Head,Group,Control,Currency\n501099,Import regression,expense,Operating expenses,,PKR\n';
   await exec(`const t=document.querySelector('[data-import-csv]'); t.value=arguments[0]; t.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('[data-import-validate]').click(); return true;`, [csv]);
   await sleep(450);
@@ -230,7 +230,7 @@ async function importScenario() {
   assert(body.includes('IMP-2026-') && body.includes('Import history') && historyHeading.includes('IMP-2026-'), `Import batch was not retained: ${historyHeading} / ${body.slice(0, 500)}`);
   const toast = await exec(`return document.querySelector('#toast')?.textContent || ''`);
   assert(toast.includes('rows'), `Import confirmation was not announced: ${toast}`);
-  await exec(`document.querySelector('[data-import-tab="new"]').click(); return true;`);
+  await nav('module=import&tab=new');
   await sleep(300);
   await exec(`const t=document.querySelector('[data-import-csv]'); t.value=arguments[0]; t.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('[data-import-validate]').click(); return true;`, [csv]);
   await sleep(400);
@@ -393,28 +393,28 @@ async function accessScenario() {
 }
 
 async function accessUiScenario() {
-  await nav('module=settings&tab=people');
+  await nav('module=access&tab=users');
   await sleep(400);
   assert((await exec(`return document.body.innerText`)).includes('Users') && await exec(`return [...document.querySelectorAll('.page-heading button')].some((b)=>b.textContent.trim()==='New user')`), 'Users destination is missing or has no New user action');
-  await nav('module=settings&tab=roles');
+  await nav('module=access&tab=roles');
   await sleep(350);
   await exec(`document.querySelector('[data-access-role-open="accountant"]').click(); return true;`);
   await sleep(450);
   const matrix = await exec(`return {details:document.querySelectorAll('.role-module').length,checks:document.querySelectorAll('input[name=grant]').length,fields:document.querySelectorAll('input[name=fieldDenies]').length}`);
   assert(matrix.details > 3 && matrix.checks > 50 && matrix.fields > 3, `Role matrix incomplete: ${JSON.stringify(matrix)}`);
-  await nav('module=settings&tab=resource-access');
+  await nav('module=access&tab=resource-access');
   await sleep(350);
   await exec(`const s=document.querySelector('[data-access-resource-user] select[name=user]'); s.value='u-storekeeper'; s.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(400);
   const scope = await exec(`return {cards:document.querySelectorAll('[data-resource-card]').length,whKhi:document.querySelector('[data-resource-value=warehouses][value="WH-KHI"]')?.checked,whOut:document.querySelector('[data-resource-value=warehouses][value="WH-OUT"]')?.checked}`);
   assert(scope.cards >= 10 && scope.whKhi === true && scope.whOut === false, `Resource scope UI wrong: ${JSON.stringify(scope)}`);
-  await nav('module=settings&tab=effective-access');
+  await nav('module=access&tab=effective-access');
   await sleep(350);
   await exec(`const f=document.querySelector('[data-access-check]'); f.querySelector('[name=module]').value='approvals'; f.querySelector('[name=module]').dispatchEvent(new Event('change',{bubbles:true})); f.querySelector('[name=user]').value='u-manager'; f.querySelector('[name=page]').value='pending'; f.querySelector('[name=action]').value='approve'; f.querySelector('[name=amount]').value='600000'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(400);
   const decision = await exec(`return document.body.innerText`);
   assert(decision.includes('Denied') && decision.includes('exceeds'), 'Above-limit approval decision was not denied with a reason');
-  await nav('module=settings&tab=access-history');
+  await nav('module=access&tab=access-history');
   await sleep(350);
   assert((await exec(`return document.body.innerText`)).includes('Access history'), 'Access history destination is missing');
 }
@@ -592,7 +592,7 @@ async function assistantScenario() {
   await exec(`const f=document.querySelector('[data-ai-accrual-form]'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(500);
   const proposal = await exec(`return {confirm:!!document.querySelector('[data-ai-confirm]'),body:document.body.innerText}`);
-  assert(proposal.confirm && proposal.body.includes('Journal create permission') && proposal.body.includes('Balance check'), 'Accrual proposal preview is incomplete');
+  assert(proposal.confirm && proposal.body.includes('Journal create/prepare permission') && proposal.body.includes('Balance check'), 'Accrual proposal preview is incomplete');
   await exec(`document.querySelector('[data-ai-confirm]').click(); return true;`);
   await sleep(650);
   const confirmed = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
@@ -688,14 +688,18 @@ async function communicationsScenario() {
   await sleep(500);
   assert((await exec(`return document.body.innerText.includes('WhatsApp configured')`)), 'WhatsApp channel configuration did not save');
   await exec(`document.querySelector('[data-comm-template="CT-INV-EMAIL"]')?.click(); return true;`);
-  await sleep(300);
-  const editing = await exec(`const f=document.querySelector('[data-comm-template-form]'); return {id:f?.elements.templateId.value,name:f?.elements.name.value}`);
-  assert(editing.id === 'CT-INV-EMAIL' && editing.name === 'Invoice delivery', 'Template row did not open for editing');
+  await sleep(400);
+  const editing = await exec(`const f=document.querySelector('[data-comm-template-form]'); return {id:f?.elements.templateId.value,name:f?.elements.name.value,open:!!f}`);
+  assert(editing.open && editing.id === 'CT-INV-EMAIL' && editing.name === 'Invoice delivery', `Template row did not open the dedicated editor: ${JSON.stringify(editing)}`);
   await exec(`const f=document.querySelector('[data-comm-template-form]'); f.elements.subject.value='Invoice {{number}} — {{company}}'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
-  await sleep(500);
-  assert((await exec(`return document.body.innerText.includes('version 2')`)), 'Template save did not record a version');
+  await sleep(550);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('version 2'), 'Template save did not record a version');
+  await nav('module=settings&tab=communications&mode=editor&form=comm-consent');
+  await sleep(350);
   await exec(`const f=document.querySelector('[data-comm-consent-form]'); f.elements.party.value='Harbour Textiles'; f.elements.channel.value='Email'; f.elements.status.value='Withdrawn'; f.elements.basis.value='Customer request'; f.elements.source.value='SR-REG-001'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(500);
+  await nav('module=settings&tab=communications');
+  await sleep(350);
   assert((await exec(`return document.body.innerText.includes('SR-REG-001')`)), 'Consent record was not retained');
   const compose = async (consent) => {
     await exec(`const f=document.querySelector('[data-comm-send-form]'); const doc=f.elements.document; doc.selectedIndex=0; doc.dispatchEvent(new Event('change',{bubbles:true})); const ch=f.elements.channel; ch.value='Email'; ch.dispatchEvent(new Event('change',{bubbles:true})); const t=f.elements.template; t.value='CT-INV-EMAIL'; f.elements.recipient.value='billing@atlas.example'; f.elements.consent.value='${consent}'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
@@ -790,25 +794,37 @@ async function settingsScenario() {
 async function projectsScenario() {
   await nav('module=projects&tab=costs');
   await sleep(450);
-  const initial = await exec(`return {h1:document.querySelector('h1')?.textContent,boq:document.querySelectorAll('[data-project-boq-form]').length,cost:document.querySelectorAll('[data-project-cost-form]').length,body:document.body.innerText}`);
-  assert(initial.h1.includes('Project costs') && initial.boq === 1 && initial.cost === 1, 'Project costs page is incomplete');
-  assert(initial.body.includes('BOQ-FALCON-01') && initial.body.includes('Reconciled'), 'Project BOQ or WIP reconciliation missing');
-  await exec(`const f=document.querySelector('[data-project-cost-form]'); const s=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; s('project','PRJ-FALCON'); s('boq','BOQ-FALCON-01'); s('date','2026-11-30'); s('description','Demolition subcontract'); s('classification','capitalise'); s('sourceAccount','201001'); s('sourceParty','Willow Supplies'); s('amount','1000'); s('sourceRef','PC-REG-001'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
-  await sleep(600);
-  await exec(`const f=document.querySelector('[data-project-cost-form]'); const s=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; s('project','PRJ-FALCON'); s('boq','BOQ-FALCON-02'); s('date','2026-11-30'); s('description','Site consumables'); s('classification','expense'); s('sourceAccount','101002'); s('sourceParty','Standard Bank — current 0123456789'); s('amount','200'); s('sourceRef','PC-REG-002'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
-  await sleep(600);
+  const initial = await exec(`return {h1:document.querySelector('h1')?.textContent||'',forms:document.querySelectorAll('[data-project-cost-form],[data-project-wip-form],[data-project-boq-form]').length,body:document.body.innerText}`);
+  assert(initial.h1.includes('Project costs') && initial.forms === 0 && initial.body.includes('Project BOQ and WIP'), 'Project costs is still a register with embedded transaction forms');
+  const addCost = async (sourceId, classification, account, party, amount, description) => {
+    await nav('module=wip&tab=costs&mode=editor&form=cost'); await sleep(350);
+    await exec(`const f=document.querySelector('[data-wip-cost-form]'); f.elements.project.value='PRJ-FALCON'; f.elements.date.value='2026-11-30'; f.elements.sourceType.value='Purchase invoice'; f.elements.sourceId.value=arguments[0]; f.elements.description.value=arguments[3]; f.elements.classification.value=arguments[1]; f.elements.sourceAccount.value=arguments[2]; f.elements.sourceParty.value=arguments[4]; f.elements.amount.value=arguments[5]; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [sourceId, classification, account, description, party, amount]);
+    await sleep(600);
+  };
+  await addCost('BILL-WIP-001', 'capitalise', '201001', 'Willow Supplies', '1000', 'Demolition subcontract');
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('saved'), 'Capitalised WIP cost was not saved');
+  await addCost('BILL-WIP-002', 'expense', '101002', 'Standard Bank — current 0123456789', '200', 'Site consumables');
+  await addCost('BILL-WIP-001', 'capitalise', '201001', 'Willow Supplies', '1000', 'Duplicate source attempt');
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('already accumulated'), 'Duplicate WIP source was not blocked');
+  await nav('module=wip&tab=costs');
+  await sleep(400);
   const costs = await exec(`return document.body.innerText`);
-  assert(costs.includes('PC-2026-0001') && costs.includes('PC-2026-0002'), 'Project cost entries were not retained');
-  await exec(`const f=document.querySelector('[data-project-cost-form]'); const s=(n,v)=>{const el=f.querySelector('[name=\"'+n+'\"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; s('project','PRJ-FALCON'); s('description','Duplicate source attempt'); s('classification','capitalise'); s('sourceAccount','201001'); s('sourceParty','Willow Supplies'); s('amount','1000'); s('sourceRef','PC-REG-001'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
-  await sleep(500);
-  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('double capitalisation'), 'Duplicate project source capitalisation was not blocked');
-  await exec(`const f=document.querySelector('[data-project-wip-form]'); const s=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; s('project','PRJ-FALCON'); s('date','2026-11-30'); s('amount','400'); s('reference','MILESTONE-1'); s('reason','Milestone completed'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
-  await sleep(600);
-  const released = await exec(`return {body:document.body.innerText,stats:document.querySelector('.stats')?.innerText||''}`);
-  assert(released.body.includes('PWR-2026-001') && released.stats.includes('600.00') && /difference\s+0\.00/i.test(released.stats), `Project WIP did not reconcile after release: ${JSON.stringify(released.stats)}`);
-  await exec(`const f=document.querySelector('[data-project-wip-form]'); f.querySelector('[name=project]').value='PRJ-FALCON'; f.querySelector('[name=amount]').value='99999'; f.querySelector('[name=reference]').value='OVER'; f.querySelector('[name=reason]').value='Over release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  assert(costs.includes('WIP-C-') && costs.includes('BILL-WIP-001') && costs.includes('BILL-WIP-002'), 'Dedicated WIP cost entries were not retained in the register');
+  await nav('module=wip&tab=release&mode=editor&form=release');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-wip-release-form]'); f.elements.project.value='PRJ-FALCON'; f.elements.amount.value='400'; f.elements.destination.value='502001'; f.elements.reference.value='MILESTONE-1'; f.elements.reason.value='Milestone completed'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  const released = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(released.toast.includes('released') && released.body.includes('WIP-R-'), `Dedicated WIP release failed: ${released.toast}`);
+  await nav('module=wip&tab=release&mode=editor&form=release');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-wip-release-form]'); f.elements.project.value='PRJ-FALCON'; f.elements.amount.value='99999'; f.elements.destination.value='502001'; f.elements.reference.value='OVER'; f.elements.reason.value='Over release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(450);
-  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('more than'), 'Over-release was not refused');
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('exceeds'), 'Over-release was not refused');
+  await nav('module=projects&tab=costs');
+  await sleep(400);
+  const project = await exec(`return document.querySelector('.stats')?.innerText||''`);
+  assert(project.includes('600.00') && /difference\s+0\.00/i.test(project), `Project WIP did not reconcile after dedicated release: ${project}`);
   await nav('module=reports&tab=trial');
   await sleep(350);
   assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'Project WIP activity left the trial balance unreconciled');
@@ -850,7 +866,7 @@ async function featuresScenario() {
   await nav('module=home&tab=workspace');
   await sleep(350);
   const navLabels = await exec(`return [...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim())`);
-  assert(navLabels.includes('HR & payroll') && !navLabels.includes('CRM') && !navLabels.includes('Finance'), `Launch/subsequent navigation is wrong: ${navLabels.join(', ')}`);
+  assert(navLabels.includes('Payroll') && !navLabels.includes('CRM') && !navLabels.includes('Finance'), `Launch/subsequent navigation is wrong: ${navLabels.join(', ')}`);
   await nav('module=crm&tab=dashboard');
   await sleep(350);
   assert((await exec(`return document.body.innerText`)).includes('Not enabled for this business'), 'Direct route to a disabled capability is not explained truthfully');
@@ -879,7 +895,7 @@ async function featuresScenario() {
   await nav('module=settings&tab=overview');
   await sleep(400);
   const hub = await exec(`return {cards:document.querySelectorAll('.module-card').length,body:document.body.innerText}`);
-  assert(hub.cards === 12 && hub.body.includes('Business setup') && hub.body.includes('Administration'), `Settings category hub is incomplete: ${hub.cards}`);
+  assert(hub.cards === 11 && hub.body.includes('Business setup') && hub.body.includes('Administration'), `Settings category hub is incomplete: ${hub.cards}`);
   await exec(`document.querySelector('.module-card [data-module="settings"][data-tab="company"]').click(); return true;`);
   await sleep(400);
   const scoped = await exec(`return {tabs:[...document.querySelectorAll('.tabs [data-module="settings"]')].map((b)=>b.textContent.trim()),body:document.body.innerText}`);

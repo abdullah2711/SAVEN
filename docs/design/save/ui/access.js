@@ -4,11 +4,10 @@
 import {escape as e} from './model.js';
 import {catalog} from './catalog.js';
 import {PAGE_MAP} from './pages-map.js';
-import {SETTINGS_TABS, settingsCategoryFor} from './settings-ia.js';
 import {
   ACCESS_USERS, ACCESS_ROLES, ACCESS_HISTORY, currentUser, userById, roleById,
   userRoleNames, roleUsage, pageActions, roleMatrix, visibleModules, visiblePages,
-  effectiveAccess, explain, can, canField, scopeFor, limitFor, resourceOptions,
+  effectiveAccess, explain, can, canField, scopeFor, limitFor, resourceOptions, adminCapabilities, adminCan, delegateAdmin, ADMIN_CAPABILITIES, ADMIN_DELEGATIONS, ADMIN_HISTORY,
   labelForResource, saveRole, saveUser, recordAccessChange, setCurrentUser,
   fieldDenials, resourceAllowed,
 } from './access-store.js';
@@ -25,15 +24,7 @@ const TYPE_ORDER = ['companies', 'branches', 'projects', 'costCentres', 'warehou
 let RES_USER = currentUser().id, EFF_USER = currentUser().id, ROLE_SEARCH = '', USER_SEARCH = '', RESULT = null;
 
 const moduleTitle = (id) => (catalog.modules.find((m) => m.id === id) || {}).title || id;
-const settingsTabs = () => {
-  const category = settingsCategoryFor(currentTab);
-  const pages = category ? category.pages : SETTINGS_TABS;
-  return `<div class="related"><button type="button" class="text-button" data-module="settings" data-tab="overview">All settings</button>${category ? badge(category.name) : ''}</div>
-    <div class="tabs" role="tablist" aria-label="Settings sections">${pages.map(([id, label]) => `<button role="tab" aria-selected="${currentTab === id}" data-module="settings" data-tab="${id}">${e(label)}</button>`).join('')}</div>`;
-};
-let currentTab = 'people';
-
-function tabsFor(tab) { currentTab = tab; return settingsTabs(); }
+function tabsFor() { return ''; }
 
 function userScopeSummary(user) {
   const selectedTypes = TYPE_ORDER.filter((type) => scopeFor(user, type).mode === 'selected');
@@ -107,16 +98,24 @@ function effectiveView() {
     <section class="panel"><div class="panel-head"><h2>Visible page actions</h2><span class="badge">${eff.pages.length} pages</span></div><div class="table-scroll"><table><thead><tr><th>Module</th><th>Page</th><th>Available actions</th></tr></thead><tbody>${eff.pages.slice(0, 80).map((p) => `<tr><td>${e(moduleTitle(p.module))}</td><td>${e(p.label)}</td><td>${pageActions(p.module, p.page).filter((a) => explain(user, p.module, p.page, a).allowed).map((a) => badge(ACTION_LABELS[a] || a)).join(' ')}</td></tr>`).join('') || '<tr><td colspan="3">No visible pages.</td></tr>'}</tbody></table></div><div class="table-footer">Showing ${Math.min(eff.pages.length, 80)} of ${eff.pages.length} visible pages. Effective access is a review, not a production security boundary.</div></section>`;
 }
 
+function administratorsView() {
+  const canManage = adminCan('manageUsers') || adminCan('assignPermissions');
+  return `${tabsFor('administrators')}<div class="callout"><strong>Administrative authority is separate.</strong> Ordinary roles do not grant access to this workspace. Only the protected owner or an explicitly delegated administrator may view or change it, and no one may exceed the authority delegated to them.</div>
+  <section class="panel"><div class="panel-head"><h2>Administrative delegations</h2><span class="badge">${ADMIN_DELEGATIONS.length} records</span></div><div class="table-scroll"><table><thead><tr><th>User</th><th>Administrative capabilities</th><th>Granted by</th><th>Granted</th><th>Reason</th></tr></thead><tbody>${ADMIN_DELEGATIONS.map((d) => { const u = userById(d.userId); return `<tr><td>${e(u ? u.name : d.userId)}${u?.roleIds?.includes('owner') ? ' ' + badge('Protected owner', 'good') : ''}</td><td>${d.capabilities.includes('*') ? badge('All') : d.capabilities.map((c) => badge(ADMIN_CAPABILITIES.find(([id]) => id === c)?.[1] || c)).join(' ')}</td><td>${e(d.grantedBy)}</td><td>${e(d.grantedAt)}</td><td class="secondary">${e(d.reason || '—')}</td></tr>`; }).join('')}</tbody></table></div><div class="table-footer">Delegated administrators cannot obtain the protected owner definition, elevate their own authority or modify protected owner-level controls.</div></section>
+  ${canManage ? `<section class="panel"><div class="panel-head"><h2>Delegate access administration</h2><span class="badge">Within this module</span></div><form data-admin-delegation-form class="panel-body form-grid"><label>User<select name="userId">${ACCESS_USERS.filter((u) => !u.roleIds.includes('owner')).map((u) => `<option value="${e(u.id)}">${e(u.name)} · ${e(userRoleNames(u))}</option>`).join('')}</select></label><div class="wide"><div class="section-title">Capabilities</div><div class="form-grid">${ADMIN_CAPABILITIES.map(([id, label]) => `<label class="check-inline"><input type="checkbox" name="capability" value="${id}"> ${e(label)}</label>`).join('')}</div></div><label class="wide">Reason<input name="reason" maxlength="160" required placeholder="Why this administrative authority is required"></label><div class="related"><button class="button primary">Save delegation</button></div><p class="form-note wide">The effective date, previous authority and actor are retained. Delegation does not grant ordinary business-record access and does not override explicit denial.</p></form></section>` : ''}
+  <section class="panel"><div class="panel-head"><h2>Administrative delegation history</h2><span class="badge">${ADMIN_HISTORY.length} entries</span></div><div class="table-scroll"><table><thead><tr><th>When</th><th>Actor</th><th>Target</th><th>Change</th></tr></thead><tbody>${ADMIN_HISTORY.slice().reverse().map((h) => `<tr><td>${e(h.at)}</td><td>${e(h.actor)}</td><td>${e(h.target)}</td><td>${e(h.detail)}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
 function historyView() {
   return `${tabsFor('access-history')}<section class="panel"><div class="panel-head"><h2>Access history</h2><div class="related">${badge(ACCESS_HISTORY.length + ' entries')}</div></div><div class="table-scroll"><table><thead><tr><th>When</th><th>Actor</th><th>Target</th><th>Change</th><th>Detail</th></tr></thead><tbody>${ACCESS_HISTORY.slice().reverse().map((h) => `<tr><td>${e(h.at)}</td><td>${e(h.actor)}</td><td>${e(h.target)}</td><td>${e(h.kind)}</td><td>${e(h.detail)}</td></tr>`).join('') || '<tr><td colspan="5">No access changes recorded.</td></tr>'}</tbody></table></div><div class="table-footer">Permission, role, user, resource and authority changes are retained. A real system also records before/after values and the authentication context.</div></section>`;
 }
 
-export function view(tab = 'people') {
+export function view(tab = 'users') {
   if (tab === 'roles') return rolesView();
   if (tab === 'resource-access') return resourceView();
   if (tab === 'approval-authority') return authorityView();
   if (tab === 'effective-access') return effectiveView();
   if (tab === 'access-history') return historyView();
+  if (tab === 'administrators') return administratorsView();
   return usersView();
 }
 
@@ -147,13 +146,18 @@ export function editor(kind, code) {
 }
 
 export function bind(render, notify, navigate) {
+  document.querySelector('[data-admin-delegation-form]')?.addEventListener('submit', (ev) => {
+    ev.preventDefault(); const form = ev.target; if (!form.reportValidity()) return;
+    const v = Object.fromEntries(new FormData(form)); const caps = [...form.querySelectorAll('input[name=capability]:checked')].map((x) => x.value);
+    try { delegateAdmin({userId: v.userId, capabilities: caps, reason: v.reason}); notify('Administrative delegation saved and retained.'); render(); } catch (error) { notify(error.message); }
+  });
   document.querySelectorAll('[data-access-user-search]').forEach((form) => form.addEventListener('submit', (ev) => { ev.preventDefault(); USER_SEARCH = Object.fromEntries(new FormData(form)).q || ''; render(); }));
   document.querySelectorAll('[data-access-role-search]').forEach((form) => form.addEventListener('submit', (ev) => { ev.preventDefault(); ROLE_SEARCH = Object.fromEntries(new FormData(form)).q || ''; render(); }));
-  document.querySelectorAll('[data-access-new-user]').forEach((b) => b.addEventListener('click', () => navigate({module: 'settings', tab: 'people', mode: 'editor', form: 'user', code: ''})));
-  document.querySelectorAll('[data-access-new-role]').forEach((b) => b.addEventListener('click', () => navigate({module: 'settings', tab: 'roles', mode: 'editor', form: 'role', code: ''})));
-  document.querySelectorAll('[data-access-user-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'settings', tab: 'people', mode: 'editor', form: 'user', code: tr.dataset.accessUserOpen})));
-  document.querySelectorAll('[data-access-role-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'settings', tab: 'roles', mode: 'editor', form: 'role', code: tr.dataset.accessRoleOpen})));
-  document.querySelectorAll('[data-access-effective]').forEach((b) => b.addEventListener('click', (ev) => { ev.stopPropagation(); EFF_USER = b.dataset.accessEffective; RESULT = null; navigate({module: 'settings', tab: 'effective-access'}); }));
+  document.querySelectorAll('[data-access-new-user]').forEach((b) => b.addEventListener('click', () => navigate({module: 'access', tab: 'users', mode: 'editor', form: 'user', code: ''})));
+  document.querySelectorAll('[data-access-new-role]').forEach((b) => b.addEventListener('click', () => navigate({module: 'access', tab: 'roles', mode: 'editor', form: 'role', code: ''})));
+  document.querySelectorAll('[data-access-user-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'access', tab: 'users', mode: 'editor', form: 'user', code: tr.dataset.accessUserOpen})));
+  document.querySelectorAll('[data-access-role-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'access', tab: 'roles', mode: 'editor', form: 'role', code: tr.dataset.accessRoleOpen})));
+  document.querySelectorAll('[data-access-effective]').forEach((b) => b.addEventListener('click', (ev) => { ev.stopPropagation(); EFF_USER = b.dataset.accessEffective; RESULT = null; navigate({module: 'access', tab: 'effective-access'}); }));
   document.querySelectorAll('[data-access-resource-user], [data-access-effective-user]').forEach((form) => form.addEventListener('submit', (ev) => { ev.preventDefault(); const v = Object.fromEntries(new FormData(form)); RES_USER = v.user; EFF_USER = v.user; render(); }));
   document.querySelectorAll('[data-access-authority-form]').forEach((form) => form.addEventListener('submit', (ev) => {
     ev.preventDefault(); if (!form.reportValidity()) return;
@@ -206,7 +210,7 @@ export function bind(render, notify, navigate) {
       if (!roleIds.length) { notify('Choose at least one role.'); return; }
       const user = saveUser({id: v.editingId || '', name: v.name, email: v.email, employee: v.employee, job: v.job, roleIds, status: v.status || 'Invited', branch: v.branch, fieldDenies});
       notify('User saved. Effective access and all dependent selectors now reflect the change.');
-      navigate({module: 'settings', tab: 'people', mode: 'editor', form: 'user', code: user.id});
+      navigate({module: 'access', tab: 'users', mode: 'editor', form: 'user', code: user.id});
     } catch (error) { notify(error.message); }
   }));
   document.querySelectorAll('[data-access-role-form]').forEach((form) => form.addEventListener('submit', (ev) => {
@@ -220,10 +224,10 @@ export function bind(render, notify, navigate) {
       for (const [key] of LIMIT_KEYS) { const value = v['limit_' + key]; if (value !== '' && value !== undefined) limits[key] = Number(value); }
       const role = saveRole({id: v.editingId || '', name: v.name, description: v.description, grants, fieldDenies, limits});
       notify('Role saved. The role matrix and every affected user decision were recalculated.');
-      navigate({module: 'settings', tab: 'roles', mode: 'editor', form: 'role', code: role.id});
+      navigate({module: 'access', tab: 'roles', mode: 'editor', form: 'role', code: role.id});
     } catch (error) { notify(error.message); }
   }));
   document.querySelectorAll('[data-role-grant]').forEach((b) => b.addEventListener('click', () => { const action = b.dataset.roleGrant; document.querySelectorAll('input[name=grant]').forEach((box) => { if (box.value.endsWith('|' + action)) box.checked = true; }); }));
   document.querySelectorAll('[data-role-clear]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('input[name=grant]').forEach((box) => { box.checked = false; }); }));
-  document.querySelectorAll('[data-access-cancel]').forEach((b) => b.addEventListener('click', () => navigate({module: 'settings', tab: b.dataset.accessCancel})));
+  document.querySelectorAll('[data-access-cancel]').forEach((b) => b.addEventListener('click', () => navigate({module: 'access', tab: b.dataset.accessCancel === 'people' ? 'users' : b.dataset.accessCancel})));
 }

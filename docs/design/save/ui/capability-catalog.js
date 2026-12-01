@@ -1316,13 +1316,15 @@ export const CAPABILITY_CONTRACT = {
       "entitlement": "base",
       "dependencies": [],
       "modules": [
-        "settings",
-        "admin"
+        "access"
       ],
       "pages": [
-        "settings:people",
-        "settings:roles",
-        "settings:effective-access"
+        "access:users",
+        "access:roles",
+        "access:resource-access",
+        "access:approval-authority",
+        "access:effective-access",
+        "access:access-history"
       ],
       "preserve": "Access history, denial reasons and protected owner definition remain.",
       "impact": [
@@ -1403,6 +1405,112 @@ export const CAPABILITY_CONTRACT = {
       "impact": [
         "pendingSync",
         "conflicts"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "OVERVIEW-CORE",
+      "name": "Business overview",
+      "suite": "Insights",
+      "description": "Central business overview, working context and future standard/personal dashboards.",
+      "launch": "launch",
+      "default": true,
+      "transition": "behavior",
+      "entitlement": "base",
+      "dependencies": [],
+      "modules": [
+        "overview"
+      ],
+      "pages": [
+        "overview:overview",
+        "overview:standard",
+        "overview:mine",
+        "overview:designer"
+      ],
+      "preserve": "Historical dashboard definitions and report links remain.",
+      "impact": [
+        "savedDashboards"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "WIP-CORE",
+      "name": "Work in progress",
+      "suite": "Operations",
+      "description": "Independent WIP register, cost accumulation, allocation, release, reconciliation and opening balances.",
+      "launch": "launch",
+      "default": true,
+      "transition": "behavior",
+      "entitlement": "base",
+      "dependencies": [
+        "ACC-CORE"
+      ],
+      "modules": [
+        "wip"
+      ],
+      "pages": [
+        "wip:register",
+        "wip:costs",
+        "wip:release",
+        "wip:reconciliation",
+        "wip:opening"
+      ],
+      "preserve": "WIP source links, allocations, releases and reconciliation evidence remain.",
+      "impact": [
+        "wipBalance",
+        "unreleasedCost"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "LOGS-CORE",
+      "name": "Audit log exports",
+      "suite": "Controls",
+      "description": "Authorized log export requests, operator review, delivery and retained request history.",
+      "launch": "launch",
+      "default": true,
+      "transition": "behavior",
+      "entitlement": "base",
+      "dependencies": [
+        "ACCESS-CORE"
+      ],
+      "modules": [
+        "logs"
+      ],
+      "pages": [
+        "logs:requests",
+        "logs:new",
+        "logs:help"
+      ],
+      "preserve": "Historical export requests, scopes and delivery evidence remain.",
+      "impact": [
+        "openLogRequests"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "SUPPORT-CORE",
+      "name": "Customer support",
+      "suite": "Controls",
+      "description": "Support ticket register, new-ticket workflow, conversations and resolution.",
+      "launch": "launch",
+      "default": true,
+      "transition": "behavior",
+      "entitlement": "base",
+      "dependencies": [
+        "ACCESS-CORE"
+      ],
+      "modules": [
+        "support"
+      ],
+      "pages": [
+        "support:tickets",
+        "support:new",
+        "support:closed"
+      ],
+      "preserve": "Ticket history, attachments and resolution evidence remain.",
+      "impact": [
+        "openTickets"
       ],
       "evidence": []
     }

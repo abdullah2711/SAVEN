@@ -11,11 +11,11 @@ import {
 test('protected owner has all configured actions and cannot be replaced by a custom name', () => {
   const owner = userById('u-owner');
   assert.deepEqual(owner.roleIds, ['owner']);
-  assert.equal(can('settings', 'effective-access', 'edit', owner), true);
+  assert.equal(can('access', 'effective-access', 'edit', owner), true);
   assert.equal(can('accounting', 'journals', 'delete', owner), true);
   const namedOwner = saveRole({name: 'Owner', description: 'Fake owner role', grants: {}});
   assert.equal(namedOwner.protected, false);
-  assert.equal(can('settings', 'roles', 'edit', namedOwner.id === 'owner' ? owner : userById('u-cashier')), false);
+  assert.equal(can('access', 'roles', 'edit', namedOwner.id === 'owner' ? owner : userById('u-cashier')), false);
 });
 
 test('salesperson can create quotations but cannot submit or post invoices', () => {

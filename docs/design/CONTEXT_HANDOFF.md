@@ -88,6 +88,28 @@ review and owner acceptance. Do not treat the self-audit as either.
 Live Workers AI/R2, PostgreSQL migration, external HR providers and commercial/statutory
 terms remain blocked or owner-decided; no live integration or acceptance is claimed.
 
+### Current correction — supervisor rejection response — 2 December 2026
+
+The independent supervisor rejected `5e7b69e` as a collection of demonstration screens. The
+current working increment reconstructs the application-wide interaction architecture:
+
+- expandable sidebar navigation; no duplicate module tab menus; hidden module dashboards and
+  primary work registers as module defaults;
+- Business overview owns future dashboards; advanced dashboard build deferred;
+- canonical global search over real records, full-set ranking, permission/resource filtering,
+  grouped results, keyboard navigation and direct record/page destinations;
+- independent WIP workspace and dedicated cost/release editors; versioned project BOQ editor;
+- manufacturing per-material-account posting, duplicate-cost and rounding fixes; saved
+  production record detail;
+- Payroll commission `esc` fix, commission-policy register/editor and remittance editor;
+- Roles & Access as a Controls module with administrative delegation; Logs export requests;
+  Support tickets; operator queues;
+- communication template/consent editors and template-driven standard print header/footer.
+
+Read `docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md` for the live acceptance register.
+Verification is recorded in `docs/BUILD_STATE.md`; the working tree is not yet a supervisor or
+owner acceptance. Remaining accounting scenarios and external blockers stay explicit.
+
 ### Repository state
 
 - Branch `opencode/design-theme-v1`. Starting checkpoint `7a5fb91`; accounting corrections

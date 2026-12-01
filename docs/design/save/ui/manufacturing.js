@@ -19,13 +19,15 @@ export const PRODUCTIONS = [];
 registerArray(PRODUCTIONS, 'productions');
 const SUBCONTRACTS = [{id: 'SC-2026-001', date: '2026-11-18', subcontractor: 'Pak Print House', component: 'ITM-INK', item: 'ITM-PACK', sent: 2, received: 0, sentCost: 952.52, cost: 1500, status: 'sent', warehouse: 'WH-KHI'}];
 registerArray(SUBCONTRACTS, 'subcontracts');
-export function productionPostingLines({outputAccount, materialAccount, total, material, costs = []}) {
-  const lines = [
-    {account: outputAccount, party: '', debit: round2(total), credit: 0},
-    {account: materialAccount, party: '', debit: 0, credit: round2(material)},
-  ];
-  for (const cost of costs) lines.push({account: cost.account || '502001', party: '', debit: 0, credit: round2(cost.amount)});
-  return lines.filter((line) => Number(line.debit) || Number(line.credit));
+export function productionPostingLines({outputAccount, materialAccount, total, material, materials = [], costs = []}) {
+  const lines = [{account: outputAccount, party: '', debit: round2(total), credit: 0}];
+  const sources = materials.length ? materials : [{account: materialAccount, amount: material}];
+  for (const source of sources) if (round2(source.amount) > 0) lines.push({account: source.account, party: '', debit: 0, credit: round2(source.amount)});
+  for (const cost of costs) if (round2(cost.amount) > 0) lines.push({account: cost.account || '502001', party: '', debit: 0, credit: round2(cost.amount)});
+  const debit = round2(lines.reduce((n, line) => n + Number(line.debit || 0), 0));
+  const credit = round2(lines.reduce((n, line) => n + Number(line.credit || 0), 0));
+  if (Math.abs(debit - credit) > 0.005) throw new Error(`Production posting does not balance: debit ${debit}, credit ${credit}. Check input valuation and additional costs.`);
+  return lines;
 }
 const kpi = (l, v, b) => `<section class="stat"><span class="stat-label">${esc(l)}</span><strong class="value numeric">${v}</strong><small>${esc(b)}</small></section>`;
 const hit = (...p) => !F.q || p.join(' ').toLowerCase().includes(F.q.toLowerCase());
@@ -41,11 +43,13 @@ function issueComponent({date, item, warehouse, qty, cost, reference, reason = '
   STOCK_MOVES.push({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -qty, unitCost: unit, value: round2(-unit * qty), source: 'Work order issue', reference, project: '', location: warehouse, reason, batch: ''});
   return round2(unit * qty);
 }
-function receiveOutput({date, item, warehouse, qty, unitCost, reference, source = 'Production receipt'}) {
+function receiveOutput({date, item, warehouse, qty, unitCost, value, reference, source = 'Production receipt'}) {
   forceBatchTracking(item);
   ensureOpeningBatches(item);
-  const batch = addBatch({item, warehouse, qty, unitCost, source, reference, received: date}).id;
-  STOCK_MOVES.push({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'receipt', item, warehouse, qty, unitCost, value: round2(unitCost * qty), source, reference, project: '', location: warehouse, reason: '', batch});
+  const exactUnit = value !== undefined && qty ? Number(value) / Number(qty) : Number(unitCost);
+  const exactValue = value !== undefined ? round2(value) : round2(exactUnit * qty);
+  const batch = addBatch({item, warehouse, qty, unitCost: exactUnit, source, reference, received: date}).id;
+  STOCK_MOVES.push({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'receipt', item, warehouse, qty, unitCost: exactUnit, value: exactValue, source, reference, project: '', location: warehouse, reason: '', batch});
   return batch;
 }
 function absorbingCost(o) { return round2((o.absorbedCosts || []).reduce((n, x) => n + (Number(x.amount) || 0), 0)); }
@@ -63,8 +67,16 @@ function orderCost(o) {
   return {material: Math.round(material * 100) / 100, labour: Math.round(labour * 100) / 100, absorbed, total: Math.round((material + labour + absorbed) * 100) / 100};
 }
 
+function productionDetail(id) {
+  const p = PRODUCTIONS.find((x) => x.id === id);
+  if (!p) return `<section class="panel"><div class="panel-body"><p>Production record not found.</p><div class="related"><button class="button" data-module="manufacturing" data-tab="production">Back to production</button></div></div></section>`;
+  return `<section class="panel"><div class="panel-head"><h2>${esc(p.id)} · ${esc(itemName(p.item))}</h2><div class="related">${badge(p.status, 'good')}<button type="button" class="button" data-module="manufacturing" data-tab="production">Back to production</button></div></div><div class="panel-body"><div class="record-summary"><div><small>Date</small>${esc(p.date)}</div><div><small>Output quantity</small>${p.qty}</div><div><small>Warehouse</small>${esc(p.warehouse)}</div><div><small>Batch</small>${esc(p.batch || '—')}</div><div><small>Material</small>${money(p.material)}</div><div><small>Additional costs</small>${money(p.costTotal ?? 0)}</div><div><small>Total cost</small>${money(p.totalCost ?? (p.material + (p.costTotal || 0)))}</div><div><small>Unit cost</small>${money(p.unitCost)}</div></div><p class="form-note">${esc(p.description || '')}</p></div>
+  <div class="panel-body"><div class="section-title">Input consumption</div><div class="table-scroll"><table><thead><tr><th>Item</th><th class="numeric">Quantity</th><th>Source</th></tr></thead><tbody>${(p.inputs || []).map((i) => `<tr><td class="mono">${esc(i.item)}</td><td class="numeric">${i.qty}</td><td>Stock issue · ${esc(p.id)}</td></tr>`).join('') || '<tr><td colspan="3">No inputs.</td></tr>'}</tbody></table></div></div>
+  <div class="panel-body"><div class="section-title">Additional cost allocations</div><div class="table-scroll"><table><thead><tr><th>Account</th><th>Classification</th><th>Source</th><th class="numeric">Amount</th></tr></thead><tbody>${(p.costs || []).map((c) => `<tr><td class="mono">${esc(c.account)}</td><td>${esc(c.treatment)}</td><td>${esc(c.source || '—')}</td><td class="numeric">${money(c.amount)}</td></tr>`).join('') || '<tr><td colspan="4">No additional costs.</td></tr>'}</tbody></table></div></div>
+  <div class="panel-body"><div class="section-title">Accounting and corrections</div><p class="form-note">Posted journal <span class="mono">GL-${esc(p.id)}</span>. Each material account and each additional cost source is credited separately; output is debited at exact total value. Corrections must be linked reversals or adjusting production entries; this record is not silently rewritten.</p><div class="related"><button class="button" data-module="accounting" data-tab="journals">Open journal register</button><button class="button" data-module="wip" data-tab="register">Review WIP</button></div></div></section>`;
+}
 function productionPage() {
-  return `<section class="panel"><div class="panel-head"><h2>Simple production</h2><div class="related"><span class="badge">${PRODUCTIONS.length} transactions</span>${exportBtn}<button class="button" data-mf-new="production">New production</button></div></div><div class="table-scroll"><table><thead><tr><th>Production</th><th>Date</th><th>Output</th><th class="numeric">Qty</th><th class="numeric">Material</th><th class="numeric">Costs</th><th class="numeric">Unit cost</th><th>Status</th></tr></thead><tbody>${PRODUCTIONS.map((p) => `<tr><td class="mono">${esc(p.id)}</td><td>${esc(p.date)}</td><td>${esc(itemName(p.item))}</td><td class="numeric">${p.qty}</td><td class="numeric">${money(p.material)}</td><td class="numeric">${money(p.costs)}</td><td class="numeric">${money(p.unitCost)}</td><td>${badge(p.status, 'good')}</td></tr>`).join('') || '<tr><td colspan="8">No simple production transactions. Use New production to consume inputs and create a finished batch without a BOM.</td></tr>'}</tbody></table></div><div class="table-footer">Simple production is independent of BOM work orders. Inputs leave stock, declared costs are absorbed, and output enters a new batch at the accumulated unit cost.</div></section>`;
+  return `<section class="panel"><div class="panel-head"><h2>Simple production</h2><div class="related"><span class="badge">${PRODUCTIONS.length} transactions</span>${exportBtn}<button class="button" data-mf-new="production">New production</button></div></div><div class="table-scroll"><table><thead><tr><th>Production</th><th>Date</th><th>Output</th><th class="numeric">Qty</th><th class="numeric">Material</th><th class="numeric">Costs</th><th class="numeric">Unit cost</th><th>Status</th></tr></thead><tbody>${PRODUCTIONS.map((p) => `<tr class="row-link" data-mf-production="${esc(p.id)}"><td class="mono">${esc(p.id)}</td><td>${esc(p.date)}</td><td>${esc(itemName(p.item))}</td><td class="numeric">${p.qty}</td><td class="numeric">${money(p.material)}</td><td class="numeric">${money(p.costTotal ?? 0)}</td><td class="numeric">${money(p.unitCost)}</td><td>${badge(p.status, 'good')}</td></tr>`).join('') || '<tr><td colspan="8">No simple production transactions. Use New production to consume inputs and create a finished batch without a BOM.</td></tr>'}</tbody></table></div><div class="table-footer">Simple production is independent of BOM work orders. Inputs leave stock, declared costs are absorbed, and output enters a new batch at the accumulated unit cost.</div></section>`;
 }
 
 function dashboard() {
@@ -268,6 +280,7 @@ export function bind(render, notify, navigate) {
   document.querySelectorAll('[data-mf-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'manufacturing', tab: tabFor(b.dataset.mfNew), mode: 'editor', form: b.dataset.mfNew, code: ''})));
   document.querySelectorAll('[data-mf-edit]').forEach((tr) => tr.addEventListener('click', () => { const [form, code] = tr.dataset.mfEdit.split(':'); navigate({module: 'manufacturing', tab: tabFor(form), mode: 'editor', form, code}); }));
   document.querySelectorAll('[data-mf-open-bom]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'manufacturing', tab: 'boms', mode: 'editor', form: 'bom', code: tr.dataset.mfOpenBom})));
+  document.querySelectorAll('[data-mf-production]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'manufacturing', tab: 'production', code: tr.dataset.mfProduction})));
   document.querySelectorAll('[data-mf-open-order]').forEach((tr) => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; navigate({module: 'manufacturing', tab: 'orders', mode: 'editor', form: 'order-record', code: tr.dataset.mfOpenOrder}); }));
   document.querySelectorAll('[data-mf-open-sub]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'manufacturing', tab: 'subcontracting', mode: 'editor', form: 'subcontract-record', code: tr.dataset.mfOpenSub})));
   document.querySelector('[data-mf-print]')?.addEventListener('click', () => window.print());
@@ -471,14 +484,21 @@ export function bind(render, notify, navigate) {
           const provisional = round2(inputs.reduce((n, i) => n + averageCost(i.item) * i.qty, 0) + costs.reduce((n, c) => n + c.amount, 0));
           if (!(provisional > 0)) throw new Error('Production has no material or absorbed cost; add an input or cost line.');
           let material = 0;
-          for (const input of inputs) material += issueComponent({date: v.date, item: input.item, warehouse, qty: input.qty, cost: averageCost(input.item), reference: prodId, reason: v.description || 'Simple production input'});
+          const materialByAccount = new Map();
+          for (const input of inputs) {
+            const amount = issueComponent({date: v.date, item: input.item, warehouse, qty: input.qty, cost: averageCost(input.item), reference: prodId, reason: v.description || 'Simple production input'});
+            material += amount;
+            const sourceItem = ITEMS.find((x) => x.code === input.item);
+            const account = itemAccountFor('inventory', sourceItem) || accountSetting('inventory', 'inventoryAccount', '103001');
+            materialByAccount.set(account, round2((materialByAccount.get(account) || 0) + amount));
+          }
+          const materials = [...materialByAccount].map(([account, amount]) => ({account, amount}));
           const costTotal = round2(costs.reduce((n, c) => n + c.amount, 0)); const total = round2(material + costTotal); const unitCost = round2(total / qty);
           if (!(total > 0)) throw new Error('Production has no material or absorbed cost; add an input or cost line.');
-          const batch = receiveOutput({date: v.date, item: output.code, warehouse, qty, unitCost, reference: prodId, source: 'Simple production'});
-          const rawAccount = inputs.length ? itemAccountFor('inventory', ITEMS.find((x) => x.code === inputs[0].item)) : accountSetting('inventory', 'inventoryAccount', '103001');
-          const lines = productionPostingLines({outputAccount: itemAccountFor('inventory', output) || accountSetting('inventory', 'inventoryAccount', '103001'), materialAccount: rawAccount || '103003', total, material, costs});
+          const batch = receiveOutput({date: v.date, item: output.code, warehouse, qty, unitCost: total / qty, value: total, reference: prodId, source: 'Simple production'});
+          const lines = productionPostingLines({outputAccount: itemAccountFor('inventory', output) || accountSetting('inventory', 'inventoryAccount', '103001'), material: round2(material), materials, total, costs});
           postJournal({id: 'GL-' + prodId, date: v.date, narrative: `Simple production · ${output.name}`, party: '', source: 'Production', subtype: 'Production', lines, reference: prodId});
-          const record = {id: prodId, date: v.date, item: output.code, qty, warehouse, inputs, costs, material: round2(material), costs: costTotal, unitCost, batch, status: 'completed', description: v.description || ''};
+          const record = {id: prodId, date: v.date, item: output.code, qty, warehouse, inputs, costs, material: round2(material), costTotal, totalCost: total, unitCost, batch, status: 'completed', description: v.description || ''};
           PRODUCTIONS.push(record);
           return record;
         }, 'production');

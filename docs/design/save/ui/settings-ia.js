@@ -10,7 +10,6 @@ export const SETTINGS_CATEGORIES = [
   {id: 'assets', name: 'Assets', description: 'Asset groups, depreciation defaults, capitalization policy, custody and disposal.', pages: [['assets-settings', 'Assets']]},
   {id: 'pos', name: 'Point of sale', description: 'Profiles, payment methods, discounts, sessions, receipts and statutory defaults.', pages: [['pos-settings', 'Point of sale']]},
   {id: 'tax', name: 'Tax', description: 'Rules, authorities, control accounts, withholding, advance tax, closing and reconciliation.', pages: [['tax-settings', 'Tax']]},
-  {id: 'people-access', name: 'People & access', description: 'Users, role templates, resource scope, financial authority, effective access and history.', pages: [['people', 'Users'], ['roles', 'Roles'], ['resource-access', 'Resource access'], ['approval-authority', 'Approval authority'], ['effective-access', 'Effective access'], ['access-history', 'Access history']]},
   {id: 'documents-print', name: 'Documents & print', description: 'Template register, document defaults, letterhead, page formats and communication.', pages: [['print', 'Print & templates'], ['communications', 'Communications']]},
   {id: 'integrations', name: 'Integrations', description: 'Statutory connectors, external systems, mapping, execution logs, exceptions and reconciliation.', pages: [['integration-settings', 'Integrations']]},
   {id: 'administration', name: 'Administration', description: 'Audit, export, backup, recovery, subscription and support boundaries.', pages: [['administration-settings', 'Administration']]},
