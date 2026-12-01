@@ -113,13 +113,13 @@ and a bounded Studio contract.
 
 - `npm run design:test` — 67/67.
 - `npm run check` — 184 JavaScript files parsed; capability contract/runtime match.
-- `npm run design:browser` — 26/26 journeys, including `features`, `stock`, `projects`,
-  `payroll`, `tax-integrity` and the capability activation step in `access`.
-- `npm run design:audit` — 187 business routes, 1,122 rendered checks at 1440/768/390 px
+- `npm run design:browser` — 27/27 journeys, including `features`, `stock`, `projects`,
+  `settings`, `payroll`, `tax-integrity` and the capability activation step in `access`.
+- `npm run design:audit` — 193 business routes, 1,158 rendered checks at 1440/768/390 px
   light/dark, 0 failures; 72 portal routes.
 - `python3 tools/validate_plan.py` — 269 requirements; `npm run native:test` — 71/71.
 - Evidence refreshed, including project costs/WIP, payroll, commissions, payroll-remittance,
-  Settings and stock captures.
+  asset/sales settings, Settings overview and stock captures.
 
 ### Ordered next work
 

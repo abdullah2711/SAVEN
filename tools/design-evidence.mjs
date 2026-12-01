@@ -72,6 +72,10 @@ try {
   await shot('2026-11-30-payroll-remittances');
   await nav('module=settings&tab=overview');
   await shot('2026-11-30-settings-overview');
+  await nav('module=settings&tab=assets-settings');
+  await shot('2026-11-30-asset-settings');
+  await nav('module=settings&tab=sales-purchases');
+  await shot('2026-11-30-sales-purchase-settings');
   await nav('module=settings&tab=accounting');
   await shot('2026-11-30-accounting-settings');
   await nav('module=settings&tab=features');

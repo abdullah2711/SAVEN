@@ -572,6 +572,30 @@ async function payrollScenario() {
   assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'Payroll/remittance activity left the trial balance unreconciled');
 }
 
+async function settingsScenario() {
+  await nav('module=settings&tab=assets-settings');
+  await sleep(400);
+  assert(await exec(`return Boolean(document.querySelector('[data-settings-save="assets-settings"]'))`), 'Asset settings page is missing');
+  await exec(`const f=document.querySelector('[data-settings-save="assets-settings"]'); f.querySelector('[name=defaultView]').value='comprehensive'; f.querySelector('[name=defaultLife]').value='9'; f.querySelector('[name=defaultMethod]').value='reducing balance'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  await nav('module=assets&tab=register');
+  await sleep(450);
+  const assetView = await exec(`return [...document.querySelectorAll('table.asset-register thead th')].map((h)=>h.textContent.replace(/[ ↑↓]+$/,'').trim())`);
+  assert(assetView.includes('Revaluation') && assetView.includes('Accumulated depreciation — additions'), `Asset default view did not apply: ${assetView.join(' | ')}`);
+  await nav('module=assets&tab=register&mode=editor&form=asset');
+  await sleep(400);
+  const assetDefaults = await exec(`const f=document.querySelector('[data-as-form=asset]'); return {life:f?.querySelector('[name=life]')?.value||'',method:f?.querySelector('[name=method]')?.value||''}`);
+  assert(assetDefaults.life === '9' && assetDefaults.method === 'reducing balance', `Asset defaults did not fill a new asset: ${JSON.stringify(assetDefaults)}`);
+  await nav('module=settings&tab=sales-purchases');
+  await sleep(400);
+  await exec(`const f=document.querySelector('[data-settings-save="sales"]'); f.querySelector('[name=defaultTerms]').value='45'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  await nav('module=sales&tab=invoices&mode=editor&form=invoice');
+  await sleep(450);
+  const invoiceDefaults = await exec(`const f=document.querySelector('[data-invoice-form=sales]'); return {terms:f?.querySelector('[name=terms]')?.value||'',due:f?.querySelector('[name=due]')?.value||''}`);
+  assert(invoiceDefaults.terms === '45' && invoiceDefaults.due === '2027-01-14', `Sales default terms did not apply: ${JSON.stringify(invoiceDefaults)}`);
+}
+
 async function projectsScenario() {
   await nav('module=projects&tab=costs');
   await sleep(450);
@@ -881,7 +905,7 @@ async function historicalScenario() {
   assert(before && before === after, `Posted invoice history changed after item default edit: ${before} -> ${after}`);
 }
 
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
 const results = [];
 try {
   for (const [name, run] of scenarios) {

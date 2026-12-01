@@ -23,7 +23,7 @@ external dependency without stopping unrelated work.
 
 | Requirement | Status | Next evidence required |
 |---|---|---|
-| Typed Settings pages for sales/purchases, assets, POS, tax, integrations and administration | Partial — category hub and deep links only | Real controls that change workflows; browser tasks |
+| Typed Settings pages for sales/purchases, assets, POS, tax, integrations and administration | Implemented for sales terms and asset defaults; POS/Tax/Integrations/Administration are dedicated status/index pages | Deeper typed controls/mapping/communication settings |
 | Shared shell/register/form consistency and job-based navigation | Partial | Full interaction review; keyboard/touch/mobile |
 | Document template register and dedicated print designer | Partial — existing print page/previews | Designer, versions, A4/receipt, conditional fields, page fit |
 | Email/WhatsApp communication and delivery workflows | Not implemented | Provider configuration, templates, consent, status, failure |

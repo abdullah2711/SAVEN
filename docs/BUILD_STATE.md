@@ -1014,3 +1014,26 @@ Basic project accounting is implemented as a launch capability.
   72 portal routes, 184 parsed JavaScript files, 269 plan requirements and 71 native tests.
   Evidence refreshed with the project costs/WIP capture. Implementation commit `c30c74a`,
   pushed to `origin/opencode/design-theme-v1`.
+
+
+## Typed Settings category pages - 1 December 2026
+
+Settings now has dedicated category pages with real effects where the control is implemented,
+and honest status/index pages where the authoritative records still live in their modules.
+
+- Sales & purchases: default payment terms are editable and update the terms/due date of new
+  invoice and bill drafts. Posted documents retain their own terms.
+- Assets: default register view, useful life and method are editable. The register uses the
+  configured default view unless the user toggles it in the session; new asset forms use the
+  configured life/method.
+- Point of sale, Tax, Integrations and Administration have dedicated status/index pages
+  linking to authoritative profiles, methods, discounts, tax registers, connector setup,
+  reconciliation, audit, export, access and approvals. They do not duplicate those records.
+- Category-scoped tabs and `All settings` continue to work; capability and permission gating
+  applies to each page.
+- Retained `settings` browser journey verifies the asset default view/life/method and sales
+  default terms/due date.
+- Verification: 67 design Node tests, 27/27 browser journeys, 193 business routes and 1,158
+  rendered checks at 1440/768/390 px light/dark with 0 failures, 72 portal routes, 184
+  parsed JavaScript files, 269 plan requirements and 71 native tests. Evidence refreshed
+  with asset and sales/purchase settings captures.

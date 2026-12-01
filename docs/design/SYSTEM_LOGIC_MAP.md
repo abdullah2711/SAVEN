@@ -973,3 +973,24 @@ model rather than a separate project ledger.
 - The retained `projects` browser journey verifies BOQ display, capitalised and expense
   costs, linked source uniqueness, WIP release, over-release refusal, reconciliation and
   trial balance.
+
+
+## 24. Typed Settings controls — 1 December 2026
+
+The Settings category hub now has real category pages rather than only module redirects.
+
+- **Sales & purchases**: default payment terms are editable. Saving updates the terms and
+  due date of new sales/purchase drafts; existing posted documents retain their own dates.
+- **Assets**: default register view (basic/comprehensive), useful life and method are
+  editable. The register uses the configured default view unless the user explicitly toggles
+  it in the current session; new asset forms use the default life/method.
+- **Point of sale, Tax, Integrations and Administration**: dedicated settings index pages
+  present the authoritative status/links for profiles, methods, discounts, sessions, tax
+  rules, authorities, defaults, connector setup, logs, reconciliation, audit, export and
+  approval records. They do not duplicate those records or claim a second control surface.
+- Category-scoped tabs and `All settings` continue to use `ui/settings-ia.js`. Every page
+  remains capability-plus-permission gated; settings is not a route around record access.
+
+Current status: typed sales/purchase and asset controls implemented; POS/Tax/Integrations/
+Administration are honest indexes to their authoritative module records. Deeper typed
+controls, search across settings and communication/mapping configuration remain.

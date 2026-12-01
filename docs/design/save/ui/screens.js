@@ -7086,22 +7086,57 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         ${card(SETTINGS_CATEGORIES[0], `${SETTINGS_STATE.company.legalName || 'Business'} · ${SETTINGS_STATE.company.fiscalYear || 'Fiscal year not set'}`, [link('Company', 'settings', 'company'), link('Periods', 'settings', 'periods')])}
         ${card(SETTINGS_CATEGORIES[1], meta(accessCan('settings', 'features', 'view'), `${enabledCapabilities().length} capabilities enabled`), [link('Features & workflows', 'settings', 'features')])}
         ${card(SETTINGS_CATEGORIES[2], meta(canAccounting, `${accounts().length} accounts · ${chart.length} chart heads`), [link('Accounting', 'settings', 'accounting'), link('Forms', 'settings', 'forms'), link('Saved views', 'settings', 'views')])}
-        ${card(SETTINGS_CATEGORIES[3], meta(canSales && canBuy, `${openSales} open sales · ${openBills} open bills`), [link('Sales', 'sales', 'dashboard'), link('Purchases', 'purchases', 'dashboard'), link('Approval policy', 'settings', 'approval-authority')])}
+        ${card(SETTINGS_CATEGORIES[3], meta(canSales && canBuy, `${openSales} open sales · ${openBills} open bills`), [link('Sales settings', 'settings', 'sales-purchases'), link('Sales', 'sales', 'dashboard'), link('Purchases', 'purchases', 'dashboard'), link('Approval policy', 'settings', 'approval-authority')])}
         ${card(SETTINGS_CATEGORIES[4], meta(canItems, `${ITEMS.length} items · ${WAREHOUSES.length} warehouses`), [link('Items defaults', 'settings', 'inventory'), link('Production defaults', 'settings', 'manufacturing'), link('Stock balances', 'inventory', 'balances')])}
-        ${card(SETTINGS_CATEGORIES[5], meta(canAssets, `${ASSETS.length} assets · ${ASSET_CATEGORIES.length} groups`), [link('Asset groups', 'assets', 'categories'), link('Asset register', 'assets', 'register'), link('Depreciation', 'assets', 'depreciation')])}
-        ${card(SETTINGS_CATEGORIES[6], 'Profiles, methods, discounts and sessions', [link('Profiles', 'pos', 'profiles'), link('Payment methods', 'pos', 'tenders'), link('Discounts', 'pos', 'discounts'), link('Cash sessions', 'pos', 'tills')])}
-        ${card(SETTINGS_CATEGORIES[7], meta(canTax, `${TAX_RULES.length} rules · ${TAX_AUTHORITIES.length} authorities`), [link('Tax rules', 'tax', 'rules'), link('Authorities', 'tax', 'authorities'), link('Default accounts', 'tax', 'defaults')])}
+        ${card(SETTINGS_CATEGORIES[5], meta(canAssets, `${ASSETS.length} assets · ${ASSET_CATEGORIES.length} groups`), [link('Asset settings', 'settings', 'assets-settings'), link('Asset groups', 'assets', 'categories'), link('Asset register', 'assets', 'register'), link('Depreciation', 'assets', 'depreciation')])}
+        ${card(SETTINGS_CATEGORIES[6], 'Profiles, methods, discounts and sessions', [link('POS settings', 'settings', 'pos-settings'), link('Profiles', 'pos', 'profiles'), link('Payment methods', 'pos', 'tenders'), link('Discounts', 'pos', 'discounts'), link('Cash sessions', 'pos', 'tills')])}
+        ${card(SETTINGS_CATEGORIES[7], meta(canTax, `${TAX_RULES.length} rules · ${TAX_AUTHORITIES.length} authorities`), [link('Tax settings', 'settings', 'tax-settings'), link('Tax rules', 'tax', 'rules'), link('Authorities', 'tax', 'authorities'), link('Default accounts', 'tax', 'defaults')])}
         ${card(SETTINGS_CATEGORIES[8], meta(canPeople, `${PEOPLE.length} people · ${ROLES.length} roles`), [link('Users', 'settings', 'people'), link('Roles', 'settings', 'roles'), link('Effective access', 'settings', 'effective-access'), link('Access history', 'settings', 'access-history')])}
         ${card(SETTINGS_CATEGORIES[9], meta(canPrint, `${PRINT_TEMPLATES.length} print templates`), [link('Print & templates', 'settings', 'print')])}
-        ${card(SETTINGS_CATEGORIES[10], 'FBR, PRA, email and external systems', [link('Integrations', 'integrations', 'overview'), link('Reconciliation', 'integrations', 'reconciliation')])}
-        ${card(SETTINGS_CATEGORIES[11], 'Audit, export and recovery', [link('Audit log', 'admin', 'audit'), link('Data export', 'admin', 'export')])}
+        ${card(SETTINGS_CATEGORIES[10], 'FBR, PRA, email and external systems', [link('Integration settings', 'settings', 'integration-settings'), link('Integrations', 'integrations', 'overview'), link('Reconciliation', 'integrations', 'reconciliation')])}
+        ${card(SETTINGS_CATEGORIES[11], 'Audit, export and recovery', [link('Administration', 'settings', 'administration-settings'), link('Audit log', 'admin', 'audit'), link('Data export', 'admin', 'export')])}
       </div>`;
   }
+  const settingsLink = (label, description, module, tab) => `<div class="quiet-row"><div><strong>${e(label)}</strong><small>${e(description)}</small></div><button type="button" class="text-button" data-module="${module}" data-tab="${tab}">Open</button></div>`;
   function settingsView(page) {
     const current = SETTINGS_TABS.some(([k]) => k === page) ? page : 'overview';
     const category = current === 'overview' ? null : settingsCategoryFor(current);
     const body = current === 'overview' ? settingsOverview()
       : current === 'features' ? featureView()
+      : current === 'sales-purchases' ? `<section class="panel"><div class="panel-head"><h2>Sales &amp; purchase defaults</h2><span class="badge">Applies to new documents</span></div>
+          <form class="panel-body form-grid" data-settings-save="sales">
+            <label>Default payment terms (days)<input name="defaultTerms" type="number" min="0" max="365" value="${e(SETTINGS_STATE.sales.defaultTerms ?? 30)}"></label>
+            <div class="related"><button class="button primary">Save sales &amp; purchase defaults</button></div>
+            <p class="form-note wide">The default term fills new sales invoice and purchase bill drafts. Existing posted documents retain their own dates, due dates and terms.</p>
+          </form>
+          <div class="panel-body"><div class="section-title">Connected workflows</div>${settingsLink('Sales invoices and returns', 'Customer invoices, returns, allocations and receipts', 'sales', 'invoices')}${settingsLink('Purchase bills and returns', 'Supplier bills, returns, allocations and payments', 'purchases', 'bills')}${settingsLink('Approval policy', 'Review thresholds, stages and assigned approvers', 'settings', 'approval-authority')}</div>
+        </section>`
+      : current === 'assets-settings' ? `<section class="panel"><div class="panel-head"><h2>Asset defaults</h2><span class="badge">Applies to new assets and register view</span></div>
+          <form class="panel-body form-grid" data-settings-save="assets-settings">
+            <label>Default register view<select name="defaultView" class="inline-input"><option value="basic" ${(SETTINGS_STATE.assets.defaultView || 'basic') === 'basic' ? 'selected' : ''}>Basic — compact cost, depreciation and NBV</option><option value="comprehensive" ${SETTINGS_STATE.assets.defaultView === 'comprehensive' ? 'selected' : ''}>Comprehensive — revaluation and components</option></select></label>
+            <label>Default useful life (years)<input name="defaultLife" type="number" min="1" max="50" value="${e(SETTINGS_STATE.assets.defaultLife ?? 7)}"></label>
+            <label>Default method<select name="defaultMethod" class="inline-input"><option ${(SETTINGS_STATE.assets.defaultMethod || 'straight line') === 'straight line' ? 'selected' : ''}>straight line</option><option ${SETTINGS_STATE.assets.defaultMethod === 'reducing balance' ? 'selected' : ''}>reducing balance</option></select></label>
+            <div class="related"><button class="button primary">Save asset defaults</button></div>
+            <p class="form-note wide">New assets use this life and method unless an asset-specific or category assumption overrides them. Changing defaults affects future entries only; posted movements and depreciation are retained.</p>
+          </form>
+          <div class="panel-body"><div class="section-title">Asset records</div>${settingsLink('Asset groups', 'Categories, methods, rates and ledger accounts', 'assets', 'categories')}${settingsLink('Asset register', 'Current and as-at register with reconciliation', 'assets', 'register')}${settingsLink('Depreciation', 'Period charge and posted runs', 'assets', 'depreciation')}</div>
+        </section>`
+      : current === 'pos-settings' ? `<section class="panel"><div class="panel-head"><h2>Point of sale settings</h2><span class="badge">Authoritative module records</span></div>
+          <div class="panel-body"><p class="form-note">POS profiles, payment methods and discount rules are edited in their dedicated module editors. This page is the settings index; it does not duplicate those records.</p></div>
+          <div class="panel-body">${settingsLink('POS profiles', 'Users/roles, location, warehouse, methods, limits and receipt defaults', 'pos', 'profiles')}${settingsLink('Payment methods', 'Cash/card/bank tender methods and cash-bank accounts', 'pos', 'tenders')}${settingsLink('Discount rules', 'Percentage/fixed scope, limits, dates and approval', 'pos', 'discounts')}${settingsLink('Till sessions', 'Opening float, sales, cash counts and close', 'pos', 'tills')}</div>
+        </section>`
+      : current === 'tax-settings' ? `<section class="panel"><div class="panel-head"><h2>Tax settings</h2><span class="badge">Authoritative tax registers</span></div>
+          <div class="panel-body"><p class="form-note">Tax rules, authorities, control accounts and closing records are maintained in the Tax module. This page links to the authoritative registers; it does not create a second tax configuration.</p></div>
+          <div class="panel-body">${settingsLink('Tax rules', 'Rate, scope, effective dates and per-line override', 'tax', 'rules')}${settingsLink('Authorities', 'Registration, frequency, six natures and balances', 'tax', 'authorities')}${settingsLink('Default accounts', 'Control accounts, authorities, closing accounts and calculation basis', 'tax', 'defaults')}${settingsLink('Tax ledger', 'Posted entries, adjustments and closings', 'tax', 'entries')}</div>
+        </section>`
+      : current === 'integration-settings' ? `<section class="panel"><div class="panel-head"><h2>Integration settings</h2><span class="badge">Entitlement and permission controlled</span></div>
+          <div class="panel-body"><p class="form-note">Connector configuration, credentials, mappings, logs and exceptions live in the Integrations module. Statutory submission and official references remain linked records only; no production network call is made by this fixture.</p></div>
+          <div class="panel-body">${settingsLink('Integrations overview', 'Connector status, package entitlement and submission summary', 'integrations', 'overview')}${settingsLink('FBR setup', 'FBR registration, connectivity and classification', 'integrations', 'fbr')}${settingsLink('PRA setup', 'PRA registration, POS identity and service classification', 'integrations', 'pra')}${settingsLink('Reconciliation', 'Per-authority comparison and exceptions', 'integrations', 'reconciliation')}</div>
+        </section>`
+      : current === 'administration-settings' ? `<section class="panel"><div class="panel-head"><h2>Administration</h2><span class="badge">Operational boundaries</span></div>
+          <div class="panel-body"><p class="form-note">Audit, export and recovery evidence are administrative capabilities. Backup/recovery and production support remain server operations with separate authorization.</p></div>
+          <div class="panel-body">${settingsLink('Audit log', 'Every state change with actor, before/after and correlation', 'admin', 'audit')}${settingsLink('Data export', 'Scoped company or tenant export with evidence', 'admin', 'export')}${settingsLink('People & access', 'Users, roles, resource scope and effective access', 'settings', 'people')}${settingsLink('Approvals', 'Pending, decided and returned requests', 'approvals', 'pending')}</div>
+        </section>`
       : current === 'accounting' ? setup()
       : current === 'inventory' ? `<section class="panel">
           <div class="panel-head"><h2>Inventory defaults</h2><span class="badge">Session values</span></div>
@@ -7484,6 +7519,27 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
     document.querySelectorAll('[data-settings-save]').forEach((f) => f.addEventListener('submit', (ev) => {
       ev.preventDefault();
+      if (f.dataset.settingsSave === 'sales') {
+        const v = Object.fromEntries(new FormData(f));
+        const days = Math.max(0, Math.min(365, Number(v.defaultTerms) || 0));
+        SETTINGS_STATE.sales.defaultTerms = days;
+        for (const kind of ['sales', 'purchase']) {
+          INV_DRAFT[kind].terms = String(days);
+          if (INV_DRAFT[kind].date) INV_DRAFT[kind].due = new Date(Date.parse(INV_DRAFT[kind].date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
+        }
+        notify('Sales and purchase default terms saved. New drafts use the new terms; posted documents are unchanged.');
+        rerender();
+        return;
+      }
+      if (f.dataset.settingsSave === 'assets-settings') {
+        const v = Object.fromEntries(new FormData(f));
+        SETTINGS_STATE.assets.defaultView = v.defaultView === 'comprehensive' ? 'comprehensive' : 'basic';
+        SETTINGS_STATE.assets.defaultLife = Math.max(1, Math.min(50, Number(v.defaultLife) || 7));
+        SETTINGS_STATE.assets.defaultMethod = v.defaultMethod === 'reducing balance' ? 'reducing balance' : 'straight line';
+        notify('Asset defaults saved. They apply to new assets and the default register view.');
+        rerender();
+        return;
+      }
       if (f.dataset.settingsSave === 'company') {
         const v = Object.fromEntries(new FormData(f));
         const box = f.querySelector('.ms');
@@ -7669,7 +7725,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const clean = lines.map((l) => ({item: l.item, account: l.account, project: l.project || '', qty: String(l.qty), price: String(l.price), discountType: l.discountType || '', discountValue: l.discountValue || '', tax: String(l.tax)}));
     const totals = invoiceTotals(kind, clean);
     const id = nextInvoiceNumber(kind);
-    INVOICES.push({id, kind, state: 'draft', party, date, due, terms: '30', reference, location: 'HQ', description, lines: clean, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: round2(totals.net + totals.tax), session: true, sourceOrder: order, files: []});
+    INVOICES.push({id, kind, state: 'draft', party, date, due, terms: String(SETTINGS_STATE.sales.defaultTerms ?? 30), reference, location: 'HQ', description, lines: clean, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: round2(totals.net + totals.tax), session: true, sourceOrder: order, files: []});
     auditDoc('order-convert', id, `Created from ${order || 'order'}`, kind);
     return id;
   }

@@ -14,6 +14,16 @@ export const SETTINGS_STATE = {
     landed: 'Yes, into stock value',
     tolerance: '2',
   },
+  sales: {
+    defaultTerms: 30,
+    defaultPriceBasis: 'Tax exclusive',
+  },
+  assets: {
+    defaultView: 'basic',
+    defaultLife: 7,
+    defaultMethod: 'straight line',
+    capitaliseAbove: 0,
+  },
   manufacturing: {
     issue: 'Manual from the work order',
     bomRequired: 'No, allow ad-hoc',

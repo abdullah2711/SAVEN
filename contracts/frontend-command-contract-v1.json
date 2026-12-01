@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -1597,7 +1597,8 @@
       "features",
       "stock",
       "payroll",
-      "projects"
+      "projects",
+      "settings"
     ]
   },
   "statutoryInvoicing": {
@@ -1740,7 +1741,7 @@
       "Integration"
     ],
     "independentGates": true,
-    "businessDestinations": 187,
+    "businessDestinations": 193,
     "portalDestinations": 72,
     "widths": [
       1440,
@@ -1751,7 +1752,7 @@
       "light",
       "dark"
     ],
-    "renderedChecks": 1122,
+    "renderedChecks": 1158,
     "finalCycleFailures": 0,
     "evidence": "docs/design/evidence/ (32 PNGs and route-audit.json)",
     "retainedCommands": [
@@ -1833,7 +1834,15 @@
       "Category cards may deep-link to operational module settings until a typed Settings page exists; the UI must not imply duplicate controls.",
       "Operational records and cumulative totals remain authoritative outside Settings."
     ],
-    "status": "overview and category-scoped tabs implemented; typed pages for sales/purchases, assets, POS, tax, integrations and administration pending"
+    "status": "overview, category-scoped tabs, typed sales/purchase terms, typed asset defaults and dedicated POS/Tax/Integrations/Administration index pages implemented; deeper typed controls and mapping/communication configuration remain",
+    "typedPages": [
+      "Sales & purchases (default payment terms applied to new drafts)",
+      "Assets (default register view, life and method applied to new assets/register)",
+      "POS (dedicated status/index linking authoritative profiles, methods, discounts and sessions)",
+      "Tax (dedicated status/index linking rules, authorities, defaults and ledger)",
+      "Integrations (dedicated status/index linking connector setup, logs and reconciliation)",
+      "Administration (dedicated status/index linking audit, export, access and approvals)"
+    ]
   },
   "stockEntry": {
     "primaryPages": [
