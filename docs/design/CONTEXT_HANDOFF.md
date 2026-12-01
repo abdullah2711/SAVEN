@@ -46,9 +46,9 @@ subsequent-release scope, hidden by default and not launch acceptance gates.
 
 - Branch `opencode/design-theme-v1`. Starting checkpoint `7a5fb91`; accounting corrections
   at `69765da` remain in force.
-- This mandate increment is in the working tree (capability foundation and tax immutability).
-  It is not yet committed at the time of this checkpoint note; record the exact hash in the
-  commit and update this line if needed.
+- Mandate capability-foundation implementation commit: `9f199ad`
+  (`feat(capabilities): govern launch scope and configuration transitions`), pushed to
+  `origin/opencode/design-theme-v1`.
 - Preview `http://savenuitest.localhost:8795`; geckodriver port 4444.
 
 ### Completed in this increment

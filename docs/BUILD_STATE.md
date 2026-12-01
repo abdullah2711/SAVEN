@@ -874,3 +874,6 @@ designer, email/WhatsApp communication, onboarding, integration mapping/log jour
 contextual AI are not yet implemented. Capability configuration is a browser simulation, not
 production entitlement or authorization. The full owner mandate is not complete and no
 independent acceptance is claimed.
+
+Implementation commit `9f199ad`, pushed to `origin/opencode/design-theme-v1`. Not merged
+or deployed.
