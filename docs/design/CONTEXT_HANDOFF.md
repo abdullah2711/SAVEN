@@ -81,8 +81,10 @@ evidence. See `docs/design/AUDITS-2026-12-01.md`,
 `docs/design/COMPLETION-REGISTER-2026-12-01.md` and
 `docs/design/BACKEND-HANDOVER-2026-12-01.md`.
 
-Next action: commit and push this verified increment, then update this checkpoint with the
-commit hash. Independent project-supervisor review and owner acceptance follow separately.
+Implementation commit: `1c7f741`
+(`feat(frontend): complete communications, integrations, onboarding, import and assistant`),
+pushed to `origin/opencode/design-theme-v1`. Next action: independent project-supervisor
+review and owner acceptance. Do not treat the self-audit as either.
 Live Workers AI/R2, PostgreSQL migration, external HR providers and commercial/statutory
 terms remain blocked or owner-decided; no live integration or acceptance is claimed.
 

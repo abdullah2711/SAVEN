@@ -46,6 +46,6 @@ external dependency without stopping unrelated work.
 
 ## Next action
 
-Commit and push the verified frontend increment, update the checkpoint with the commit
-hash, and hand over for independent project-supervisor review and owner acceptance. Do not
-treat any row as owner or independent acceptance.
+Implementation commit `1c7f741` is pushed to `origin/opencode/design-theme-v1`. Hand over
+for independent project-supervisor review and owner acceptance. Do not treat any row as
+owner or independent acceptance.
