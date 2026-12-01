@@ -1036,4 +1036,5 @@ and honest status/index pages where the authoritative records still live in thei
 - Verification: 67 design Node tests, 27/27 browser journeys, 193 business routes and 1,158
   rendered checks at 1440/768/390 px light/dark with 0 failures, 72 portal routes, 184
   parsed JavaScript files, 269 plan requirements and 71 native tests. Evidence refreshed
-  with asset and sales/purchase settings captures.
+  with asset and sales/purchase settings captures. Implementation commit `fea183c`, pushed
+  to `origin/opencode/design-theme-v1`.

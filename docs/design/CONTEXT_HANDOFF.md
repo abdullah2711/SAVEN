@@ -78,6 +78,9 @@ and a bounded Studio contract.
 - Project BOQ/WIP implementation commit: `c30c74a`
   (`feat(projects): add BOQ, cost accumulation and WIP recognition`), pushed to
   `origin/opencode/design-theme-v1`.
+- Typed Settings implementation commit: `fea183c`
+  (`feat(settings): add typed sales, asset and category pages`), pushed to
+  `origin/opencode/design-theme-v1`.
 - Preview `http://savenuitest.localhost:8795`; geckodriver port 4444.
 
 ### Completed in this increment
