@@ -1142,8 +1142,12 @@ Additional corrections in this increment:
 - Commission policy editor, remittance editor, template/consent editors and saved production
   detail complete the named dedicated-editor corrections.
 
-Verification: 82 design tests; 34/34 browser journeys (including `import-lines`); 168 discovery
-routes with 0 failures; 215 business routes/1,290 checks at 1440/768/390 light/dark with 0
+Communication was split into Channels, Templates, Consent, Compose and Delivery workspaces;
+standard print output now follows template header/footer, fields, paper/orientation and
+version, with a retained template-output test.
+
+Verification: 83 design tests; 35/35 browser journeys (including `import-lines`); 172 discovery
+routes with 0 failures; 219 business routes/1,314 checks at 1440/768/390 light/dark with 0
 failures; 72 portal routes; refreshed evidence. Known remaining gaps are listed in
 `docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md`. No live AI/R2, PostgreSQL migration,
 deployment, merge, supervisor or owner acceptance is claimed.

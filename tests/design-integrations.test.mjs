@@ -105,3 +105,12 @@ test('package entitlement blocks a connector that is not included', () => {
   assert.match(integrationProblem('PRA'), /not included in the current package/i);
   PACKAGE_ENTITLEMENTS.PRA = original;
 });
+
+test('standard print output follows the selected template header, footer and field set', () => {
+  const html = invoicePrintHtml(invoice('PRINT-TPL-001'), 'standard', null, {name: 'Custom invoice', header: 'Custom Letterhead Ltd', footer: 'Custom footer terms', version: 4, paper: 'A4', orientation: 'Portrait', fields: ['Document number', 'Date', 'Party', 'Totals', 'Terms']});
+  assert.match(html, /Custom Letterhead Ltd/);
+  assert.match(html, /Custom footer terms/);
+  assert.match(html, /template v4/);
+  assert.doesNotMatch(html, /print-lines/);
+  assert.match(html, /Payment terms/);
+});

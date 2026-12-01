@@ -40,7 +40,7 @@ const badge = (status) => {
 };
 const activeTemplates = (channel) => COMM_TEMPLATES.filter((t) => t.status === 'Active' && (!channel || t.channel === channel));
 
-export function communicationsView(invoiceRows) {
+export function communicationsView(invoiceRows, section = 'overview') {
   const documents = invoiceRows('sales').slice(0, 60);
   const delivered = COMM_LOG.filter((m) => m.status === 'delivered').length;
   const failed = COMM_LOG.filter((m) => m.status === 'failed').length;
@@ -50,7 +50,7 @@ export function communicationsView(invoiceRows) {
   const documentOptions = documents.map((d) => `<option value="${e(d.id)}">${e(d.id)} · ${e(d.party)} · ${money(d.gross)}</option>`).join('');
   const templateOptions = activeTemplates('Email').map((t) => `<option value="${e(t.id)}">${e(t.name)} · ${e(t.channel)}</option>`).join('');
   const partyOptions = [...new Set(PARTIES.filter((p) => p.type === 'customer').map((p) => p.name))].map((name) => `<option value="${e(name)}">${e(name)}</option>`).join('');
-  return `<div class="stats">
+  const full = `<div class="stats">
     <section class="stat"><span class="stat-label">Delivered (simulated)</span><strong class="value numeric">${delivered}</strong><small>Local delivery log</small></section>
     <section class="stat"><span class="stat-label">Failed attempts</span><strong class="value numeric">${failed}</strong><small>Retry creates a linked attempt</small></section>
     <section class="stat"><span class="stat-label">Blocked by consent</span><strong class="value numeric">${blocked}</strong><small>Nothing was queued</small></section>
@@ -94,6 +94,19 @@ export function communicationsView(invoiceRows) {
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Message</th><th>At</th><th>Channel</th><th>Template</th><th>Recipient</th><th>Document</th><th>Consent</th><th>Status</th><th class="numeric">Attempts</th><th>Detail</th><th></th></tr></thead><tbody>${COMM_LOG.slice().reverse().map((m) => `<tr><td class="mono">${e(m.id)}</td><td>${e(m.at)}</td><td>${e(m.channel)}</td><td>${e(m.template)}</td><td>${e(m.recipient)}</td><td class="mono">${e(m.document)}</td><td>${badge(m.consent)}</td><td>${badge(m.status)}</td><td class="numeric">${m.attempts}</td><td class="secondary">${e(m.detail)}</td><td>${m.status === 'failed' ? `<button type="button" class="text-button" data-comm-retry="${e(m.id)}">Retry</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
     <div class="panel-body"><p class="form-note">Delivery outcomes are simulated. A real adapter must retain provider message IDs, delivery/read callbacks, bounce/complaint suppression, retry limits and correlation IDs. A retry creates a new attempt linked to the original; it never rewrites the failed record. WhatsApp Business template approval and opt-in are provider prerequisites, not frontend claims.</p></div>
   </section>`;
+  const markers = [
+    ['templates', full.indexOf('<section class="panel"><div class="panel-head"><h2>Templates</h2>')],
+    ['consent', full.indexOf('<section class="panel"><div class="panel-head"><h2>Consent records</h2>')],
+    ['compose', full.indexOf('<section class="panel"><div class="panel-head"><h2>Compose and queue</h2>')],
+    ['delivery', full.indexOf('<section class="panel"><div class="panel-head"><h2>Delivery log</h2>')],
+  ];
+  if (section === 'overview') return full.slice(0, markers[0][1]);
+  const index = markers.findIndex(([id]) => id === section);
+  if (index < 0) return full;
+  const from = markers[index][1];
+  const to = index + 1 < markers.length ? markers[index + 1][1] : full.lastIndexOf('</section>') + '</section>'.length;
+  return from >= 0 ? full.slice(from, to) : full;
+
 }
 
 export function bindCommunications(rerender, notify, navigate, invoiceRows) {

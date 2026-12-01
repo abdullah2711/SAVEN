@@ -7235,6 +7235,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <div class="panel-body"><p class="form-note">Audit, export and recovery evidence are administrative capabilities. Backup/recovery and production support remain server operations with separate authorization.</p></div>
           <div class="panel-body">${settingsLink('Audit log', 'Every state change with actor, before/after and correlation', 'admin', 'audit')}${settingsLink('Data export', 'Scoped company or tenant export with evidence', 'admin', 'export')}${settingsLink('Roles & Access', 'Users, roles, resource scope and effective access', 'access', 'users')}${settingsLink('Approvals', 'Pending, decided and returned requests', 'approvals', 'pending')}</div>
         </section>`
+      : current.startsWith('communication-') ? communicationsView(invoiceRows, current.replace('communication-', ''))
       : current === 'onboarding' ? onboardingView()
       : current === 'communications' ? communicationsView(invoiceRows)
       : current === 'accounting' ? setup()

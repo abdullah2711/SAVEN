@@ -106,6 +106,14 @@ try {
   await shot('2026-12-01-implementation-guide');
   await nav('module=settings&tab=communications');
   await shot('2026-12-01-communications');
+  await nav('module=settings&tab=communication-templates');
+  await shot('2026-12-01-communication-templates');
+  await nav('module=settings&tab=communication-consent');
+  await shot('2026-12-01-communication-consent');
+  await nav('module=settings&tab=communication-compose');
+  await shot('2026-12-01-communication-compose');
+  await nav('module=settings&tab=communication-delivery');
+  await shot('2026-12-01-communication-delivery');
   await nav('module=settings&tab=print');
   await shot('2026-12-01-print-template-register');
   await nav('module=settings&tab=print&mode=editor&form=print-template&code=Sales%20invoice%20template');

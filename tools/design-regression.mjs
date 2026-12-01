@@ -698,29 +698,38 @@ async function externalSyncScenario() {
 
 async function communicationsScenario() {
   await nav('module=settings&tab=communications');
-  await sleep(500);
-  const page = await exec(`return {h1:document.querySelector('h1')?.textContent||'',channels:!!document.querySelector('[data-comm-channels]'),templates:document.querySelectorAll('[data-comm-template]').length,send:!!document.querySelector('[data-comm-send-form]'),log:document.querySelectorAll('[data-comm-retry]').length}`);
-  assert(page.h1.includes('Communications') && page.channels && page.templates >= 4 && page.send, 'Communications page is incomplete');
+  await sleep(450);
+  const channelsPage = await exec(`return {h1:document.querySelector('h1')?.textContent||'',channels:!!document.querySelector('[data-comm-channels]')}`);
+  assert(channelsPage.h1.includes('Communication channels') && channelsPage.channels, 'Channel workspace is incomplete');
+  await nav('module=settings&tab=communication-compose');
+  await sleep(400);
   await exec(`const f=document.querySelector('[data-comm-send-form]'); const doc=f.elements.document; doc.selectedIndex=0; doc.dispatchEvent(new Event('change',{bubbles:true})); const ch=f.elements.channel; ch.value='WhatsApp'; ch.dispatchEvent(new Event('change',{bubbles:true})); f.elements.template.value='CT-INV-WA'; f.elements.recipient.value='+92 300 1111111'; f.elements.consent.value='granted'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
-  await sleep(550);
+  await sleep(500);
   assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('WhatsApp is disabled'), 'Disabled WhatsApp channel did not block a message');
+  await nav('module=settings&tab=communications');
+  await sleep(350);
   await exec(`const f=document.querySelector('[data-comm-channels]'); f.querySelector('[name=waEnabled]').value='yes'; f.querySelector('[name=waProvider]').value='Synthetic provider (not connected)'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(500);
   assert((await exec(`return document.body.innerText.includes('WhatsApp configured')`)), 'WhatsApp channel configuration did not save');
+  await nav('module=settings&tab=communication-templates');
+  await sleep(400);
+  assert((await exec(`return document.querySelectorAll('[data-comm-template]').length >= 4`)), 'Template workspace has no template register');
   await exec(`document.querySelector('[data-comm-template="CT-INV-EMAIL"]')?.click(); return true;`);
   await sleep(400);
   const editing = await exec(`const f=document.querySelector('[data-comm-template-form]'); return {id:f?.elements.templateId.value,name:f?.elements.name.value,open:!!f}`);
   assert(editing.open && editing.id === 'CT-INV-EMAIL' && editing.name === 'Invoice delivery', `Template row did not open the dedicated editor: ${JSON.stringify(editing)}`);
   await exec(`const f=document.querySelector('[data-comm-template-form]'); f.elements.subject.value='Invoice {{number}} — {{company}}'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
-  await sleep(550);
+  await sleep(500);
   assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('version 2'), 'Template save did not record a version');
-  await nav('module=settings&tab=communications&mode=editor&form=comm-consent');
-  await sleep(350);
+  await nav('module=settings&tab=communication-consent&mode=editor&form=comm-consent');
+  await sleep(400);
   await exec(`const f=document.querySelector('[data-comm-consent-form]'); f.elements.party.value='Harbour Textiles'; f.elements.channel.value='Email'; f.elements.status.value='Withdrawn'; f.elements.basis.value='Customer request'; f.elements.source.value='SR-REG-001'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(500);
-  await nav('module=settings&tab=communications');
+  await nav('module=settings&tab=communication-consent');
   await sleep(350);
   assert((await exec(`return document.body.innerText.includes('SR-REG-001')`)), 'Consent record was not retained');
+  await nav('module=settings&tab=communication-compose');
+  await sleep(450);
   const compose = async (consent) => {
     await exec(`const f=document.querySelector('[data-comm-send-form]'); const doc=f.elements.document; doc.selectedIndex=0; doc.dispatchEvent(new Event('change',{bubbles:true})); const ch=f.elements.channel; ch.value='Email'; ch.dispatchEvent(new Event('change',{bubbles:true})); const t=f.elements.template; t.value='CT-INV-EMAIL'; f.elements.recipient.value='billing@atlas.example'; f.elements.consent.value='${consent}'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
     await sleep(600);
@@ -730,12 +739,12 @@ async function communicationsScenario() {
   assert(blocked.toast.includes('Consent is not granted'), `No-consent send was not blocked: ${blocked.toast}`);
   const delivered = await compose('granted');
   assert(delivered.toast.includes('Simulated message accepted'), `Simulated delivery was not recorded: ${delivered.toast}`);
+  await nav('module=settings&tab=communication-delivery');
+  await sleep(400);
   assert((await exec(`return document.body.innerText.includes('Simulated adapter acceptance')`)), 'Delivery log detail is missing the simulation label');
-  const before = await exec(`return document.body.innerText`);
   await exec(`document.querySelector('[data-comm-retry="MSG-2026-0002"]')?.click(); return true;`);
   await sleep(500);
-  const retried = await exec(`return document.body.innerText`);
-  assert(retried.includes('Retry of MSG-2026-0002') && retried.includes('MSG-2026-0002'), 'Failed message retry did not retain the linked original');
+  assert((await exec(`return document.body.innerText.includes('Retry of MSG-2026-0002')`)), 'Failed message retry did not retain the linked original');
 }
 
 async function payrollScenario() {

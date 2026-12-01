@@ -26,7 +26,7 @@ Date: 1 December 2026. Branch: `opencode/design-theme-v1`. Status: implementatio
 | Remittance dedicated editor | Embedded remittance form removed; form route and register action | payroll journey | Implemented and browser-verified |
 | Project BOQ structured/versioned editor | `projects/boq` editor with dynamic lines, explicit save, version history; register forms removed | BOQ browser probe; projects journey | Implemented and browser-verified |
 | Separate project costs from transaction entry | Project costs page is a register/summary; WIP entries are dedicated routes | projects journey update | Implemented |
-| Communication template/consent editors | Dedicated settings editor routes; inline forms removed | comms journey | Implemented and browser-verified |
+| Communication workspaces | Separate Channels, Templates, Consent, Compose and Delivery settings workspaces; template/consent dedicated editors | `comms` journey; communication captures | Implemented and browser-verified |
 | AI prepare/post distinction | Proposal requires create; confirmation requires approval authority and revalidation | assistant journey | Implemented and browser-verified |
 
 ## Accounting scenarios still to complete
@@ -42,10 +42,9 @@ Date: 1 December 2026. Branch: `opencode/design-theme-v1`. Status: implementatio
 
 ## Remaining explicit gaps
 
-- Communications is still one settings page with channels, template/consent registers, compose and delivery panels. Template and consent creation are dedicated editors, but channel/template/consent/delivery/compose should be split into separate workspaces in the next increment.
 - Unified event capture for the Logs export model is documented, but the browser fixture does not yet instrument every action into a single audit stream.
 - Support entitlement gating is represented by capability/authorization; premium-support commercial entitlement enforcement remains backend/owner-defined.
-- Advanced print layout sections, logo placement and page numbering are not yet fully configurable; header/footer/fields/paper/version affect standard output.
+- Advanced print layout sections, logo placement and page numbering are not yet fully configurable; header/footer/fields/paper/version affect standard output and are covered by a retained test.
 - Advanced dashboard implementation remains deferred per owner direction.
 - Full accounting scenarios for production multi-account output, partial WIP without project, payroll partial settlement and commission-on-collection remain to be recorded as browser evidence beyond the domain tests.
 - Capability disable/re-enable with open obligations and true disposable-fixture import/accounting reconciliation remain to be completed before final acceptance.

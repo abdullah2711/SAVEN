@@ -249,7 +249,11 @@ export const PAGE_MAP = {
     ['forms', 'Forms & fields', 'Standard field counts per form and the custom fields added to them.', 'built'],
     ['views', 'Saved views', 'Named list views with their filters, columns and sorting.', 'built'],
     ['print', 'Print & templates', 'Letterheads, paper sizes and what prints on a document.', 'built'],
-    ['communications', 'Communications', 'Email and WhatsApp channels, consent records, message templates and a retained delivery log.', 'built'],
+    ['communications', 'Communication channels', 'Email and WhatsApp sender, provider and consent readiness.', 'built'],
+    ['communication-templates', 'Communication templates', 'Versioned Email and WhatsApp message templates with document and consent rules.', 'built'],
+    ['communication-consent', 'Communication consent', 'Party/channel consent decisions with basis, evidence and withdrawal history.', 'built'],
+    ['communication-compose', 'Compose communication', 'Prepare a simulated message from a posted document with channel and consent checks.', 'built'],
+    ['communication-delivery', 'Delivery log', 'Retained simulated attempts, blocked/failed outcomes, retries and correlation.', 'built'],
   ],
   admin: [
     ['dashboard', 'Dashboard', 'Sign-ins, failures, sessions, open incidents.', 'built'],
