@@ -3362,7 +3362,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       .reduce((n, d) => n + (d.allocations || []).filter((a) => a.documentId === id).reduce((m, a) => m + Number(a.amount || 0), 0), 0);
     return round2(fromSession + fromFixture + fromAdvance);
   }
-  function addImportedInvoice({kind, party, date, due, amount, tax = 0, reference, description = '', opening = false}) {
+  function addImportedInvoice({kind, party, date, due, amount, tax = 0, reference, description = '', opening = false, lines: importedLines = []}) {
     const isSales = kind === 'sales';
     const partyRec = PARTIES.find((p) => p.code === party || p.name === party);
     if (!partyRec) throw new Error(`Party ${party || '(blank)'} was not found.`);
@@ -3370,23 +3370,40 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!isSales && partyRec.type !== 'supplier') throw new Error(`${partyRec.name} is not a supplier.`);
     if (!reference) throw new Error('A document reference is required.');
     if (INVOICES.some((x) => x.id === reference)) throw new Error(`Document ${reference} already exists.`);
-    const gross = round2(amount), taxAmount = round2(Math.min(Math.max(Number(tax) || 0, 0), gross)), net = round2(gross - taxAmount);
-    if (!(gross > 0)) throw new Error('The document amount must be greater than zero.');
     if (!date) throw new Error('A document date is required.');
+    const parsedLines = (importedLines || []).map((line, index) => {
+      const qty = Number(line.quantity || line.qty || 0), price = Number(line.price || 0), discount = Number(line.discount || 0), rate = Number(line.tax || 0);
+      if (!(qty > 0) || price < 0 || discount < 0 || discount > 100 || rate < 0 || rate > 100) throw new Error(`Imported line ${index + 1} has invalid quantity, price, discount or tax.`);
+      const lineNet = round2(qty * price * (1 - discount / 100));
+      return {item: line.item || '', account: line.account || (isSales ? '402001' : '501001'), description: line.description || '', project: line.project || '', qty: String(qty), price: String(price), discountType: discount ? 'percent' : '', discountValue: String(discount), tax: String(rate), lineNet, lineTax: round2(lineNet * rate / 100)};
+    });
+    const lineNet = round2(parsedLines.reduce((n, l) => n + l.lineNet, 0));
+    const lineTax = round2(parsedLines.reduce((n, l) => n + l.lineTax, 0));
+    const gross = parsedLines.length ? round2(lineNet + lineTax) : round2(amount);
+    const taxAmount = parsedLines.length ? lineTax : round2(Math.min(Math.max(Number(tax) || 0, 0), gross));
+    const net = round2(gross - taxAmount);
+    if (!(gross > 0)) throw new Error('The document amount must be greater than zero.');
+    if (parsedLines.length && Math.abs(round2(net + taxAmount) - gross) > 0.005) throw new Error('Imported line totals do not reconcile.');
     const inv = {
       id: reference, kind, sourceOrder: '', source: opening ? 'Opening import' : 'Transaction import',
       date, party: partyRec.name, due: due || date, net, tax: taxAmount, gross, netDue: gross,
       project: '', state: 'posted', session: true,
-      lines: [{item: '', account: isSales ? '401001' : '501001', project: '', qty: '1', price: String(net), discountType: '', discountValue: '', tax: net ? String(round2((taxAmount / net) * 100)) : '0'}],
+      lines: parsedLines.length ? parsedLines.map(({lineNet: _n, lineTax: _t, ...line}) => line) : [{item: '', account: isSales ? '401001' : '501001', project: '', qty: '1', price: String(net), discountType: '', discountValue: '', tax: net ? String(round2((taxAmount / net) * 100)) : '0'}],
       withholding: [], advances: [], taxAuthority: '', description, location: 'HQ', reference: description || (opening ? 'Opening balance' : 'Imported document'), terms: '30',
     };
     INVOICES.push(inv);
     const control = isSales ? '102001' : '201001';
-    const lines = opening
-      ? [{account: control, party: partyRec.name, debit: isSales ? gross : 0, credit: isSales ? 0 : gross}, {account: '301001', party: '', debit: isSales ? 0 : gross, credit: isSales ? gross : 0}]
-      : isSales
-        ? [{account: control, party: partyRec.name, debit: gross, credit: 0}, {account: '401001', party: '', debit: 0, credit: net}, ...(taxAmount ? [{account: '202001', party: '', debit: 0, credit: taxAmount}] : [])]
-        : [{account: '501001', party: '', debit: net, credit: 0}, ...(taxAmount ? [{account: '104001', party: '', debit: taxAmount, credit: 0}] : []), {account: control, party: partyRec.name, debit: 0, credit: gross}];
+    let lines;
+    if (opening) lines = [{account: control, party: partyRec.name, debit: isSales ? gross : 0, credit: isSales ? 0 : gross}, {account: '301001', party: '', debit: isSales ? 0 : gross, credit: isSales ? gross : 0}];
+    else if (parsedLines.length) {
+      const byAccount = new Map();
+      parsedLines.forEach((l) => byAccount.set(l.account, round2((byAccount.get(l.account) || 0) + l.lineNet)));
+      lines = isSales
+        ? [{account: control, party: partyRec.name, debit: gross, credit: 0}, ...[...byAccount].map(([account, value]) => ({account, party: '', debit: 0, credit: value})), ...(taxAmount ? [{account: '202001', party: '', debit: 0, credit: taxAmount}] : [])]
+        : [...[...byAccount].map(([account, value]) => ({account, party: '', debit: value, credit: 0})), ...(taxAmount ? [{account: '104001', party: '', debit: taxAmount, credit: 0}] : []), {account: control, party: partyRec.name, debit: 0, credit: gross}];
+    } else lines = isSales
+      ? [{account: control, party: partyRec.name, debit: gross, credit: 0}, {account: '402001', party: '', debit: 0, credit: net}, ...(taxAmount ? [{account: '202001', party: '', debit: 0, credit: taxAmount}] : [])]
+      : [{account: '501001', party: '', debit: net, credit: 0}, ...(taxAmount ? [{account: '104001', party: '', debit: taxAmount, credit: 0}] : []), {account: control, party: partyRec.name, debit: 0, credit: gross}];
     postJournal({id: 'IMP-' + reference, date, narrative: (opening ? 'Opening document · ' : 'Imported document · ') + partyRec.name, party: partyRec.name, source: 'Import', subtype: opening ? 'Opening' : 'Document', lines, reference});
     return reference;
   }
@@ -6944,13 +6961,19 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     </section>`;
   }
 
-  function printTemplatePreview(t) {
+  function printTemplatePreview(t, sample = null) {
     const fields = new Set(t.fields || []);
+    const docNo = sample?.id || 'DEMO-2026-001';
+    const docDate = sample?.date || '30 Nov 2026';
+    const partyName = sample?.party || 'Atlas Studio';
+    const dueDate = sample?.due || '30 Dec 2026';
+    const net = Number(sample?.net || 15000); const tax = Number(sample?.tax || 1500); const gross = Number(sample?.gross || 16500);
+    const lineRows = sample?.lines?.length ? sample.lines.slice(0, 6).map((l) => ({description: l.description || l.item || 'Line item', qty: l.qty || 1, price: Number(l.price || 0), amount: round2(Number(l.qty || 1) * Number(l.price || 0))})) : [{description: 'Professional services', qty: 1, price: 10000, amount: 10000}, {description: 'Support retainer', qty: 1, price: 5000, amount: 5000}];
     const narrow = (t.paper || t.size) === '80 mm';
     return `<div class="print-template-preview ${narrow ? 'receipt' : ''}" style="max-width:${narrow ? '320px' : '720px'}">
       <header><div class="preview-identity">${t.logo ? '<span class="preview-logo">SA7EN</span>' : ''}<strong>${e(t.header || SETTINGS_STATE.company.legalName || 'Business')}</strong><small>${e(SETTINGS_STATE.company.address || '')} · ${e(SETTINGS_STATE.company.phone || '')}</small></div><div><h3>${e(t.document)}</h3><small>${t.audience === 'Internal' ? 'Internal voucher' : 'Party copy'}</small></div></header>
-      <div class="preview-facts">${fields.has('Document number') ? '<span>No. DEMO-2026-001</span>' : ''}${fields.has('Date') ? '<span>Date 30 Nov 2026</span>' : ''}${fields.has('Party') ? '<span>Atlas Studio</span>' : ''}${fields.has('Reference') ? '<span>Ref. DEMO-REF</span>' : ''}${fields.has('Due date') ? '<span>Due 30 Dec 2026</span>' : ''}</div>
-      <table><thead><tr><th>Description</th><th class="numeric">Qty</th><th class="numeric">Rate</th><th class="numeric">Amount</th></tr></thead><tbody><tr><td>Professional services</td><td class="numeric">1</td><td class="numeric">10,000.00</td><td class="numeric">10,000.00</td></tr><tr><td>Support retainer</td><td class="numeric">1</td><td class="numeric">5,000.00</td><td class="numeric">5,000.00</td></tr></tbody>${fields.has('Totals') ? '<tfoot><tr><td colspan="3">Tax 10%</td><td class="numeric">1,500.00</td></tr><tr><td colspan="3"><strong>Total</strong></td><td class="numeric"><strong>16,500.00</strong></td></tr></tfoot>' : ''}</table>
+      <div class="preview-facts">${fields.has('Document number') ? `<span>No. ${e(docNo)}</span>` : ''}${fields.has('Date') ? `<span>Date ${e(docDate)}</span>` : ''}${fields.has('Party') ? `<span>${e(partyName)}</span>` : ''}${fields.has('Reference') ? '<span>Ref. DEMO-REF</span>' : ''}${fields.has('Due date') ? `<span>Due ${e(dueDate)}</span>` : ''}</div>
+      <table><thead><tr><th>Description</th><th class="numeric">Qty</th><th class="numeric">Rate</th><th class="numeric">Amount</th></tr></thead><tbody>${lineRows.map((l) => `<tr><td>${e(l.description)}</td><td class="numeric">${e(l.qty)}</td><td class="numeric">${money(l.price)}</td><td class="numeric">${money(l.amount)}</td></tr>`).join('')}</tbody>${fields.has('Totals') ? `<tfoot><tr><td colspan="3">Net</td><td class="numeric">${money(net)}</td></tr><tr><td colspan="3">Tax</td><td class="numeric">${money(tax)}</td></tr><tr><td colspan="3"><strong>Total</strong></td><td class="numeric"><strong>${money(gross)}</strong></td></tr></tfoot>` : ''}</table>
       ${fields.has('Bank details') ? '<p class="preview-note">Bank: Standard Bank — current 0123456789</p>' : ''}${fields.has('Terms') ? '<p class="preview-note">Payment terms 30 days. Please quote the document number.</p>' : ''}
       <footer><span>${e(t.footer || SETTINGS_STATE.company.legalName || 'Business')}</span>${fields.has('Page number') ? '<span>Page 1 of 1</span>' : ''}</footer>
       <div class="preview-status">${t.qr ? 'QR only after a real authority acknowledgement; simulation has no official QR.' : 'No authority QR or official reference in this preview.'}</div>
@@ -6975,6 +6998,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <label>Status<select name="status" class="inline-input"><option ${d.status !== 'Archived' ? 'selected' : ''}>Active</option><option ${d.status === 'Archived' ? 'selected' : ''}>Archived</option></select></label>
         <label>Show logo<select name="logo" class="inline-input"><option value="yes" ${d.logo ? 'selected' : ''}>Yes</option><option value="no" ${d.logo ? '' : 'selected'}>No</option></select></label>
         <label>QR<select name="qr" class="inline-input"><option value="no" ${d.qr ? '' : 'selected'}>No</option><option value="yes" ${d.qr ? 'selected' : ''}>After real acknowledgement</option></select></label>
+        <label>Preview record<select name="sample" class="inline-input">${invoiceRows('sales').slice(0, 40).map((r) => `<option value="${e(r.id)}">${e(r.id)} · ${e(r.party)}</option>`).join('') || '<option value="">No posted invoice</option>'}</select></label>
         <label class="wide">Header / letterhead<input name="header" maxlength="120" value="${e(d.header || '')}"></label>
         <label class="wide">Footer<input name="footer" maxlength="120" value="${e(d.footer || '')}"></label>
         <div class="wide"><div class="section-title">Visible fields</div><div class="form-grid">${fieldChoices.map((field) => `<label class="check-inline"><input type="checkbox" name="fields" value="${field}" ${(d.fields || []).includes(field) ? 'checked' : ''}> ${field}</label>`).join('')}</div></div>
@@ -6982,7 +7006,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <div class="related"><button class="button primary">${t ? 'Save template version' : 'Create template'}</button>${t ? '<button type="button" class="button" data-print-duplicate>Duplicate as custom</button><button type="button" class="button" data-print-archive>Archive</button>' : ''}<button type="button" class="button" data-print-designer-back>Back to templates</button></div>
         <p class="form-note wide">Saving an existing template creates a new version and retains prior versions in the backend contract. Standard formats stay available; duplicate creates a custom version. Official QR/reference is never fabricated.</p>
       </form>
-      <div class="panel-body"><div class="section-title">Live preview</div><div data-print-preview>${printTemplatePreview(d)}</div></div>
+      <div class="panel-body"><div class="section-title">Live preview</div><div data-print-preview>${printTemplatePreview(d, invoiceRows('sales')[0] || null)}</div></div>
       <div class="panel-body"><div class="section-title">Version history</div><div class="table-scroll"><table><thead><tr><th class="numeric">Version</th><th>Saved</th><th>Status</th><th>Change</th></tr></thead><tbody>${(t?.versions || []).slice().reverse().map((ver) => `<tr><td class="numeric">${ver.version}</td><td>${e(ver.at)}</td><td>${badge(ver.status || 'Active', ver.status === 'Archived' ? 'warn' : 'good')}</td><td class="secondary">${e(ver.summary || 'Saved template version')}</td></tr>`).join('') || '<tr><td colspan="4">Version 1 will be created when this template is saved.</td></tr>'}</tbody></table></div><p class="form-note">Historical documents retain the template version used when they were printed. This fixture keeps version metadata in the session; the backend must retain the full immutable body and output evidence.</p></div>
     </section>`;
   }
@@ -7007,7 +7031,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const printForm = document.querySelector('[data-print-template-form]');
     if (printForm) {
       const backToPrint = () => navigate({module: 'settings', tab: 'print'});
-      const refresh = () => { const box = document.querySelector('[data-print-preview]'); if (box) box.innerHTML = printTemplatePreview(readPrintTemplate(printForm)); };
+      const refresh = () => { const box = document.querySelector('[data-print-preview]'); if (box) box.innerHTML = printTemplatePreview(readPrintTemplate(printForm), invoiceRows('sales').find((r) => r.id === printForm.elements.sample?.value) || invoiceRows('sales')[0] || null); };
       printForm.addEventListener('input', refresh);
       printForm.addEventListener('change', refresh);
       document.querySelector('[data-print-designer-back]')?.addEventListener('click', backToPrint);
@@ -7128,7 +7152,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function onboardingView() {
     const company = SETTINGS_STATE.company;
     const accountCodes = new Set(accounts().map((a) => a.code));
-    const controls = ['102001', '201001', '103001', '202001', '401001'];
+    const controls = ['102001', '201001', '103001', '202001', '402001'];
     const customers = PARTIES.filter((p) => p.type === 'customer').length;
     const suppliers = PARTIES.filter((p) => p.type === 'supplier').length;
     const ledgerAccounts = accounts();

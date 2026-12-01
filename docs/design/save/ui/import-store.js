@@ -14,6 +14,7 @@ export const IMPORT_TYPES = [
   {id: 'assets', label: 'Fixed assets and historical balances', opening: true, columns: ['Code', 'Name', 'Category', 'Acquisition date', 'In-service date', 'Cost', 'Accumulated depreciation', 'Revaluation', 'Impairment', 'Life years', 'Method', 'Rate', 'Location', 'Custodian', 'Supplier', 'Document']},
   {id: 'employees', label: 'Employees and opening HR data', opening: true, columns: ['Code', 'Name', 'Department', 'Position', 'Join date', 'Salary', 'Email', 'Phone']},
   {id: 'documents', label: 'Supported transaction documents', opening: false, columns: ['Type', 'Party code', 'Reference', 'Date', 'Due date', 'Amount', 'Tax', 'Notes']},
+  {id: 'documents-lines', label: 'Multi-line invoices and bills', opening: false, columns: ['Type', 'Party code', 'Reference', 'Date', 'Due date', 'Line', 'Item code', 'Description', 'Quantity', 'Unit price', 'Discount %', 'Tax %', 'Account code', 'Notes']},
 ];
 
 export const IMPORT_BATCHES = [];
@@ -102,6 +103,7 @@ export function validateImport({type: typeId, text: csvText, mapping = {}, ctx =
   const errors = [];
   const results = [];
   const seen = new Set();
+  const groupsByDocument = new Map();
   const accounts = ctx.accounts || [];
   const groups = ctx.groups || [];
   const parties = ctx.parties || [];
@@ -217,6 +219,27 @@ export function validateImport({type: typeId, text: csvText, mapping = {}, ctx =
       requireText(v, 'Department', row.row, rowErrors);
       requireDate(v, 'Join date', rowErrors);
       requireNumber(v, 'Salary', row.row, rowErrors);
+    } else if (typeId === 'documents-lines') {
+      const kind = norm(v.Type);
+      if (!['sales invoice', 'purchase bill', 'sales-invoice', 'purchase-bill'].includes(kind)) rowErrors.push('Type must be Sales invoice or Purchase bill');
+      const code = text(v['Party code']);
+      const party = parties.find((p) => p.code === code || norm(p.name) === norm(code));
+      if (!party) rowErrors.push(`Party ${code || '(blank)'} was not found`);
+      else if (kind.startsWith('sales') && party.type !== 'customer') rowErrors.push(`${party.name} is not a customer`);
+      else if (kind.startsWith('purchase') && party.type !== 'supplier') rowErrors.push(`${party.name} is not a supplier`);
+      const ref = text(v.Reference);
+      if (!ref) rowErrors.push('Reference is required');
+      if (invoices.some((i) => i.id === ref)) rowErrors.push(`Document ${ref} already exists`);
+      requireDate(v, 'Date', rowErrors);
+      if (text(v['Due date'])) requireDate(v, 'Due date', rowErrors);
+      requireText(v, 'Description', row.row, rowErrors);
+      requireNumber(v, 'Quantity', row.row, rowErrors, {positive: true});
+      requireNumber(v, 'Unit price', row.row, rowErrors);
+      if (text(v['Discount %'])) requireNumber(v, 'Discount %', row.row, rowErrors, {min: 0});
+      if (text(v['Tax %'])) requireNumber(v, 'Tax %', row.row, rowErrors, {min: 0});
+      if (text(v['Account code']) && !accounts.some((a) => a.code === text(v['Account code']) && a.active !== false)) rowErrors.push(`Account ${text(v['Account code'])} is not active`);
+      const groupKey = kind + '|' + ref;
+      if (!groupsByDocument.has(groupKey)) groupsByDocument.set(groupKey, []); groupsByDocument.get(groupKey).push(v);
     } else if (typeId === 'documents') {
       const kind = norm(v.Type);
       if (!['sales invoice', 'purchase bill', 'sales-invoice', 'purchase-bill'].includes(kind)) rowErrors.push('Type must be Sales invoice or Purchase bill');
@@ -253,6 +276,14 @@ export function validateImport({type: typeId, text: csvText, mapping = {}, ctx =
   if (duplicate) errors.push({row: 0, message: `This file was already imported as batch ${duplicate.number}. Duplicate imports are blocked.`});
   if (!rows.length) errors.push({row: 0, message: 'The file contains no data rows.'});
 
+  for (const [key, rowsForDocument] of groupsByDocument) {
+    const first = rowsForDocument[0]; const refs = rowsForDocument.map((r) => text(r.Reference)).filter(Boolean);
+    if (refs.length !== rowsForDocument.length) continue;
+    if (new Set(rowsForDocument.map((r) => norm(r.Type))).size > 1) errors.push({row: rowsForDocument[0].row, message: `Document ${refs[0]} mixes sales and purchase line types`});
+    if (new Set(rowsForDocument.map((r) => norm(r['Party code']))).size > 1) errors.push({row: rowsForDocument[0].row, message: `Document ${refs[0]} has inconsistent party codes`});
+    if (new Set(rowsForDocument.map((r) => text(r.Date))).size > 1) errors.push({row: rowsForDocument[0].row, message: `Document ${refs[0]} has inconsistent dates`});
+    if (new Set(rowsForDocument.map((r) => text(r['Due date']))).size > 1) errors.push({row: rowsForDocument[0].row, message: `Document ${refs[0]} has inconsistent due dates`});
+  }
   const totals = {};
   const sum = (key) => Math.round(rows.reduce((n, r) => n + (money(r.values[key]) || 0), 0) * 100) / 100;
   if (typeId === 'opening-receivables' || typeId === 'opening-payables') totals.amount = sum('Original amount');
@@ -260,6 +291,7 @@ export function validateImport({type: typeId, text: csvText, mapping = {}, ctx =
   if (typeId === 'opening-inventory') { totals.quantity = sum('Quantity'); totals.value = Math.round(rows.reduce((n, r) => n + (money(r.values.Quantity) || 0) * (money(r.values['Unit cost']) || 0), 0) * 100) / 100; }
   if (typeId === 'assets') { totals.cost = sum('Cost'); totals.carrying = Math.round(rows.reduce((n, r) => n + (money(r.values.Cost) || 0) + (money(r.values.Revaluation) || 0) - (money(r.values['Accumulated depreciation']) || 0) - (money(r.values.Impairment) || 0), 0) * 100) / 100; }
   if (typeId === 'documents') { totals.amount = sum('Amount'); totals.tax = sum('Tax'); }
+  if (typeId === 'documents-lines') { totals.amount = Math.round(rows.reduce((n, r) => n + (money(r.values.Quantity) || 0) * (money(r.values['Unit price']) || 0) * (1 - (money(r.values['Discount %']) || 0) / 100) * (1 + (money(r.values['Tax %']) || 0) / 100), 0) * 100) / 100; totals.documents = new Set(rows.map((r) => text(r.values.Reference))).size; }
   if (typeId === 'employees') totals.salary = sum('Salary');
 
   return {type: typeId, label: type.label, headers: parsed.headers, mapping: map, rows: results, errors, results, signature, totals, valid: errors.length === 0, rowCount: rows.length, opening: type.opening};

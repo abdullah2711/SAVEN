@@ -1131,8 +1131,19 @@ interaction reconstruction, not a visual restyle.
 - Communication template and consent forms now open dedicated settings editors; standard print
   output uses the selected template header/footer and version.
 
-Verification at this checkpoint: 82 design tests; 33/33 browser journeys; 168 discovery routes
-with 0 failures; 215 business routes/1,290 checks at 1440/768/390 light/dark with 0 failures;
-72 portal routes. Final suite/audit/evidence counts after the last correction follow the
-current run. No live AI/R2, PostgreSQL migration, deployment, merge, supervisor or owner
-acceptance is claimed.
+Additional corrections in this increment:
+
+- Multi-line invoice/bill import (`documents-lines`) with grouped validation, line accounts,
+  discounts/tax, document totals and a field dictionary.
+- Standard print output now follows the selected template’s header/footer, visible fields,
+  paper/orientation and version; imported/default revenue posts to active `402001` rather than
+  absent `401001`.
+- General WIP object supports accumulation/release without a project dimension.
+- Commission policy editor, remittance editor, template/consent editors and saved production
+  detail complete the named dedicated-editor corrections.
+
+Verification: 82 design tests; 34/34 browser journeys (including `import-lines`); 168 discovery
+routes with 0 failures; 215 business routes/1,290 checks at 1440/768/390 light/dark with 0
+failures; 72 portal routes; refreshed evidence. Known remaining gaps are listed in
+`docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md`. No live AI/R2, PostgreSQL migration,
+deployment, merge, supervisor or owner acceptance is claimed.

@@ -144,13 +144,23 @@ function verifyRoundTrip(typeId, ctx) {
   return {type: typeId, label: type.label, rows: rows.length, columns: parsed.headers.length, differences, ok: differences.length === 0, at: '2026-11-30 12:00'};
 }
 
+const FIELD_HELP = {
+  Code:'Unique code. Accounts use six digits; parties/items use the business code.', Name:'Display name used in registers and selectors.', Head:'Accounting class: asset, liability, equity, income or expense.', Group:'Accounting or master group.', Control:'Control type for a control account (cash, bank, receivable, payable, tax, advance, clearing).', Currency:'ISO currency code; PKR in this fixture.',
+  Type:'Sales invoice or Purchase bill, or customer/supplier for parties.', 'Party code':'Existing party code or exact party name.', Reference:'Unique document reference retained as the source identity.', Date:'YYYY-MM-DD document/effective date.', 'Document date':'YYYY-MM-DD original document date.', 'Due date':'YYYY-MM-DD due date; used by ageing.', Amount:'Gross or original amount in PKR.', Tax:'Tax amount included in the amount.', Notes:'Safe source note; do not include secrets or full confidential records.',
+  Item:'Tracked item code for stock documents.', 'Item code':'Existing item code.', Description:'Line or document description.', Quantity:'Positive decimal quantity.', 'Unit price':'Unit price in PKR.', 'Discount %':'Line discount percentage, 0–100.', 'Tax %':'Line tax percentage, 0–100.', 'Account code':'Active ledger account for the line.', Line:'Line number/reference within the document.', Warehouse:'Existing warehouse code.', 'Unit cost':'Opening unit cost in PKR.', Batch:'Batch/lot identifier.', Expiry:'YYYY-MM-DD batch expiry.', 'Life years':'Useful life in years; converted to months for depreciation.', Method:'straight line or reducing balance.', 'Acquisition date':'YYYY-MM-DD acquisition date.', 'In-service date':'YYYY-MM-DD in-service date.', Cost:'Original cost in PKR.', 'Accumulated depreciation':'Opening accumulated depreciation.', Revaluation:'Opening revaluation amount.', Impairment:'Opening impairment amount.', Location:'Existing location/branch code.', Custodian:'Responsible person.', Supplier:'Supplier name or code.', Salary:'Confidential salary amount; restricted field.', Email:'Contact email.', Phone:'Contact phone.', Department:'Employee department.', Position:'Job title.', 'Join date':'YYYY-MM-DD employment start.'};
+const REQUIRED_FIELDS = new Set(['Code','Name','Head','Type','Party code','Reference','Date','Document date','Amount','Quantity','Unit price','Item code','Description','Salary','Department','Join date']);
+function fieldDictionary() {
+  return `<section class="panel"><div class="panel-head"><h2>Field dictionary</h2><span class="badge">Generated from accepted schemas</span></div><div class="table-scroll"><table><thead><tr><th>Import type</th><th>Field</th><th>Meaning / type</th><th>Required</th><th>Example</th></tr></thead><tbody>${IMPORT_TYPES.flatMap((t) => t.columns.map((c) => `<tr><td>${esc(t.label)}</td><td class="mono">${esc(c)}</td><td>${esc(FIELD_HELP[c] || 'Accepted typed value for this import; see the backend field contract.')}</td><td>${REQUIRED_FIELDS.has(c) ? badge('Yes', 'warn') : 'No'}</td><td class="secondary">${esc(c === 'Code' ? '501099' : c === 'Date' || c.includes('date') || c === 'Expiry' ? '2026-11-30' : c === 'Quantity' ? '1' : c === 'Amount' || c.includes('price') || c === 'Cost' ? '100.00' : c === 'Tax %' || c === 'Discount %' ? '10' : 'Example value')}</td></tr>`)).join('')}</tbody></table></div><div class="table-footer">Templates and dictionaries derive from the supported import contracts. A required field that is missing or invalid blocks the whole batch; values are validated against authoritative masters and accounts.</div></section>`;
+}
+
 function templates() {
   return `${tabs()}<section class="panel"><div class="panel-head"><h2>Data templates</h2><span class="badge">${IMPORT_TYPES.length} templates</span></div>
     <div class="table-scroll"><table><thead><tr><th>Import type</th><th>Columns</th><th>Handling</th><th></th></tr></thead><tbody>${IMPORT_TYPES.map((t) => `<tr><td><strong>${esc(t.label)}</strong><small class="secondary">${esc(t.id)}</small></td><td>${t.columns.map(esc).join(' · ')}</td><td>${t.opening ? badge('Opening — reconciliation required', 'warn') : badge('Master / document', 'good')}</td><td><button type="button" class="text-button" data-import-download="${t.id}">Blank template</button>${CANONICAL_TYPES.includes(t.id) ? ` <button type="button" class="text-button" data-import-export="${t.id}">Export current</button>` : ''} <button type="button" class="text-button" data-import-start="${t.id}">Use template</button></td></tr>`).join('')}</tbody></table></div>
     <div class="panel-footer table-footer">Templates contain the accepted columns only. Extra source columns are ignored after mapping; required columns must be mapped before validation.</div></section>
   <section class="panel"><div class="panel-head"><h2>Canonical round-trip</h2><div class="related">${ROUNDTRIP.length ? badge(ROUNDTRIP.filter((r) => r.ok).length + '/' + ROUNDTRIP.length + ' identical', ROUNDTRIP.every((r) => r.ok) ? 'good' : 'warn') : badge('Not verified')}<button type="button" class="button primary" data-import-roundtrip>Verify all</button></div></div>
     <div class="table-scroll"><table><thead><tr><th>Dataset</th><th class="numeric">Rows</th><th class="numeric">Columns</th><th>Result</th><th>Differences</th><th></th></tr></thead><tbody>${(ROUNDTRIP.length ? ROUNDTRIP : CANONICAL_TYPES.map((id) => ({type: id, label: templateFor(id).label, rows: null, columns: null, ok: null, differences: []}))).map((r) => `<tr><td>${esc(r.label)}<small class="secondary">${esc(r.type)}</small></td><td class="numeric">${r.rows === null ? '—' : r.rows}</td><td class="numeric">${r.columns === null ? '—' : r.columns}</td><td>${r.ok === null ? badge('Not run') : r.ok ? badge('Identical', 'good') : badge('Difference', 'warn')}</td><td class="secondary">${esc(r.differences.length ? r.differences.slice(0, 3).join(' · ') : '—')}</td><td><button type="button" class="text-button" data-import-export="${r.type}">Export current</button></td></tr>`).join('')}</tbody></table></div>
-    <div class="panel-body"><p class="form-note">The round-trip exports current master records with the canonical columns, re-parses the CSV and compares every cell. It proves schema, quoting, dates, decimals and row fidelity. It does not import the file again: duplicate-file protection and record-level validation remain separate controls.</p></div></section>`;
+    <div class="panel-body"><p class="form-note">The canonical schema check exports current master records, re-parses the CSV and compares every cell. It proves schema, quoting, dates, decimals and row fidelity; successful import into a disposable fixture is tested separately in the domain suite. Duplicate-file protection and record validation remain separate controls.</p></div></section>
+  ${fieldDictionary()}`;
 }
 
 function validationView() {
@@ -185,6 +195,7 @@ function applyRows(typeId, rows, ctx, batchNo) {
     postJournal({id, date: String(rows[0].Date), narrative: 'Opening general-ledger import ' + batchNo, party: '', source: 'Import', subtype: 'Opening', lines, reference: batchNo});
     return rows.map((v, i) => id + ':L' + String(i + 1).padStart(3, '0'));
   }
+  const multiDocumentRefs = new Map();
   return rows.map((v, i) => {
     if (typeId === 'coa') { const account = accountFromRow(v, ctx); addAccount(account); return account.code; }
     if (typeId === 'parties') {
@@ -232,6 +243,17 @@ function applyRows(typeId, rows, ctx, batchNo) {
       const code = String(v.Code).trim();
       EMPLOYEES.push({code, name: String(v.Name).trim(), department: String(v.Department).trim(), position: String(v.Position || '').trim(), manager: '', join: String(v['Join date']), separation: '', status: 'Active', email: String(v.Email || '').trim(), phone: String(v.Phone || '').trim(), address: '', bank: '', taxId: '', calendar: 'CAL-MON-FRI', salary: Number(v.Salary || 0), structure: 'STR-PERM', notes: 'Imported ' + batchNo});
       return code;
+    }
+    if (typeId === 'documents-lines') {
+      if (!ctx.addImportedInvoice) throw new Error('Transaction documents are not connected.');
+      const kind = String(v.Type).trim().toLowerCase().startsWith('sales') ? 'sales' : 'purchase';
+      const ref = String(v.Reference).trim();
+      const key = kind + '|' + ref;
+      if (multiDocumentRefs.has(key)) return multiDocumentRefs.get(key);
+      const documentLines = rows.filter((row) => String(row.Type).trim().toLowerCase().startsWith(kind) && String(row.Reference).trim() === ref);
+      const created = ctx.addImportedInvoice({kind, party: String(v['Party code']).trim(), date: String(v.Date), due: String(v['Due date'] || v.Date), reference: ref, description: String(v.Notes || 'Imported multi-line document'), opening: false, lines: documentLines.map((row) => ({item: String(row['Item code'] || '').trim(), description: String(row.Description || '').trim(), quantity: Number(row.Quantity) || 0, price: Number(row['Unit price']) || 0, discount: Number(row['Discount %']) || 0, tax: Number(row['Tax %']) || 0, account: String(row['Account code'] || '').trim()}))});
+      multiDocumentRefs.set(key, created);
+      return created;
     }
     if (typeId === 'documents') {
       if (!ctx.addImportedInvoice) throw new Error('Transaction documents are not connected.');

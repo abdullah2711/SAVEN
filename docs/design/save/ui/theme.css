@@ -874,3 +874,9 @@ td .text-button + .text-button{margin-left:12px}
 .boq-editor input,.boq-editor select{width:100%;min-width:0;padding:7px 9px;min-height:33px;font-size:12px}
 .boq-editor th:nth-child(1){width:140px}.boq-editor th:nth-child(2){width:70px}.boq-editor th:nth-child(3){width:230px}
 .boq-editor th:nth-child(4){width:70px}.boq-editor th:nth-child(5),.boq-editor th:nth-child(6),.boq-editor th:nth-child(7){width:100px}.boq-editor th:nth-child(8){width:110px}
+
+/* Template-controlled standard print output */
+.print-note{font-size:11px;color:#4b444f;margin:8px 0 0;line-height:1.6}
+.statutory-print-sheet.paper-80-mm{max-width:80mm}
+.statutory-print-sheet.paper-A5{max-width:148mm}
+.statutory-print-sheet.landscape{max-width:297mm}

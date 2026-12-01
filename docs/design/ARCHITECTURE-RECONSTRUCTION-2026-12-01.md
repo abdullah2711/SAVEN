@@ -40,6 +40,16 @@ Date: 1 December 2026. Branch: `opencode/design-theme-v1`. Status: implementatio
 - Print-template changes in actual output.
 - Capability disable/re-enable with open obligations.
 
+## Remaining explicit gaps
+
+- Communications is still one settings page with channels, template/consent registers, compose and delivery panels. Template and consent creation are dedicated editors, but channel/template/consent/delivery/compose should be split into separate workspaces in the next increment.
+- Unified event capture for the Logs export model is documented, but the browser fixture does not yet instrument every action into a single audit stream.
+- Support entitlement gating is represented by capability/authorization; premium-support commercial entitlement enforcement remains backend/owner-defined.
+- Advanced print layout sections, logo placement and page numbering are not yet fully configurable; header/footer/fields/paper/version affect standard output.
+- Advanced dashboard implementation remains deferred per owner direction.
+- Full accounting scenarios for production multi-account output, partial WIP without project, payroll partial settlement and commission-on-collection remain to be recorded as browser evidence beyond the domain tests.
+- Capability disable/re-enable with open obligations and true disposable-fixture import/accounting reconciliation remain to be completed before final acceptance.
+
 ## Explicit limitations
 
 - Live Workers AI, live R2, OpenRouter, PostgreSQL migration/cutover and external provider integrations remain blocked or unauthorized.

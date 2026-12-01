@@ -13,13 +13,14 @@ const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigi
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
 const WIP_ACCOUNT = '103004';
+const GENERAL_OBJECT = 'WIP-GENERAL';
 const DESTINATIONS = [
   ['103001', 'Inventory — finished goods', 'asset'],
   ['104002', 'Office equipment — cost', 'asset'],
   ['501001', 'Cost of sales', 'expense'],
   ['502001', 'Operating expenses', 'expense'],
 ];
-const objectName = (code) => (PROJECTS.find((p) => p.code === code) || {}).name || code || 'Unassigned WIP';
+const objectName = (code) => code === GENERAL_OBJECT ? 'General WIP — no project' : ((PROJECTS.find((p) => p.code === code) || {}).name || code || 'Unassigned WIP');
 export const wipBalance = (object) => round2(PROJECT_COSTS.filter((c) => (!object || c.project === object) && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => !object || r.project === object).reduce((n, r) => n + r.amount, 0));
 export const wipTotal = () => wipBalance('');
 function wipGl() {
@@ -33,6 +34,7 @@ function ledgerWip(company = 'Northstar Trading') {
 function pageTabs() { return ''; }
 function objectRows() {
   const objects = [...new Set(PROJECT_COSTS.map((c) => c.project).filter(Boolean))];
+  if (PROJECT_COSTS.some((c) => c.project === GENERAL_OBJECT)) objects.push(GENERAL_OBJECT);
   return objects.map((code) => {
     const costs = PROJECT_COSTS.filter((c) => c.project === code);
     const releases = PROJECT_WIP_RELEASES.filter((r) => r.project === code);
@@ -78,7 +80,7 @@ function costEditor() {
   const projectOptions = PROJECTS.filter((p) => p.status !== 'closed').map((p) => `<option value="${e(p.code)}">${e(p.code)} · ${e(p.name)}</option>`).join('');
   const accountOptions = ['201001', '101002', '502001'].map((code) => `<option value="${code}">${code} · ${(chart.find((a) => a.code === code) || {}).name || code}</option>`).join('');
   return `<section class="panel"><div class="panel-head"><h2>Accumulate WIP cost</h2><span class="badge">Dedicated entry</span></div><form data-wip-cost-form class="panel-body form-grid">
-    <label>Cost object<select name="project"><option value="">Unassigned / other WIP</option>${projectOptions}</select></label>
+    <label>Cost object<select name="project"><option value="${GENERAL_OBJECT}">General WIP — no project dimension</option>${projectOptions}</select></label>
     <label>Date<input name="date" type="date" value="2026-11-30" required></label>
     <label>Source type<select name="sourceType"><option>Purchase invoice</option><option>Expense</option><option>Payment</option><option>Journal</option><option>WIP transfer</option></select></label>
     <label>Source document ID<input name="sourceId" maxlength="60" required placeholder="INV-2026-0041 or PAY-2026-0012"></label>
@@ -95,6 +97,7 @@ function costEditor() {
 
 function releaseEditor() {
   const objects = [...new Set(PROJECT_COSTS.map((c) => c.project).filter(Boolean))];
+  if (PROJECT_COSTS.some((c) => c.project === GENERAL_OBJECT)) objects.push(GENERAL_OBJECT);
   return `<section class="panel"><div class="panel-head"><h2>Release WIP</h2><span class="badge">Dedicated entry</span></div><form data-wip-release-form class="panel-body form-grid">
     <label>Cost object<select name="project">${objects.map((code) => `<option value="${e(code)}">${e(code)} · ${e(objectName(code))} · ${money(wipBalance(code))}</option>`).join('') || '<option value="">No WIP objects</option>'}</select></label>
     <label>Date<input name="date" type="date" value="2026-11-30" required></label>
@@ -132,9 +135,9 @@ export function bind(render, notify, navigate) {
         if (v.classification !== 'wip') {
           journalId = 'GL-' + id;
           const debit = v.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
-          postJournal({id: journalId, date: v.date, narrative: `WIP cost ${v.project || 'unassigned'} · ${v.description}`, party: v.sourceParty || '', source: 'WIP', subtype: v.classification === 'capitalise' ? 'Cost accumulation' : 'Expense', lines: [{account: debit, project: v.project || '', debit: amount, credit: 0}, {account: v.sourceAccount, party: v.sourceParty || '', project: v.project || '', debit: 0, credit: amount}], reference: v.sourceId});
+          postJournal({id: journalId, date: v.date, narrative: `WIP cost ${v.project || 'unassigned'} · ${v.description}`, party: v.sourceParty || '', source: 'WIP', subtype: v.classification === 'capitalise' ? 'Cost accumulation' : 'Expense', lines: [{account: debit, project: v.project === GENERAL_OBJECT ? '' : (v.project || ''), debit: amount, credit: 0}, {account: v.sourceAccount, party: v.sourceParty || '', project: v.project === GENERAL_OBJECT ? '' : (v.project || ''), debit: 0, credit: amount}], reference: v.sourceId});
         }
-        PROJECT_COSTS.push({id, project: v.project || '', date: v.date, description: v.description, amount, classification: v.classification, sourceType: v.sourceType, sourceId: v.sourceId, sourceLine: v.sourceLine || '', sourceAccount: v.sourceAccount, sourceParty: v.sourceParty || '', sourceRef: `${v.sourceId}${v.sourceLine ? ':' + v.sourceLine : ''}`, journalId});
+        PROJECT_COSTS.push({id, project: v.project === GENERAL_OBJECT ? '' : (v.project || ''), date: v.date, description: v.description, amount, classification: v.classification, sourceType: v.sourceType, sourceId: v.sourceId, sourceLine: v.sourceLine || '', sourceAccount: v.sourceAccount, sourceParty: v.sourceParty || '', sourceRef: `${v.sourceId}${v.sourceLine ? ':' + v.sourceLine : ''}`, journalId});
       }, 'wip-cost');
     } catch (error) { notify(`WIP cost was not saved: ${error.message}`); return; }
     notify('WIP cost entry saved and linked.'); navigate({module: 'wip', tab: 'costs'});
@@ -152,7 +155,7 @@ export function bind(render, notify, navigate) {
     try {
       runTransaction(() => {
         const journalId = 'GL-' + id;
-        postJournal({id: journalId, date: v.date, narrative: `WIP release ${v.project} · ${v.reason}`, source: 'WIP', subtype: 'Release', reference: v.reference, lines: [{account: v.destination, project: v.project, debit: amount, credit: 0}, {account: WIP_ACCOUNT, project: v.project, debit: 0, credit: amount}]});
+        postJournal({id: journalId, date: v.date, narrative: `WIP release ${v.project} · ${v.reason}`, source: 'WIP', subtype: 'Release', reference: v.reference, lines: [{account: v.destination, project: v.project === GENERAL_OBJECT ? '' : v.project, debit: amount, credit: 0}, {account: WIP_ACCOUNT, project: v.project === GENERAL_OBJECT ? '' : v.project, debit: 0, credit: amount}]});
         PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount: v.destination, journalId});
       }, 'wip-release');
     } catch (error) { notify(`WIP release failed: ${error.message}`); return; }

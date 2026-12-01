@@ -321,6 +321,26 @@ async function eventDateScenario() {
 }
 
 
+async function importLinesScenario() {
+  await nav('module=import&tab=new');
+  await sleep(400);
+  await exec(`const t=document.querySelector('[data-import-type]'); t.value='documents-lines'; t.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(300);
+  const csv = 'Type,Party code,Reference,Date,Due date,Line,Item code,Description,Quantity,Unit price,Discount %,Tax %,Account code,Notes\nSales invoice,CUS-101,IMP-ML-001,2026-11-30,2026-12-30,1,ITM-PACK,Boxes,2,100,0,10,402001,Multi-line import\nSales invoice,CUS-101,IMP-ML-001,2026-11-30,2026-12-30,2,,Labels,1,50,0,10,402001,Multi-line import\n';
+  await exec(`const t=document.querySelector('[data-import-csv]'); t.value=arguments[0]; t.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('[data-import-validate]').click(); return true;`, [csv]);
+  await sleep(500);
+  const ready = await exec(`return document.body.innerText`);
+  assert(ready.includes('Ready to import'), `Multi-line import did not validate: ${ready.slice(0, 600)}`);
+  await exec(`document.querySelector('[data-import-confirm]').click(); return true;`);
+  await sleep(650);
+  const done = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(done.toast.includes('rows') && done.body.includes('IMP-2026-'), `Multi-line import did not commit: ${done.toast}`);
+  await nav('module=sales&tab=invoices');
+  await sleep(400);
+  const invoice = await exec(`const t=document.body.innerText; return {found:t.includes('IMP-ML-001'),amount:t.includes('275.00')}`);
+  assert(invoice.found && invoice.amount, `Imported multi-line invoice is missing or its totals are wrong: ${JSON.stringify(invoice)}`);
+}
+
 async function manufacturingScenario() {
   await nav('module=manufacturing&tab=production');
   await sleep(300);
@@ -1116,7 +1136,7 @@ async function historicalScenario() {
 }
 
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {
