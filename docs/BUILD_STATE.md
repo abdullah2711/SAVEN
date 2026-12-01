@@ -825,3 +825,52 @@ increment does not claim either.
 
 Implementation commit `69765da`, pushed to `origin/opencode/design-theme-v1`. Not merged
 or deployed.
+
+
+## Owner mandate reconciliation and capability foundation - 1 December 2026
+
+The 1 December owner implementation mandate is the governing frontend/functionality scope.
+The decision register is `docs/design/OWNER-MANDATE-2026-12-01.md`; the gap matrix and
+ordered plan are `docs/design/MANDATE-RECONCILIATION-2026-12-01.md`. Prior accounting
+corrections at `69765da` remain in force.
+
+Implemented in this increment:
+
+- Readable capability contract `contracts/capability-catalog-v1.json` with stable IDs,
+  dependencies, launch/subsequent scope, transition classes, presets, entitlement model and
+  navigation defaults.
+- Generated runtime module `docs/design/save/ui/capability-catalog.js` with a build/check
+  command; `npm run check` now verifies it matches the contract.
+- Capability store `docs/design/save/ui/capabilities-store.js`: dependency resolution,
+  entitlement checks, subsequent-release review, accounting-sensitive impact blockers,
+  effective dates, preset application, reset and retained transition history.
+- Settings → Features & workflows: read-only commercial entitlement, starter presets,
+  capability catalogue, impact/dependency detail, effective date/reason/review controls and
+  configuration history.
+- Navigation and page entry now require capability plus permission. Subsequent-release
+  modules (full HR/payroll, CRM, Finance/BI, advanced manufacturing/projects, serials,
+  multi-currency, advanced costing, Studio, offline) are retained but hidden by default.
+  Direct routes render a capability-disabled explanation with a Features link.
+- Demo launch set includes accounting, tax, bank reconciliation, selling, buying, inventory,
+  batches, assets, POS, simple production, basic projects, documents, Drive, Import,
+  Integrations (including FBR/PRA design connectors), approvals, access and feature
+  configuration.
+- Posted tax adjustments are immutable: cancellation after posting is refused and a linked
+  reversing draft is created; posted closings are corrected in a later period. The original
+  and reversal remain posted and linked.
+
+Verification in this increment: 67 design Node tests (including eight capability tests),
+184 JavaScript files parsed, capability contract/runtime match, 23/23 browser journeys
+(including the new tax-immutability/linked-reversal, features and capability-activation
+journeys), 182 business routes and 1,092 rendered checks at 1440/768/390 px light/dark with
+0 failures, 72 portal routes, 269 plan requirements and 71 native tests. Evidence refreshed
+with the Features/workflows capture.
+
+Foundational capabilities (accounting core, access core and feature configuration) cannot
+be disabled, preventing lockout from the books or the configuration page.
+
+Limits: the broader shell/register/forms/Settings rebuild, Items/Stock IA, standard print
+designer, email/WhatsApp communication, onboarding, integration mapping/log journeys and
+contextual AI are not yet implemented. Capability configuration is a browser simulation, not
+production entitlement or authorization. The full owner mandate is not complete and no
+independent acceptance is claimed.

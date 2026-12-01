@@ -193,6 +193,7 @@ export const PAGE_MAP = {
   ],
   settings: [
     ['company', 'Company', 'Legal identity, addresses, base currency, fiscal year and the active period.', 'built'],
+    ['features', 'Features & workflows', 'Capability catalogue, presets, dependencies, impact previews, effective dates and configuration history.', 'built'],
     ['accounting', 'Accounting', 'Numbering, control accounts, dimensions and approval defaults for accounting.', 'built'],
     ['inventory', 'Inventory', 'Costing method, negative stock, default warehouse and the inventory accounts.', 'built'],
     ['manufacturing', 'Manufacturing', 'Material issue policy, BOM requirement, default work centre and the manufacturing accounts.', 'built'],

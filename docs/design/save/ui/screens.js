@@ -6,6 +6,7 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 import {escape as e} from './model.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart,ADVANCES_SEED,ADVANCE_APPLIED_SEED} from './accounting-model.js';
 import {icon} from './icons.js';
+import {featureView, bindFeatures} from './features.js';
 import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
@@ -13,6 +14,7 @@ import {SETTINGS_STATE} from './settings-store.js';
 import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
 import {SESSION_JOURNALS, postJournal, setJournalProvider} from './ledger-store.js';
+import {registerImpactProvider} from './capabilities-store.js';
 import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
@@ -376,6 +378,7 @@ function approvalRecordDecision(docId, action, text) {
   if (action === 'approved') { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; }
   else if (action === 'returned') { r.status = 'returned'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; }
   else if (action === 'rejected') { r.status = 'rejected'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; }
+  else if (action === 'cancelled') { r.status = 'cancelled'; r.postingStatus = 'unposted'; r.operationalStatus = 'Cancelled'; }
   approvalHistory(r, action, text); return r;
 }
 function approvalSyncInvoice(r, action) {
@@ -459,6 +462,32 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   const AR = () => total('102001');
   const AP = () => total('201001', -1);
   const CASH = () => round2(total('101002') + total('101001') + total('101003'));
+  registerImpactProvider(({capability}) => {
+    if (capability.id === 'ACC-CORE') {
+      return [
+        {label: 'Receivables control', amount: AR(), blocker: Math.abs(AR()) > 0.005},
+        {label: 'Payables control', amount: AP(), blocker: Math.abs(AP()) > 0.005},
+        {label: 'Cash and bank', amount: CASH(), blocker: Math.abs(CASH()) > 0.005},
+      ];
+    }
+    if (capability.id === 'SELL-CORE') {
+      const rows = invoiceRows('sales').filter((r) => r.balance > 0.005);
+      return [{label: 'Open sales invoices', count: rows.length, amount: round2(rows.reduce((n, r) => n + r.balance, 0)), blocker: rows.length > 0}];
+    }
+    if (capability.id === 'BUY-CORE') {
+      const rows = invoiceRows('purchase').filter((r) => r.balance > 0.005);
+      return [{label: 'Open purchase bills', count: rows.length, amount: round2(rows.reduce((n, r) => n + r.balance, 0)), blocker: rows.length > 0}];
+    }
+    if (capability.id === 'ACC-TAX') {
+      const open = taxEntries().filter((e) => Math.abs(Number(e.amount) || 0) > 0.005);
+      return [{label: 'Tax entries with balances', count: open.length, blocker: open.length > 0}];
+    }
+    if (capability.id === 'APPROVALS-CORE') {
+      const pending = APPROVAL_REQUESTS.filter((r) => r.status === 'pending');
+      return [{label: 'Pending approvals', count: pending.length, blocker: pending.length > 0}];
+    }
+    return [];
+  });
   const s = () => statements(postedDocs(), range(), accounts());
 
   /* --------------------------------------------------------------- dashboard */
@@ -5755,16 +5784,18 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     let menu = '';
     if (status === 'new' || status === 'draft') menu += '<button type="button" data-tax-entry-action="save">Save draft</button><button type="button" data-tax-entry-action="submit">Submit</button><button type="button" data-tax-entry-action="approval">Submit for approval</button>';
     if (status === 'pending') menu += '<button type="button" data-tax-entry-action="approve">Approve &amp; post</button>';
-    if (status === 'draft' || status === 'pending' || status === 'posted') menu += '<button type="button" data-tax-entry-action="cancel">Cancel entry</button>';
-    if (status === 'cancelled') menu += '<button type="button" data-tax-entry-action="delete">Delete</button>';
+    if (status === 'draft' || status === 'pending') menu += '<button type="button" data-tax-entry-action="cancel">Cancel entry</button>';
+    if (status === 'posted' && adj) menu += '<button type="button" data-tax-entry-action="reverse">Create reversing draft</button>';
+    if (status === 'cancelled' && !(adj || cl).wasPosted) menu += '<button type="button" data-tax-entry-action="delete">Delete draft record</button>';
+    const linkNote = (adj && adj.reversalOf) || (cl && cl.reversalOf) ? `<p class="form-note">Linked correction of ${e((adj && adj.reversalOf) || (cl && cl.reversalOf))}. The original posted voucher remains in the ledger.</p>` : '';
     const callout = status === 'posted'
-      ? '<div class="callout wide" role="status"><strong>Posted voucher.</strong> The content is read-only. Cancel removes its tax effect but keeps it in the register; delete is available only after cancellation.</div>'
+      ? `<div class="callout wide" role="status"><strong>Posted voucher.</strong> The content is read-only and the posted effect is retained. ${adj ? 'Create a reversing draft to correct it; the original and the reversal remain linked in the register.' : 'Posted closings are corrected in a later period; the original closing is never removed.'}</div>${linkNote}`
       : status === 'pending'
         ? '<div class="callout wide" role="status"><strong>Pending approval.</strong> No tax effect until approved. Approve &amp; post or cancel it.</div>'
         : status === 'cancelled'
-          ? '<div class="callout wide" role="status"><strong>Cancelled voucher.</strong> It has no tax effect and stays in the register until deleted. The audit log keeps the record.</div>'
+          ? `<div class="callout wide" role="status"><strong>Cancelled ${(adj || cl).wasPosted ? 'correction' : 'draft'}.</strong> ${(adj || cl).wasPosted ? 'The posted original and its correction remain in the register and ledger.' : 'It never posted, so it has no tax effect. Delete the draft record if it is no longer needed.'}</div>`
           : status === 'draft'
-            ? '<div class="callout wide" role="status"><strong>Draft.</strong> No tax effect until submitted. Submit posts it; Submit for approval sends it for review.</div>'
+            ? `<div class="callout wide" role="status"><strong>Draft.</strong> No tax effect until submitted. Submit posts it; Submit for approval sends it for review.</div>${linkNote}`
             : '';
     return `<section class="panel">
       <div class="panel-head"><div><div class="eyebrow">Tax entry · ${statusLabel}</div><h2>${edit ? 'Tax entry ' + e(code) : 'New tax entry'}</h2></div><div class="related"><span class="badge ${statusClass}">${status === 'posted' ? 'Posted · read-only' : statusLabel}</span><button type="button" class="icon-button" data-tax-entry-print aria-label="Print" title="Print">${icon('printer')}</button><details class="form-menu"><summary class="icon-button" aria-label="More actions" title="More actions">${icon('more')}</summary><div class="menu">${menu}</div></details></div></div>
@@ -6177,11 +6208,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         if (!entryForm.reportValidity()) return;
         const id = v.editingId || (type === 'adjustment' ? nextAdjustmentId() : nextClosingId());
         if (type === 'adjustment') {
-          const record = {id, status: 'draft', date: v.date, period: v.date.slice(0, 7), kind: v.adjKind, authority: v.adjAuthority, party: partyOf(v.adjParty), direction: v.adjDirection, amount: round2(Number(v.adjAmount) || 0), offsetAccount: v.adjOffset, offsetSub: v.adjOffsetSub || '', reason: v.reason};
+          const record = {id, status: 'draft', date: v.date, period: v.date.slice(0, 7), kind: v.adjKind, authority: v.adjAuthority, party: partyOf(v.adjParty), direction: v.adjDirection, amount: round2(Number(v.adjAmount) || 0), offsetAccount: v.adjOffset, offsetSub: v.adjOffsetSub || '', reason: v.reason, ...(currentRecord()?.reversalOf ? {reversalOf: currentRecord().reversalOf} : {})};
           const index = TAX_ADJUSTMENTS.findIndex((r) => r.id === id);
           if (index >= 0) TAX_ADJUSTMENTS[index] = record; else TAX_ADJUSTMENTS.push(record);
         } else if (type === 'withholding') {
-          const record = {id, status: 'draft', kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: v.whtAmount === '' ? '' : round2(Number(v.whtAmount) || 0), bankAccount: v.whtBank, reason: v.reason};
+          const record = {id, status: 'draft', kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: v.whtAmount === '' ? '' : round2(Number(v.whtAmount) || 0), bankAccount: v.whtBank, reason: v.reason, ...(currentRecord()?.reversalOf ? {reversalOf: currentRecord().reversalOf} : {})};
           const index = TAX_CLOSINGS.findIndex((r) => r.id === id);
           if (index >= 0) TAX_CLOSINGS[index] = record; else TAX_CLOSINGS.push(record);
         } else {
@@ -6236,7 +6267,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           const adjustment = {date: v.date, period: v.date.slice(0, 7), kind: v.adjKind, authority: v.adjAuthority, party: partyOf(v.adjParty), direction: v.adjDirection, amount, offsetAccount: v.adjOffset, offsetSub: subs.length ? v.adjOffsetSub : '', reason: v.reason};
           const id = editingId || nextAdjustmentId();
           const entry = taxAdjustmentEntry(adjustment.kind, adjustment.party, adjustment.direction, adjustment.amount, adjustment.offsetAccount, adjustment.authority, adjustment.offsetSub);
-          const record = {...adjustment, id, status: nextStatus, entry};
+          const record = {...adjustment, id, status: nextStatus, entry, wasPosted: nextStatus === 'posted', ...(existing?.reversalOf ? {reversalOf: existing.reversalOf} : {})};
           const index = TAX_ADJUSTMENTS.findIndex((r) => r.id === id);
           if (index >= 0) TAX_ADJUSTMENTS[index] = record; else TAX_ADJUSTMENTS.push(record);
           if (nextStatus === 'pending') createApprovalRequest({docType: 'Tax adjustment', docId: id, party: v.adjParty, amount, docModule: 'tax', docTab: 'adjustments'});
@@ -6251,7 +6282,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           const built = buildWithholdingClosing(v.whtKind, v.whtAuthority, v.date, v.whtAmount, v.whtBank, v.reason);
           if (built.error) { if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, oldRecord); notify(built.error); return; }
           const id = editingId || nextClosingId();
-          const record = {id, status: nextStatus, kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: built.amount, bankAccount: v.whtBank, allocations: built.allocations, entry: built.entry, reason: v.reason};
+          const record = {id, status: nextStatus, kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: built.amount, bankAccount: v.whtBank, allocations: built.allocations, entry: built.entry, reason: v.reason, wasPosted: nextStatus === 'posted'};
           if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, record); else TAX_CLOSINGS.push(record);
           if (nextStatus === 'pending') createApprovalRequest({docType: 'Withholding payment', docId: id, party: '', amount: built.amount, docModule: 'tax', docTab: 'adjustments'});
           taxAudit(action === 'approval' ? 'submit for approval' : 'submit', id, action === 'approval' ? 'Pending approval; no tax effect' : 'Posted; withholding paid');
@@ -6268,7 +6299,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           const built = buildSalesClosing(v.closeAuthority, v.periodEnd, v.filedOn, v.closeReference, v.reason, settleNow.checked, v.closeBank);
           if (built.error) { if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, oldRecord); notify(built.error); return; }
           const id = editingId || nextClosingId();
-          const record = {id, status: nextStatus, kind: 'sales-return', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: Math.abs(built.net), net: built.net, amounts: built.amounts, allocations: built.allocations, entry: built.entry, finalEntry: built.finalEntry, settleNow: settleNow.checked, bankAccount: v.closeBank, reason: v.reason};
+          const record = {id, status: nextStatus, kind: 'sales-return', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: Math.abs(built.net), net: built.net, amounts: built.amounts, allocations: built.allocations, entry: built.entry, finalEntry: built.finalEntry, settleNow: settleNow.checked, bankAccount: v.closeBank, reason: v.reason, wasPosted: nextStatus === 'posted'};
           if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, record); else TAX_CLOSINGS.push(record);
           taxAudit(action === 'approval' ? 'submit for approval' : 'submit', id, action === 'approval' ? 'Pending approval; no tax effect' : 'Posted; sales tax closed');
           notify(action === 'approval' ? 'Sales tax closing submitted for approval. No tax effect until approved.' : settleNow.checked ? 'Sales tax closing posted and final balance paid.' : 'Sales tax closing posted; the net is in Final sales tax payable.');
@@ -6281,7 +6312,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           const built = buildFinalSalesPayment(v.closeAuthority, v.periodEnd, v.closeAmount, v.closeBank);
           if (built.error) { if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, oldRecord); notify(built.error); return; }
           const id = editingId || nextClosingId();
-          const record = {id, status: nextStatus, kind: 'final-payment', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.periodEnd, amount: built.amount, bankAccount: v.closeBank, allocations: built.allocations, entry: built.entry, reason: v.reason};
+          const record = {id, status: nextStatus, kind: 'final-payment', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.periodEnd, amount: built.amount, bankAccount: v.closeBank, allocations: built.allocations, entry: built.entry, reason: v.reason, wasPosted: nextStatus === 'posted'};
           if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, record); else TAX_CLOSINGS.push(record);
           taxAudit(action === 'approval' ? 'submit for approval' : 'submit', id, action === 'approval' ? 'Pending approval; no tax effect' : 'Posted; final sales paid');
           notify(action === 'approval' ? 'Final sales payment submitted for approval. No tax effect until approved.' : 'Final sales tax payment posted; the authority payable is reduced.');
@@ -6294,7 +6325,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const built = buildIncomeTaxClosing(v.closeAuthority, v.periodEnd, v.closeAmount, v.closeTarget, v.reason, v.filedOn);
         if (built.error) { if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, oldRecord); notify(built.error); return; }
         const id = editingId || nextClosingId();
-        const record = {id, status: nextStatus, kind: 'income-tax', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: built.amount, targetAccount: v.closeTarget, allocations: built.allocations, entry: built.entry, reason: v.reason};
+        const record = {id, status: nextStatus, kind: 'income-tax', authority: v.closeAuthority, effectiveDate: v.periodEnd, filedOn: v.filedOn, reference: v.closeReference, amount: built.amount, targetAccount: v.closeTarget, allocations: built.allocations, entry: built.entry, reason: v.reason, wasPosted: nextStatus === 'posted'};
         if (oldRecord) TAX_CLOSINGS.splice(oldIndex, 0, record); else TAX_CLOSINGS.push(record);
         taxAudit(action === 'approval' ? 'submit for approval' : 'submit', id, action === 'approval' ? 'Pending approval; no tax effect' : 'Posted; advance income applied');
         notify(action === 'approval' ? 'Income tax closing submitted for approval. No tax effect until approved.' : 'Income tax closing posted; advance income tax is applied and the remainder carries forward.');
@@ -6307,26 +6338,39 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         if (action === 'approve') {
           if (status !== 'pending') { notify('Only a pending tax entry can be approved.'); return; }
           record.status = 'posted';
+          record.wasPosted = true;
           taxAudit('approve', record.id, 'Approved and posted');
           notify('Tax entry approved and posted.');
           goAdjustments();
           return;
         }
+        if (action === 'reverse') {
+          if (status !== 'posted' || !TAX_ADJUSTMENTS.includes(record)) { notify('Only a posted tax adjustment can be reversed.'); return; }
+          const id = nextAdjustmentId();
+          TAX_ADJUSTMENTS.push({...record, id, status: 'draft', date: todayISO(), period: todayISO().slice(0, 7), direction: record.direction === 'decrease' ? 'increase' : 'decrease', reason: `Reversal of ${record.id}`, reversalOf: record.id, entry: undefined, wasPosted: false});
+          taxAudit('reverse draft', id, `Linked reversal of ${record.id}`);
+          notify(`Created ${id} as a linked reversal draft of ${record.id}. Review and submit it.`);
+          navigate({module: 'tax', tab: 'adjustments', mode: 'editor', form: 'entry', code: id});
+          return;
+        }
         if (action === 'cancel') {
           if (status === 'cancelled') { notify('This tax entry is already cancelled.'); return; }
+          if (status === 'posted') { notify('Posted tax entries are immutable. Use Create reversing draft so the original and correction both remain.'); return; }
+          if (status === 'pending') approvalRecordDecision(record.id, 'cancelled', 'Cancelled by the preparer before posting');
           record.status = 'cancelled';
-          taxAudit('cancel', record.id, 'Cancelled; no tax effect; retained for audit');
-          notify('Tax entry cancelled: removed from the tax ledger, kept in the register. Delete after cancellation.');
+          taxAudit('cancel', record.id, 'Cancelled before posting; no tax effect');
+          notify('Tax entry cancelled before posting. No tax effect was created.');
           goAdjustments();
           return;
         }
         if (action === 'delete') {
-          if (status !== 'cancelled') { notify('Cancel the tax entry before deleting it.'); return; }
+          if (status !== 'cancelled') { notify('Cancel the draft before deleting it.'); return; }
+          if (record.wasPosted) { notify('A posted tax entry is retained. Its reversing draft is the correction; it cannot be deleted.'); return; }
           const list = TAX_ADJUSTMENTS.includes(record) ? TAX_ADJUSTMENTS : TAX_CLOSINGS;
           const index = list.indexOf(record);
           if (index >= 0) list.splice(index, 1);
-          taxAudit('delete', record.id, 'Deleted from register and ledger; audit retained');
-          notify('Deleted from the register and ledger. The audit log keeps the record.');
+          taxAudit('delete', record.id, 'Deleted cancelled draft; audit retained');
+          notify('Cancelled draft deleted. The audit log keeps the record.');
           goAdjustments();
         }
       };
@@ -6636,7 +6680,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   /* ----------------------------------------------------------- settings */
-  const SETTINGS_TABS = [['company', 'Company'], ['accounting', 'Accounting'], ['inventory', 'Inventory'], ['manufacturing', 'Manufacturing'], ['people', 'Users'], ['roles', 'Roles'], ['resource-access', 'Resource access'], ['approval-authority', 'Approval authority'], ['effective-access', 'Effective access'], ['access-history', 'Access history'], ['periods', 'Periods'], ['forms', 'Forms & fields'], ['views', 'Saved views'], ['print', 'Print & templates']];
+  const SETTINGS_TABS = [['company', 'Company'], ['features', 'Features & workflows'], ['accounting', 'Accounting'], ['inventory', 'Inventory'], ['manufacturing', 'Manufacturing'], ['people', 'Users'], ['roles', 'Roles'], ['resource-access', 'Resource access'], ['approval-authority', 'Approval authority'], ['effective-access', 'Effective access'], ['access-history', 'Access history'], ['periods', 'Periods'], ['forms', 'Forms & fields'], ['views', 'Saved views'], ['print', 'Print & templates']];
   const field = (label, value, hint = '', name = '') => `<label>${e(label)}<input ${name ? `name="${name}"` : ''} value="${e(value)}">${hint ? `<small class="secondary">${e(hint)}</small>` : ''}</label>`;
   /* -------------------------------------- settings master-data editors */
   function accountEditor(code) {
@@ -6882,7 +6926,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   function settingsView(page) {
     const current = SETTINGS_TABS.some(([k]) => k === page) ? page : 'company';
-    const body = current === 'accounting' ? setup()
+    const body = current === 'features' ? featureView()
+      : current === 'accounting' ? setup()
       : current === 'inventory' ? `<section class="panel">
           <div class="panel-head"><h2>Inventory defaults</h2><span class="badge">Session values</span></div>
           <form class="panel-body form-grid" data-settings-save="inventory">
@@ -7250,6 +7295,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function bindSettingsView(rerender, notify) {
+    if (document.querySelector('[data-feature-preset], [data-feature-open], [data-feature-apply]')) bindFeatures({rerender, notify});
     document.querySelectorAll('[data-settings-save="inventory"], [data-settings-save="manufacturing"]').forEach((form) => {
       const saved = SETTINGS_STATE[form.dataset.settingsSave];
       if (!saved) return;

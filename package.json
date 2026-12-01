@@ -15,7 +15,7 @@
     "dev": "node scripts/server.mjs",
     "demo": "node scripts/server.mjs --demo",
     "test": "node --test tests/*.test.mjs",
-    "check": "node scripts/check.mjs",
+    "check": "node scripts/check.mjs && node tools/build-capability-catalog.mjs --check",
     "build": "node scripts/check.mjs",
     "native:demo": "node scripts/native-demo.mjs",
     "ui": "node scripts/design-server.mjs",
@@ -27,6 +27,8 @@
     "design:evidence": "node tools/design-evidence.mjs",
     "design:audit": "node tools/design-audit.mjs",
     "design:print-evidence": "node tools/design-print-evidence.mjs",
-    "design:statutory-evidence": "node tools/design-statutory-evidence.mjs"
+    "design:statutory-evidence": "node tools/design-statutory-evidence.mjs",
+    "capability:build": "node tools/build-capability-catalog.mjs",
+    "capability:check": "node tools/build-capability-catalog.mjs --check"
   }
 }

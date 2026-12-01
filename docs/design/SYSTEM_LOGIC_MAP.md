@@ -727,3 +727,84 @@ fixed assets and opening balances. All seeded journals balance; the November tri
 closing debits and credits are `7,832,297.35`. Retained tests:
 `tests/design-accounting-integrity.test.mjs`, `tests/design-transaction.test.mjs` and the
 browser journeys in `tools/design-regression.mjs`.
+
+## 18. Capability configuration and revised launch scope — 1 December 2026
+
+The 1 December owner mandate supersedes conflicting scope and UX decisions. The decision
+register is `OWNER-MANDATE-2026-12-01.md`; the reconciliation and ordered plan are in
+`MANDATE-RECONCILIATION-2026-12-01.md`. Prior accounting controls remain in force.
+
+### 18.1 Four independent layers
+
+1. **Commercial entitlement** — plan, base first user, extra seats, general integration
+   upgrade, named AI seats, AI budget and statutory connector allocation. It never grants
+   permissions.
+2. **Business capability activation** — stable capability IDs, dependencies, defaults,
+   presets, effective dates, impact preview, policy version and retained history.
+3. **User permissions** — roles, pages/actions, record/resource scope, limits, field
+   restrictions, approval authority and assignments. A role never grants a disabled paid
+   capability or protected owner authority.
+4. **Personal view preferences** — saved views, columns, density, favourites and recents.
+   Preferences never grant authority.
+
+The reviewable contract is `contracts/capability-catalog-v1.json`; the generated runtime
+module is `docs/design/save/ui/capability-catalog.js` and must match it
+(`npm run capability:check`). The store is `ui/capabilities-store.js`.
+
+### 18.2 Capability rules
+
+- Stable IDs and dependencies. Enabling requires entitled, enabled dependencies.
+- Accounting core, access core and feature configuration are foundational and cannot be
+  disabled; otherwise a business could lock itself out of its books or the configuration
+  page.
+- Disabling is refused while enabled dependents remain.
+- Transitions are classified `visibility-only`, `behavior`, `accounting-sensitive` or
+  `entitlement`.
+- Accounting-sensitive and behavior changes show open-work impact, require a reason and
+  effective date, and accept a future date when current work must be resolved first.
+- Historical fields, IDs, links, dimensions, evidence and related records are preserved
+  when a capability is disabled. Re-enabling returns eligible defaults and requires explicit
+  review; it never replays effects.
+- Presets (services, trading, retail, production, projects) combine the same capabilities;
+  they are not separate engines. The demo business uses the launch set plus optional POS,
+  simple production, basic projects and statutory connectors.
+- Subsequent-release capabilities (full HR/payroll, CRM, Finance/BI, advanced manufacturing,
+  advanced projects, serials, multi-currency, advanced costing, Studio, offline) remain in
+  the catalogue and code but are hidden by default and require explicit review activation.
+
+### 18.3 Navigation, pages and the Features workspace
+
+- Navigation and page entry require both capability and permission. Module visibility uses
+  the capability's applicable modules; page visibility uses exact page mappings with module
+  fallback.
+- A direct route to a disabled capability renders a truthful capability-disabled panel with
+  a link to Settings → Features & workflows. It is not shown as an access denial or a broken
+  page. Historical records remain readable where the capability preserves read access.
+- Settings → Features & workflows shows entitlement (read-only), starter presets, the
+  capability catalogue, dependency and impact detail, effective date, reason, actor,
+  policy version and configuration history.
+- The design review library remains directly reachable but is not a business navigation
+  item. Business navigation does not expose developer preview controls.
+
+### 18.4 Launch and subsequent scope
+
+Launch: accounting foundation and reports, party/account subledgers, cash/bank,
+payments/advances, bank reconciliation, periods/opening, tax, evidence/audit; selling,
+buying, items/inventory, fixed assets, optional POS, simple production with optional
+BOM/BOQ and project WIP, basic project accounting; onboarding, Import, Integrations, focused
+AI, Company Drive, Settings, access/approvals, documents/print, communication and essential
+commerce/operator boundaries.
+
+Subsequent: full HR/payroll, CRM, specialized manufacturing/production planning, advanced
+project management, Finance/BI expansion, serials, multi-currency, advanced costing, Studio
+and offline companion. Code, data and specifications are retained. These are not launch
+acceptance gates and are hidden by default.
+
+### 18.5 Implementation status
+
+Implemented and self-verified in this increment: the capability contract and generated
+runtime, the capability store (dependency, entitlement, impact, effective-date, preset,
+history and reset rules), Settings → Features & workflows, capability-plus-permission
+navigation/page gating, the capability-disabled explanation, and retained Node/browser
+regressions. The broader shell/settings/UI rebuild and remaining launch capabilities are
+in progress and are not claimed complete.

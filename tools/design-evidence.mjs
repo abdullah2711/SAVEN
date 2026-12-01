@@ -62,6 +62,8 @@ try {
   await shot('2026-11-30-discount-rules');
   await nav('module=settings&tab=accounting');
   await shot('2026-11-30-accounting-settings');
+  await nav('module=settings&tab=features');
+  await shot('2026-11-30-features-and-workflows');
   await nav('module=settings&tab=forms');
   await shot('2026-11-30-forms-and-fields');
   await request('POST', `/session/${session}/url`, {url: 'http://savenuitest.localhost:8795/operator/#module=operator&tab=workspace'});

@@ -366,6 +366,15 @@ async function accessScenario() {
   await nav('module=pos&tab=returns');
   await sleep(350);
   assert((await exec(`return document.body.innerText`)).includes('Refund limit 5,000.00'), 'Cashier refund limit is not visible');
+  await switchUser('u-owner');
+  await nav('module=settings&tab=features');
+  await sleep(400);
+  assert(await exec(`return Boolean(document.querySelector('[data-feature-open="PEOPLE-PAYROLL"]'))`), 'Features catalogue does not list HR/payroll');
+  await exec(`document.querySelector('[data-feature-open="PEOPLE-PAYROLL"]').click(); return true;`);
+  await sleep(350);
+  await exec(`const reason=document.querySelector('[data-feature-reason]'); reason.value='Regression review activation'; const review=document.querySelector('[data-feature-review]'); if(review) review.checked=true; document.querySelector('[data-feature-apply="PEOPLE-PAYROLL"]').click(); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('enabled'), 'Subsequent-release capability did not activate');
   await switchUser('u-attendance');
   await nav('module=people&tab=employees');
   await sleep(400);
@@ -517,6 +526,68 @@ async function integrationsScenario() {
   await sleep(250);
   const rejectedPrint = await exec(`return document.querySelector('.statutory-print-root')?.innerText || ''`);
   assert(rejectedPrint.includes('NOT SUBMITTED TO FBR') && rejectedPrint.includes('HS-code classification'), 'Rejected FBR print does not state the true status and reason');
+}
+
+async function featuresScenario() {
+  await nav('module=home&tab=workspace');
+  await sleep(350);
+  const navLabels = await exec(`return [...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim())`);
+  assert(!navLabels.includes('CRM') && !navLabels.includes('Finance') && !navLabels.includes('HR & payroll'), `Subsequent-release modules are exposed by default: ${navLabels.join(', ')}`);
+  await nav('module=crm&tab=dashboard');
+  await sleep(350);
+  assert((await exec(`return document.body.innerText`)).includes('Not enabled for this business'), 'Direct route to a disabled capability is not explained truthfully');
+  await nav('module=settings&tab=features');
+  await sleep(450);
+  const features = await exec(`return {body:document.body.innerText,catalogue:document.querySelectorAll('[data-feature-open]').length,presets:document.querySelectorAll('[data-feature-preset]').length}`);
+  assert(features.body.includes('Commercial entitlement') && features.body.includes('Starter presets') && features.catalogue > 20 && features.presets === 5, `Features workspace is incomplete: ${JSON.stringify({catalogue:features.catalogue,presets:features.presets})}`);
+  await exec(`document.querySelector('[data-feature-open="PEOPLE-PAYROLL"]').click(); return true;`);
+  await sleep(350);
+  const detail = await exec(`return document.body.innerText`);
+  assert(detail.includes('Employees') && detail.includes('must resolve'), 'Capability impact does not show the open employee dependency');
+  await exec(`document.querySelector('[data-feature-reason]').value='Regression review activation'; const r=document.querySelector('[data-feature-review]'); if(r) r.checked=true; document.querySelector('[data-feature-apply="PEOPLE-PAYROLL"]').click(); return true;`);
+  await sleep(550);
+  const enabled = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',nav:[...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim()),history:document.body.innerText.includes('Regression review activation')}`);
+  assert(enabled.toast.includes('enabled') && enabled.nav.includes('HR & payroll') && enabled.history, `Capability activation did not retain its effects: ${JSON.stringify(enabled)}`);
+  await exec(`document.querySelector('[data-feature-reason]').value='Attempt immediate disable'; document.querySelector('[data-feature-apply="PEOPLE-PAYROLL"]').click(); return true;`);
+  await sleep(450);
+  const refused = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',state:[...document.querySelectorAll('tr')].find((r)=>r.innerText.includes('PEOPLE-PAYROLL'))?.innerText||''}`);
+  assert(/open work|must resolve/i.test(refused.toast) && refused.state.includes('Enabled'), `Open-work disable was not refused: ${JSON.stringify(refused)}`);
+  await exec(`document.querySelector('[data-feature-date]').value='2026-12-15'; document.querySelector('[data-feature-reason]').value='Future effective disable'; document.querySelector('[data-feature-apply="PEOPLE-PAYROLL"]').click(); return true;`);
+  await sleep(500);
+  const future = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',state:[...document.querySelectorAll('tr')].find((r)=>r.innerText.includes('PEOPLE-PAYROLL'))?.innerText||'',history:document.body.innerText.includes('Future effective disable')}`);
+  assert(future.toast.includes('disabled') && future.state.includes('Enabled') && future.history, `Future-effective disable did not preserve today's state: ${JSON.stringify(future)}`);
+}
+
+async function taxIntegrityScenario() {
+  await nav('module=tax&tab=adjustments');
+  await exec(`document.querySelector('[data-tax-adj-new]').click(); return true;`);
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-tax-entry-form]'); const set=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); if(!el) throw new Error('missing '+n); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true})); el.dispatchEvent(new Event('input',{bubbles:true}));}; set('date','2026-11-30'); set('reason','Regression input adjustment'); set('adjKind','input'); set('adjParty','Cedar Services'); set('adjDirection','decrease'); set('adjAmount','50'); set('adjOffset','503002'); document.querySelector('[data-tax-entry-action="submit"]').click(); return true;`);
+  await sleep(650);
+  const created = await exec(`return [...document.querySelectorAll('[data-tax-adj-toggle]')].map((r)=>r.dataset.taxAdjToggle).find((id)=>id && id !== 'ADJ-2026-0001' && id !== 'ADJ-2026-0002' && id !== 'ADJ-2026-0003' && id !== 'ADJ-2026-0004' && id !== 'ADJ-2026-0005' && id !== 'ADJ-2026-0006') || ''`);
+  assert(created, 'Posted tax adjustment was not created');
+  await exec(`document.querySelector('[data-tax-adj-toggle="'+arguments[0]+'"]').click(); return true;`, [created]);
+  await sleep(350);
+  const postedMenu = await exec(`return document.querySelector('.form-menu .menu')?.textContent || ''`);
+  assert(!/Cancel entry/i.test(postedMenu), `Posted tax voucher still offers destructive cancellation: ${postedMenu}`);
+  assert(/Create reversing draft/i.test(postedMenu), `Posted tax voucher has no linked reversal action: ${postedMenu}`);
+  assert((await exec(`return document.body.innerText`)).includes('Posted voucher.'), 'Posted voucher is not labelled read-only');
+  await exec(`document.querySelector('[data-tax-entry-action="reverse"]').click(); return true;`);
+  await sleep(400);
+  const reversal = await exec(`const p=new URLSearchParams(location.hash.slice(1)); const f=document.querySelector('[data-tax-entry-form]'); return {id:p.get('code'),reason:f?.querySelector('[name=reason]')?.value||'',direction:f?.querySelector('[name=adjDirection]')?.value||'',callout:document.body.innerText.includes('Linked correction of ${created}')};`);
+  assert(reversal.id && reversal.id !== created, `Reversing draft did not open a new document: ${JSON.stringify(reversal)}`);
+  assert(reversal.reason.includes('Reversal of ' + created), `Reversing draft lost the original link: ${reversal.reason}`);
+  assert(reversal.direction === 'increase', `Reversing draft did not reverse the direction: ${reversal.direction}`);
+  assert(reversal.callout, 'Reversing draft does not show its original voucher');
+  await exec(`document.querySelector('[data-tax-entry-action="submit"]').click(); return true;`);
+  await sleep(650);
+  await nav('module=tax&tab=adjustments');
+  const rows = await exec(`return [...document.querySelectorAll('[data-tax-adj-toggle]')].map((r)=>r.innerText.replace(/\\s+/g,' '))`);
+  assert(rows.some((r) => r.includes(created) && r.includes('Posted')), `Original posted adjustment disappeared: ${rows.join(' | ')}`);
+  assert(rows.some((r) => r.includes('Reversal of ' + created) && r.includes('Posted')), `Linked reversal was not retained: ${rows.join(' | ')}`);
+  await nav('module=reports&tab=trial');
+  await sleep(350);
+  assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'Tax correction left the trial balance unreconciled');
 }
 
 async function custodyScenario() {
@@ -700,7 +771,7 @@ async function historicalScenario() {
   assert(before && before === after, `Posted invoice history changed after item default edit: ${before} -> ${after}`);
 }
 
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario], ['trial', trialScenario], ['ageing', ageingScenario], ['assets', assetScenario], ['import', importScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]];
 const results = [];
 try {
   for (const [name, run] of scenarios) {

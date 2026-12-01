@@ -3,6 +3,7 @@
 // backend must re-evaluate every decision server-side; hiding a control is not
 // authorization.
 import {PAGE_MAP} from './pages-map.js';
+import {moduleEnabled, pageEnabled} from './capabilities-store.js';
 import {PARTIES, ITEMS, ITEM_GROUPS, PROJECTS, COST_CENTRES, CASH_BANK, LOCATIONS} from './accounting-model.js';
 import {WAREHOUSES} from './ops-model.js';
 import {EMPLOYEES, DEPARTMENTS} from './hrm.js';
@@ -124,10 +125,10 @@ export function explain(userOrId, module, page, action = 'view') {
 export const can = (module, page, action = 'view', user = currentUser()) => explain(user, module, page, action).allowed;
 export const canCurrent = (module, page, action = 'view') => can(module, page, action, currentUser());
 export function visibleModules(user = currentUser()) {
-  return Object.keys(PAGE_MAP).filter((module) => (PAGE_MAP[module] || []).some(([page, , , state]) => state === 'built' && can(module, page, 'view', user)));
+  return Object.keys(PAGE_MAP).filter((module) => moduleEnabled(module) && (PAGE_MAP[module] || []).some(([page, , , state]) => state === 'built' && can(module, page, 'view', user)));
 }
 export function visiblePages(module, user = currentUser()) {
-  return (PAGE_MAP[module] || []).filter(([page, , , state]) => state === 'built' && can(module, page, 'view', user));
+  return (PAGE_MAP[module] || []).filter(([page, , , state]) => state === 'built' && pageEnabled(module, page) && can(module, page, 'view', user));
 }
 export function canField(key, user = currentUser()) {
   if (!user || user.status !== 'Active') return false;

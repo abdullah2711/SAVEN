@@ -23,7 +23,90 @@ Run locally: `node /home/esc/saven-preview/server.mjs`, then
 `http://savenuitest.localhost:8795/`. Host routing picks the root: `Host:
 savenuitest.localhost` → `docs/design/save`.
 
-## Current continuation checkpoint — independent accounting-integrity exceptions — 1 December 2026
+## Current continuation checkpoint — owner mandate and capability foundation — 1 December 2026
+
+**Authoritative entry point for continuation.** Read `AGENTS.md`,
+`docs/ENGINEERING-STANDARDS.md`, `docs/design/OWNER-MANDATE-2026-12-01.md`,
+`docs/design/MANDATE-RECONCILIATION-2026-12-01.md`,
+`docs/design/SYSTEM_LOGIC_MAP.md` §17–18, `contracts/capability-catalog-v1.json` and
+`contracts/frontend-command-contract-v1.json` version 6. Reconcile against the actual
+repository before acting.
+
+### Assignment
+
+Implement the 1 December owner mandate: a coherent accounting-first SAVEN frontend with a
+launch accounting/operations/infrastructure scope, four independent configuration layers,
+job-based UI, simplified stock/assets/production/project workflows, flexible selling/buying/
+POS/tax, documents/communication, integrations, onboarding/import/AI, and a bounded Studio
+contract. HR/payroll, CRM, advanced manufacturing/projects, Finance/BI, serials,
+multi-currency, advanced costing, Studio and the offline companion are retained
+subsequent-release scope, hidden by default and not launch acceptance gates.
+
+### Repository state
+
+- Branch `opencode/design-theme-v1`. Starting checkpoint `7a5fb91`; accounting corrections
+  at `69765da` remain in force.
+- This mandate increment is in the working tree (capability foundation and tax immutability).
+  It is not yet committed at the time of this checkpoint note; record the exact hash in the
+  commit and update this line if needed.
+- Preview `http://savenuitest.localhost:8795`; geckodriver port 4444.
+
+### Completed in this increment
+
+- Decision register and scope reconciliation preserving prior accounting fixes.
+- Capability contract (`capability-catalog-v1.json`), generated runtime catalogue, build/
+  check command and **Settings → Features & workflows**.
+- Capability store with stable IDs, dependencies, entitlement, subsequent-release review,
+  impact providers, effective dates, presets, reset and retained history.
+- Capability-plus-permission navigation/page gating; hidden subsequent-release defaults;
+  direct-route capability explanation with Features link.
+- Demo launch set includes Accounting, Tax, Bank reconciliation, Selling, Buying, Inventory,
+  Batches, Assets, POS, simple Production, basic Projects, Documents, Drive, Import,
+  Integrations (including FBR/PRA design connectors), Approvals, Access and feature
+  configuration.
+- Posted tax vouchers are immutable: cancellation after posting creates a linked reversing
+  draft; the original remains posted. Posted closings are corrected in a later period.
+- Retained Node test `tests/design-capabilities.test.mjs`; browser access journey now
+  activates a subsequent-release capability through Features and verifies the result.
+
+### Verification
+
+- `npm run design:test` — 67/67.
+- `npm run check` — 184 JavaScript files parsed; capability contract/runtime match.
+- `npm run design:browser` — 23/23 journeys, including `features`, `tax-integrity` and the
+  capability activation step in `access`.
+- `npm run design:audit` — 182 business routes, 1,092 rendered checks at 1440/768/390 px
+  light/dark, 0 failures; 72 portal routes.
+- `python3 tools/validate_plan.py` — 269 requirements; `npm run native:test` — 71/71.
+- Evidence refreshed, including `2026-11-30-features-and-workflows.png`.
+
+### Ordered next work
+
+1. Finish the current browser/audit/evidence run; fix any regressions; commit and push this
+   capability-foundation increment.
+2. Rebuild the shared shell, registers, forms and Settings into the mandated twelve
+   categories, with progressive disclosure, typed controls and no duplicate actions.
+3. Rebuild Items/Stock navigation: Items, Stock, Stock entries, Stock ledger, Batches; one
+   operation-aware stock-entry form and minimal quick issue with contextual advanced fields.
+4. Add salable/damaged custody, asset basic/comprehensive switch, simple Production Entry
+   with eligible cost sources and rollback, and basic project BOQ/WIP with controlled
+   recognition.
+5. Implement configurable Selling/Buying/POS flows and contextual statutory overflow actions.
+6. Build the document template register/designer, email/WhatsApp communication, integration
+   mapping/log/exception journeys, onboarding and canonical import round-trips, and
+   contextual AI proposal journeys.
+7. Build the per-capability acceptance matrix and run three distinct self-audit cycles across
+   desktop/tablet/phone, themes, keyboard/touch, roles, failures and print.
+
+### Boundaries
+
+No production deployment, merge, credential change, real external send, production
+statutory submission or owner acceptance is authorized or claimed. Capability configuration
+is a browser simulation; the server must enforce entitlement, permission and posting rules.
+Historical records and subsequent-release code are retained. The full mandate is not
+complete.
+
+## Previous checkpoint — independent accounting-integrity exceptions — 1 December 2026
 
 **Authoritative entry point for continuation.** Read `AGENTS.md`,
 `docs/ENGINEERING-STANDARDS.md`, `docs/design/ACCOUNTING-INTEGRITY-CORRECTIONS-2026-12-01.md`,

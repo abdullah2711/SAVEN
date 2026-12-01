@@ -1,7 +1,7 @@
 {
-  "version": 5,
+  "version": 6,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
-  "authority": "Frontend functional contract for backend implementation. Corrected for the independent accounting-integrity exceptions of 1 December 2026. Not evidence of production authorization or persistence.",
+  "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 capability/configuration and launch-scope reconciliation. Not evidence of production authorization, persistence or independent acceptance.",
   "common": {
     "money": "decimal string, 2 places; integer minor units in storage",
     "quantity": "decimal string, up to 6 places; integer scaled in storage",
@@ -1445,7 +1445,8 @@
       "design-assets.test.mjs",
       "design-manufacturing.test.mjs",
       "design-integrations.test.mjs",
-      "design-accounting-integrity.test.mjs"
+      "design-accounting-integrity.test.mjs",
+      "design-capabilities.test.mjs"
     ],
     "browserRunner": "tools/design-regression.mjs",
     "screenshots": "docs/design/evidence/ (dated business, mobile, portal, statutory and print captures plus route-audit.json)",
@@ -1471,7 +1472,9 @@
       "approval",
       "approval-two-stage",
       "failure",
-      "historical"
+      "historical",
+      "tax-integrity",
+      "features"
     ]
   },
   "statutoryInvoicing": {
@@ -1604,7 +1607,7 @@
     "reconciliation": "per authority; FBR and PRA status, gross and difference are separate; differences are never netted; a missing submission is not a zero-value record"
   },
   "visualAcceptance": {
-    "record": "docs/design/VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md and docs/design/ACCOUNTING-INTEGRITY-CORRECTIONS-2026-12-01.md",
+    "record": "docs/design/VISUAL-USABILITY-ACCEPTANCE-2026-11-30.md, docs/design/ACCOUNTING-INTEGRITY-CORRECTIONS-2026-12-01.md and docs/design/MANDATE-RECONCILIATION-2026-12-01.md",
     "gates": [
       "Functional",
       "Accounting",
@@ -1614,7 +1617,7 @@
       "Integration"
     ],
     "independentGates": true,
-    "businessDestinations": 181,
+    "businessDestinations": 182,
     "portalDestinations": 72,
     "widths": [
       1440,
@@ -1625,7 +1628,7 @@
       "light",
       "dark"
     ],
-    "renderedChecks": 1086,
+    "renderedChecks": 1092,
     "finalCycleFailures": 0,
     "evidence": "docs/design/evidence/ (32 PNGs and route-audit.json)",
     "retainedCommands": [
@@ -1634,12 +1637,53 @@
       "npm run design:test",
       "npm run design:evidence",
       "npm run design:print-evidence",
-      "npm run design:statutory-evidence"
+      "npm run design:statutory-evidence",
+      "npm run capability:check"
     ],
     "residual": [
       "control-account versus open-document receivable difference belongs to accounting reconciliation",
       "sample invoices lack item-level revenue lines",
       "independent project-supervisor review and owner acceptance outstanding"
+    ]
+  },
+  "capabilityConfiguration": {
+    "contract": "contracts/capability-catalog-v1.json",
+    "runtime": "docs/design/save/ui/capabilities-store.js",
+    "layers": [
+      "commercial entitlement",
+      "business capability activation",
+      "user permissions",
+      "personal view preferences"
+    ],
+    "layerRule": "Entitlement never grants permissions. A role never grants a disabled paid capability or protected owner authority. Preferences never grant authority.",
+    "stableIds": true,
+    "presets": [
+      "services",
+      "trading",
+      "retail",
+      "production",
+      "projects"
+    ],
+    "transitionClasses": {
+      "visibility-only": "shows/hides navigation, pages, fields or actions without changing postings",
+      "behavior": "changes workflow/defaults; impact preview and effective date required",
+      "accounting-sensitive": "changes postings, valuation, tax, controls, WIP or obligations; impact, open-work resolution, effective date and reconciliation required",
+      "entitlement": "commercial layer; not self-serviceable from ordinary business settings"
+    },
+    "rules": [
+      "Capability changes are effective-dated and retain actor, reason, preceding state and policy version.",
+      "Dependencies must be enabled; disabling is refused while enabled dependents remain.",
+      "Disabling preserves historical fields, IDs, links, dimensions, evidence and related records.",
+      "Open work incompatible with the transition requires authorized resolution/close or a future effective date.",
+      "Re-enabling returns eligible defaults and explicit review; it never replays prior effects.",
+      "Navigation and page entry require both capability and permission; direct routes render a capability-disabled explanation rather than broken or misleading pages.",
+      "Subsequent-release capabilities are retained but hidden by default and require explicit review activation.",
+      "Foundational capabilities (accounting core, access core and feature configuration) cannot be disabled."
+    ],
+    "evidence": [
+      "tests/design-capabilities.test.mjs",
+      "docs/design/OWNER-MANDATE-2026-12-01.md",
+      "docs/design/MANDATE-RECONCILIATION-2026-12-01.md"
     ]
   }
 }
