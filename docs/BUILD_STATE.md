@@ -1090,5 +1090,9 @@ This increment completes the remaining frontend gaps named in the completion reg
   searchable selects gained accessible names, dynamic filter searches and editable table
   controls gained labels, and dashboard tables were placed in scroll containers. The
   discovery audit passes 161 built business routes with no structural failures.
-- Final suite/audit/evidence counts for this increment follow the current run. No live
-  external integration, deployment, merge or acceptance is claimed.
+- Verification: 73 design tests, 33/33 browser journeys, 198 business routes/1,188 rendered
+  checks at 1440/768/390 px light/dark with 0 failures, 72 portal routes, 161 discovery
+  routes with 0 failures, 185 parsed JavaScript files, 269 plan requirements, 71 native
+  tests, 10 targeted storage/external-sync tests and refreshed evidence. Implementation
+  commit `1c7f741`, pushed to `origin/opencode/design-theme-v1`. No live external
+  integration, deployment, merge or acceptance is claimed.
