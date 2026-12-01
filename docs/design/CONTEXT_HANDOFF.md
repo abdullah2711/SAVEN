@@ -72,6 +72,9 @@ and a bounded Studio contract.
   liabilities/remittances, the commercial contract, PostgreSQL authority records, AI/R2
   blocker records and the amended capability model. Verification passed; the checkpoint
   commit follows.
+- Final-amendment payroll/commercial/PostgreSQL implementation commit: `239895f`
+  (`feat(payroll): launch payroll with commissions and remittances`), pushed to
+  `origin/opencode/design-theme-v1`.
 - Preview `http://savenuitest.localhost:8795`; geckodriver port 4444.
 
 ### Completed in this increment

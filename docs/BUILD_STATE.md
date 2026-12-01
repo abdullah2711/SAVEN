@@ -989,5 +989,6 @@ existing SQLite fixtures/history remain retained, with no production migration a
 Verification: 67 design Node tests, 25/25 browser journeys (including `payroll`), 186
 business routes and 1,116 rendered checks at 1440/768/390 px light/dark with 0 failures,
 72 portal routes, 184 parsed JavaScript files, 269 plan requirements and 71 native tests.
-Evidence refreshed with payroll, commissions and payroll-remittance captures. The full
+Evidence refreshed with payroll, commissions and payroll-remittance captures.
+Implementation commit `239895f`, pushed to `origin/opencode/design-theme-v1`. The full
 mandate remains incomplete; no independent or owner acceptance is claimed.
