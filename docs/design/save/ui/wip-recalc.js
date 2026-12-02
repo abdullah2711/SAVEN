@@ -5,10 +5,12 @@ import {ASSETS, ASSET_MOVEMENTS, ASSET_CATEGORIES, BATCHES, STOCK_MOVES} from '.
 import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './screens.js';
 import {postJournal, SESSION_JOURNALS} from './ledger-store.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
+import {accountSetting} from './settings-store.js';
 import {runTransaction, registerArray} from './transaction.js';
 import {recalculateAssetDepreciation} from './asset-recalc.js';
+import {recalculateInventory} from './recalc-engine.js';
 
-const WIP_ACCOUNT = '103004';
+const WIP_ACCOUNT = accountSetting('wip', 'controlAccount', '103004');
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const WIP_RECALCULATION_RUNS = [];
 registerArray(WIP_RECALCULATION_RUNS, 'wip-recalculation-runs');
@@ -26,16 +28,20 @@ export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TOD
   const lock = postingProblem(date);
   if (lock) return {ok: false, reason: lock};
   const key = `${sourceId}|${releaseId}`;
-  const replay = WIP_RECALCULATION_RUNS.find((run) => run.key === key);
-  if (replay) return {...replay.result, replayed: true};
   const previous = money(release.amount);
   const corrected = money(newAmount);
   const difference = money(corrected - previous);
+  const replay = WIP_RECALCULATION_RUNS.find((run) => run.key === key);
+  if (replay) {
+    if (money(replay.result.amount) === corrected) return {...replay.result, replayed: true};
+    return {ok: false, reason: `WIP correction identity ${sourceId || '(blank)'} was already used for a different released amount. Use a new identity.`};
+  }
   if (Math.abs(difference) < 0.005) return {ok: true, releaseId, previous, amount: previous, difference: 0, journalId: ''};
   const available = wipBalanceFor(release.project);
   if (difference > 0 && difference > available + 0.005) return {ok: false, reason: `The correction exceeds the remaining WIP balance of ${available.toFixed(2)} for ${release.project || 'the general object'}.`};
   let journal = '';
   let depreciationJournal = '';
+  let dependentJournal = '';
   try {
     runTransaction(() => {
       const movement = release.outputMoveId ? STOCK_MOVES.find((m) => m.id === release.outputMoveId) : null;
@@ -66,6 +72,11 @@ export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TOD
         ? [{account: release.destinationAccount, debit: difference, credit: 0}, {account: WIP_ACCOUNT, debit: 0, credit: difference}]
         : [{account: WIP_ACCOUNT, debit: money(-difference), credit: 0}, {account: release.destinationAccount, debit: 0, credit: money(-difference)}];
       postJournal({id: journal, date, narrative: `WIP release correction · ${release.id} · ${reason}`, source: 'WIP recalculation', subtype: 'WIP release correction', reference: sourceId || release.id, actor, links: {wipRelease: release.id, movement: release.outputMoveId || '', asset: release.assetCode || ''}, lines});
+      if (movement) {
+        const dependent = recalculateInventory({item: movement.item, warehouse: movement.warehouse, date, sourceId: (sourceId || releaseId) + '-DEPENDENTS', reason: `${reason} · downstream inventory`, actor});
+        if (!dependent.ok) throw new Error(dependent.reason);
+        dependentJournal = dependent.journalId || '';
+      }
       if (asset && recalculateDepreciation) {
         const dep = recalculateAssetDepreciation({assetCode: asset.code, periodEnd: date, date, sourceId: (sourceId || releaseId) + '-DEP', reason: `WIP release correction ${release.id}`, actor});
         if (!dep.ok) throw new Error(dep.reason);
@@ -75,8 +86,8 @@ export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TOD
       release.amount = corrected;
       release.effectiveAmount = corrected;
       release.history = [...(release.history || []), {at: date, source: sourceId || release.id, reason, before: previous, after: corrected}];
-      WIP_RECALCULATION_RUNS.push({key, releaseId, sourceId, result: {ok: true, releaseId, previous, amount: corrected, difference, journalId: journal, depreciationJournal}});
+      WIP_RECALCULATION_RUNS.push({key, releaseId, sourceId, result: {ok: true, releaseId, previous, amount: corrected, difference, journalId: journal, dependentJournal, depreciationJournal}});
     }, 'wip-release-recalculation');
   } catch (error) { return {ok: false, reason: error.message}; }
-  return {ok: true, releaseId, previous, amount: corrected, difference, journalId: journal, depreciationJournal};
+  return {ok: true, releaseId, previous, amount: corrected, difference, journalId: journal, dependentJournal, depreciationJournal};
 }

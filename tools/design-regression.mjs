@@ -1244,6 +1244,39 @@ async function lifecycleScenario() {
   assert(!(await exec(`return [...document.querySelectorAll('.search-result')].some((r)=>r.innerText.includes(arguments[0]))`, [id])), 'Deleted invoice remained discoverable in global search');
 }
 
+async function paymentLifecycleScenario() {
+  await nav('module=sales&tab=invoices&mode=editor&form=invoice');
+  await sleep(400);
+  await exec(`window.confirm=()=>true; const f=document.querySelector('[data-invoice-form=sales]'); f.querySelector('[name=party]').value='Atlas Studio'; const plan=f.querySelector('[name=commissionPlan]'); if(plan){plan.value='CP-SALES'; plan.dispatchEvent(new Event('change',{bubbles:true}));} const tr=document.querySelector('[data-inv-line]'); const set=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));}; set('item','ITM-PACK'); set('qty','1'); set('price','100'); set('tax','0'); document.querySelector('[data-inv-save]').click(); return true;`);
+  await sleep(650);
+  const invoiceId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  assert(invoiceId, 'Commission invoice was not created');
+  await exec(`document.querySelector('[data-inv-menu-payment]').click(); return true;`);
+  await sleep(400);
+  await exec(`const sel=document.querySelector('[data-line-field="account"]'); const options=[...sel.options].filter((o)=>o.value); if(!options.length) throw new Error('no cash account'); sel.value=options[0].value; sel.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await exec(`document.querySelector('[data-pay-form]').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  const saved = await exec(`return {toast:document.querySelector('#toast')?.textContent||'', ids:[...document.querySelectorAll('[data-pay-open]')].map((r)=>r.dataset.payOpen)}`);
+  assert(/Saved/.test(saved.toast), `Receipt was not saved: ${JSON.stringify(saved)}`);
+  const paymentId = saved.ids.find((id) => /RCPT|PAY/.test(id)) || saved.ids[0];
+  assert(paymentId, 'Saved receipt is missing from the payment register');
+  await exec(`document.querySelector('[data-pay-open="'+arguments[0]+'"]')?.click(); return true;`, [paymentId]);
+  await sleep(350);
+  await exec(`document.querySelector('[data-pay-cancel-rec]')?.click(); return true;`);
+  await sleep(500);
+  const cancelled = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',hash:location.hash}`);
+  assert(cancelled.toast.includes('cancelled'), `Receipt cancellation did not complete: ${JSON.stringify(cancelled)}`);
+  await exec(`document.querySelector('[data-pay-open="'+arguments[0]+'"]')?.click(); return true;`, [paymentId]);
+  await sleep(350);
+  await exec(`document.querySelector('[data-pay-delete-rec]')?.click(); return true;`);
+  await sleep(500);
+  const deleted = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',visible:[...document.querySelectorAll('[data-pay-open]')].some((r)=>r.dataset.payOpen===arguments[0])}`, [paymentId]);
+  assert(deleted.toast.includes('removed from ordinary registers') && !deleted.visible, `Receipt logical deletion failed: ${JSON.stringify(deleted)}`);
+  await nav('module=reports&tab=trial');
+  await sleep(350);
+  assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'Payment cancellation/recovery left the trial balance unreconciled');
+}
+
 async function historicalScenario() {
   await nav('module=sales&tab=invoices');
   await exec(`[...document.querySelectorAll('button')].find((b)=>b.textContent.trim()==='New sales invoice').click(); return true;`);
@@ -1262,7 +1295,7 @@ async function historicalScenario() {
 }
 
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['lifecycle', lifecycleScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

@@ -135,7 +135,7 @@ function register(module, kind) {
 }
 
 function dashboard(module) {
-  const orders = ORDERS.filter((o) => o.module === module);
+  const orders = ORDERS.filter((o) => o.module === module && !o.deleted);
   const quotes = (module === 'sales' ? QUOTES : RFQS).filter((q) => q.module === module);
   const open = orders.filter((o) => !['cancelled', 'fulfilled', 'invoiced', 'closed'].includes(o.status));
   const value = orders.filter((o) => o.status !== 'cancelled').reduce((n, o) => n + totals(o.lines).gross, 0);
@@ -393,11 +393,9 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
     if (action === 'delete') {
       if (rec.status !== 'cancelled') { notify('Cancel the document before deleting it.'); return; }
       if ((rec.invoiceIds || []).length || rec.lines.some((l) => Number(l.fulfilled) > 0)) { notify('Linked invoices or fulfilment remain. Remove them before deleting the document.'); return; }
-      const arr = docTypeOf(rec) === 'quotation' ? QUOTES : docTypeOf(rec) === 'rfq' ? RFQS : ORDERS;
-      const i = arr.findIndex((r) => r.id === rec.id);
-      if (i >= 0) arr.splice(i, 1);
-      audit('delete', rec.id, 'Deleted; audit retained');
-      notify(`${rec.id} deleted; the audit record remains.`);
+      rec.deleted = true; rec.deletedAt = '2026-11-30'; rec.deletedBy = 'A. Rehman'; rec.deletionReason = 'Logical deletion after cancellation';
+      audit('delete', rec.id, 'Removed from ordinary registers; original and audit retained');
+      notify(`${rec.id} removed from ordinary registers; its identity, source links and audit remain retained.`);
       navigate({module: rec.module, tab: 'orders'}); return;
     }
   }));
@@ -561,8 +559,8 @@ export function view(module, tab = 'dashboard', invoiceRows) {
   const key = module + ':' + tab;
   if (F.tab !== key) { F.tab = key; F.q = ''; F.status = ''; }
   F.module = module;
-  ORDERS.filter((o) => o.module === module).forEach((o) => reconcileInvoices(o, invoiceRows));
-  QUOTES.filter((q) => q.module === module).forEach((q) => reconcileInvoices(q, invoiceRows));
+  ORDERS.filter((o) => o.module === module && !o.deleted).forEach((o) => reconcileInvoices(o, invoiceRows));
+  QUOTES.filter((q) => q.module === module && !q.deleted).forEach((q) => reconcileInvoices(q, invoiceRows));
   if (tab === 'quotations') return register(module, 'quote');
   if (tab === 'rfqs') return register(module, 'rfq');
   if (tab === 'orders') return register(module, 'order');

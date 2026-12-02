@@ -142,20 +142,31 @@ The frontend now includes a shared weighted-average inventory recalculation engi
   valuation adjustments, in one balanced journal;
 - governed business dates from period state and unit-of-measure precision helpers;
 - atomic refusal before effects when any stream, batch, serial or posting would fail;
-- idempotent journal creation with a content fingerprint so a reused correction identity
-  cannot overwrite retained evidence.
+- incremental output contributions against the previously effective source values, so successive
+  legitimate corrections never repeat earlier financial effects;
+- a dependency-closure scope that follows selected movements through production outputs,
+  transfers, subsequent issues, manufacturing and COGS across items and warehouses;
+- weighted-average, FIFO-layer and specific-identification issue costing from recorded layers;
+- idempotent journal creation with a content fingerprint; a reused correction identity replays
+  only the same payload and is refused for a conflicting payload.
 
 Canonical commands now include:
 
 - `recalculateInventory` — period validation, atomic rollback, idempotent replay and an
   explicit external-correction path that retains the external reference and posts only in the
   open period;
-- `recalculateAssetDepreciation` and `adjustAssetCost` — linked asset cost and depreciation
-  corrections with preserved acquisition/history movements;
-- `recalculateCommission` and `reverseCommissionForSource` — plan-derived commission
-  recalculation and linked clawbacks that preserve the original approved/paid commission;
-- `recalculateWipRelease` — linked correction of inventory or asset WIP releases, recalculating
-  batch value, asset cost and depreciation while retaining the original release.
+- `recalculateAssetDepreciationRange` — date-aware multi-period charges across additions,
+  revaluation, impairment, disposal and prior charges, with closed-period restrictions and an
+  explicit external historical authority; `recalculateAssetDepreciation` and `adjustAssetCost`
+  retain linked single-event corrections;
+- `recalculateCommission`, `accrueCommissionForInvoice`, `settleCommissionsForPayment`,
+  `recoverCommissionForReturn`, `reverseCommissionForSource` and
+  `reverseCommissionsForPayment` — commission accrual, settlement, return recovery and
+  cancellation recovery with capped amounts and external-agent ownership;
+- `recalculateWipRelease` — linked correction of inventory or asset WIP releases, then shared
+  dependency recalculation of downstream issues, transfers, manufacturing and COGS;
+- `cancelPaymentRecord` and `deletePaymentRecord` — cancellation and logical deletion that keep
+  allocations and audit, with linked commission recovery.
 
 Production, WIP and transfer propagation now use explicit cost links. A corrected material
 issue updates the linked production output, and a corrected transfer-out updates its
@@ -163,15 +174,19 @@ transfer-in counterpart. Asset and commission corrections retain their own linke
 
 Retained tests cover exact debit/credit direction, control-account reconciliation, recorded
 versus baseline arithmetic, dimensions and source-line retention, combined batch and serial
-operations, canonical idempotency/atomicity/period rules, multi-stage manufacturing, transfer
-pairs, asset cost/depreciation and commission clawback.
+operations, canonical idempotency/atomicity/period rules, successive corrections, cross-item and
+cross-warehouse dependency closure, FIFO/specific identification, multi-stage manufacturing,
+transfer pairs, multi-period asset cost/depreciation, payment cancellation/logical deletion and
+commission accrual/settlement/recovery.
 
-The WIP release register now exposes a correction editor. The inventory, invoice, POS
+The WIP release register now exposes a correction editor. Inventory, invoice, payment, POS
 transaction and journal registers page 50 rows at a time with an explicit range, total and page
-count; the inventory ledger also exposes optional columns. A single topbar print action uses the
-retained print layout for the current view.
+count; the inventory ledger exposes optional columns. A single topbar print action uses the
+retained print layout for the current view. Payments, payroll runs, leave requests,
+reconciliations, orders and Drive files retain logical deletion markers instead of physical
+source-record removal.
 
-Still outstanding: FIFO/specific-identification cost layers (the fixture uses weighted
-average), live external/statutory connectors, complete form/register customisation beyond the
-implemented column controls, pagination for the remaining specialist registers and broader
-server-side bounded processing. These are not claimed complete.
+Still outstanding: live external/statutory connectors and credentials, complete form/register
+customisation beyond the implemented column controls, pagination for the remaining specialist
+registers and production PostgreSQL concurrency, bounded-processing and migration evidence.
+These are not claimed complete.

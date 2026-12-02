@@ -22,15 +22,19 @@ export function addDriveFile({name, folder = 'FLD-ROOT', owner = 'A. Rehman', ty
   DRIVE_FILES.push(file);
   return file;
 }
-export function fileById(id) { return DRIVE_FILES.find((f) => f.id === id); }
-export function filesIn(folder) { return DRIVE_FILES.filter((f) => f.folder === folder); }
+export function fileById(id, includeDeleted = false) { const file = DRIVE_FILES.find((f) => f.id === id); return file && (!file.deleted || includeDeleted) ? file : undefined; }
+export function filesIn(folder) { return DRIVE_FILES.filter((f) => f.folder === folder && !f.deleted); }
 export function removeDriveFile(id) {
   const file = fileById(id);
   if (!file) throw new Error('File not found.');
   if (file.system) throw new Error('System-managed attachments follow their source record and cannot be removed from Drive.');
-  DRIVE_FILES.splice(DRIVE_FILES.indexOf(file), 1);
+  file.deleted = true;
+  file.deletedAt = new Date().toISOString().slice(0, 10);
+  file.deletedBy = 'A. Rehman';
+  file.deletionReason = 'Logical deletion; original object and audit retained';
   return true;
 }
 export function driveUsage() {
-  return {count: DRIVE_FILES.length, bytes: DRIVE_FILES.reduce((n, f) => n + f.size, 0), system: DRIVE_FILES.filter((f) => f.system).length};
+  const active = DRIVE_FILES.filter((f) => !f.deleted);
+  return {count: active.length, bytes: active.reduce((n, f) => n + f.size, 0), system: active.filter((f) => f.system).length};
 }

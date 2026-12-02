@@ -17,6 +17,17 @@ export const SETTINGS_STATE = {
   sales: {
     defaultTerms: 30,
     defaultPriceBasis: 'Tax exclusive',
+    receivableControl: '102001 · Trade receivables',
+  },
+  purchases: {
+    payableControl: '201001 · Trade payables',
+  },
+  wip: {
+    controlAccount: '103004 · Project work in progress',
+  },
+  payroll: {
+    commissionExpenseAccount: '502001 · Operating expenses',
+    commissionPayableAccount: '205001 · Labour clearing',
   },
   assets: {
     defaultView: 'basic',

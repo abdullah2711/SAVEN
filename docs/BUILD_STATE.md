@@ -1259,3 +1259,47 @@ view.
 Remaining explicit gaps: FIFO/specific-identification cost layers; live external/statutory
 connectors; form/register customisation beyond the implemented ledger/invoice column controls;
 pagination for the remaining specialist registers and broader server-side bounded processing. No supervisor or owner acceptance is claimed.
+
+## Incremental correction, dependency closure, payment lifecycle and costing policies — 2 December 2026
+
+Independent source inspection findings are corrected in the shared mechanisms:
+
+- Production-output adjustments now compare corrected source values with the **previously
+  effective** source values, not the original cost-link base. A second legitimate correction
+  posts only the increment; successive corrections no longer duplicate earlier financial effects.
+- A dependency-closure engine now treats the selected item/warehouse as a starting scope. It
+  follows issues into linked production outputs, transfer-in movements, subsequent issues,
+  manufacturing, COGS and other dependent streams. Cross-item and cross-warehouse corrections
+  are posted atomically.
+- WIP release corrections now call the shared dependency engine after updating the release
+  receipt, so downstream issues, transfers, manufacturing and COGS are recalculated rather than
+  left on the old valuation.
+- Correction identities now distinguish replays from distinct events. A reused identity with the
+  same completed payload replays the retained result; a conflicting payload is refused. WIP,
+  asset, depreciation, commission, cancellation and inventory corrections all enforce this.
+- Payments cancel and delete logically. Allocations remain released evidence; no `PAYMENTS.splice`
+  path remains. Payroll runs, leave requests, reconciliations, orders and Drive files also use
+  retained deletion markers and linked reversals instead of physical source-record removal.
+- Commission lifecycle now covers invoice accrual, payment settlement, return recovery, invoice
+  cancellation and payment-cancellation recovery. Recoveries are capped at the accrued amount and
+  cannot double-count. `recognition`, `settlementStatus`, `payrollTreatment`, `externalAgent` and
+  source relationships are retained. External agents accrue without entering employee payroll.
+- Costing now supports weighted average, FIFO layers and specific identification from recorded
+  cost layers. Missing or insufficient specific layers are refused rather than guessed.
+- Multi-period depreciation recalculation reads dated acquisitions, additions, revaluation,
+  impairment, disposal and prior charges. Closed periods require an explicit external historical
+  correction with a retained reference; otherwise the operation is refused atomically.
+- Control accounts for receivables, payables, WIP and commission accrual are read from versioned
+  settings with chart defaults only as fallbacks. Journal posting rejects negative amounts and
+  two-sided lines before they can corrupt a balance.
+- Registers retain 50-row paging across inventory, invoices, payments, POS transactions and
+  journals; inventory exposes optional columns and the topbar print action is unified.
+
+Verification: **123 design tests**, **41/41 browser journeys** (including the new
+`payment-lifecycle` journey), **219 business routes / 1,314 checks** at 1440/768/390 light/dark,
+**72 portal routes**, plan validation and capability check pass.
+
+Remaining explicit gaps: live external/statutory connectors and credentials; complete
+form/register customisation beyond the implemented column controls; pagination for remaining
+specialist registers; production-grade PostgreSQL concurrency, bounded processing and migration
+evidence. No supervisor or owner acceptance is claimed.

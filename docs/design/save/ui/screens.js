@@ -5,7 +5,9 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 // derived from accounting-model.js so the screens cannot contradict it.
 import {escape as e} from './model.js';
 import {previewInventoryCancellationCollection, applyInventoryCancellationCollection} from './recalc-engine.js';
-import {reverseCommissionForSource} from './commission-recalc.js';
+import {reverseCommissionForSource, reverseCommissionsForPayment, settleCommissionsForPayment, accrueCommissionForInvoice, recoverCommissionForReturn} from './commission-recalc.js';
+import {COMMISSION_PLANS, EMPLOYEES} from './hrm.js';
+import {cancelPaymentRecord, deletePaymentRecord, paymentIsEffective, visiblePayments} from './payment-lifecycle.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart,ADVANCES_SEED,ADVANCE_APPLIED_SEED} from './accounting-model.js';
 import {icon} from './icons.js';
 import {featureView, bindFeatures} from './features.js';
@@ -13,7 +15,7 @@ import {SETTINGS_CATEGORIES, SETTINGS_TABS, settingsCategoryFor} from './setting
 import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
-import {SETTINGS_STATE} from './settings-store.js';
+import {SETTINGS_STATE, accountSetting} from './settings-store.js';
 import {communicationsView, bindCommunications, COMM_CHANNELS, templateEditor, consentEditor} from './communications.js';
 import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
@@ -530,6 +532,8 @@ const INVOICE_OPTIONAL_COLUMNS = [['project', 'Project'], ['tax', 'Tax'], ['inve
 let INVOICE_VISIBLE = new Set(INVOICE_BASE_COLUMNS);
 let INVOICE_PAGE = 1;
 const INVOICE_PAGE_SIZE = 50;
+let PAY_PAGE = 1;
+const PAY_PAGE_SIZE = 50;
 
 export function createScreens({getCompany, range, navigate, notify, accounts, trialView}) {
   const rows = () => trial(postedDocs(), range());
@@ -882,7 +886,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       }
       try {
         runTransaction(() => {
-          if (action === 'approve') { if ((r.stage || 1) < (r.maxStage || 1)) { r.stage = (r.stage || 1) + 1; r.assignedTo = r.secondApprover || 'A. Rehman'; r.status = 'pending'; r.operationalStatus = `Awaiting stage ${r.stage} approval`; approvalHistory(r, 'stage approved', remark || `Approved at stage ${r.stage - 1}; next approver ${r.assignedTo}.`); } else { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; approvalHistory(r, 'approved', remark || 'Approved.'); approvalSyncInvoice(r, 'approved'); approvalSyncExternal(r, 'approved'); { const inv = approvalInvoice(r.docId); if (inv) freezeInvoicePosting(inv, inv.kind); } } }
+          if (action === 'approve') { if ((r.stage || 1) < (r.maxStage || 1)) { r.stage = (r.stage || 1) + 1; r.assignedTo = r.secondApprover || 'A. Rehman'; r.status = 'pending'; r.operationalStatus = `Awaiting stage ${r.stage} approval`; approvalHistory(r, 'stage approved', remark || `Approved at stage ${r.stage - 1}; next approver ${r.assignedTo}.`); } else { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; approvalHistory(r, 'approved', remark || 'Approved.'); approvalSyncInvoice(r, 'approved'); approvalSyncExternal(r, 'approved'); { const inv = approvalInvoice(r.docId); if (inv) { freezeInvoicePosting(inv, inv.kind); if (inv.kind === 'sales' && inv.commissionPlan) { const commission = accrueCommissionForInvoice({invoiceId: inv.id, base: inv.net, date: inv.date, employee: inv.commissionEmployee || 'EMP-003', planCode: inv.commissionPlan, sourceId: 'INV-' + inv.id, notes: `Approved sales invoice ${inv.id}`}); if (!commission.ok) throw new Error(commission.reason); } } } } }
           else if (action === 'return') { r.status = 'returned'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'returned', remark); approvalSyncInvoice(r, 'returned'); approvalSyncExternal(r, 'returned'); }
           else if (action === 'reject') { r.status = 'rejected'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'rejected', remark); approvalSyncInvoice(r, 'rejected'); approvalSyncExternal(r, 'rejected'); }
           else if (action === 'resubmit') { r.status = 'pending'; r.assignedTo = 'F. Manager'; r.version += 1; r.submittedAt = approvalStamp(); r.operationalStatus = 'Awaiting review'; approvalHistory(r, 'submitted', remark || `Resubmitted as version ${r.version}`); approvalSyncInvoice(r, 'submitted'); approvalSyncExternal(r, 'submitted'); }
@@ -2066,7 +2070,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const row = partyRows(date).find((p) => p.name === name);
     return row ? round2(row.balance) : 0;
   }
-  function reconRows(kind) { return RECONCILIATIONS[kind].slice().sort((a, b) => b.date.localeCompare(a.date)); }
+  function reconRows(kind) { return RECONCILIATIONS[kind].filter((r) => !r.deleted).slice().sort((a, b) => b.date.localeCompare(a.date)); }
   function reconState(r) { return r.state === 'cancelled' ? 'Cancelled' : Math.abs(r.unreconciled) < 0.01 ? 'Reconciled' : 'Difference'; }
   function reconColValue(r, key) {
     if (key === 'state') return reconState(r);
@@ -2262,7 +2266,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const form = document.querySelector('[data-recon-form]'); if (!form) return;
       const kind = form.dataset.reconForm, id = RECON_FORM[kind].editingId;
       const index = RECONCILIATIONS[kind].findIndex((r) => r.id === id);
-      if (index >= 0) { RECONCILIATIONS[kind].splice(index, 1); notify('Reconciliation deleted from the register.'); }
+      if (index < 0) { notify('Reconciliation not found.'); return; }
+      const record = RECONCILIATIONS[kind][index];
+      if (record.state !== 'cancelled') { notify('Cancel the reconciliation before deleting it.'); return; }
+      record.deleted = true; record.deletedAt = BUSINESS_TODAY; record.deletedBy = 'A. Rehman'; record.deletionReason = 'Logical deletion after cancellation';
+      notify('Reconciliation removed from ordinary registers; the original, evidence and audit remain retained.');
       navigate({module: 'accounting', tab: kind === 'cash' ? 'cash' : 'parties'});
     });
     const form = document.querySelector('[data-recon-form]');
@@ -2729,7 +2737,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const against = allocations.map((a) => a.id).join(', ') || 'Advance / on account';
       return {id: d.id, docType: d.docType, date: d.date, party: d.party, account, amount, withheld: 0, net: amount, direction: d.docType === 'receipt' ? 'receive' : 'pay', method: 'Bank transfer', against, advanced: round2(amount - allocations.reduce((n, a) => n + a.amount, 0)), allocations, notes: d.narrative || '', tenders: [{method: 'bank', account, reference: allocations[0]?.id || '', amount}], session: false};
     });
-    return PAYMENTS.concat(fromFixture).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    return visiblePayments(PAYMENTS).concat(fromFixture).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   }
   function payColValue(r, key) {
     if (key === 'type') return r.direction === 'receive' ? 'receipt' : 'payment';
@@ -2762,6 +2770,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, {numeric: true});
       return f.sort.dir === 'desc' ? -d : d;
     });
+    const payPages = Math.max(1, Math.ceil(rows.length / PAY_PAGE_SIZE));
+    const payPage = Math.min(Math.max(1, PAY_PAGE), payPages);
+    const payStart = (payPage - 1) * PAY_PAGE_SIZE;
+    const payRows = rows.slice(payStart, payStart + PAY_PAGE_SIZE);
+    const payPager = `<div class="table-footer"><span>Showing ${rows.length ? payStart + 1 : 0}–${Math.min(payStart + PAY_PAGE_SIZE, rows.length)} of ${rows.length} payments · page ${payPage} of ${payPages}</span><div class="related">${payPage > 1 ? '<button type="button" class="button" data-pay-page="prev">Previous</button>' : ''}${payPage < payPages ? '<button type="button" class="button" data-pay-page="next">Next</button>' : ''}</div></div>`;
     const cells = {
       date: (r) => `<td class="col col-date">${e(r.date)}</td>`,
       id: (r) => `<td class="col col-id mono">${e(r.id)}</td>`,
@@ -2791,10 +2804,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-list">${payColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(payColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-payapply="${key}">Apply filter</button></div></div></th>`;
           }).join('')}</tr></thead>
-          <tbody>${rows.map((r) => `<tr class="row-link" data-pay-open="${e(r.id)}">${cols.map(([key]) => key.startsWith('custom:') ? `<td class="col col-custom">${e((r.custom || {})[key.slice(7)] || '—')}</td>` : cells[key](r)).join('')}</tr>`).join('') || '<tr><td colspan="11">No payments match these filters.</td></tr>'}</tbody>
+          <tbody>${payRows.map((r) => `<tr class="row-link" data-pay-open="${e(r.id)}">${cols.map(([key]) => key.startsWith('custom:') ? `<td class="col col-custom">${e((r.custom || {})[key.slice(7)] || '—')}</td>` : cells[key](r)).join('')}</tr>`).join('') || '<tr><td colspan="11">No payments match these filters.</td></tr>'}</tbody>
           <tfoot><tr><td colspan="7">Total shown · ${rows.length} of ${all.length}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.amount, 0)))}</td><td></td></tr></tfoot>
         </table></div>
-        <div class="table-footer">A receipt brings money in, a payment sends it out. The document may use more than one method — bank, cash or an existing advance — and the total is allocated across the party's open invoices, oldest first. Anything left is an advance.</div>
+        <div class="table-footer">A receipt brings money in, a payment sends it out. The document may use more than one method — bank, cash or an existing advance — and the total is allocated across the party's open invoices, oldest first. Anything left is an advance.</div>${payPager}
       </section>`;
   }
 
@@ -2815,9 +2828,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (total <= 0) return out;
     if (isReceipt) {
       Object.values(byAccount).forEach((x) => out.push({account: x.code, party: x.party, debit: x.amount, credit: 0}));
-      out.push({account: '102001', party, debit: 0, credit: total});
+      out.push({account: accountSetting('sales', 'receivableControl', '102001'), party, debit: 0, credit: total});
     } else {
-      out.push({account: '201001', party, debit: total, credit: 0});
+      out.push({account: accountSetting('purchases', 'payableControl', '201001'), party, debit: total, credit: 0});
       Object.values(byAccount).forEach((x) => out.push({account: x.code, party: x.party, debit: 0, credit: x.amount}));
     }
     return out;
@@ -2836,7 +2849,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         ${(p.allocations || []).map((a) => `<tr><td><button type="button" class="text-button mono" data-pay-doc="${e(a.id)}">${e(a.id)}</button></td><td>${e(methodName(a.method))}</td><td>${e(a.account || '—')}</td><td class="numeric">${money(a.amount)}</td></tr>`).join('') || '<tr><td colspan="4">This sample document does not carry allocation rows.</td></tr>'}
       </tbody></table></div>
       <div class="panel-body"><div class="related">
-        ${p.session && !cancelled ? '<button type="button" class="button" data-pay-cancel-rec>Cancel record</button><button type="button" class="button" data-pay-delete-rec>Delete record</button>' : ''}
+        ${p.session && !cancelled ? '<button type="button" class="button" data-pay-cancel-rec>Cancel record</button>' : ''}${p.session && cancelled && !p.deleted ? '<button type="button" class="button" data-pay-delete-rec>Delete record</button>' : ''}
         <button type="button" class="button" data-pay-print>Print voucher</button>
         <button type="button" class="button" data-pay-close>Close</button>
       </div><p class="form-note">This is the separate ${p.direction === 'receive' ? 'receipt' : 'payment'} voucher; the invoice or bill stays its own document. A cancelled record stays in the register and loses its effect; a deleted session record is removed. Fixture documents are read-only.</p></div>
@@ -2907,6 +2920,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       Object.assign(FILTERS.payments, {q: '', from: '', to: '', direction: '', party: '', cf: {}});
       rerender();
     });
+    document.querySelectorAll('[data-pay-page]').forEach((b) => b.addEventListener('click', () => { PAY_PAGE = Math.max(1, PAY_PAGE + (b.dataset.payPage === 'next' ? 1 : -1)); rerender(); }));
     document.querySelectorAll('[data-pay-sort]').forEach((b) => b.addEventListener('click', () => {
       const key = b.dataset.paySort;
       FILTERS.payments.sort = {key, dir: FILTERS.payments.sort.key === key && FILTERS.payments.sort.dir === 'asc' ? 'desc' : 'asc'};
@@ -2979,13 +2993,27 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelector('[data-pay-cancel-rec]')?.addEventListener('click', () => {
       const code = document.querySelector('.panel-head h2')?.textContent.trim();
       const rec = PAYMENTS.find((p) => p.id === code);
-      if (rec) { rec.state = 'cancelled'; auditDoc('payment-cancel', rec.id, 'Payment cancelled; invoice balance restored', rec.direction === 'receive' ? 'sales' : 'purchase'); notify('Payment cancelled; it stays in the register.'); }
+      if (!rec) { notify('That payment is not in the session register.'); return; }
+      try {
+        runTransaction(() => {
+          const cancelled = cancelPaymentRecord(rec, {date: BUSINESS_TODAY, sourceId: 'PAY-CANCEL-' + rec.id, reason: 'Cancelled from the payment voucher'});
+          if (!cancelled.ok) throw new Error(cancelled.reason);
+          const commissions = reverseCommissionsForPayment({paymentId: rec.id, date: BUSINESS_TODAY, sourceId: 'PAY-CANCEL-' + rec.id, reason: 'Payment cancelled'});
+          if (!commissions.ok) throw new Error(commissions.reason);
+          auditDoc('payment-cancel', rec.id, 'Cancelled; allocations retained as released and linked commissions recovered', rec.direction === 'receive' ? 'sales' : 'purchase');
+        }, 'payment-cancel');
+      } catch (error) { notify(`Payment cancellation failed; nothing was changed: ${error.message}`); return; }
+      notify('Payment cancelled; it stays in the register, its allocations are retained as released, and linked commission settlements are recovered.');
       goBack();
     });
     document.querySelector('[data-pay-delete-rec]')?.addEventListener('click', () => {
       const code = document.querySelector('.panel-head h2')?.textContent.trim();
-      const i = PAYMENTS.findIndex((p) => p.id === code);
-      if (i >= 0) { const rec = PAYMENTS[i]; PAYMENTS.splice(i, 1); auditDoc('payment-delete', rec.id, 'Deleted from register; audit retained', rec.direction === 'receive' ? 'sales' : 'purchase'); notify('Payment deleted from the register.'); }
+      const rec = PAYMENTS.find((p) => p.id === code);
+      if (!rec) { notify('That payment is not in the session register.'); return; }
+      const deleted = deletePaymentRecord(rec, {date: BUSINESS_TODAY, sourceId: 'PAY-DELETE-' + rec.id, reason: 'Logical deletion after cancellation'});
+      if (!deleted.ok) { notify(deleted.reason); return; }
+      auditDoc('payment-delete', rec.id, 'Logically deleted from ordinary registers; original, allocations and audit retained', rec.direction === 'receive' ? 'sales' : 'purchase');
+      notify('Payment removed from ordinary registers and search. Its identity, allocations and audit remain retained and the number is not reused.');
       goBack();
     });
     const form = document.querySelector('[data-pay-form]');
@@ -3066,19 +3094,25 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const number = nextDocNumber(key, v.date);
       NUMBERING[key].next = (NUMBERING[key].next || 1) + 1;
       const methodLabel = (m) => ({bank: 'Bank transfer', cash: 'Cash'}[m] || m);
-      PAYMENTS.push({
-        id: number, date: v.date, party: v.party, direction: v.direction,
-        account: lines.length > 1 ? `${lines.length} accounts` : lines[0].account,
-        amount: total, withheld: 0, net: total,
-        method: (() => { const ids = [...new Set(lines.map((l) => l.doc))]; return ids.length === 1 && lines.length > 1 ? 'Split across methods' : lines.length > 1 ? `${ids.length} documents` : methodLabel(lines[0].method); })(),
-        reference: '', notes: v.notes || '',
-        against: [...new Set(lines.map((l) => l.doc))].join(', '),
-        allocations: lines.map((l) => ({id: l.doc, amount: round2(Number(l.amount)), method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || ''})),
-        advance: 0,
-        tenders: lines.map((l) => ({method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || '', reference: '', amount: l.amount})),
-        files: PAY_FILES.slice(),
-        session: true,
-      });
+      try {
+        runTransaction(() => {
+          PAYMENTS.push({
+            id: number, date: v.date, party: v.party, direction: v.direction,
+            account: lines.length > 1 ? `${lines.length} accounts` : lines[0].account,
+            amount: total, withheld: 0, net: total,
+            method: (() => { const ids = [...new Set(lines.map((l) => l.doc))]; return ids.length === 1 && lines.length > 1 ? 'Split across methods' : lines.length > 1 ? `${ids.length} documents` : methodLabel(lines[0].method); })(),
+            reference: '', notes: v.notes || '',
+            against: [...new Set(lines.map((l) => l.doc))].join(', '),
+            allocations: lines.map((l) => ({id: l.doc, amount: round2(Number(l.amount)), method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || ''})),
+            advance: 0,
+            tenders: lines.map((l) => ({method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || '', reference: '', amount: l.amount})),
+            files: PAY_FILES.slice(),
+            session: true,
+          });
+          const settled = settleCommissionsForPayment({paymentId: number, invoiceIds: [...new Set(lines.map((l) => l.doc))], date: v.date, sourceId: 'PAY-' + number});
+          if (!settled.ok) throw new Error(settled.reason);
+        }, 'payment-save');
+      } catch (error) { notify(`Payment was not saved; nothing was changed: ${error.message}`); return; }
       auditDoc('payment', number, `${lines.length} document${lines.length > 1 ? 's' : ''}, ${money(total)}`, v.direction === 'receive' ? 'sales' : 'purchase');
       notify(`Saved ${number}: ${lines.length} document${lines.length > 1 ? 's' : ''}, ${money(total)}.`);
       PAY_FORM = {direction: 'receive', party: '', date: '2026-11-30', notes: '', lines: [{doc: '', method: 'bank', account: '', amount: ''}]};
@@ -3344,7 +3378,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         docs.push({id: 'GL-' + a.id, docType: 'advance', documentId: a.id, date: a.date, narrative: a.notes || `Advance paid to ${a.party}`, party: a.party, source: 'Advance', subtype: 'Supplier advance', lines: serialise([{account: '102005', party: a.party, debit: a.amount, credit: 0}, {account: control, party: a.account || '', debit: 0, credit: a.amount}]), reference: a.id, location: '', project: '', session: true});
       }
     }
-    for (const x of ADVANCE_APPLIED) {
+    for (const x of ADVANCE_APPLIED.filter((x) => !x.releasedAt)) {
       if (x.inInvoice || linked.has(x.id)) continue;
       const a = ADVANCES.find((y) => y.id === x.advanceId);
       if (!a) continue;
@@ -3356,7 +3390,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       docs.push({id: 'GL-' + x.id, docType: 'advance-application', documentId: x.id, date: x.date, narrative: `Advance ${x.advanceId} applied to ${x.docId}`, party: x.party || a.party, source: 'Advance', subtype: 'Advance application', lines: serialise(lines), reference: x.id, location: '', project: '', session: true});
       linked.add(x.id);
     }
-    for (const r of TAX_ADJUSTMENTS.filter((x) => (x.status || 'posted') === 'posted' && !linked.has(x.id))) {
+    for (const r of TAX_ADJUSTMENTS.filter((x) => !x.deleted && (x.status || 'posted') === 'posted' && !linked.has(x.id))) {
       const lines = (r.entry && r.entry.length) ? r.entry : taxAdjustmentEntry(r.kind, r.party, r.direction, r.amount, r.offsetAccount, r.authority, r.offsetSub);
       if (lines && lines.length) docs.push({id: 'GL-' + r.id, docType: 'tax-adjustment', date: r.date, narrative: r.reason || `Tax adjustment ${r.id}`, party: r.party || '', source: 'Tax', subtype: 'Tax adjustment', lines: serialise(lines), reference: r.id, location: '', project: '', session: true});
     }
@@ -3380,9 +3414,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function paidFor(kind, id, asOf = '') {
     const cutoff = asOf || '9999-12-31';
-    const fromSession = PAYMENTS.filter((p) => p.state !== 'cancelled' && (!p.date || p.date <= cutoff))
+    const fromSession = PAYMENTS.filter((p) => !p.deleted && p.state !== 'cancelled' && (!p.date || p.date <= cutoff))
       .reduce((n, p) => n + (p.allocations || []).filter((a) => (a.id || a.documentId) === id).reduce((m, a) => m + Number(a.amount || 0), 0), 0);
-    const fromAdvance = round2(ADVANCE_APPLIED.filter((a) => a.docId === id && (!a.date || a.date <= cutoff)).reduce((n, a) => n + Number(a.amount || 0), 0));
+    const fromAdvance = round2(ADVANCE_APPLIED.filter((a) => !a.releasedAt && a.docId === id && (!a.date || a.date <= cutoff)).reduce((n, a) => n + Number(a.amount || 0), 0));
     const fromFixture = fixture(getCompany())
       .filter((d) => (d.docType === 'receipt' || d.docType === 'payment') && (!d.date || d.date <= cutoff))
       .reduce((n, d) => n + (d.allocations || []).filter((a) => a.documentId === id).reduce((m, a) => m + Number(a.amount || 0), 0), 0);
@@ -3591,6 +3625,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <label>Terms (days)<input name="terms" type="number" min="0" max="365" value="${e(draft ? draft.terms || '30' : '30')}"></label>
           <label>${isSales ? 'Customer reference' : 'Supplier invoice no'}<input name="reference" maxlength="40" value="${e(draft ? draft.reference || '' : '')}"></label>
           <label>Location<select name="location" class="inline-input">${LOCATIONS.map((l) => `<option value="${e(l.code)}" ${draft && l.code === (draft.location || 'HQ') ? 'selected' : ''}>${e(l.code)} · ${e(l.name)}</option>`).join('')}</select></label>
+          ${isSales ? `<label>Sales commission plan<select name="commissionPlan"><option value="">No commission</option>${COMMISSION_PLANS.filter((p) => p.active !== false && p.basis && p.rate).map((p) => `<option value="${e(p.code)}" ${draft && p.code === draft.commissionPlan ? 'selected' : ''}>${e(p.name)} · ${p.basis === 'percent' ? p.rate + '%' : money(p.rate)}</option>`).join('')}</select></label><label>Commission owner<select name="commissionEmployee"><option value="">Use plan default</option>${EMPLOYEES.filter((x) => x.status === 'Active').map((x) => `<option value="${e(x.code)}" ${draft && x.code === draft.commissionEmployee ? 'selected' : ''}>${e(x.name)} · ${e(x.code)}</option>`).join('')}</select></label>` : ''}
           ${CUSTOM_FIELDS.filter((f) => f.form === (isSales ? 'Sales invoice' : 'Purchase bill')).map((f) => `<label>${e(f.name)}${f.type === 'date' ? `<input type="date" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((draft && draft.custom && draft.custom[f.name]) || '')}">` : f.type === 'number' ? `<input inputmode="decimal" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((draft && draft.custom && draft.custom[f.name]) || '')}">` : f.type === 'checkbox' ? `<select name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}"><option value="">—</option><option value="yes" ${draft && draft.custom && draft.custom[f.name] === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${draft && draft.custom && draft.custom[f.name] === 'no' ? 'selected' : ''}>No</option></select>` : `<input name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" maxlength="120" value="${e((draft && draft.custom && draft.custom[f.name]) || '')}">`}${f.required ? '<small class="secondary">Required</small>' : ''}${f.help ? `<small class="secondary">${e(f.help)}</small>` : ''}</label>`).join('')}
           <label class="wide">Description<textarea name="description" maxlength="200" placeholder="What this document is for">${e(draft ? draft.description || '' : '')}</textarea></label>
           
@@ -3631,7 +3666,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function auditDoc(action, id, detail = '', kind = '') { DOC_AUDIT.push({at: new Date().toISOString(), action, id, detail, kind, actor: 'A. Rehman'}); }
-  function invoiceStockMoves(id) { return STOCK_MOVES.filter((m) => m.invoice === id); }
+  function invoiceStockMoves(id) { return STOCK_MOVES.filter((m) => !m.cancelled && m.invoice === id); }
   function invoiceInventoryStatus(r) {
     if (r.state === 'cancelled') return 'Cancelled';
     if (r.state === 'draft') return 'Draft';
@@ -3661,25 +3696,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     return 'Unpaid';
   }
   function invoiceLinks(id, kind) {
-    const payments = PAYMENTS.filter((p) => (p.allocations || []).some((a) => a.id === id));
+    const payments = PAYMENTS.filter((p) => paymentIsEffective(p) && (p.allocations || []).some((a) => a.id === id));
     const stock = invoiceStockMoves(id);
     const returns = RETURNS[kind].filter((r) => r.invoiceId === id);
-    const advances = ADVANCE_APPLIED.filter((a) => a.docId === id);
+    const advances = ADVANCE_APPLIED.filter((a) => !a.releasedAt && a.docId === id);
     return {payments, stock, returns, advances, total: payments.length + stock.length + returns.length + advances.length};
   }
-  function clearInvoiceLinks(id, kind) {
-    const links = invoiceLinks(id, kind);
-    const shared = links.payments.find((p) => (p.allocations || []).length > 1);
-    if (shared) return `Payment ${shared.id} also settles other documents. Remove its allocation in Payments first.`;
-    links.payments.forEach((p) => { const i = PAYMENTS.indexOf(p); if (i >= 0) PAYMENTS.splice(i, 1); });
-    for (let i = STOCK_MOVES.length - 1; i >= 0; i--) if (STOCK_MOVES[i].invoice === id) { reverseBatchMovement(STOCK_MOVES[i]); STOCK_MOVES.splice(i, 1); }
-    links.returns.forEach((r) => { const i = RETURNS[kind].indexOf(r); if (i >= 0) RETURNS[kind].splice(i, 1); });
-    links.advances.forEach((a) => {
-      const advance = ADVANCES.find((x) => x.id === a.advanceId);
-      if (advance) advance.applied = round2(advance.applied - a.amount);
-      const i = ADVANCE_APPLIED.indexOf(a); if (i >= 0) ADVANCE_APPLIED.splice(i, 1);
-    });
-    return '';
+  function clearInvoiceLinks() {
+    return 'Linked records are retained. Cancel the invoice through the document workflow; logical deletion follows successful cancellation and never removes cash, stock, returns or partner evidence.';
   }
   function statusText(label, kind = '') { return `<span class="status-text ${kind}"><i aria-hidden="true"></i>${e(label)}</span>`; }
   function invoiceStatus(r) { if (r.state === 'cancelled') return 'cancelled'; if (r.state === 'draft') return 'draft'; if (r.state === 'pending') return 'pending approval'; return r.returned >= r.gross && r.gross > 0 ? 'returned' : r.returned > 0 ? 'partly returned' : 'posted'; }
@@ -3954,6 +3978,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       basis: val(tr, '[data-wht-field="basis"]'),
     }));
     INV_PAY[kind] = v.recordPayment === 'yes';
+    draft.commissionPlan = v.commissionPlan || '';
+    draft.commissionEmployee = v.commissionEmployee || '';
     const tenderRows = [...root.querySelectorAll('[data-inv-tender]')].map((tr) => ({
       method: val(tr, '[data-inv-tender-field="method"]'),
       account: val(tr, '[data-inv-tender-field="account"]'),
@@ -4035,7 +4061,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           links.advances.forEach((a) => {
             const advance = ADVANCES.find((x) => x.id === a.advanceId);
             if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0)));
-            const i = ADVANCE_APPLIED.indexOf(a); if (i >= 0) ADVANCE_APPLIED.splice(i, 1);
+            a.releasedAt = BUSINESS_TODAY;
+            a.releasedBy = target.id;
+            a.releaseReason = 'Invoice cancelled';
           });
           if (links.stock.length) {
             const applied = applyInventoryCancellationCollection(links.stock, {date: BUSINESS_TODAY, source: 'Invoice cancellation', sourceId: target.id});
@@ -4357,7 +4385,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const editing = form.querySelector('[name="editingCode"]')?.value || '';
         const existing = editing ? INVOICES.find((x) => x.id === editing) : null;
         if (existing && existing.state === 'posted') { notify('A posted document is read-only. Duplicate it or cancel it before editing.'); return; }
-        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
+        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
         let invId = editing;
         if (existing) Object.assign(existing, values);
         else {
@@ -4415,14 +4443,18 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         }
         if (editing) {
           const target = INVOICES.find((x) => x.id === editing);
-          if (target) Object.assign(target, {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: needsReview ? 'pending' : 'posted', session: true});
+          if (target) Object.assign(target, {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', commissionPlan: draft.commissionPlan || '', commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: needsReview ? 'pending' : 'posted', session: true});
           auditDoc('update', invId, needsReview ? 'Updated and resubmitted for review' : 'Document updated', kind);
           notify(needsReview ? `${invId} updated and resubmitted for approval.` : 'Document updated for this session.');
         } else {
           invId = nextInvoiceNumber(kind);
-          INVOICES.push({id: invId, kind, state: needsReview ? 'pending' : 'posted', party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, files: INV_FILES[kind].slice(), session: true});
+          INVOICES.push({id: invId, kind, state: needsReview ? 'pending' : 'posted', party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, files: INV_FILES[kind].slice(), session: true});
           auditDoc('create', invId, needsReview ? 'Saved and submitted for review' : 'Document posted', kind);
           notify(needsReview ? `${invId} is above the ${money(reviewThreshold)} review threshold and was submitted for approval.` : `Saved for this session: ${draft.party} · ${kind === 'sales' ? 'net receivable' : 'net payable'} ${netDue.toFixed(2)}.`);
+        }
+        if (isSales && !needsReview && draft.commissionPlan) {
+          const commission = accrueCommissionForInvoice({invoiceId: invId, base: totals.net, date: draft.date, employee: draft.commissionEmployee || 'EMP-003', planCode: draft.commissionPlan, sourceId: 'INV-' + invId, notes: `Posted sales invoice ${invId}`});
+          if (!commission.ok) throw new Error(commission.reason);
         }
         if (needsReview) { const pendingInv = INVOICES.find((x) => x.id === invId); if (pendingInv) approvalRequest(pendingInv, kind); }
         if (INV_PAY[kind] && !needsReview) {
@@ -4448,8 +4480,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const advLines = (draft.advances || []).filter((a) => a.advance && Number(a.amount) > 0);
         if (advLines.length) {
           if (editing) {
-            ADVANCE_APPLIED.filter((x) => x.docId === editing).forEach((x) => { const a = ADVANCES.find((y) => y.id === x.advanceId); if (a) a.applied = round2(a.applied - x.amount); });
-            for (let i = ADVANCE_APPLIED.length - 1; i >= 0; i--) if (ADVANCE_APPLIED[i].docId === editing) ADVANCE_APPLIED.splice(i, 1);
+            ADVANCE_APPLIED.filter((x) => !x.releasedAt && x.docId === editing).forEach((x) => { const a = ADVANCES.find((y) => y.id === x.advanceId); if (a) a.applied = round2(a.applied - x.amount); x.releasedAt = BUSINESS_TODAY; x.releasedBy = 'invoice-edit'; x.releaseReason = 'Replaced during invoice edit'; });
           }
           const paidByCash = Math.min(round2(INV_TENDERS[kind].reduce((n, t) => n + (Number(t.amount) || 0), 0)), netDue);
           const advTotal = round2(advLines.reduce((n, a) => n + Number(a.amount), 0));
@@ -4469,7 +4500,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         INV_FILES[kind] = [];
         INV_DRAFT[invKey(kind)] = {...INV_DRAFT[invKey(kind)], party: '', description: kind === 'sales' ? 'Service invoiced' : 'Supplier bill',
           lines: [{item: '', account: kind === 'sales' ? '402001' : '502001', project: '', qty: '1', price: '0.00', discountType: '', discountValue: '', tax: '10'}],
-          withholding: [{type: kind === 'sales' ? 'advance_income' : 'withholding_income', rate: '', basis: 'net', custom: ''}], advances: [], taxAuthority: '', stockMove: 'no', warehouse: 'HQ'};
+          withholding: [{type: kind === 'sales' ? 'advance_income' : 'withholding_income', rate: '', basis: 'net', custom: ''}], advances: [], taxAuthority: '', commissionPlan: '', commissionEmployee: '', stockMove: 'no', warehouse: 'HQ'};
         if (dirty) dirty(false);
         navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'invoice', code: invId});
       });
@@ -4632,6 +4663,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           ? [{account: '404001', party: '', debit: totals.net, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '202001', party: '', debit: totals.tax, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross, project: inv.project || '', location: inv.location || ''}, ...stockPosting]
           : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '104001', party: '', debit: 0, credit: totals.tax, project: inv.project || '', location: inv.location || ''}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet, project: inv.project || '', location: inv.location || ''}] : []), ...stockPosting];
         RETURNS[kind].push({id: retId, kind, docType: kind === 'sales' ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines});
+        if (kind === 'sales') { const recovery = recoverCommissionForReturn({invoiceId: inv.id, returnId: retId, base: totals.net, date: v.date, sourceId: 'RET-' + retId, reason: v.reason || 'Sales return'}); if (!recovery.ok) throw new Error(recovery.reason); }
         for (const l of prepared) {
           const item = ITEMS.find((i) => i.code === l.item) || {};
           if (kind === 'sales') {
@@ -5078,7 +5110,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function advanceOpen(a, asOf = '') {
     const cutoff = asOf || '9999-12-31';
-    const all = ADVANCE_APPLIED.filter((x) => x.advanceId === a.id);
+    const all = ADVANCE_APPLIED.filter((x) => !x.releasedAt && x.advanceId === a.id);
     const applications = all.filter((x) => !x.date || x.date <= cutoff);
     const applied = all.length ? applications.reduce((n, x) => n + Number(x.amount || 0), 0) : Number(a.applied || 0);
     return round2(Math.max(0, Number(a.amount || 0) - applied));
@@ -5106,7 +5138,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (tab === 'transactions') {
       const tx = [
         ...rows.map((a) => ({date: a.date, ref: a.id, party: a.party, type: a.direction === 'receive' ? 'Advance received' : 'Advance paid', amount: a.amount, doc: '—', state: advanceOpen(a) > 0 ? 'Open' : 'Applied'})),
-        ...ADVANCE_APPLIED.map((x) => { const a = ADVANCES.find((y) => y.id === x.advanceId) || {}; return {date: x.date, ref: x.id || x.advanceId, party: x.party || a.party || '', type: 'Applied ' + x.advanceId, amount: x.amount, doc: x.docId, state: 'Applied'}; }),
+        ...ADVANCE_APPLIED.map((x) => { const a = ADVANCES.find((y) => y.id === x.advanceId) || {}; return {date: x.date, ref: x.id || x.advanceId, party: x.party || a.party || '', type: (x.releasedAt ? 'Released ' : 'Applied ') + x.advanceId, amount: x.amount, doc: x.docId, state: x.releasedAt ? 'Released' : 'Applied'}; }),
       ].filter((t) => !ADV_FILTER_PARTY || t.party === ADV_FILTER_PARTY).sort((a, b) => b.date.localeCompare(a.date) || b.ref.localeCompare(a.ref));
       return tabs + `<section class="panel">
         <div class="panel-head"><h2>Advance transactions</h2><div class="related">${ADV_FILTER_PARTY ? `<button type="button" class="text-button" data-adv-clear-party>Party · ${e(ADV_FILTER_PARTY)} ×</button>` : ''}<span class="badge">${tx.length} entries</span><button type="button" class="button" data-adv-apply-new>Apply to invoice</button></div></div>
@@ -5154,7 +5186,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const app = ADVANCE_APPLIED.find((x) => x.id === code);
     const advance = app ? ADVANCES.find((a) => a.id === app.advanceId) : ADVANCES.find((a) => a.id === code);
     if (!advance) return `<section class="panel"><div class="panel-body"><p>That advance is not in the register.</p><div class="related"><button type="button" class="button" data-adv-record-close>Back to advances</button></div></div></section>`;
-    const apps = ADVANCE_APPLIED.filter((x) => x.advanceId === advance.id);
+    const apps = ADVANCE_APPLIED.filter((x) => !x.releasedAt && x.advanceId === advance.id);
     return `<section class="panel">
       <div class="panel-head"><h2>${e(app ? app.id : advance.id)}</h2><div class="related">${badge(app ? 'Advance application' : advance.direction === 'receive' ? 'Advance received' : 'Advance paid', app ? 'plum' : '')}</div></div>
       <div class="panel-body"><div class="record-summary">
@@ -5676,7 +5708,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const rate = r.net ? round2((r.tax / r.net) * 100) : 0;
       entries.push({id: 'TE-' + r.id, date: r.date, document: r.id, docKind: sale ? 'sales-return' : 'purchase-return', party: r.party, kind, authority: authority.id, authorityName: authority.name, base: r.net, rate, amount: -round2(r.tax), period: r.date.slice(0, 7)});
     });
-    TAX_ADJUSTMENTS.filter((r) => (r.status || 'posted') === 'posted').forEach((r) => {
+    TAX_ADJUSTMENTS.filter((r) => !r.deleted && (r.status || 'posted') === 'posted').forEach((r) => {
       const authority = TAX_AUTHORITIES.find((a) => a.id === r.authority) || {name: '—'};
       entries.push({id: 'TE-' + r.id, date: r.date, document: r.id, docKind: 'adjustment', party: r.party, kind: r.kind, authority: r.authority, authorityName: authority.name, base: 0, rate: 'adjustment', amount: r.direction === 'decrease' ? -r.amount : r.amount, period: r.period || r.date.slice(0, 7)});
     });
@@ -5835,7 +5867,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function taxEntryPanel() {
     const f = TAX_ADJUSTMENT_FILTER;
     const authorityName = (id) => (TAX_AUTHORITIES.find((a) => a.id === id) || {}).name || '—';
-    const adjustmentRows = TAX_ADJUSTMENTS.map((r) => ({
+    const adjustmentRows = TAX_ADJUSTMENTS.filter((r) => !r.deleted).map((r) => ({
       id: r.id,
       date: r.date,
       typeLabel: 'Adjustment',
@@ -6528,11 +6560,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         if (action === 'delete') {
           if (status !== 'cancelled') { notify('Cancel the draft before deleting it.'); return; }
           if (record.wasPosted) { notify('A posted tax entry is retained. Its reversing draft is the correction; it cannot be deleted.'); return; }
-          const list = TAX_ADJUSTMENTS.includes(record) ? TAX_ADJUSTMENTS : TAX_CLOSINGS;
-          const index = list.indexOf(record);
-          if (index >= 0) list.splice(index, 1);
-          taxAudit('delete', record.id, 'Deleted cancelled draft; audit retained');
-          notify('Cancelled draft deleted. The audit log keeps the record.');
+          record.deleted = true; record.deletedAt = BUSINESS_TODAY; record.deletedBy = 'A. Rehman'; record.deletionReason = 'Logical deletion after cancellation';
+          taxAudit('delete', record.id, 'Removed from ordinary registers; original and audit retained');
+          notify('Cancelled draft removed from ordinary registers; its identity and audit remain retained.');
           goAdjustments();
         }
       };
@@ -7603,7 +7633,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelectorAll('[data-filter]').forEach((form) => {
       const key = form.dataset.filter;
       if (!FILTERS[key]) return;
-      const apply = () => { FILTERS[key] = {...FILTERS[key], ...Object.fromEntries(new FormData(form))}; if (key === 'invoices' || key === 'invoiceReturns') INVOICE_PAGE = 1; };
+      const apply = () => { FILTERS[key] = {...FILTERS[key], ...Object.fromEntries(new FormData(form))}; if (key === 'invoices' || key === 'invoiceReturns') INVOICE_PAGE = 1; if (key === 'payments') PAY_PAGE = 1; };
       let searchTimer = 0;
       form.addEventListener('input', (ev) => {
         apply();
@@ -7941,9 +7971,35 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function abortPosSale(id, paymentId) {
-    for (let i = INVOICES.length - 1; i >= 0; i--) if (INVOICES[i].id === id) INVOICES.splice(i, 1);
-    for (let i = PAYMENTS.length - 1; i >= 0; i--) if (PAYMENTS[i].id === paymentId || PAYMENTS[i].against === id) PAYMENTS.splice(i, 1);
-    for (let i = STOCK_MOVES.length - 1; i >= 0; i--) if (STOCK_MOVES[i].invoice === id) { reverseBatchMovement(STOCK_MOVES[i]); STOCK_MOVES.splice(i, 1); }
+    const at = '2026-11-30';
+    const invoice = INVOICES.find((x) => x.id === id);
+    if (invoice) {
+      invoice.deleted = true;
+      invoice.deletedAt = at;
+      invoice.deletedBy = 'POS abort';
+      invoice.deletionReason = 'Aborted before completion';
+      invoice.state = invoice.state === 'posted' ? 'cancelled' : 'draft';
+    }
+    PAYMENTS.forEach((payment) => {
+      if (payment.id === paymentId || payment.against === id) {
+        payment.deleted = true;
+        payment.deletedAt = at;
+        payment.deletedBy = 'POS abort';
+        payment.deletionReason = 'Aborted before completion';
+        payment.state = 'cancelled';
+      }
+    });
+    STOCK_MOVES.forEach((movement) => {
+      if (movement.invoice === id) {
+        movement.cancelled = true;
+        movement.cancelledAt = at;
+        movement.cancelledBy = 'POS abort';
+        movement.cancellationReason = 'Aborted before completion';
+        movement.qty = 0;
+        movement.value = 0;
+        movement.effectiveValue = 0;
+      }
+    });
   }
 
   const overview = dashboard;

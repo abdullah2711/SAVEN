@@ -1,4 +1,35 @@
 
+## Current continuation checkpoint — dependent corrections and payment lifecycle — 2 December 2026
+
+Latest pushed commit: `140bd26`; this increment is in the working tree until committed. Read
+`docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md`, `docs/BUILD_STATE.md` and contract version 25.
+
+Completed in this increment:
+
+- Production output contributions are incremental against previously effective values, so
+  successive corrections do not repeat earlier financial effects.
+- Selected item/warehouse recalculation now follows the complete dependency closure across
+  items, warehouses, production outputs, transfers, manufacturing and COGS.
+- WIP release corrections invoke the shared dependency engine for downstream stock and COGS.
+- Correction identities differentiate idempotent replays from conflicting reused payloads.
+- Payments cancel and delete logically; allocations are retained as released evidence. Payroll,
+  leave, reconciliations, orders and Drive records use retained deletion markers.
+- Commission accrual, payment settlement, return recovery, invoice cancellation and
+  payment-cancellation recovery are linked and capped. External agents are supported.
+- FIFO and specific-identification costing use recorded cost layers; missing layers are refused.
+- Multi-period asset depreciation is date-aware across additions, revaluation, impairment and
+  disposal, with closed-period restrictions and external historical authority.
+- Control accounts are configuration-driven; journal posting rejects negative/two-sided lines.
+
+Verification: 123 design tests; 41/41 browser journeys; 219 business routes / 1,314 checks at
+1440/768/390 light/dark; 72 portal routes; plan validation and capability check pass.
+
+Exact next action: commit and push this increment, then complete the remaining original scope:
+live external/statutory connectors, full form/register customisation, remaining specialist-register
+pagination and production PostgreSQL concurrency/migration evidence. Re-run the three
+system-wide audit cycles after the final interface correction.
+
+
 ## Current continuation checkpoint — recalculation accounting correction — 2 December 2026
 
 Latest commit before this checkpoint: `2ad9bae`; the correction below is in the working tree

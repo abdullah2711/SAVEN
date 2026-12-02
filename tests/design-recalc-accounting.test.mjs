@@ -3,8 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {STOCK_MOVES, BATCHES, SERIALS, quantityPrecision, roundQuantity} from '../docs/design/save/ui/ops-model.js';
+import {ITEMS} from '../docs/design/save/ui/accounting-model.js';
 import {SESSION_JOURNALS, postJournal} from '../docs/design/save/ui/ledger-store.js';
-import {previewInventoryCancellationCollection, applyInventoryCancellationCollection, recalculateInventory, RECALCULATION_RUNS, CANCELLATION_RUNS} from '../docs/design/save/ui/recalc-engine.js';
+import {previewInventoryCancellationCollection, previewValuationRecalculation, applyInventoryCancellationCollection, recalculateInventory, RECALCULATION_RUNS, CANCELLATION_RUNS} from '../docs/design/save/ui/recalc-engine.js';
 
 function reset() {
   STOCK_MOVES.splice(0, STOCK_MOVES.length);
@@ -319,4 +320,121 @@ test('quantity-zero revaluations remain in the corrected closing value', () => {
   assert.equal(preview.stockValueDelta, -2100);
   assert.equal(preview.existingValuationDifference, 50);
   assert.equal(preview.cogsDelta, 1100);
+});
+
+
+test('successive production corrections post only the incremental output and COGS changes', () => {
+  reset();
+  add('C-R', '2026-11-01', 10, 1000, {item: 'COMP', warehouse: 'WH-A', source: 'Goods receipt', inventoryAccount: '103003'});
+  add('C-IN', '2026-11-02', -10, -1000, {item: 'COMP', warehouse: 'WH-A', source: 'Simple production input', sourceType: 'simple-production-input', inventoryAccount: '103003'});
+  const output = add('C-OUT', '2026-11-02', 10, 1000, {
+    item: 'FIN', warehouse: 'WH-B', source: 'Simple production', sourceType: 'simple-production-output', inventoryAccount: '103001',
+    costLinks: [{movementId: 'C-IN', factor: -1, baseValue: -1000}],
+    costBasis: {baseValue: 1000, links: [{movementId: 'C-IN', factor: -1, baseValue: -1000}]},
+  });
+  const sale = add('C-SALE', '2026-11-03', -10, -1000, {item: 'FIN', warehouse: 'WH-B', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  STOCK_MOVES.find((m) => m.id === 'C-R').value = 2000;
+  const first = recalculateInventory({item: 'COMP', warehouse: 'WH-A', date: '2026-11-30', sourceId: 'SUCCESSIVE-1'});
+  assert.equal(first.ok, true);
+  assert.ok(first.scopeIds.includes('C-OUT') && first.scopeIds.includes('C-SALE'));
+  assert.equal(STOCK_MOVES.find((m) => m.id === 'C-IN').value, -2000);
+  assert.equal(output.value, 2000);
+  assert.equal(sale.value, -2000);
+  const firstJournal = SESSION_JOURNALS.find((j) => j.id === first.journalId);
+  assert.equal(Number(firstJournal.lines.find((l) => l.account === '103001' && l.sourceLine === 'C-OUT').debit), 1000);
+  assert.equal(Number(firstJournal.lines.find((l) => l.account === '501001' && l.sourceLine === 'C-SALE').debit), 1000);
+
+  STOCK_MOVES.find((m) => m.id === 'C-R').value = 2500;
+  const second = recalculateInventory({item: 'COMP', warehouse: 'WH-A', date: '2026-11-30', sourceId: 'SUCCESSIVE-2'});
+  assert.equal(second.ok, true);
+  assert.equal(STOCK_MOVES.find((m) => m.id === 'C-IN').value, -2500);
+  assert.equal(output.value, 2500);
+  assert.equal(sale.value, -2500);
+  assert.equal(output.correctionHistory.length, 2);
+  assert.equal(sale.correctionHistory.length, 2);
+  const secondJournal = SESSION_JOURNALS.find((j) => j.id === second.journalId);
+  assert.equal(Number(secondJournal.lines.find((l) => l.account === '103001' && l.sourceLine === 'C-OUT').debit), 500);
+  assert.equal(Number(secondJournal.lines.find((l) => l.account === '501001' && l.sourceLine === 'C-SALE').debit), 500);
+  const totalDebit = secondJournal.lines.reduce((n, l) => n + Number(l.debit || 0), 0);
+  assert.equal(money(totalDebit), 1000);
+});
+
+test('a reused correction identity cannot masquerade a different correction as a retry', () => {
+  reset();
+  add('ID-R', '2026-11-01', 10, 1000, {source: 'Goods receipt', inventoryAccount: '103001'});
+  const issue = add('ID-I', '2026-11-02', -10, -800, {source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  const first = recalculateInventory({item: 'ITM-TEST', warehouse: 'WH-TEST', date: '2026-11-30', sourceId: 'SAME-ID'});
+  assert.equal(first.ok, true);
+  assert.equal(money(issue.value), -1000);
+  STOCK_MOVES.find((m) => m.id === 'ID-R').value = 1200;
+  const conflict = recalculateInventory({item: 'ITM-TEST', warehouse: 'WH-TEST', date: '2026-11-30', sourceId: 'SAME-ID'});
+  assert.equal(conflict.ok, false);
+  assert.match(conflict.reason, /already used for a different payload/);
+  assert.equal(SESSION_JOURNALS.filter((j) => j.id === first.journalId).length, 1);
+  const second = recalculateInventory({item: 'ITM-TEST', warehouse: 'WH-TEST', date: '2026-11-30', sourceId: 'NEW-ID'});
+  assert.equal(second.ok, true);
+  assert.equal(money(issue.value), -1200);
+});
+
+test('a cancellation identity cannot be reused for different movements', () => {
+  reset();
+  const first = add('CAN-A', '2026-11-01', 10, 1000, {source: 'Goods receipt'});
+  const second = add('CAN-B', '2026-11-01', 10, 1000, {source: 'Goods receipt'});
+  assert.equal(applyInventoryCancellationCollection([first], {date: '2026-11-30', sourceId: 'CANCEL-IDENTITY'}).ok, true);
+  const conflict = applyInventoryCancellationCollection([second], {date: '2026-11-30', sourceId: 'CANCEL-IDENTITY'});
+  assert.equal(conflict.ok, false);
+  assert.match(conflict.reason, /already used for different movements/);
+  assert.equal(second.cancelled, undefined);
+});
+
+test('journals reject negative or two-sided amounts before they can corrupt balances', () => {
+  reset();
+  assert.throws(() => postJournal({id: 'BAD-NEG', date: '2026-11-30', narrative: 'Negative line', lines: [{account: '501001', debit: -10, credit: 0}, {account: '103001', debit: 0, credit: -10}]}), /non-negative debit/);
+  assert.throws(() => postJournal({id: 'BAD-BOTH', date: '2026-11-30', narrative: 'Two-sided line', lines: [{account: '501001', debit: 10, credit: 10}, {account: '103001', debit: 0, credit: 10}]}), /never both/);
+  assert.equal(SESSION_JOURNALS.length, 0);
+});
+
+
+test('FIFO and specific identification calculate issue cost from their actual cost layers', () => {
+  reset();
+  ITEMS.push({code: 'ITM-FIFO-TEST', name: 'FIFO test', unit: 'piece', costingPolicy: 'fifo'});
+  ITEMS.push({code: 'ITM-SPEC-TEST', name: 'Specific test', unit: 'piece', costingPolicy: 'specific'});
+  add('FIFO-R1', '2026-11-01', 10, 1000, {item: 'ITM-FIFO-TEST', warehouse: 'WH-F', source: 'Goods receipt', inventoryAccount: '103001'});
+  add('FIFO-R2', '2026-11-01', 10, 3000, {item: 'ITM-FIFO-TEST', warehouse: 'WH-F', source: 'Goods receipt', inventoryAccount: '103001'});
+  const fifoIssue = add('FIFO-I', '2026-11-02', -10, -2000, {item: 'ITM-FIFO-TEST', warehouse: 'WH-F', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  const fifo = recalculateInventory({item: 'ITM-FIFO-TEST', warehouse: 'WH-F', date: '2026-11-30', sourceId: 'FIFO-1'});
+  assert.equal(fifo.ok, true);
+  assert.equal(fifoIssue.value, -1000);
+  const fifoJournal = SESSION_JOURNALS.find((j) => j.id === fifo.journalId);
+  assert.equal(Number(fifoJournal.lines.find((l) => l.account === '501001').credit), 1000);
+  assert.equal(Number(fifoJournal.lines.find((l) => l.account === '103001').debit), 1000);
+
+  add('SPEC-R1', '2026-11-01', 10, 1000, {item: 'ITM-SPEC-TEST', warehouse: 'WH-S', source: 'Goods receipt', inventoryAccount: '103001'});
+  add('SPEC-R2', '2026-11-01', 10, 3000, {item: 'ITM-SPEC-TEST', warehouse: 'WH-S', source: 'Goods receipt', inventoryAccount: '103001'});
+  const specificIssue = add('SPEC-I', '2026-11-02', -10, -2000, {item: 'ITM-SPEC-TEST', warehouse: 'WH-S', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001', costLayer: 'SPEC-R2'});
+  const specific = recalculateInventory({item: 'ITM-SPEC-TEST', warehouse: 'WH-S', date: '2026-11-30', sourceId: 'SPEC-1'});
+  assert.equal(specific.ok, true);
+  assert.equal(specificIssue.value, -3000);
+  assert.equal(SESSION_JOURNALS.find((j) => j.id === specific.journalId).lines.find((l) => l.account === '501001').debit, '1000.00');
+
+  const missing = add('SPEC-MISSING', '2026-11-03', -1, -100, {item: 'ITM-SPEC-TEST', warehouse: 'WH-S', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  const failed = previewValuationRecalculation({item: 'ITM-SPEC-TEST', warehouse: 'WH-S'});
+  assert.equal(failed.ok, false);
+  assert.match(failed.reason, /no cost layer or batch reference/);
+  assert.equal(missing.value, -100);
+});
+
+test('cancelling a FIFO receipt revalues the retained issue from the remaining layer', () => {
+  reset();
+  ITEMS.push({code: 'ITM-FIFO-CANCEL', name: 'FIFO cancellation', unit: 'piece', costingPolicy: 'fifo'});
+  const first = add('FC-R1', '2026-11-01', 10, 1000, {item: 'ITM-FIFO-CANCEL', warehouse: 'WH-F2', source: 'Goods receipt', inventoryAccount: '103001'});
+  add('FC-R2', '2026-11-01', 10, 3000, {item: 'ITM-FIFO-CANCEL', warehouse: 'WH-F2', source: 'Goods receipt', inventoryAccount: '103001'});
+  const issue = add('FC-I', '2026-11-02', -10, -1000, {item: 'ITM-FIFO-CANCEL', warehouse: 'WH-F2', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  const preview = previewInventoryCancellationCollection([first]);
+  assert.equal(preview.ok, true);
+  assert.equal(preview.changes.find((c) => c.movement.id === 'FC-I').after, -3000);
+  const applied = applyInventoryCancellationCollection([first], {date: '2026-11-30', sourceId: 'FIFO-CANCEL'});
+  assert.equal(applied.ok, true);
+  assert.equal(issue.value, -3000);
+  assert.equal(issue.correctionHistory.length, 1);
 });

@@ -99,7 +99,7 @@ const exportBtn = '<button class="button" data-export-table>Export CSV</button>'
 const hit = (...parts) => !F.q || parts.join(' ').toLowerCase().includes(F.q.toLowerCase());
 
 function rowsForMovements(typeOverride = '') {
-  return STOCK_MOVES.filter((m) => resourceAllowed('warehouses', m.warehouse) && resourceAllowed('items', m.item) && hit(m.id, m.reference, itemName(m.item), whName(m.warehouse), m.source, m.reason)
+  return STOCK_MOVES.filter((m) => !m.cancelled && resourceAllowed('warehouses', m.warehouse) && resourceAllowed('items', m.item) && hit(m.id, m.reference, itemName(m.item), whName(m.warehouse), m.source, m.reason)
     && (!F.warehouse || m.warehouse === F.warehouse) && (!typeOverride || m.type === typeOverride) && (!F.type || m.type === F.type))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 }

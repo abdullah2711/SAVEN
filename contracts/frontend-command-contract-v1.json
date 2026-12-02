@@ -1,5 +1,5 @@
 {
-  "version": 24,
+  "version": 25,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2606,25 +2606,27 @@
       "lifecycle browser journey"
     ],
     "inventoryRecalculation": {
-      "policy": "weighted average in fixture; FIFO/specific identification backend policies remain required",
+      "policy": "weighted average, FIFO layers and specific identification in the fixture; server-enforced policy/version required",
       "ordering": "business date, numeric event sequence and stable id; textual ids are never the ordering authority",
-      "scope": "whole affected movement collection and every item/warehouse stream before authorization",
+      "scope": "selected item/warehouse is a starting scope; dependency closure follows production outputs, transfer-in movements and subsequent issues across items and warehouses",
       "comparison": "corrected closing value minus the actually recorded closing value; recalculated baseline is reported separately",
       "sign": "an issue cost increase debits its destination and credits inventory; an output value increase debits output inventory and credits the source inventory accounts",
       "relationships": "source type, posting account snapshots and exact historical mappings; unknown relationships are refused, not inferred from description text",
       "dimensions": "project, location, cost centre, source document and source line are retained on every adjustment line",
       "batch": "whole-operation projected remaining quantity; consumed batches and serial ownership block unsafe cancellation",
       "cancellation": "the original movement posting is reversed and downstream valuation adjustments post in one balanced atomic journal",
-      "preservation": "original quantity, value and unit cost plus correction history, effective values and cancelled snapshot are retained",
-      "command": "canonical recalculateInventory validates period, is idempotent by source identity, rolls back atomically and supports an explicit external-reference path",
-      "propagation": "manufacturing input/output, transfer pairs, asset cost/depreciation and commission reversal use linked source records",
-      "remaining": "FIFO/specific identification, live external connectors, complete form/register customisation and remaining specialist-register pagination"
+      "preservation": "original quantity, value and unit cost plus correction history, effective values, cost layers and cancelled snapshot are retained",
+      "command": "canonical recalculateInventory validates period, separates replays from conflicting reused identities, rolls back atomically and supports an explicit external-reference path",
+      "propagation": "WIP release, manufacturing input/output, transfer pairs, asset cost/depreciation and commission reversal use linked source records and the shared dependency engine",
+      "remaining": "live external connectors, complete form/register customisation, remaining specialist-register pagination and PostgreSQL concurrency/bounded-processing evidence",
+      "impact": "issue cost changes compare recorded and corrected values; output contributions compare previously effective linked-source values, never the original base, so successive corrections post only increments"
     },
     "assetRecalculation": {
-      "command": "recalculateAssetDepreciation and adjustAssetCost",
-      "preservation": "acquisition and prior depreciation movements remain; corrections are linked movements and journals",
-      "direction": "under-depreciation debits expense and credits accumulated depreciation; cost increase debits the asset account and credits the recorded source account",
-      "idempotency": "source identity plus asset and period replay the retained result"
+      "command": "recalculateAssetDepreciationRange plus single-event recalculateAssetDepreciation and adjustAssetCost",
+      "basis": "dated acquisition, additions, revaluation, impairment, disposal, residual, method and prior recorded charges",
+      "periods": "one charge per period from in-service through the requested period end; closed periods require explicit external authority and a retained reference",
+      "preservation": "original and correction movements remain linked; no historical rewrite",
+      "idempotency": "source identity plus asset and period/range replay only the same payload; conflicting reuse is refused"
     },
     "commissionRecalculation": {
       "command": "recalculateCommission and reverseCommissionForSource",
@@ -2638,6 +2640,20 @@
       "preservation": "original release, output movement, asset acquisition and history remain",
       "direction": "increase debits the release destination and credits WIP control; reduction reverses",
       "idempotency": "source identity plus release identity replays the retained result"
+    },
+    "paymentLifecycle": {
+      "cancel": "requires an effective posted/pending session payment; retains the original, allocations as released evidence and audit",
+      "delete": "logical marker only after cancellation; ordinary registers/search exclude it and the number is never reused",
+      "commissions": "cancellation invokes linked settlement recovery; the original accrued commission and recovery remain linked and capped",
+      "sign": "negative or two-sided journal lines are rejected before posting"
+    },
+    "commissionLifecycle": {
+      "accrual": "invoice posting with a configured plan records an accrued commission linked to the invoice",
+      "settlement": "receipt allocation marks the accrued commission settled without duplicating the accrual",
+      "return": "return/credit note records a capped recoverable amount",
+      "cancellation": "invoice or payment cancellation records a linked recovery for the remaining accrued amount only",
+      "ownership": "employee payroll commission or external-agent payable; external agents do not enter employee payroll",
+      "reversal": "original amount/base/plan and all recovery links are retained"
     }
   }
 }

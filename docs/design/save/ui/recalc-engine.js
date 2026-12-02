@@ -8,6 +8,7 @@ import {destinationAccountFor, inventoryAccountFor} from './item-accounts.js';
 import {postJournal, SESSION_JOURNALS} from './ledger-store.js';
 import {recordAssetCostImpact, recalculateAssetDepreciation} from './asset-recalc.js';
 import {BUSINESS_TODAY, postingProblem} from './periods.js';
+import {setting} from './settings-store.js';
 import {runTransaction, registerArray} from './transaction.js';
 
 const EPS = 0.000001;
@@ -44,6 +45,43 @@ function derivedValue(movement, values) {
   return round(value);
 }
 
+function costingPolicy(movement) {
+  const item = ITEMS.find((i) => i.code === movement.item) || {};
+  return String(movement.costingPolicy || item.costingPolicy || setting('inventory', 'costing', 'Weighted average')).toLowerCase();
+}
+
+function layerValue(layers) {
+  return round(layers.reduce((n, layer) => n + layer.qty * layer.unit, 0));
+}
+
+function consumeFifo(stream, issueQty, movement) {
+  let left = issueQty;
+  let value = 0;
+  for (const layer of stream.layers) {
+    if (left <= EPS) break;
+    const take = Math.min(left, layer.qty);
+    if (take <= EPS) continue;
+    value += take * layer.unit;
+    layer.qty = round(layer.qty - take);
+    left = round(left - take);
+  }
+  if (left > EPS) return null;
+  stream.layers = stream.layers.filter((layer) => layer.qty > EPS);
+  return round(-value);
+}
+
+function consumeSpecific(stream, issueQty, movement) {
+  const key = movement.costLayer || movement.batch || '';
+  if (!key) return {error: `Movement ${movement.id} uses specific identification but has no cost layer or batch reference.`};
+  const layer = stream.layers.find((entry) => entry.id === key || entry.batch === key);
+  if (!layer) return {error: `Movement ${movement.id} references cost layer ${key}, which is not available in the stream.`};
+  if (layer.qty + EPS < issueQty) return {error: `Movement ${movement.id} requests ${issueQty} from cost layer ${key}, which has only ${layer.qty}.`};
+  const value = round(-issueQty * layer.unit);
+  layer.qty = round(layer.qty - issueQty);
+  stream.layers = stream.layers.filter((entry) => entry.qty > EPS);
+  return {value};
+}
+
 function simulateAll(excludeIds = new Set()) {
   ensureSequences();
   const rows = STOCK_MOVES.filter((m) => active(m) && !excludeIds.has(m.id)).sort(compare);
@@ -58,29 +96,53 @@ function simulateAll(excludeIds = new Set()) {
     streams = new Map();
     for (const movement of rows) {
       const key = streamKey(movement);
-      const stream = streams.get(key) || {item: movement.item, warehouse: movement.warehouse, qty: 0, value: 0};
+      const stream = streams.get(key) || {item: movement.item, warehouse: movement.warehouse, qty: 0, value: 0, layers: []};
       streams.set(key, stream);
       const qty = Number(movement.qty) || 0;
-      if (qty === 0) { stream.value = round(stream.value + (Number(movement.value) || 0)); continue; }
+      if (qty === 0) {
+        const delta = Number(movement.value) || 0;
+        stream.value = round(stream.value + delta);
+        if (stream.layers.length) {
+          const layerQty = stream.layers.reduce((n, layer) => n + layer.qty, 0);
+          if (layerQty > EPS) stream.layers.forEach((layer) => { layer.unit = round(layer.unit + delta / layerQty); });
+        }
+        continue;
+      }
       if (qty > 0) {
         const next = derivedValue(movement, values);
         if (Math.abs(next - values.get(movement.id)) > EPS) { values.set(movement.id, next); changed = true; }
         stream.qty = roundQuantity(stream.qty + qty, movement.item);
         stream.value = round(stream.value + next);
+        stream.layers.push({id: movement.id, batch: movement.batch || '', qty, unit: qty ? next / qty : 0, date: movement.date, sequence: movement.sequence});
         continue;
       }
       const issueQty = Math.abs(qty);
-      if (issueQty > stream.qty + EPS) {
-        negative = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.qty, requested: issueQty};
+      const policy = costingPolicy(movement);
+      let corrected = null;
+      if (policy.includes('fifo')) {
+        corrected = consumeFifo(stream, issueQty, movement);
+      } else if (policy.includes('specific') || policy.includes('identification')) {
+        const specific = consumeSpecific(stream, issueQty, movement);
+        if (specific.error) { error = specific.error; break; }
+        corrected = specific.value;
+      } else {
+        if (issueQty > stream.qty + EPS) {
+          negative = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.qty, requested: issueQty};
+          break;
+        }
+        corrected = round(-(stream.qty ? stream.value / stream.qty : 0) * issueQty);
+      }
+      if (corrected === null) {
+        negative = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.layers.reduce((n, layer) => n + layer.qty, 0), requested: issueQty};
         break;
       }
-      const corrected = round(-(stream.qty ? stream.value / stream.qty : 0) * issueQty);
       if (Math.abs(corrected - values.get(movement.id)) > EPS) { values.set(movement.id, corrected); changed = true; }
       stream.qty = roundQuantity(stream.qty - issueQty, movement.item);
-      stream.value = round(stream.value + corrected);
+      stream.value = policy.includes('fifo') || policy.includes('specific') || policy.includes('identification') ? layerValue(stream.layers) : round(stream.value + corrected);
     }
     passes += 1;
   }
+  if (error) return {rows, values, streams, negative, error, passes};
   if (changed && !negative) error = 'The cost dependency graph did not converge; a circular production or transfer relationship must be corrected before recalculation.';
   return {rows, values, streams, negative, error, passes};
 }
@@ -99,7 +161,9 @@ function recordedStreams() {
 
 function outputContribution(link, values) {
   const current = values.has(link.movementId) ? values.get(link.movementId) : Number(link.currentValue ?? link.baseValue ?? 0);
-  return round((current - Number(link.baseValue || 0)) * Number(link.factor || 0));
+  const linked = STOCK_MOVES.find((m) => m.id === link.movementId);
+  const previous = linked ? Number(linked.value) || 0 : Number(link.previousValue ?? link.baseValue ?? 0);
+  return round((current - previous) * Number(link.factor || 0));
 }
 
 function consumptionFactors() {
@@ -151,7 +215,38 @@ function validateSerials(excludeIds) {
   return {};
 }
 
-function analyze({excludeIds = new Set(), item = '', warehouse = '', cancellation = false} = {}) {
+function dependencyClosure({seedMovementIds = [], item = '', warehouse = ''} = {}) {
+  ensureSequences();
+  const included = new Set();
+  const queue = [];
+  const addMovement = (movement) => {
+    if (!movement || included.has(movement.id)) return;
+    included.add(movement.id);
+    queue.push(movement);
+  };
+  const addStream = (streamItem, streamWarehouse) => {
+    for (const movement of STOCK_MOVES.filter((m) => active(m) && m.item === streamItem && m.warehouse === streamWarehouse)) addMovement(movement);
+  };
+  if (item || warehouse) {
+    const seeds = STOCK_MOVES.filter((m) => active(m) && (!item || m.item === item) && (!warehouse || m.warehouse === warehouse));
+    for (const movement of seeds) addMovement(movement);
+    for (const movement of seeds) addStream(movement.item, movement.warehouse);
+  }
+  for (const id of seedMovementIds) {
+    const movement = STOCK_MOVES.find((m) => m.id === id);
+    if (movement) { addMovement(movement); addStream(movement.item, movement.warehouse); }
+  }
+  while (queue.length) {
+    const movement = queue.shift();
+    for (const output of STOCK_MOVES.filter((m) => active(m) && m.costLinks?.some((link) => link.movementId === movement.id))) {
+      addMovement(output);
+      addStream(output.item, output.warehouse);
+    }
+  }
+  return included;
+}
+
+function analyze({excludeIds = new Set(), item = '', warehouse = '', scopeIds = null, cancellation = false} = {}) {
   const dependencyProblem = cancellation ? validateDependencies(excludeIds) : '';
   if (dependencyProblem) return {ok: false, reason: dependencyProblem};
   if (cancellation) {
@@ -169,8 +264,11 @@ function analyze({excludeIds = new Set(), item = '', warehouse = '', cancellatio
   const factors = consumptionFactors();
   const changes = [];
   for (const movement of after.rows) {
-    if (item && movement.item !== item) continue;
-    if (warehouse && movement.warehouse !== warehouse) continue;
+    if (scopeIds) { if (!scopeIds.has(movement.id)) continue; }
+    else {
+      if (item && movement.item !== item) continue;
+      if (warehouse && movement.warehouse !== warehouse) continue;
+    }
     const recordedValue = Number(movement.value) || 0;
     const corrected = after.values.get(movement.id);
     if (Math.abs(corrected - recordedValue) <= EPS) continue;
@@ -189,22 +287,26 @@ function analyze({excludeIds = new Set(), item = '', warehouse = '', cancellatio
       amount: outputContribution(link, after.values),
       factor: Number(link.factor) || 0,
     })).filter((c) => Math.abs(c.amount) > EPS) : [];
+    if (isOutput) {
+      const total = round(contributions.reduce((n, c) => n + c.amount, 0));
+      if (Math.abs(total - impact) > 0.005) return {ok: false, reason: `Output ${movement.id} has an inconsistent dependency basis: incremental contributions ${total} do not reconcile to its value change ${impact}. Rebuild the output cost links before correction.`};
+    }
     changes.push({movement, kind: isOutput ? 'output' : 'issue', before: recordedValue, after: corrected, delta: round(corrected - recordedValue), impact, postingImpact, consumed, destination, contributions, item: movement.item, warehouse: movement.warehouse});
   }
   const selected = new Set(changes.map((c) => c.movement.id));
+  const scopeStreams = scopeIds ? new Set([...scopeIds].map((id) => { const m = STOCK_MOVES.find((x) => x.id === id); return m ? streamKey(m) : ''; }).filter(Boolean)) : null;
+  const inScope = (stream) => scopeStreams ? scopeStreams.has(`${stream.item}|${stream.warehouse}`) : (!item || stream.item === item) && (!warehouse || stream.warehouse === warehouse);
   let originalClosing = 0;
   let correctedClosing = 0;
   for (const [key, stream] of recorded) {
-    if (item && stream.item !== item) continue;
-    if (warehouse && stream.warehouse !== warehouse) continue;
+    if (!inScope(stream)) continue;
     originalClosing = money(originalClosing + stream.value);
     const afterStream = after.streams.get(key);
     correctedClosing = money(correctedClosing + (afterStream ? afterStream.value : 0));
   }
   let baselineClosing = 0;
   for (const [key, stream] of before.streams) {
-    if (item && stream.item !== item) continue;
-    if (warehouse && stream.warehouse !== warehouse) continue;
+    if (!inScope(stream)) continue;
     baselineClosing = money(baselineClosing + stream.value);
   }
   const destinations = changes.filter((c) => c.kind === 'issue' && c.destination).reduce((map, c) => {
@@ -243,7 +345,7 @@ function analyze({excludeIds = new Set(), item = '', warehouse = '', cancellatio
     stockValueDelta: money(correctedClosing - originalClosing),
     existingValuationDifference: money(originalClosing - baselineClosing),
     cogsDelta: money(destinations['501001'] || 0), destinations, postingDestinations,
-    cancellationPairs, assetImpacts, selected: [...selected],
+    cancellationPairs, assetImpacts, scopeIds: scopeIds ? [...scopeIds] : [], selected: [...selected],
   };
 }
 
@@ -252,13 +354,15 @@ export function previewInventoryCancellationCollection(movements = []) {
   if (!unique.length) return {ok: false, reason: 'No stock movements were selected.'};
   const already = unique.find((m) => m.cancelled);
   if (already) return {ok: false, reason: `Movement ${already.id} is already cancelled; original evidence is retained and cannot be overwritten.`};
-  return analyze({excludeIds: new Set(unique.map((m) => m.id)), cancellation: true});
+  const scopeIds = dependencyClosure({seedMovementIds: unique.map((m) => m.id)});
+  return analyze({excludeIds: new Set(unique.map((m) => m.id)), scopeIds, cancellation: true});
 }
 
 export function previewInventoryCancellation(movement) { return previewInventoryCancellationCollection([movement]); }
 
 export function previewValuationRecalculation({item = '', warehouse = ''} = {}) {
-  return analyze({item, warehouse});
+  const scopeIds = dependencyClosure({item, warehouse});
+  return analyze({item, warehouse, scopeIds});
 }
 
 function recordCorrection(movement, after, source) {
@@ -432,10 +536,13 @@ export function applyInventoryCancellationCollection(movements = [], {date = BUS
   if (!unique.length) return {ok: false, reason: 'No stock movements were selected.'};
   const lock = postingProblem(date);
   if (lock) return {ok: false, reason: lock};
+  const movementIds = unique.map((m) => m.id).join('|');
+  const sameSource = CANCELLATION_RUNS.filter((run) => run.sourceId === sourceId);
+  const replay = sameSource.find((run) => run.movementIds.join('|') === movementIds);
+  if (replay) return {...replay.result, replayed: true};
+  if (sameSource.length) return {ok: false, reason: `Cancellation identity ${sourceId || '(blank)'} was already used for different movements. Use a new correction identity for a distinct cancellation event.`};
   const already = unique.find((m) => m.cancelled);
   if (already) return {ok: false, reason: `Movement ${already.id} is already cancelled; original evidence is retained and cannot be overwritten.`};
-  const replay = CANCELLATION_RUNS.find((run) => run.sourceId === sourceId && run.movementIds.join('|') === unique.map((m) => m.id).join('|'));
-  if (replay) return {...replay.result, replayed: true};
   const preview = previewInventoryCancellationCollection(unique);
   if (!preview.ok) return preview;
   let journal = null;
@@ -483,10 +590,18 @@ export function recalculateInventory({item = '', warehouse = '', date = BUSINESS
   const lock = postingProblem(postingDate);
   if (lock) return {ok: false, reason: lock};
   const key = sourceId ? `${sourceId}|${item}|${warehouse}` : `${date}|${item}|${warehouse}`;
-  const replay = RECALCULATION_RUNS.find((run) => run.key === key);
-  if (replay) return {...replay.result, replayed: true};
   const preview = previewValuationRecalculation({item, warehouse});
   if (!preview.ok) return preview;
+  const fingerprint = JSON.stringify({
+    date, postingDate, reason, item, warehouse, external: !!external, externalReference,
+    changes: (preview.changes || []).map((c) => ({id: c.movement.id, kind: c.kind, before: c.before, after: c.after, destination: c.destination})),
+    assetImpacts: preview.assetImpacts || [],
+  });
+  const replay = RECALCULATION_RUNS.find((run) => run.key === key);
+  if (replay) {
+    if (!preview.changes.length || replay.fingerprint === fingerprint) return {...replay.result, replayed: true};
+    return {ok: false, reason: `Correction identity ${sourceId || '(blank)'} was already used for a different payload. Use a new identity for this subsequent correction.`};
+  }
   let journal = null;
   try {
     runTransaction(() => {
@@ -494,7 +609,7 @@ export function recalculateInventory({item = '', warehouse = '', date = BUSINESS
       if (journal?.error) throw new Error(journal.error);
       for (const change of preview.changes) recordCorrection(change.movement, change.after, {id: sourceId || 'recalculation', date: postingDate, reason});
       applyAssetImpacts(preview, {date: postingDate, sourceId: sourceId || 'recalculation', reason});
-      RECALCULATION_RUNS.push({key, item, warehouse, date, postingDate, sourceId, external, externalReference, result: {...preview, journalId: journal?.journalId || ''}});
+      RECALCULATION_RUNS.push({key, fingerprint, item, warehouse, date, postingDate, sourceId, external, externalReference, result: {...preview, journalId: journal?.journalId || ''}});
     }, 'inventory-recalculation');
   } catch (error) { return {ok: false, reason: error.message}; }
   return {...preview, negative: null, beforeValue: preview.originalClosingValue, afterValue: preview.correctedClosingValue, journalId: journal?.journalId || ''};

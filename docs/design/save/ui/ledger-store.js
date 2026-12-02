@@ -21,6 +21,7 @@ export function postJournal({id, date, narrative, party = '', source = 'Journal'
   const debit = money(clean.reduce((n, l) => n + l.debit, 0));
   const credit = money(clean.reduce((n, l) => n + l.credit, 0));
   if (clean.length < 2) throw new Error('A journal needs at least two lines.');
+  if (clean.some((l) => l.debit < 0 || l.credit < 0 || (l.debit > 0 && l.credit > 0) || (!l.debit && !l.credit))) throw new Error('Every journal line needs one non-negative debit or one non-negative credit, never both and never a negative value.');
   if (Math.abs(debit - credit) > 0.005) throw new Error(`Journal does not balance: debit ${debit.toFixed(2)}, credit ${credit.toFixed(2)}.`);
   const doc = {id, date, narrative, party, source, subtype, docType, due, allocations, documentId, links, metadata, lines: clean.map((l) => ({...l, debit: l.debit.toFixed(2), credit: l.credit.toFixed(2)})), reference, location, project, session: true};
   const existing = SESSION_JOURNALS.find((d) => d.id === id);
@@ -36,8 +37,32 @@ export function postJournal({id, date, narrative, party = '', source = 'Journal'
   return doc;
 }
 
-export function removeJournals(predicate) {
-  for (let i = SESSION_JOURNALS.length - 1; i >= 0; i--) if (predicate(SESSION_JOURNALS[i])) SESSION_JOURNALS.splice(i, 1);
+export function reverseJournalsFor(reference, {idPrefix = 'REV', date = '', narrative = '', actor = 'A. Rehman'} = {}) {
+  if (!reference || !date) throw new Error('A reversal needs a reference and date.');
+  const originals = SESSION_JOURNALS.filter((journal) => journal.reference === reference && !journal.metadata?.reversalOf);
+  const created = [];
+  for (const original of originals) {
+    const id = idPrefix + '-' + original.id;
+    if (SESSION_JOURNALS.some((journal) => journal.id === id)) continue;
+    const lines = original.lines.map((line) => ({
+      account: line.account,
+      debit: Number(line.credit || 0),
+      credit: Number(line.debit || 0),
+      party: line.party,
+      project: line.project,
+      location: line.location,
+      costCentre: line.costCentre,
+      description: 'Linked reversal',
+      sourceDocument: line.sourceDocument,
+      sourceLine: line.sourceLine,
+      stockMove: line.stockMove,
+      movementId: line.movementId,
+      dimensions: line.dimensions,
+    }));
+    postJournal({id, date, narrative: narrative || `Reversal of ${original.id}`, party: original.party, source: original.source, subtype: 'Reversal', reference, documentId: original.documentId, links: {...original.links, reversalOf: original.id}, lines, actor, metadata: {reversalOf: original.id}});
+    created.push(id);
+  }
+  return created;
 }
 
 export function journalsFor(reference) {

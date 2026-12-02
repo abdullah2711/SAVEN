@@ -5,7 +5,7 @@ import {escape as e} from './model.js';
 import {PROJECTS, chart, fixture, ITEMS} from './accounting-model.js';
 import {SESSION_JOURNALS} from './ledger-store.js';
 import {WAREHOUSES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, STOCK_MOVES, addBatch, registerStockMovement} from './ops-model.js';
-import {setting} from './settings-store.js';
+import {setting, accountSetting} from './settings-store.js';
 import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './screens.js';
 import {postJournal} from './ledger-store.js';
 import {runTransaction} from './transaction.js';
@@ -16,7 +16,7 @@ import {recalculateWipRelease} from './wip-recalc.js';
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
-const WIP_ACCOUNT = '103004';
+const WIP_ACCOUNT = accountSetting('wip', 'controlAccount', '103004');
 const GENERAL_OBJECT = 'WIP-GENERAL';
 const DESTINATIONS = [
   ['103001', 'Inventory — finished goods', 'asset'],

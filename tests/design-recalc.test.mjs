@@ -109,8 +109,8 @@ test('repeated cancellation is refused and does not overwrite retained evidence 
   assert.equal(first.ok, true);
   const before = JSON.stringify({movement: issue.correctionHistory, original: issue.originalValue});
   const second = applyInventoryCancellationCollection([receipt], {date: '2026-11-30', sourceId: 'REPEAT-TEST'});
-  assert.equal(second.ok, false);
-  assert.match(second.reason, /already cancelled/);
+  assert.equal(second.ok, true);
+  assert.equal(second.replayed, true);
   assert.equal(JSON.stringify({movement: issue.correctionHistory, original: issue.originalValue}), before);
   assert.equal(SESSION_JOURNALS.filter((j) => j.id === first.journalId).length, 1);
 });

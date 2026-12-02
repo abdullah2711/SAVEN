@@ -56,6 +56,9 @@ test('inventory WIP release correction preserves the original and adjusts stock,
 
   const replay = recalculateWipRelease({releaseId: 'WIP-R-TEST', newAmount: 800, date: '2026-11-30', sourceId: 'WIP-ADJ'});
   assert.equal(replay.replayed, true);
+  const conflict = recalculateWipRelease({releaseId: 'WIP-R-TEST', newAmount: 900, date: '2026-11-30', sourceId: 'WIP-ADJ'});
+  assert.equal(conflict.ok, false);
+  assert.match(conflict.reason, /already used for a different released amount/);
   assert.equal(SESSION_JOURNALS.filter((j) => j.id === corrected.journalId).length, 1);
 
   const reduced = recalculateWipRelease({releaseId: 'WIP-R-TEST', newAmount: 700, date: '2026-11-30', sourceId: 'WIP-REDUCE'});
@@ -89,4 +92,28 @@ test('asset WIP release correction updates asset cost and posts the dependent de
   assert.equal(balance('103004'), -800);
   assert.ok(assetAccumulated(asset) > 0);
   assert.ok(balance('504001') > 0);
+});
+
+
+test('WIP release correction propagates through subsequent issues and COGS', () => {
+  reset();
+  PROJECT_COSTS.push({id: 'WIP-C-DEP', project: 'PRJ-DEP', date: '2026-11-01', amount: 1000, classification: 'capitalise'});
+  STOCK_MOVES.push({id: 'MV-WIP-DEP', date: '2026-11-10', type: 'receipt', item: 'ITM-WIP-DEP', warehouse: 'WH-WIP', qty: 10, unitCost: 60, value: 600, source: 'WIP release', sourceType: 'wip-release-output', inventoryAccount: '103001', batch: ''});
+  const issue = {id: 'MV-WIP-DEP-OUT', date: '2026-11-15', type: 'issue', item: 'ITM-WIP-DEP', warehouse: 'WH-WIP', qty: -10, unitCost: 60, value: -600, source: 'Sales invoice', sourceType: 'sales-invoice', cogsAccount: '501001', inventoryAccount: '103001', batch: ''};
+  STOCK_MOVES.push(issue);
+  PROJECT_WIP_RELEASES.push({id: 'WIP-R-DEP', project: 'PRJ-DEP', date: '2026-11-10', amount: 600, destinationAccount: '103001', outputMoveId: 'MV-WIP-DEP', outputItem: 'ITM-WIP-DEP', outputQty: 10, reference: 'REL-DEP', journalId: 'GL-WIP-R-DEP'});
+  postJournal({id: 'GL-WIP-R-DEP', date: '2026-11-10', narrative: 'WIP release', links: {wipRelease: 'WIP-R-DEP', movement: 'MV-WIP-DEP'}, lines: [{account: '103001', debit: 600, credit: 0}, {account: '103004', debit: 0, credit: 600}]});
+  postJournal({id: 'GL-WIP-DEP-COGS', date: '2026-11-15', narrative: 'WIP output sale', links: {stockMove: 'MV-WIP-DEP-OUT'}, lines: [{account: '501001', debit: 600, credit: 0}, {account: '103001', debit: 0, credit: 600}]});
+
+  const corrected = recalculateWipRelease({releaseId: 'WIP-R-DEP', newAmount: 800, date: '2026-11-30', sourceId: 'WIP-DEP-ADJ'});
+  assert.equal(corrected.ok, true);
+  assert.equal(corrected.difference, 200);
+  assert.ok(corrected.dependentJournal);
+  assert.equal(STOCK_MOVES.find((m) => m.id === 'MV-WIP-DEP').value, 800);
+  assert.equal(issue.value, -800);
+  assert.equal(issue.correctionHistory.length, 1);
+  assert.equal(balance('103001'), 0);
+  assert.equal(balance('501001'), 800);
+  assert.equal(balance('103004'), -800);
+  assert.equal(wipBalance('PRJ-DEP'), 200);
 });

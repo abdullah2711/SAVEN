@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerArray, registerObject, registerValue, runTransaction, transactionStoreCount} from '../docs/design/save/ui/transaction.js';
-import {postJournal, removeJournals, SESSION_JOURNALS} from '../docs/design/save/ui/ledger-store.js';
+import {postJournal, SESSION_JOURNALS} from '../docs/design/save/ui/ledger-store.js';
 import {ASSETS, ASSET_MOVEMENTS, assetCost, assetAccumulated, assetCarrying, STOCK_MOVES, BATCHES, stockBalances} from '../docs/design/save/ui/ops-model.js';
 
 test('transaction rollback restores arrays, objects and scalar values', () => {
@@ -54,7 +54,8 @@ test('posted journals balance and duplicate ids cannot overwrite historical cont
   assert.equal(postJournal({id, date: '2026-11-30', narrative: 'Test', lines: [{account: '101001', debit: 10, credit: 0}, {account: '301001', debit: 0, credit: 10}]}).id, id);
   assert.throws(() => postJournal({id, date: '2026-11-30', narrative: 'Conflicting retry', lines: [{account: '101001', debit: 10, credit: 0}, {account: '301001', debit: 0, credit: 10}]}), /cannot be overwritten/);
   assert.throws(() => postJournal({id: 'TEST-JV-002', date: '2026-11-30', narrative: 'Bad', lines: [{account: '101001', debit: 10, credit: 0}, {account: '301001', debit: 0, credit: 9}]}), /does not balance/);
-  removeJournals((d) => d.id === id);
+  const index = SESSION_JOURNALS.findIndex((d) => d.id === id);
+  if (index >= 0) SESSION_JOURNALS.splice(index, 1);
   assert.equal(SESSION_JOURNALS.some((d) => d.id === id), false);
 });
 

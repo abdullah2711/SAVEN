@@ -2,11 +2,12 @@
 // preserved originals, exact postings and idempotent replay.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STOCK_MOVES, BATCHES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, assetCost, assetAccumulated, assetCarrying} from '../docs/design/save/ui/ops-model.js';
+import {STOCK_MOVES, BATCHES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, assetCost, assetRevaluation, assetAccumulated, assetCarrying} from '../docs/design/save/ui/ops-model.js';
 import {SESSION_JOURNALS, postJournal} from '../docs/design/save/ui/ledger-store.js';
 import {applyInventoryCancellationCollection} from '../docs/design/save/ui/recalc-engine.js';
 import {COMMISSIONS, COMMISSION_PLANS} from '../docs/design/save/ui/hrm.js';
-import {ASSET_RECALCULATION_RUNS, recalculateAssetDepreciation, adjustAssetCost} from '../docs/design/save/ui/asset-recalc.js';
+import {ASSET_RECALCULATION_RUNS, recalculateAssetDepreciation, recalculateAssetDepreciationRange, adjustAssetCost} from '../docs/design/save/ui/asset-recalc.js';
+import {OPEN_PERIODS} from '../docs/design/save/ui/periods.js';
 import {COMMISSION_RECALCULATION_RUNS, recalculateCommission, reverseCommissionForSource} from '../docs/design/save/ui/commission-recalc.js';
 
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -61,6 +62,9 @@ test('asset cost is not rewritten and depreciation corrections post exact linked
   assert.equal(balance('301002'), -13200);
   const costJournal = SESSION_JOURNALS.find((j) => j.id === cost.journalId);
   assert.deepEqual(totals(costJournal), {debit: 1200, credit: 1200});
+  const costConflict = adjustAssetCost({assetCode: 'AST-TEST', newCost: 14000, date: '2026-11-30', sourceId: 'COST-1'});
+  assert.equal(costConflict.ok, false);
+  assert.match(costConflict.reason, /already used for a different cost/);
 
   const next = recalculateAssetDepreciation({assetCode: 'AST-TEST', periodEnd: '2026-11-30', date: '2026-11-30', sourceId: 'DEP-2'});
   assert.equal(next.ok, true);
@@ -72,6 +76,9 @@ test('asset cost is not rewritten and depreciation corrections post exact linked
   assert.equal(assetCarrying(asset), 13090);
   assert.equal(balance('504001'), 110);
   assert.equal(balance('106099'), -110);
+  const depConflict = recalculateAssetDepreciation({assetCode: 'AST-TEST', periodEnd: '2026-11-30', date: '2026-11-30', sourceId: 'DEP-1'});
+  assert.equal(depConflict.ok, false);
+  assert.match(depConflict.reason, /already used for a different expected charge/);
 });
 
 test('commission recalculates from its plan and reversal preserves the original while posting a linked clawback', () => {
@@ -155,4 +162,83 @@ test('a stock issue capitalised to an asset updates asset cost and depreciation 
   const costCorrection = ASSET_MOVEMENTS.find((m) => m.type === 'cost correction' && m.asset === 'AST-CAP');
   assert.equal(costCorrection.amount, 1000);
   assert.equal(ASSET_MOVEMENTS.find((m) => m.id === 'AM-CAP-ACQ').amount, 500);
+});
+
+
+test('multi-period depreciation uses dated additions, revaluation, impairment and disposal', () => {
+  resetJournals();
+  ASSETS.splice(0, ASSETS.length);
+  ASSET_CATEGORIES.splice(0, ASSET_CATEGORIES.length);
+  ASSET_MOVEMENTS.splice(0, ASSET_MOVEMENTS.length);
+  ASSET_RECALCULATION_RUNS.splice(0, ASSET_RECALCULATION_RUNS.length);
+  const originalPeriods = OPEN_PERIODS.splice(0, OPEN_PERIODS.length);
+  OPEN_PERIODS.push(['2026-09-01', '2026-09-30'], ['2026-10-01', '2026-10-31'], ['2026-11-01', '2026-11-30']);
+  try {
+    ASSET_CATEGORIES.push({code: 'CAT-LIFE', name: 'Lifecycle assets', method: 'straight line', rate: 10, life: 10, assetAccount: '105099', depAccount: '106099', impairAccount: '107099', expenseAccount: '504001'});
+    const asset = {code: 'AST-LIFE', name: 'Lifecycle asset', category: 'CAT-LIFE', date: '2026-09-01', inService: '2026-09-01', cost: 12000, residual: 0, life: 10, method: 'straight line', rate: 10, status: 'in use', disposedOn: '2026-11-15'};
+    ASSETS.push(asset);
+    ASSET_MOVEMENTS.push(
+      {id: 'AM-LIFE-ACQ', asset: 'AST-LIFE', date: '2026-09-01', type: 'acquisition', amount: 12000},
+      {id: 'AM-LIFE-ADD', asset: 'AST-LIFE', date: '2026-10-01', type: 'addition', amount: 1200},
+      {id: 'AM-LIFE-IMP', asset: 'AST-LIFE', date: '2026-10-15', type: 'impairment', amount: 300},
+      {id: 'AM-LIFE-REV', asset: 'AST-LIFE', date: '2026-11-01', type: 'revaluation', amount: 600},
+      {id: 'AM-LIFE-DEP-SEP', asset: 'AST-LIFE', date: '2026-09-30', type: 'depreciation', amount: 100, component: 'cost'},
+      {id: 'AM-LIFE-DEP-OCT', asset: 'AST-LIFE', date: '2026-10-31', type: 'depreciation', amount: 100, component: 'cost'},
+      {id: 'AM-LIFE-DEP-NOV', asset: 'AST-LIFE', date: '2026-11-30', type: 'depreciation', amount: 100, component: 'cost'},
+    );
+    for (const month of ['09', '10', '11']) postJournal({id: 'ORIG-DEP-' + month, date: `2026-${month}-30`, narrative: 'Original depreciation', lines: [{account: '504001', debit: 100, credit: 0}, {account: '106099', debit: 0, credit: 100}]});
+    const result = recalculateAssetDepreciationRange({assetCode: 'AST-LIFE', throughPeriod: '2026-11-30', date: '2026-11-30', sourceId: 'LIFE-RANGE'});
+    assert.equal(result.ok, true);
+    assert.equal(result.adjustments.length, 2);
+    const october = result.adjustments.find((a) => a.period === '2026-10');
+    const november = result.adjustments.find((a) => a.period === '2026-11');
+    assert.equal(october.expected, 110);
+    assert.equal(october.existing, 100);
+    assert.equal(october.difference, 10);
+    assert.equal(november.expected, 57.5);
+    assert.equal(november.existing, 100);
+    assert.equal(november.difference, -42.5);
+    assert.equal(assetCost(asset), 13200);
+    assert.equal(assetCost(asset) + assetRevaluation(asset), 13800);
+    assert.equal(assetAccumulated(asset), 267.5);
+    assert.equal(assetCarrying(asset), 13232.5);
+    assert.equal(balance('504001'), 267.5);
+    assert.equal(balance('106099'), -267.5);
+    const replay = recalculateAssetDepreciationRange({assetCode: 'AST-LIFE', throughPeriod: '2026-11-30', date: '2026-11-30', sourceId: 'LIFE-RANGE'});
+    assert.equal(replay.replayed, true);
+  } finally {
+    OPEN_PERIODS.splice(0, OPEN_PERIODS.length, ...originalPeriods);
+  }
+});
+
+test('historical depreciation correction is refused unless an explicit external authority is retained', () => {
+  resetJournals();
+  ASSETS.splice(0, ASSETS.length);
+  ASSET_CATEGORIES.splice(0, ASSET_CATEGORIES.length);
+  ASSET_MOVEMENTS.splice(0, ASSET_MOVEMENTS.length);
+  ASSET_RECALCULATION_RUNS.splice(0, ASSET_RECALCULATION_RUNS.length);
+  const originalPeriods = OPEN_PERIODS.splice(0, OPEN_PERIODS.length);
+  try {
+    OPEN_PERIODS.push(['2026-11-01', '2026-11-30']);
+    ASSET_CATEGORIES.push({code: 'CAT-HIST', name: 'Historical assets', method: 'straight line', rate: 10, life: 10, assetAccount: '105099', depAccount: '106099', impairAccount: '107099', expenseAccount: '504001'});
+    const asset = {code: 'AST-HIST', name: 'Historical asset', category: 'CAT-HIST', date: '2026-09-01', inService: '2026-09-01', cost: 1200, residual: 0, life: 10, method: 'straight line', rate: 10, status: 'in use'};
+    ASSETS.push(asset);
+    ASSET_MOVEMENTS.push({id: 'AM-HIST-ACQ', asset: 'AST-HIST', date: '2026-09-01', type: 'acquisition', amount: 1200});
+    ASSET_MOVEMENTS.push({id: 'AM-HIST-DEP', asset: 'AST-HIST', date: '2026-09-30', type: 'depreciation', amount: 5, component: 'cost'});
+    const before = JSON.stringify(ASSET_MOVEMENTS);
+    const refused = recalculateAssetDepreciationRange({assetCode: 'AST-HIST', throughPeriod: '2026-09-30', date: '2026-11-30', sourceId: 'HIST-CLOSED'});
+    assert.equal(refused.ok, false);
+    assert.match(refused.reason, /outside the open period|locked/);
+    assert.equal(JSON.stringify(ASSET_MOVEMENTS), before);
+    const external = recalculateAssetDepreciationRange({assetCode: 'AST-HIST', throughPeriod: '2026-09-30', date: '2026-10-31', sourceId: 'HIST-EXT', external: true, externalReference: 'AUDIT-ADJ-1'});
+    assert.equal(external.ok, true);
+    const movement = ASSET_MOVEMENTS.find((m) => m.type === 'depreciation correction' && m.asset === 'AST-HIST');
+    assert.equal(movement.amount, 5);
+    assert.equal(movement.effectivePeriod, '2026-09');
+    assert.equal(movement.externalReference, 'AUDIT-ADJ-1');
+    const journal = SESSION_JOURNALS.find((j) => j.id === external.journalIds[0]);
+    assert.equal(journal.date, '2026-11-30');
+  } finally {
+    OPEN_PERIODS.splice(0, OPEN_PERIODS.length, ...originalPeriods);
+  }
 });
