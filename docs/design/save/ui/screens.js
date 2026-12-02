@@ -6,7 +6,7 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 import {escape as e} from './model.js';
 import {previewInventoryCancellationCollection, applyInventoryCancellationCollection} from './recalc-engine.js';
 import {reverseCommissionForSource, reverseCommissionsForPayment, settleCommissionsForPayment, accrueCommissionForInvoice, recoverCommissionForReturn} from './commission-recalc.js';
-import {COMMISSION_PLANS, EMPLOYEES} from './hrm.js';
+import {COMMISSION_PLANS, EMPLOYEES, COMMISSIONS} from './hrm.js';
 import {cancelPaymentRecord, deletePaymentRecord, paymentIsEffective, visiblePayments} from './payment-lifecycle.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart,ADVANCES_SEED,ADVANCE_APPLIED_SEED} from './accounting-model.js';
 import {icon} from './icons.js';
@@ -2740,6 +2740,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     return visiblePayments(PAYMENTS).concat(fromFixture).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   }
   function payColValue(r, key) {
+    if (key.startsWith('custom:')) return (r.custom || {})[key.slice(7)] || '';
     if (key === 'type') return r.direction === 'receive' ? 'receipt' : 'payment';
     if (key === 'state') return r.state === 'cancelled' ? 'Cancelled' : r.session ? 'Session' : 'Posted';
     if (key === 'method') return (r.tenders && r.tenders.length > 1) ? `${r.tenders.length} methods` : (r.method || '—');
@@ -2761,7 +2762,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function paymentsView() {
     const all = paymentRows();
     const f = FILTERS.payments;
-    const cols = [['date', 'Date'], ['id', 'Number'], ['type', 'Type'], ['party', 'Party'], ['method', 'Method'], ['account', 'Cash / bank'], ['against', 'Settled'], ['amount', 'Amount', 'numeric'], ['state', 'State']];
+    const cols = [['date', 'Date'], ['id', 'Number'], ['type', 'Type'], ['party', 'Party'], ['method', 'Method'], ['account', 'Cash / bank'], ['against', 'Settled'], ['amount', 'Amount', 'numeric'], ['state', 'State'], ...CUSTOM_FIELDS.filter((f) => f.form === 'Receipt / payment').map((f) => [`custom:${f.name}`, f.name])];
     let rows = all.filter((r) => hit(f.q, r.id, r.party, r.account, r.against, r.reference)
       && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to)
       && Object.entries(f.cf || {}).every(([k, v]) => !v || !v.length || v.includes(String(payColValue(r, k)))));
@@ -2804,7 +2805,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-list">${payColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(payColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-payapply="${key}">Apply filter</button></div></div></th>`;
           }).join('')}</tr></thead>
-          <tbody>${payRows.map((r) => `<tr class="row-link" data-pay-open="${e(r.id)}">${cols.map(([key]) => key.startsWith('custom:') ? `<td class="col col-custom">${e((r.custom || {})[key.slice(7)] || '—')}</td>` : cells[key](r)).join('')}</tr>`).join('') || '<tr><td colspan="11">No payments match these filters.</td></tr>'}</tbody>
+          <tbody>${payRows.map((r) => `<tr class="row-link" data-pay-open="${e(r.id)}">${cols.map(([key]) => key.startsWith('custom:') ? `<td class="col col-custom">${e((r.custom || {})[key.slice(7)] || '—')}</td>` : cells[key](r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}">No payments match these filters.</td></tr>`}</tbody>
           <tfoot><tr><td colspan="7">Total shown · ${rows.length} of ${all.length}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.amount, 0)))}</td><td></td></tr></tfoot>
         </table></div>
         <div class="table-footer">A receipt brings money in, a payment sends it out. The document may use more than one method — bank, cash or an existing advance — and the total is allocated across the party's open invoices, oldest first. Anything left is an advance.</div>${payPager}
@@ -2885,6 +2886,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <label>Date<input name="date" type="date" value="${e(PAY_FORM.date || '2026-11-30')}" required></label>
           <label>Party outstanding<input readonly value="${party ? money(outstanding) : 'Choose a party first'}"></label>
           <label class="wide">Notes<input name="notes" maxlength="100" value="${e(PAY_FORM.notes || '')}" placeholder="What this money is for"></label>
+          ${CUSTOM_FIELDS.filter((f) => f.form === 'Receipt / payment').map((f) => `<label>${e(f.name)}${f.type === 'date' ? `<input type="date" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((PAY_FORM.custom && PAY_FORM.custom[f.name]) || '')}">` : f.type === 'number' ? `<input inputmode="decimal" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((PAY_FORM.custom && PAY_FORM.custom[f.name]) || '')}">` : f.type === 'checkbox' ? `<select name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}"><option value="">—</option><option value="yes" ${PAY_FORM.custom && PAY_FORM.custom[f.name] === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${PAY_FORM.custom && PAY_FORM.custom[f.name] === 'no' ? 'selected' : ''}>No</option></select>` : `<input name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" maxlength="120" value="${e((PAY_FORM.custom && PAY_FORM.custom[f.name]) || '')}">`}${f.required ? '<small class="secondary">Required</small>' : ''}</label>`).join('')}
         </div>
         <div class="panel-body">
           <div class="section-title">Documents settled${party ? ` · ${money(outstanding)} outstanding for ${e(party.name)}` : ''}</div>
@@ -2911,8 +2913,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       account: tr.querySelector('[data-line-field="account"]')?.value || '',
       amount: tr.querySelector('[data-line-field="amount"]')?.value || '',
     }));
-    PAY_FORM = {direction: v.direction, party: v.party, date: v.date, notes: v.notes || '', lines};
-    return {...v, lines};
+    const custom = {};
+    for (const [key, value] of Object.entries(v)) if (key.startsWith('custom_')) { const field = CUSTOM_FIELDS.find((f) => f.form === 'Receipt / payment' && 'custom_' + f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') === key); if (field) custom[field.name] = value; }
+    PAY_FORM = {direction: v.direction, party: v.party, date: v.date, notes: v.notes || '', lines, custom};
+    return {...v, lines, custom};
   }
   function bindPayments(rerender, notify, navigate) {
     const goBack = () => navigate({module: 'accounting', tab: 'payments'});
@@ -3107,6 +3111,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             advance: 0,
             tenders: lines.map((l) => ({method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || '', reference: '', amount: l.amount})),
             files: PAY_FILES.slice(),
+            custom: v.custom || {},
             session: true,
           });
           const settled = settleCommissionsForPayment({paymentId: number, invoiceIds: [...new Set(lines.map((l) => l.doc))], date: v.date, sourceId: 'PAY-' + number});
@@ -3115,7 +3120,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       } catch (error) { notify(`Payment was not saved; nothing was changed: ${error.message}`); return; }
       auditDoc('payment', number, `${lines.length} document${lines.length > 1 ? 's' : ''}, ${money(total)}`, v.direction === 'receive' ? 'sales' : 'purchase');
       notify(`Saved ${number}: ${lines.length} document${lines.length > 1 ? 's' : ''}, ${money(total)}.`);
-      PAY_FORM = {direction: 'receive', party: '', date: '2026-11-30', notes: '', lines: [{doc: '', method: 'bank', account: '', amount: ''}]};
+      PAY_FORM = {direction: 'receive', party: '', date: '2026-11-30', notes: '', custom: {}, lines: [{doc: '', method: 'bank', account: '', amount: ''}]};
       goBack();
     });
   }
@@ -3603,6 +3608,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           ${source && source.state === 'pending' ? `<button type="button" data-inv-menu-approve>Approve and post</button><button type="button" data-inv-menu-return-draft>Return to draft</button>` : ''}
           ${source && !['cancelled', 'draft', 'pending'].includes(source.state) ? `<button type="button" data-inv-menu-return>Return</button><button type="button" data-inv-menu-duplicate>Duplicate</button>` : ''}
           ${source && (source.state || 'posted') === 'posted' ? `<button type="button" data-inv-menu-payment>Create payment / receipt</button><button type="button" data-inv-menu-stock>Record inventory</button>` : ''}
+          ${source && source.commissionPlan ? `<button type="button" data-inv-commission>View commission</button>` : ''}
           ${source && source.session && source.state !== 'cancelled' ? `<button type="button" data-inv-menu-cancel>Cancel document</button>` : ''}
           ${source && source.session && source.state === 'cancelled' ? `<button type="button" data-inv-menu-delete>Delete document</button>` : ''}
         </div></details>` : ''}</div></div>
@@ -4549,6 +4555,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       sec?.querySelector('[data-inv-menu-submit]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === src?.id); if (!target) return; target.state = 'pending'; const request = approvalRequest(target, kind); auditDoc('submit', target.id, 'Submitted for approval ' + request.id, kind); notify(`${target.id} submitted for approval as ${request.id}.`); navigate({module: kind === 'sales' ? 'sales' : 'purchases', tab: kind === 'sales' ? 'invoices' : 'bills'}); });
       sec?.querySelector('[data-inv-menu-approve]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === src?.id); if (!target) return; target.state = 'posted'; approvalRecordDecision(target.id, 'approved', 'Approved and posted from the document.'); auditDoc('approve', target.id, 'Approved and posted', kind); notify(`${target.id} approved and posted.`); navigate({module: kind === 'sales' ? 'sales' : 'purchases', tab: kind === 'sales' ? 'invoices' : 'bills'}); });
       sec?.querySelector('[data-inv-menu-return-draft]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === src?.id); if (!target) return; target.state = 'draft'; approvalRecordDecision(target.id, 'returned', 'Returned to draft by approver.'); auditDoc('return', target.id, 'Returned to draft by approver', kind); notify(`${target.id} returned to draft.`); navigate({module: kind === 'sales' ? 'sales' : 'purchases', tab: kind === 'sales' ? 'invoices' : 'bills'}); });
+      sec?.querySelector('[data-inv-commission]')?.addEventListener('click', () => {
+        const commission = COMMISSIONS.find((c) => c.sourceDocId === src?.id && c.eventType === 'invoice' && !c.reversalOf);
+        if (!commission) { notify('No commission has been accrued for this invoice.'); return; }
+        navigate({module: 'people', tab: 'commissions', mode: 'editor', form: 'commission', code: commission.id});
+      });
       sec?.querySelector('[data-inv-menu-cancel]')?.addEventListener('click', () => cancelInvoice(INVOICES.find((x) => x.id === src?.id)));
       sec?.querySelector('[data-inv-menu-delete]')?.addEventListener('click', () => deleteInvoice(INVOICES.find((x) => x.id === src?.id)));
       sec?.querySelector('[data-inv-menu-duplicate]')?.addEventListener('click', () => {

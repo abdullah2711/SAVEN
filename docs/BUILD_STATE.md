@@ -1293,7 +1293,9 @@ Independent source inspection findings are corrected in the shared mechanisms:
   settings with chart defaults only as fallbacks. Journal posting rejects negative amounts and
   two-sided lines before they can corrupt a balance.
 - Registers retain 50-row paging across inventory, invoices, payments, POS transactions and
-  journals; inventory exposes optional columns and the topbar print action is unified.
+  journals; inventory exposes optional columns and the topbar print action is unified. Payment
+  vouchers use the configured custom-field model, and a posted invoice exposes its linked
+  commission record directly.
 
 Verification: **123 design tests**, **41/41 browser journeys** (including the new
 `payment-lifecycle` journey), **219 business routes / 1,314 checks** at 1440/768/390 light/dark,

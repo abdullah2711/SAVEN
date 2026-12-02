@@ -20,6 +20,8 @@ Completed in this increment:
 - Multi-period asset depreciation is date-aware across additions, revaluation, impairment and
   disposal, with closed-period restrictions and external historical authority.
 - Control accounts are configuration-driven; journal posting rejects negative/two-sided lines.
+- Payment vouchers use custom fields and the payment register is paged; posted invoices link to
+  their accrued commission record.
 
 Verification: 123 design tests; 41/41 browser journeys; 219 business routes / 1,314 checks at
 1440/768/390 light/dark; 72 portal routes; plan validation and capability check pass.
