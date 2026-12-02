@@ -15,14 +15,14 @@ export function sessionLedgerDocs() { return journalProvider ? journalProvider()
 
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-export function postJournal({id, date, narrative, party = '', source = 'Journal', subtype = 'Journal', docType = 'journal', due = '', allocations = [], documentId = '', links = {}, lines = [], reference = '', location = '', project = ''}) {
+export function postJournal({id, date, narrative, party = '', source = 'Journal', subtype = 'Journal', docType = 'journal', due = '', allocations = [], documentId = '', links = {}, lines = [], reference = '', location = '', project = '', metadata = {}}) {
   if (!id || !date || !narrative) throw new Error('A journal needs an id, date and narrative.');
-  const clean = (lines || []).map((l) => ({account: l.account, debit: money(l.debit), credit: money(l.credit), party: l.party || '', project: l.project || '', location: l.location || '', costCentre: l.costCentre || '', description: l.description || ''})).filter((l) => l.account && (l.debit || l.credit));
+  const clean = (lines || []).map((l) => ({account: l.account, debit: money(l.debit), credit: money(l.credit), party: l.party || '', project: l.project || '', location: l.location || '', costCentre: l.costCentre || '', description: l.description || '', sourceDocument: l.sourceDocument || '', sourceLine: l.sourceLine || '', stockMove: l.stockMove || '', movementId: l.movementId || '', dimensions: l.dimensions ? {...l.dimensions} : undefined})).filter((l) => l.account && (l.debit || l.credit));
   const debit = money(clean.reduce((n, l) => n + l.debit, 0));
   const credit = money(clean.reduce((n, l) => n + l.credit, 0));
   if (clean.length < 2) throw new Error('A journal needs at least two lines.');
   if (Math.abs(debit - credit) > 0.005) throw new Error(`Journal does not balance: debit ${debit.toFixed(2)}, credit ${credit.toFixed(2)}.`);
-  const doc = {id, date, narrative, party, source, subtype, docType, due, allocations, documentId, links, lines: clean.map((l) => ({...l, debit: l.debit.toFixed(2), credit: l.credit.toFixed(2)})), reference, location, project, session: true};
+  const doc = {id, date, narrative, party, source, subtype, docType, due, allocations, documentId, links, metadata, lines: clean.map((l) => ({...l, debit: l.debit.toFixed(2), credit: l.credit.toFixed(2)})), reference, location, project, session: true};
   const existing = SESSION_JOURNALS.find((d) => d.id === id);
   if (existing) {
     const same = existing.date === doc.date && existing.narrative === doc.narrative && existing.party === doc.party &&

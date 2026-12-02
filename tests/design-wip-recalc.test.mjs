@@ -1,0 +1,92 @@
+// WIP release correction: preserve the original release/output/asset evidence,
+// post the difference through 103004, and keep inventory and depreciation linked.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {STOCK_MOVES, BATCHES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, assetCost, assetAccumulated} from '../docs/design/save/ui/ops-model.js';
+import {SESSION_JOURNALS, postJournal} from '../docs/design/save/ui/ledger-store.js';
+import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from '../docs/design/save/ui/screens.js';
+import {wipBalance} from '../docs/design/save/ui/wip.js';
+import {WIP_RECALCULATION_RUNS, recalculateWipRelease} from '../docs/design/save/ui/wip-recalc.js';
+
+const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
+function reset() {
+  SESSION_JOURNALS.splice(0, SESSION_JOURNALS.length);
+  PROJECT_COSTS.splice(0, PROJECT_COSTS.length);
+  PROJECT_WIP_RELEASES.splice(0, PROJECT_WIP_RELEASES.length);
+  STOCK_MOVES.splice(0, STOCK_MOVES.length);
+  BATCHES.splice(0, BATCHES.length);
+  ASSETS.splice(0, ASSETS.length);
+  ASSET_CATEGORIES.splice(0, ASSET_CATEGORIES.length);
+  ASSET_MOVEMENTS.splice(0, ASSET_MOVEMENTS.length);
+  WIP_RECALCULATION_RUNS.splice(0, WIP_RECALCULATION_RUNS.length);
+}
+function balance(code) {
+  return money(SESSION_JOURNALS.reduce((n, journal) => n + journal.lines.filter((line) => line.account === code).reduce((m, line) => m + Number(line.debit || 0) - Number(line.credit || 0), 0), 0));
+}
+
+test('inventory WIP release correction preserves the original and adjusts stock, batch and 103004', () => {
+  reset();
+  PROJECT_COSTS.push({id: 'WIP-C-1', project: 'PRJ-WIP', date: '2026-11-01', amount: 1000, classification: 'capitalise'});
+  BATCHES.push({id: 'BAT-WIP-TEST', item: 'ITM-TEST', warehouse: 'WH-TEST', qty: 10, remaining: 10, unitCost: 60, status: 'open', received: '2026-11-10'});
+  STOCK_MOVES.push({id: 'MV-WIP-TEST', date: '2026-11-10', type: 'receipt', item: 'ITM-TEST', warehouse: 'WH-TEST', qty: 10, unitCost: 60, value: 600, source: 'WIP release', sourceType: 'wip-release-output', inventoryAccount: '103001', batch: 'BAT-WIP-TEST'});
+  PROJECT_WIP_RELEASES.push({id: 'WIP-R-TEST', project: 'PRJ-WIP', date: '2026-11-10', amount: 600, destinationAccount: '103001', outputMoveId: 'MV-WIP-TEST', outputItem: 'ITM-TEST', outputQty: 10, reference: 'REL-TEST', journalId: 'GL-WIP-R-TEST'});
+  postJournal({id: 'GL-WIP-R-TEST', date: '2026-11-10', narrative: 'WIP release', links: {wipRelease: 'WIP-R-TEST', movement: 'MV-WIP-TEST'}, lines: [{account: '103001', debit: 600, credit: 0}, {account: '103004', debit: 0, credit: 600}]});
+  assert.equal(wipBalance('PRJ-WIP'), 400);
+
+  const corrected = recalculateWipRelease({releaseId: 'WIP-R-TEST', newAmount: 800, date: '2026-11-30', sourceId: 'WIP-ADJ'});
+  assert.equal(corrected.ok, true);
+  assert.equal(corrected.previous, 600);
+  assert.equal(corrected.amount, 800);
+  assert.equal(corrected.difference, 200);
+  const release = PROJECT_WIP_RELEASES.find((r) => r.id === 'WIP-R-TEST');
+  assert.equal(release.originalAmount, 600);
+  assert.equal(release.amount, 800);
+  assert.equal(release.history.length, 1);
+  const movement = STOCK_MOVES.find((m) => m.id === 'MV-WIP-TEST');
+  assert.equal(movement.value, 800);
+  assert.equal(movement.originalValue, 600);
+  assert.equal(movement.correctionHistory.length, 1);
+  assert.equal(BATCHES.find((b) => b.id === 'BAT-WIP-TEST').value, 800);
+  assert.equal(balance('103001'), 800);
+  assert.equal(balance('103004'), -800);
+  assert.equal(wipBalance('PRJ-WIP'), 200);
+  const journal = SESSION_JOURNALS.find((j) => j.id === corrected.journalId);
+  assert.equal(Number(journal.lines.find((l) => l.account === '103001').debit), 200);
+  assert.equal(Number(journal.lines.find((l) => l.account === '103004').credit), 200);
+
+  const replay = recalculateWipRelease({releaseId: 'WIP-R-TEST', newAmount: 800, date: '2026-11-30', sourceId: 'WIP-ADJ'});
+  assert.equal(replay.replayed, true);
+  assert.equal(SESSION_JOURNALS.filter((j) => j.id === corrected.journalId).length, 1);
+
+  const reduced = recalculateWipRelease({releaseId: 'WIP-R-TEST', newAmount: 700, date: '2026-11-30', sourceId: 'WIP-REDUCE'});
+  assert.equal(reduced.ok, true);
+  assert.equal(reduced.difference, -100);
+  assert.equal(movement.value, 700);
+  assert.equal(wipBalance('PRJ-WIP'), 300);
+  assert.equal(balance('103001'), 700);
+  assert.equal(balance('103004'), -700);
+});
+
+test('asset WIP release correction updates asset cost and posts the dependent depreciation correction', () => {
+  reset();
+  ASSET_CATEGORIES.push({code: 'CAT-WIP', name: 'WIP assets', method: 'straight line', rate: 10, life: 10, assetAccount: '105099', depAccount: '106099', impairAccount: '107099', expenseAccount: '504001'});
+  const asset = {code: 'AST-WIP-TEST', name: 'Constructed asset', category: 'CAT-WIP', date: '2026-11-10', inService: '2026-11-10', cost: 600, residual: 0, life: 10, method: 'straight line', rate: 10, status: 'in use'};
+  ASSETS.push(asset);
+  ASSET_MOVEMENTS.push({id: 'AM-WIP-WIP-R-ASSET', asset: asset.code, date: '2026-11-10', type: 'acquisition', amount: 600, source: 'WIP release', reference: 'WIP-R-ASSET'});
+  PROJECT_COSTS.push({id: 'WIP-C-2', project: 'PRJ-ASSET', date: '2026-11-01', amount: 1000, classification: 'capitalise'});
+  PROJECT_WIP_RELEASES.push({id: 'WIP-R-ASSET', project: 'PRJ-ASSET', date: '2026-11-10', amount: 600, destinationAccount: '105099', assetCode: asset.code, reference: 'REL-ASSET', journalId: 'GL-WIP-R-ASSET'});
+  postJournal({id: 'GL-WIP-R-ASSET', date: '2026-11-10', narrative: 'WIP asset release', links: {wipRelease: 'WIP-R-ASSET', asset: asset.code}, lines: [{account: '105099', debit: 600, credit: 0}, {account: '103004', debit: 0, credit: 600}]});
+  assert.equal(assetCost(asset), 600);
+
+  const corrected = recalculateWipRelease({releaseId: 'WIP-R-ASSET', newAmount: 800, date: '2026-11-30', sourceId: 'WIP-ASSET-ADJ'});
+  assert.equal(corrected.ok, true);
+  assert.equal(corrected.difference, 200);
+  assert.ok(corrected.depreciationJournal);
+  assert.equal(assetCost(asset), 800);
+  assert.equal(ASSET_MOVEMENTS.find((m) => m.id === 'AM-WIP-WIP-R-ASSET').amount, 800);
+  assert.equal(ASSET_MOVEMENTS.find((m) => m.id === 'AM-WIP-WIP-R-ASSET').originalAmount, 600);
+  assert.equal(balance('105099'), 800);
+  assert.equal(balance('103004'), -800);
+  assert.ok(assetAccumulated(asset) > 0);
+  assert.ok(balance('504001') > 0);
+});

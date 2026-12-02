@@ -5,11 +5,12 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 // derived from accounting-model.js so the screens cannot contradict it.
 import {escape as e} from './model.js';
 import {previewInventoryCancellationCollection, applyInventoryCancellationCollection} from './recalc-engine.js';
+import {reverseCommissionForSource} from './commission-recalc.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart,ADVANCES_SEED,ADVANCE_APPLIED_SEED} from './accounting-model.js';
 import {icon} from './icons.js';
 import {featureView, bindFeatures} from './features.js';
 import {SETTINGS_CATEGORIES, SETTINGS_TABS, settingsCategoryFor} from './settings-ia.js';
-import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS} from './ops-model.js';
+import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE} from './settings-store.js';
@@ -4012,7 +4013,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             const allocation = (payment.allocations || []).find((a) => a.id === target.id);
             payment.allocations = (payment.allocations || []).filter((a) => a.id !== target.id);
             payment.unallocated = round2((Number(payment.unallocated) || 0) + Number(allocation?.amount || 0));
-            payment.history = [...(payment.history || []), {at: '2026-11-30', action: 'unallocated', detail: `Allocation removed because ${target.id} was cancelled; funds retained.`}];
+            payment.history = [...(payment.history || []), {at: BUSINESS_TODAY, action: 'unallocated', detail: `Allocation removed because ${target.id} was cancelled; funds retained.`}];
           });
           links.advances.forEach((a) => {
             const advance = ADVANCES.find((x) => x.id === a.advanceId);
@@ -4023,6 +4024,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             const applied = applyInventoryCancellationCollection(links.stock, {date: BUSINESS_TODAY, source: 'Invoice cancellation', sourceId: target.id});
             if (!applied.ok) throw new Error(applied.reason);
           }
+          const commissions = reverseCommissionForSource({sourceDocId: target.id, date: BUSINESS_TODAY, sourceId: 'CANCEL-' + target.id, reason: `Invoice ${target.id} cancelled`});
+          if (!commissions.ok) throw new Error(commissions.reason);
           target.state = 'cancelled'; target.cancelledAt = BUSINESS_TODAY; target.cancellationReason = 'Erroneous transaction cancelled';
           auditDoc('cancel', target.id, `Cancelled; ${links.payments.length} settlements retained/unallocated, ${links.stock.length} stock movements reversed`, kind);
         }, 'invoice-cancel');
@@ -4468,13 +4471,23 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if ((inv.state || 'posted') !== 'posted') { notify('Only a posted document can move stock.'); return; }
       const tracked = (inv.lines || []).filter((l) => (ITEMS.find((i) => i.code === l.item) || {}).tracked);
       if (!tracked.length) { notify('No tracked items on this document.'); return; }
-      for (const line of tracked) {
-        const item = ITEMS.find((i) => i.code === line.item) || {};
-        const quantity = round2(Number(line.qty) || 0);
-        if (!quantity) continue;
-        const unitCost = kind === 'sales' ? round2(averageCost(line.item) || item.purchasePrice || 0) : round2(Number(line.price) || item.purchasePrice || 0);
-        STOCK_MOVES.push({id: 'MV-' + String(11001 + STOCK_MOVES.length), session: true, date: v.date, type: kind === 'sales' ? 'issue' : 'receipt', item: line.item, warehouse: v.warehouse, qty: kind === 'sales' ? -quantity : quantity, unitCost, value: round2(unitCost * (kind === 'sales' ? -quantity : quantity)), source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', reference: inv.id, invoice: inv.id, project: line.project || '', location: (WAREHOUSES.find((w) => w.code === v.warehouse) || {}).location || '', reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
-      }
+      try {
+        runTransaction(() => {
+          for (const line of tracked) {
+            const item = ITEMS.find((i) => i.code === line.item) || {};
+            const quantity = round2(Number(line.qty) || 0);
+            if (!quantity) continue;
+            const unitCost = kind === 'sales' ? round2(averageCost(line.item) || item.purchasePrice || 0) : round2(Number(line.price) || item.purchasePrice || 0);
+            const movement = registerStockMovement({id: 'MV-' + String(11001 + STOCK_MOVES.length), session: true, date: v.date, type: kind === 'sales' ? 'issue' : 'receipt', item: line.item, warehouse: v.warehouse, qty: kind === 'sales' ? -quantity : quantity, unitCost, value: round2(unitCost * (kind === 'sales' ? -quantity : quantity)), source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', sourceType: kind === 'sales' ? 'sales-invoice' : 'goods-receipt', sourceDocument: inv.id, sourceLine: line.id || '', reference: inv.id, invoice: inv.id, project: line.project || '', location: (WAREHOUSES.find((w) => w.code === v.warehouse) || {}).location || '', reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+            const value = Math.abs(Number(movement.value) || 0);
+            const cogs = movement.cogsAccount || '501001';
+            const inventory = movement.inventoryAccount || '103001';
+            postJournal({id: 'GL-' + movement.id, date: v.date, narrative: `${kind === 'sales' ? 'Goods issue' : 'Goods receipt'} · ${inv.id}`, source: kind === 'sales' ? 'Cost of sales' : 'Goods receipt', subtype: kind === 'sales' ? 'Cost of sales' : 'Goods receipt', reference: inv.id, documentId: inv.id, links: {invoice: inv.id, stockMove: movement.id}, lines: kind === 'sales'
+              ? [{account: cogs, debit: value, credit: 0, project: line.project || '', location: movement.location, sourceLine: movement.id}, {account: inventory, debit: 0, credit: value, project: line.project || '', location: movement.location, sourceLine: movement.id}]
+              : [{account: inventory, debit: value, credit: 0, project: line.project || '', location: movement.location, sourceLine: movement.id}, {account: itemAccountFor('clearing', item) || '204001', debit: 0, credit: value, project: line.project || '', location: movement.location, sourceLine: movement.id}]});
+          }
+        }, 'invoice-stock-post');
+      } catch (error) { notify(`Inventory was not recorded; nothing was changed: ${error.message}`); return; }
       notify(`${kind === 'sales' ? 'Goods issue' : 'Goods receipt'} recorded for ${inv.id} on ${v.date}; the inventory ledger and general ledger now share the movement date.`);
       goBack();
     });
@@ -4607,10 +4620,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           if (kind === 'sales') {
             let batch = '';
             if (batchPolicyOf(l.item) !== 'none') { ensureOpeningBatches(l.item); batch = addBatch({item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, source: 'Sales return', reference: retId, received: v.date}).id; }
-            STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: v.date, type: 'receipt', item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, value: round2(l.unitCost * l.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+            registerStockMovement({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: v.date, type: 'receipt', item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, value: round2(l.unitCost * l.qty), source: 'Return', sourceType: kind === 'sales' ? 'sales-return' : 'purchase-return', sourceDocument: retId, reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
           } else {
             const picks = l.picks || [{batch: '', qty: l.qty, unitCost: l.unitCost}];
-            for (const pick of picks) STOCK_MOVES.push({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: v.date, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Return', reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch: pick.batch || '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+            for (const pick of picks) registerStockMovement({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: v.date, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Return', sourceType: kind === 'sales' ? 'sales-return' : 'purchase-return', sourceDocument: retId, reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch: pick.batch || '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
           }
         }
         }, 'return-post');

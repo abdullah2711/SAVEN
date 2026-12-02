@@ -4,13 +4,14 @@
 import {escape as e} from './model.js';
 import {PROJECTS, chart, fixture, ITEMS} from './accounting-model.js';
 import {SESSION_JOURNALS} from './ledger-store.js';
-import {WAREHOUSES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, STOCK_MOVES, addBatch} from './ops-model.js';
+import {WAREHOUSES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, STOCK_MOVES, addBatch, registerStockMovement} from './ops-model.js';
 import {setting} from './settings-store.js';
 import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './screens.js';
 import {postJournal} from './ledger-store.js';
 import {runTransaction} from './transaction.js';
-import {postingProblem} from './periods.js';
+import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {currentUser, can as accessCan} from './access-store.js';
+import {recalculateWipRelease} from './wip-recalc.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -19,7 +20,7 @@ const WIP_ACCOUNT = '103004';
 const GENERAL_OBJECT = 'WIP-GENERAL';
 const DESTINATIONS = [
   ['103001', 'Inventory — finished goods', 'asset'],
-  ['104002', 'Office equipment — cost', 'asset'],
+  ['asset:category', 'Fixed asset — selected category', 'asset'],
   ['501001', 'Cost of sales', 'expense'],
   ['502001', 'Operating expenses', 'expense'],
 ];
@@ -65,7 +66,7 @@ function costsView(code) {
 
 function releaseView() {
   const rows = PROJECT_WIP_RELEASES.slice().reverse();
-  return `<section class="panel"><div class="panel-head"><h2>WIP completion and release</h2><div class="related">${badge(rows.length + ' releases')}<button type="button" class="button primary" data-wip-new="release">New release</button></div></div><div class="table-scroll"><table><thead><tr><th>Release</th><th>Date</th><th>Cost object</th><th class="numeric">Amount</th><th>Destination</th><th>Reference</th><th>Journal</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.project || '—')}</td><td class="numeric">${money(r.amount)}</td><td>${e(r.destination || r.reason || '—')}</td><td>${e(r.reference)}</td><td class="mono">${e(r.journalId)}</td></tr>`).join('') || '<tr><td colspan="7">No WIP released.</td></tr>'}</tbody></table></div><div class="table-footer">A release may recognise inventory, an asset, cost of sales or another policy-specific destination. It is not forced through operating expense.</div></section>`;
+  return `<section class="panel"><div class="panel-head"><h2>WIP completion and release</h2><div class="related">${badge(rows.length + ' releases')}<button type="button" class="button primary" data-wip-new="release">New release</button></div></div><div class="table-scroll"><table><thead><tr><th>Release</th><th>Date</th><th>Cost object</th><th class="numeric">Amount</th><th>Destination</th><th>Reference</th><th>Journal</th><th></th></tr></thead><tbody>${rows.map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.project || '—')}</td><td class="numeric">${money(r.amount)}${r.originalAmount !== undefined ? `<small class="secondary"> originally ${money(r.originalAmount)}</small>` : ''}</td><td>${e(r.destination || r.reason || '—')}</td><td>${e(r.reference)}</td><td class="mono">${e(r.journalId)}</td><td><button type="button" class="text-button" data-wip-correct="${e(r.id)}">Correct</button></td></tr>`).join('') || '<tr><td colspan="8">No WIP released.</td></tr>'}</tbody></table></div><div class="table-footer">A release may recognise inventory, an asset, cost of sales or another policy-specific destination. It is not forced through operating expense. Corrections retain the original release and post a linked WIP adjustment.</div></section>`;
 }
 
 function reconciliationView() {
@@ -119,7 +120,24 @@ function releaseEditor() {
   </form></section>`;
 }
 
-export function editor(form = 'cost') {
+function releaseCorrectionEditor(code) {
+  const release = PROJECT_WIP_RELEASES.find((r) => r.id === code);
+  if (!release) return `<section class="panel"><div class="panel-body"><p>WIP release not found.</p><div class="related"><button class="button" data-wip-cancel>Back to releases</button></div></div></section>`;
+  return `<section class="panel"><div class="panel-head"><h2>Correct ${e(release.id)}</h2><span class="badge">Linked correction</span></div><form data-wip-correction-form class="panel-body form-grid">
+    <label>Release<input value="${e(release.id)}" disabled></label>
+    <label>Cost object<input value="${e(release.project || 'General WIP')}" disabled></label>
+    <label>Destination<input value="${e(release.destination || release.destinationAccount || '—')}" disabled></label>
+    <label>Original amount<input value="${money(release.amount)}" disabled></label>
+    <label>Corrected amount<input name="amount" inputmode="decimal" required value="${e(release.amount)}"></label>
+    <label>Date<input name="date" type="date" value="${e(BUSINESS_TODAY)}" required></label>
+    <label class="wide">Reason<input name="reason" maxlength="160" required placeholder="Why the release value changed"></label>
+    <div class="related"><button class="button primary">Post linked correction</button><button type="button" class="button" data-wip-cancel>Cancel</button></div>
+    <p class="form-note wide">The original release, output movement and asset acquisition remain retained. Inventory/batch value, asset cost and depreciation are recalculated; the difference posts through WIP control 103004.</p>
+  </form></section>`;
+}
+
+export function editor(form = 'cost', code = '') {
+  if (form === 'release-correction') return releaseCorrectionEditor(code);
   if (form === 'release') return releaseEditor();
   return costEditor();
 }
@@ -127,6 +145,7 @@ export function editor(form = 'cost') {
 export function bind(render, notify, navigate) {
   document.querySelectorAll('[data-wip-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'wip', tab: b.dataset.wipNew === 'release' ? 'release' : 'costs', mode: 'editor', form: b.dataset.wipNew === 'release' ? 'release' : 'cost'})));
   document.querySelectorAll('[data-wip-object]').forEach((tr) => { tr.tabIndex = 0; tr.addEventListener('click', () => navigate({module: 'wip', tab: 'costs', code: tr.dataset.wipObject})); });
+  document.querySelectorAll('[data-wip-correct]').forEach((b) => b.addEventListener('click', () => navigate({module: 'wip', tab: 'release', mode: 'editor', form: 'release-correction', code: b.dataset.wipCorrect})));
   document.querySelectorAll('[data-wip-cancel]').forEach((b) => b.addEventListener('click', () => navigate({module: 'wip', tab: 'register'})));
   document.querySelector('[data-wip-cost-form]')?.addEventListener('submit', (ev) => {
     ev.preventDefault(); const form = ev.target; if (!form.reportValidity()) return;
@@ -167,7 +186,7 @@ export function bind(render, notify, navigate) {
       if (!(Number(v.outputQty) > 0)) { notify('Inventory quantity must be greater than zero.'); return; }
       if (!WAREHOUSES.some((w) => w.code === v.outputWarehouse)) { notify('Choose a valid output warehouse.'); return; }
     }
-    if (v.destination === '104002') {
+    if (v.destination === 'asset:category') {
       if (!String(v.assetCode || '').trim() || !String(v.assetName || '').trim()) { notify('An asset release needs an asset code and name.'); return; }
       if (ASSETS.some((a) => a.code === String(v.assetCode).trim())) { notify('That asset code already exists.'); return; }
       if (!ASSET_CATEGORIES.some((c) => c.code === v.assetCategory)) { notify('Choose a valid asset category.'); return; }
@@ -177,25 +196,39 @@ export function bind(render, notify, navigate) {
       runTransaction(() => {
         const journalId = 'GL-' + id;
         const project = v.project === GENERAL_OBJECT ? '' : v.project;
-        postJournal({id: journalId, date: v.date, narrative: `WIP release ${v.project} · ${v.reason}`, source: 'WIP', subtype: 'Release', reference: v.reference, lines: [{account: v.destination, project, debit: amount, credit: 0}, {account: WIP_ACCOUNT, project, debit: 0, credit: amount}]});
+        const assetCategory = v.destination === 'asset:category' ? ASSET_CATEGORIES.find((c) => c.code === v.assetCategory) : null;
+        const destinationAccount = v.destination === 'asset:category' ? assetCategory.assetAccount : v.destination;
+        postJournal({id: journalId, date: v.date, narrative: `WIP release ${v.project} · ${v.reason}`, source: 'WIP', subtype: 'Release', reference: v.reference, links: {wipRelease: id}, lines: [{account: destinationAccount, project, debit: amount, credit: 0}, {account: WIP_ACCOUNT, project, debit: 0, credit: amount}]});
         let outputRef = '';
         if (v.destination === '103001') {
           const qty = Number(v.outputQty); const unitCost = amount / qty;
           const batch = addBatch({item: v.outputItem, warehouse: v.outputWarehouse, qty, unitCost, source: 'WIP release', reference: id, received: v.date});
           batch.unitCost = unitCost; batch.value = amount;
-          STOCK_MOVES.push({id: 'MV-WIP-' + id, date: v.date, type: 'receipt', item: v.outputItem, warehouse: v.outputWarehouse, qty, unitCost, value: amount, source: 'WIP release', reference: id, project, location: v.outputWarehouse, reason: v.reason, batch: batch.id});
+          const movement = registerStockMovement({id: 'MV-WIP-' + id, date: v.date, type: 'receipt', item: v.outputItem, warehouse: v.outputWarehouse, qty, unitCost, value: amount, source: 'WIP release', sourceType: 'wip-release-output', sourceDocument: id, reference: id, project, location: v.outputWarehouse, reason: v.reason, batch: batch.id, inventoryAccount: destinationAccount});
           outputRef = batch.id;
-        }
-        if (v.destination === '104002') {
+          PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputMoveId: movement.id, outputItem: v.outputItem || '', outputQty: Number(v.outputQty) || 0, outputWarehouse: v.outputWarehouse || '', assetCode: v.assetCode || ''});
+        } else if (v.destination === 'asset:category') {
           const asset = {code: String(v.assetCode).trim(), name: String(v.assetName).trim(), category: v.assetCategory, location: 'HQ', custodian: currentUser().name, date: v.date, inService: v.date, cost: amount, residual: 0, life: setting('assets', 'defaultLife', 7), method: setting('assets', 'defaultMethod', 'straight line'), rate: 0, status: 'in use', serial: '', supplier: '', invoiceRef: id};
           ASSETS.push(asset);
-          ASSET_MOVEMENTS.push({id: 'AM-WIP-' + id, asset: asset.code, date: v.date, type: 'acquisition', amount, source: 'WIP release', reference: id, notes: v.reason});
+          ASSET_MOVEMENTS.push({id: 'AM-WIP-' + id, asset: asset.code, date: v.date, type: 'acquisition', amount, source: 'WIP release', sourceType: 'asset-capitalisation', sourceDocument: id, reference: id, notes: v.reason, assetAccount: destinationAccount});
           outputRef = asset.code;
+          PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputItem: '', outputQty: 0, outputWarehouse: '', assetCode: asset.code});
+        } else {
+          PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputItem: '', outputQty: 0, outputWarehouse: '', assetCode: ''});
         }
-        PROJECT_WIP_RELEASES.push({id, project: v.project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount: v.destination, journalId, outputRef, outputItem: v.outputItem || '', outputQty: Number(v.outputQty) || 0, outputWarehouse: v.outputWarehouse || '', assetCode: v.assetCode || ''});
       }, 'wip-release');
     } catch (error) { notify(`WIP release failed: ${error.message}`); return; }
     globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: id, action: 'WIP released', category: 'Accounting', reason: v.reason});
     notify('WIP released to the selected destination.'); navigate({module: 'wip', tab: 'release'});
+  });
+  document.querySelector('[data-wip-correction-form]')?.addEventListener('submit', (ev) => {
+    ev.preventDefault(); const form = ev.target; if (!form.reportValidity()) return;
+    const v = Object.fromEntries(new FormData(form));
+    const releaseId = (document.querySelector('[data-wip-correction-form]')?.closest('section')?.querySelector('.panel-head h2')?.textContent || '').replace(/^Correct\s+/, '').trim();
+    const result = recalculateWipRelease({releaseId, newAmount: v.amount, date: v.date, sourceId: 'WIP-CORR-' + releaseId, reason: v.reason || 'WIP release correction'});
+    if (!result.ok) { notify(result.reason); return; }
+    globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: releaseId, action: 'WIP release corrected', category: 'Accounting', reason: v.reason});
+    notify(result.difference ? `Release corrected by ${money(result.difference)}; linked WIP adjustment posted.` : 'Corrected amount matches the retained release.');
+    navigate({module: 'wip', tab: 'release'});
   });
 }

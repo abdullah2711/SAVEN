@@ -4,7 +4,8 @@ import {escape as e} from './model.js';
 import {icon} from './icons.js';
 import {ITEMS, PARTIES, TAX_RULES, chart} from './accounting-model.js';
 import {postingProblem} from './periods.js';
-import {WAREHOUSES, STOCK_MOVES, BATCHES, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, averageCost} from './ops-model.js';
+import {WAREHOUSES, STOCK_MOVES, BATCHES, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, averageCost, registerStockMovement} from './ops-model.js';
+import {itemAccountFor} from './item-accounts.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -478,17 +479,17 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
               const picks = allocateBatches(x.line.item, warehouse, x.qty);
               for (const pick of picks) {
                 batches.push(pick.batch);
-                STOCK_MOVES.push({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Sales order', reference: id, project: '', location: warehouse, reason: v.reference || '', batch: pick.batch, order: id});
+                registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: pick.batch, order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
               }
             } else {
               const cost = averageCost(x.line.item);
-              STOCK_MOVES.push({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -x.qty, unitCost: cost, value: round2(-cost * x.qty), source: 'Sales order', reference: id, project: '', location: warehouse, reason: v.reference || '', batch: '', order: id});
+              registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -x.qty, unitCost: cost, value: round2(-cost * x.qty), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: '', order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
             }
           } else {
             ensureOpeningBatches(x.line.item);
             let batch = '';
             if (batchPolicyOf(x.line.item) !== 'none') { batch = addBatch({item: x.line.item, warehouse, qty: x.qty, unitCost: Number(x.line.price) || averageCost(x.line.item), source: 'Purchase order', reference: id, received: v.date, expiry: x.expiry}).id; batches.push(batch); }
-            STOCK_MOVES.push({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'receipt', item: x.line.item, warehouse, qty: x.qty, unitCost: Number(x.line.price) || averageCost(x.line.item), value: round2((Number(x.line.price) || averageCost(x.line.item)) * x.qty), source: 'Purchase order', reference: id, project: '', location: warehouse, reason: v.reference || '', batch, order: id});
+            registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'receipt', item: x.line.item, warehouse, qty: x.qty, unitCost: Number(x.line.price) || averageCost(x.line.item), value: round2((Number(x.line.price) || averageCost(x.line.item)) * x.qty), source: 'Goods receipt', sourceType: 'goods-receipt', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch, order: id, inventoryAccount: itemAccountFor('inventory', x.line.item)});
           }
           x.line.fulfilled = round2((Number(x.line.fulfilled) || 0) + x.qty);
           fLines.push({item: x.line.item, qty: x.qty, batches});

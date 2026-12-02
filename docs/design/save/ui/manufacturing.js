@@ -1,12 +1,12 @@
 // Manufacturing: BOMs, routings, work centres, planning, work orders, scrap,
 // subcontracting, costing and reports. Session documents on stock movements.
 import {ITEMS, chart} from './accounting-model.js';
-import {itemAccountFor} from './item-accounts.js';
-import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking} from './ops-model.js';
+import {itemAccountFor, inventoryAccountFor} from './item-accounts.js';
+import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking, registerStockMovement} from './ops-model.js';
 import {postJournal} from './ledger-store.js';
 import {setting, accountSetting} from './settings-store.js';
 import {registerArray, runTransaction} from './transaction.js';
-import {postingProblem} from './periods.js';
+import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {can as accessCan, currentUser} from './access-store.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -32,25 +32,37 @@ export function productionPostingLines({outputAccount, materialAccount, total, m
 const kpi = (l, v, b) => `<section class="stat"><span class="stat-label">${esc(l)}</span><strong class="value numeric">${v}</strong><small>${esc(b)}</small></section>`;
 const hit = (...p) => !F.q || p.join(' ').toLowerCase().includes(F.q.toLowerCase());
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-function issueComponent({date, item, warehouse, qty, cost, reference, reason = ''}) {
+function issueComponent({date, item, warehouse, qty, cost, reference, reason = '', sourceType = 'work-order-issue', sourceDocument = '', collect = null}) {
   forceBatchTracking(item);
+  const itemRecord = ITEMS.find((i) => i.code === item);
   if (batchPolicyOf(item) !== 'none') {
     const picks = allocateBatches(item, warehouse, qty);
-    picks.forEach((pick) => STOCK_MOVES.push({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Work order issue', reference, project: '', location: warehouse, reason, batch: pick.batch}));
+    picks.forEach((pick) => {
+      const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: pick.batch, inventoryAccount: inventoryAccountFor({}, itemRecord)});
+      if (collect) collect.push(movement);
+    });
     return round2(picks.reduce((n, p2) => n + p2.qty * p2.unitCost, 0));
   }
   const unit = Number(cost) || averageCost(item);
-  STOCK_MOVES.push({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -qty, unitCost: unit, value: round2(-unit * qty), source: 'Work order issue', reference, project: '', location: warehouse, reason, batch: ''});
+  const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -qty, unitCost: unit, value: round2(-unit * qty), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: '', inventoryAccount: inventoryAccountFor({}, itemRecord)});
+  if (collect) collect.push(movement);
   return round2(unit * qty);
 }
-function receiveOutput({date, item, warehouse, qty, unitCost, value, reference, source = 'Production receipt'}) {
+function receiveOutput({date, item, warehouse, qty, unitCost, value, reference, source = 'Production receipt', sourceType = 'production-receipt', costLinks = []}) {
   forceBatchTracking(item);
   ensureOpeningBatches(item);
   const exactUnit = value !== undefined && qty ? Number(value) / Number(qty) : Number(unitCost);
   const exactValue = value !== undefined ? round2(value) : round2(exactUnit * qty);
   const batch = addBatch({item, warehouse, qty, unitCost: exactUnit, source, reference, received: date}).id;
-  STOCK_MOVES.push({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'receipt', item, warehouse, qty, unitCost: exactUnit, value: exactValue, source, reference, project: '', location: warehouse, reason: '', batch});
-  return batch;
+  const movement = registerStockMovement({
+    id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'receipt', item, warehouse, qty,
+    unitCost: exactUnit, value: exactValue, source, sourceType, sourceDocument: reference, reference,
+    project: '', location: warehouse, reason: '', batch,
+    inventoryAccount: inventoryAccountFor({}, ITEMS.find((i) => i.code === item)),
+    costLinks: costLinks.map((link) => ({movementId: link.movementId, factor: Number(link.factor) || 0, baseValue: Number(link.baseValue) || 0})),
+    costBasis: costLinks.length ? {baseValue: exactValue, links: costLinks.map((link) => ({movementId: link.movementId, baseValue: Number(link.baseValue) || 0, factor: Number(link.factor) || 0}))} : undefined,
+  });
+  return {batch, movement};
 }
 function absorbingCost(o) { return round2((o.absorbedCosts || []).reduce((n, x) => n + (Number(x.amount) || 0), 0)); }
 function stockBalancesAt(item, warehouse) { return round2(STOCK_MOVES.filter((m) => m.item === item && m.warehouse === warehouse).reduce((n, m) => n + m.qty, 0)); }
@@ -322,21 +334,35 @@ export function bind(render, notify, navigate) {
       if (remaining <= 0) { notify('All planned materials have already been issued.'); return; }
       const shortage = bom.components.find((c) => stockOf(c.item) < c.qty * remaining - 0.005 || stockBalancesAt(c.item, o.warehouse) < c.qty * remaining - 0.005);
       if (shortage) { notify(`Cannot issue ${shortage.item}: only ${stockBalancesAt(shortage.item, o.warehouse)} is in ${o.warehouse}.`); return; }
-      const batchSnapshot = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
-      const moveStart = STOCK_MOVES.length;
-      const beforeIssued = o.issued || 0, beforeOutput = o.issuedOutput || 0, beforeCost = o.materialCost || 0;
       try {
-        const cost = round2(bom.components.reduce((n, c) => n + issueComponent({date: '2026-11-30', item: c.item, warehouse: o.warehouse, qty: c.qty * remaining, cost: averageCost(c.item), reference: id}), 0));
-        o.issued = round2(beforeIssued + bom.components.reduce((n, c) => n + c.qty * remaining, 0));
-        o.issuedOutput = round2(alreadyIssued + remaining * bom.outputQty);
-        o.materialCost = round2(beforeCost + cost);
-        o.status = 'in progress';
-        notify(`${id}: components issued; material cost ${money(cost)}.`);
+        runTransaction(() => {
+          const beforeIssued = o.issued || 0, beforeOutput = o.issuedOutput || 0, beforeCost = o.materialCost || 0;
+          const inputMoves = [];
+          const cost = round2(bom.components.reduce((n, c) => n + issueComponent({
+            date: BUSINESS_TODAY, item: c.item, warehouse: o.warehouse, qty: c.qty * remaining,
+            cost: averageCost(c.item), reference: id, sourceType: 'work-order-issue', sourceDocument: id, collect: inputMoves,
+          }), 0));
+          const materialByAccount = new Map();
+          for (const move of inputMoves) materialByAccount.set(move.inventoryAccount, round2((materialByAccount.get(move.inventoryAccount) || 0) + Math.abs(Number(move.value) || 0)));
+          const wip = accountSetting('manufacturing', 'wipAccount', '103002');
+          const eventNo = (o.issueEvents || 0) + 1;
+          const journalId = 'GL-WO-ISSUE-' + id + '-' + String(eventNo).padStart(3, '0');
+          postJournal({
+            id: journalId, date: BUSINESS_TODAY, narrative: `Material issue · ${id}`, source: 'Work order issue', subtype: 'Material issue', reference: id,
+            links: {workOrder: id, movements: inputMoves.map((m) => m.id)},
+            lines: [{account: wip, debit: cost, credit: 0, project: '', location: o.warehouse}, ...[...materialByAccount].map(([account, amount]) => ({account, debit: 0, credit: amount, project: '', location: o.warehouse}))],
+          });
+          o.issueEvents = eventNo;
+          o.issueJournalIds = [...(o.issueJournalIds || []), journalId];
+          o.issueMoveIds = [...(o.issueMoveIds || []), ...inputMoves.map((m) => m.id)];
+          o.issued = round2(beforeIssued + bom.components.reduce((n, c) => n + c.qty * remaining, 0));
+          o.issuedOutput = round2(alreadyIssued + remaining * bom.outputQty);
+          o.materialCost = round2(beforeCost + cost);
+          o.status = 'in progress';
+        }, 'work-order-issue');
+        notify(`${id}: components issued; material cost posted to WIP.`);
       } catch (error) {
-        STOCK_MOVES.splice(moveStart);
-        for (const b of BATCHES) { const snap = batchSnapshot.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }
-        o.issued = beforeIssued; o.issuedOutput = beforeOutput; o.materialCost = beforeCost;
-        notify(error.message); return;
+        notify(`Material issue failed; nothing was changed: ${error.message}`); return;
       }
       render(); return;
     }
@@ -418,7 +444,7 @@ export function bind(render, notify, navigate) {
         if (qty > d.sent + 0.005) { notify(`Only ${d.sent} was sent; received quantity cannot exceed it.`); return; }
         const service = Number(v.cost) || 0;
         const unitCost = round2((d.sentCost + service) / Math.max(d.sent, 1));
-        const batch = receiveOutput({date: '2026-11-30', item: d.item, warehouse: v.warehouse, qty, unitCost, reference: d.id, source: 'Subcontract receipt'});
+        const {batch} = receiveOutput({date: BUSINESS_TODAY, item: d.item, warehouse: v.warehouse, qty, unitCost, reference: d.id, source: 'Subcontract receipt', sourceType: 'subcontract-receipt'});
         d.received = qty; d.cost = service; d.status = 'closed'; d.outputBatch = batch;
         notify(`Finished item received into batch ${batch}; document closed.`);
       } else {
@@ -426,7 +452,7 @@ export function bind(render, notify, navigate) {
         const available = stockBalancesAt(v.component, v.warehouse);
         if (qty > available + 0.005) { notify(`Only ${available} of ${v.component} is in ${v.warehouse}.`); return; }
         const id = 'SC-2026-' + String(101 + SUBCONTRACTS.length);
-        const sentCost = issueComponent({date: '2026-11-30', item: v.component, warehouse: v.warehouse, qty, cost: averageCost(v.component), reference: id, reason: 'Subcontract send'});
+        const sentCost = issueComponent({date: BUSINESS_TODAY, item: v.component, warehouse: v.warehouse, qty, cost: averageCost(v.component), reference: id, reason: 'Subcontract send', sourceType: 'subcontract-send', sourceDocument: id});
         SUBCONTRACTS.push({id, date: '2026-11-30', subcontractor: v.subcontractor, component: v.component, item: v.item, sent: qty, received: 0, sentCost, cost: Number(v.cost) || 0, status: 'sent', warehouse: v.warehouse});
         notify('Components sent to the subcontractor.');
       }
@@ -440,12 +466,38 @@ export function bind(render, notify, navigate) {
       if (!(qty > 0)) { notify('Production quantity must be greater than zero.'); return; }
       if (qty > o.qty - (o.produced || 0) + 0.005) { notify('Production is more than the remaining ordered quantity.'); return; }
       const cost = orderCost(o);
-      const unitCost = round2(cost.total / Math.max(o.qty, 1));
-      const batch = receiveOutput({date: v.date, item: o.item, warehouse: v.warehouse, qty, unitCost, reference: o.id});
-      o.produced = round2((o.produced || 0) + qty);
-      o.outputBatch = batch;
-      o.status = 'in progress';
-      notify(`${o.id}: ${qty} produced into batch ${batch} at ${money(unitCost)} per unit.`);
+      const share = qty / Math.max(o.qty, 1);
+      const materialShare = round2(cost.material * share);
+      const labourShare = round2(cost.labour * share);
+      const absorbedShare = round2(cost.absorbed * share);
+      const total = round2(materialShare + labourShare + absorbedShare);
+      let result;
+      try {
+        result = runTransaction(() => {
+          const links = (o.issueMoveIds || []).map((movementId) => {
+            const movement = STOCK_MOVES.find((m) => m.id === movementId);
+            return movement ? {movementId, factor: -share, baseValue: Number(movement.value) || 0} : null;
+          }).filter(Boolean);
+          const output = receiveOutput({date: v.date, item: o.item, warehouse: v.warehouse, qty, unitCost: total / qty, value: total, reference: o.id, sourceType: 'production-output', costLinks: links});
+          const wip = accountSetting('manufacturing', 'wipAccount', '103002');
+          const eventNo = (o.productionEvents || 0) + 1;
+          const journalId = 'GL-WO-PROD-' + o.id + '-' + String(eventNo).padStart(3, '0');
+          const lines = [
+            {account: itemAccountFor('inventory', ITEMS.find((i) => i.code === o.item)), debit: total, credit: 0, project: '', location: v.warehouse},
+            {account: wip, debit: 0, credit: round2(materialShare + absorbedShare), project: '', location: v.warehouse},
+            ...(labourShare > 0.005 ? [{account: '205001', debit: 0, credit: labourShare, project: '', location: v.warehouse}] : []),
+          ];
+          postJournal({id: journalId, date: v.date, narrative: `Production output · ${o.id}`, source: 'Production', subtype: 'Production output', reference: o.id, links: {workOrder: o.id, movement: output.movement.id, inputs: links.map((l) => l.movementId)}, lines});
+          o.productionEvents = eventNo;
+          o.productionJournalIds = [...(o.productionJournalIds || []), journalId];
+          o.outputMoveIds = [...(o.outputMoveIds || []), output.movement.id];
+          o.produced = round2((o.produced || 0) + qty);
+          o.outputBatch = output.batch;
+          o.status = 'in progress';
+          return output;
+        }, 'work-order-production');
+      } catch (error) { notify(`Production failed; nothing was changed: ${error.message}`); return; }
+      notify(`${o.id}: ${qty} produced into batch ${result.batch} at ${money(total / qty)} per unit.`);
       navigate({module: 'manufacturing', tab: 'orders', mode: 'editor', form: 'order-record', code: o.id}); return;
     }
     if (kind === 'absorb') {
@@ -502,8 +554,9 @@ export function bind(render, notify, navigate) {
           if (!(provisional > 0)) throw new Error('Production has no material or absorbed cost; add an input or cost line.');
           let material = 0;
           const materialByAccount = new Map();
+          const inputMoves = [];
           for (const input of inputs) {
-            const amount = issueComponent({date: v.date, item: input.item, warehouse, qty: input.qty, cost: averageCost(input.item), reference: prodId, reason: v.description || 'Simple production input'});
+            const amount = issueComponent({date: v.date, item: input.item, warehouse, qty: input.qty, cost: averageCost(input.item), reference: prodId, reason: v.description || 'Simple production input', sourceType: 'simple-production-input', sourceDocument: prodId, collect: inputMoves});
             material += amount;
             const sourceItem = ITEMS.find((x) => x.code === input.item);
             const account = itemAccountFor('inventory', sourceItem) || accountSetting('inventory', 'inventoryAccount', '103001');
@@ -512,10 +565,11 @@ export function bind(render, notify, navigate) {
           const materials = [...materialByAccount].map(([account, amount]) => ({account, amount}));
           const costTotal = round2(costs.reduce((n, c) => n + c.amount, 0)); const total = round2(material + costTotal); const unitCost = round2(total / qty);
           if (!(total > 0)) throw new Error('Production has no material or absorbed cost; add an input or cost line.');
-          const batch = receiveOutput({date: v.date, item: output.code, warehouse, qty, unitCost: total / qty, value: total, reference: prodId, source: 'Simple production'});
+          const links = inputMoves.map((movement) => ({movementId: movement.id, factor: -1, baseValue: Number(movement.value) || 0}));
+          const {batch, movement} = receiveOutput({date: v.date, item: output.code, warehouse, qty, unitCost: total / qty, value: total, reference: prodId, source: 'Simple production', sourceType: 'simple-production-output', costLinks: links});
           const lines = productionPostingLines({outputAccount: itemAccountFor('inventory', output) || accountSetting('inventory', 'inventoryAccount', '103001'), material: round2(material), materials, total, costs});
-          postJournal({id: 'GL-' + prodId, date: v.date, narrative: `Simple production · ${output.name}`, party: '', source: 'Production', subtype: 'Production', lines, reference: prodId});
-          const record = {id: prodId, date: v.date, item: output.code, qty, warehouse, inputs, costs, material: round2(material), costTotal, totalCost: total, unitCost, batch, status: 'completed', description: v.description || ''};
+          postJournal({id: 'GL-' + prodId, date: v.date, narrative: `Simple production · ${output.name}`, party: '', source: 'Production', subtype: 'Production', lines, reference: prodId, links: {production: prodId, outputMovement: movement.id, inputMovements: inputMoves.map((m) => m.id)}});
+          const record = {id: prodId, date: v.date, item: output.code, qty, warehouse, inputs, costs, material: round2(material), costTotal, totalCost: total, unitCost, batch, outputMoveId: movement.id, inputMoveIds: inputMoves.map((m) => m.id), status: 'completed', description: v.description || ''};
           PRODUCTIONS.push(record);
           return record;
         }, 'production');

@@ -3,6 +3,7 @@
 import {ITEMS, COST_CENTRES, PROJECTS, LOCATIONS, PARTIES, chart} from './accounting-model.js';
 import {postJournal} from './ledger-store.js';
 import {registerArray} from './transaction.js';
+import {BUSINESS_TODAY} from './periods.js';
 
 export const WAREHOUSES = [
   {code: 'WH-KHI', name: 'Central warehouse', location: 'WH-KHI', address: 'Korangi Industrial Area', custodian: 'S. Ali', bins: 'A1-A12', active: true},
@@ -39,12 +40,39 @@ export const STOCK_MOVES = (() => {
     out.push({
       id: 'MV-' + String(1001 + n++), date: '2026-11-' + day(i), type, item, warehouse,
       qty: type === 'receipt' ? qty : -qty, unitCost: cost, value: r2(cost * (type === 'receipt' ? qty : -qty)),
-      source: type === 'receipt' ? 'Goods receipt' : 'Delivery note', reference: (type === 'receipt' ? 'GRN-' : 'DN-') + String(2001 + i),
+      source: type === 'receipt' ? 'Goods receipt' : 'Delivery note', sourceType: type === 'receipt' ? 'goods-receipt' : 'delivery-note',
+      reference: (type === 'receipt' ? 'GRN-' : 'DN-') + String(2001 + i),
+      sourceDocument: (type === 'receipt' ? 'GRN-' : 'DN-') + String(2001 + i),
       project: PROJECTS[i % PROJECTS.length].code, location: WAREHOUSES[i % WAREHOUSES.length].location, reason: '', batch: '',
     });
   }
   return out;
 })();
+
+// Authoritative event sequencing. The counter is assigned when a movement is
+// created and never inferred from a date or a textual identifier.
+let movementSequence = STOCK_MOVES.length;
+STOCK_MOVES.forEach((movement, index) => { if (movement.sequence === undefined) movement.sequence = index + 1; });
+export function nextMovementSequence() { movementSequence += 1; return movementSequence; }
+export function registerStockMovement(movement) {
+  if (movement.sequence === undefined) movement.sequence = nextMovementSequence();
+  STOCK_MOVES.push(movement);
+  return movement;
+}
+
+// Units of measure carry their own precision. Business quantities are rounded
+// only to the precision of the recorded unit, never to a universal decimal.
+export const UOM_PRECISION = {piece: 3, litre: 3, hour: 2, month: 2, sqm: 2, lot: 3, kg: 3, metre: 2, m: 2};
+export function quantityPrecision(itemOrCode) {
+  const code = typeof itemOrCode === 'string' ? itemOrCode : itemOrCode?.code;
+  const item = ITEMS.find((entry) => entry.code === code) || (typeof itemOrCode === 'object' ? itemOrCode : {});
+  return Number.isInteger(item.quantityPrecision) ? item.quantityPrecision : (UOM_PRECISION[item.unit] ?? 3);
+}
+export function roundQuantity(qty, itemOrCode) {
+  const precision = quantityPrecision(itemOrCode);
+  const factor = 10 ** precision;
+  return Math.round((Number(qty) || 0) * factor) / factor;
+}
 
 export function stockBalances() {
   const map = new Map();
@@ -108,15 +136,15 @@ export function ensureOpeningBatches(item) {
 export function ensureAllOpeningBatches() {
   for (const rec of ITEMS) if (rec.tracked && batchPolicyOf(rec.code) !== 'none') ensureOpeningBatches(rec.code);
 }
-export function openBatches(item, warehouse = '') {
-  return BATCHES.filter((b) => b.item === item && (!warehouse || b.warehouse === warehouse) && b.remaining > 0.005 && b.status === 'open' && (!b.expiry || b.expiry >= '2026-11-30'));
+export function openBatches(item, warehouse = '', asOf = BUSINESS_TODAY) {
+  return BATCHES.filter((b) => b.item === item && (!warehouse || b.warehouse === warehouse) && b.remaining > 0.005 && b.status === 'open' && (!b.expiry || b.expiry >= asOf));
 }
-export function allocateBatches(item, warehouse, qty, method = '') {
+export function allocateBatches(item, warehouse, qty, method = '', asOf = BUSINESS_TODAY) {
   ensureOpeningBatches(item);
   const need = r2(Number(qty) || 0);
   if (need <= 0) return [];
   const use = method || batchMethodOf(item);
-  const rows = openBatches(item, warehouse).sort((a, b) => use === 'fefo'
+  const rows = openBatches(item, warehouse, asOf).sort((a, b) => use === 'fefo'
     ? String(a.expiry || '9999-12-31').localeCompare(String(b.expiry || '9999-12-31')) || a.received.localeCompare(b.received) || a.id.localeCompare(b.id)
     : a.received.localeCompare(b.received) || a.id.localeCompare(b.id));
   const available = r2(rows.reduce((n, b) => n + b.remaining, 0));
@@ -143,7 +171,9 @@ export function reverseBatchMovement(move) {
     b.remaining = r2(b.remaining + Math.abs(Number(move.qty)));
     if (b.remaining > 0.005 && b.status === 'depleted') b.status = 'open';
   } else {
-    b.remaining = r2(b.remaining - Number(move.qty));
+    const qty = Number(move.qty);
+    if (b.remaining + 0.000001 < qty) return false;
+    b.remaining = r2(b.remaining - qty);
     if (b.remaining <= 0.005) b.status = 'depleted';
   }
   return true;
@@ -195,12 +225,13 @@ for (const a of ASSETS) {
 export function assetMovements(asset) { const code = typeof asset === 'string' ? asset : asset?.code; return ASSET_MOVEMENTS.filter((m) => m.asset === code); }
 export function assetOriginalCost(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'acquisition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
 export function assetAdditions(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'addition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
-export function assetCost(asset) { return r2(assetOriginalCost(asset) + assetAdditions(asset)); }
+export function assetCostCorrections(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'cost correction').reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetCost(asset) { return r2(assetOriginalCost(asset) + assetAdditions(asset) + assetCostCorrections(asset)); }
 export function assetRevaluation(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'revaluation').reduce((n, m) => n + Number(m.amount || 0), 0)); }
 export function assetImpairment(asset) { return r2(assetMovements(asset).filter((m) => ['impairment', 'impairment reversal'].includes(m.type)).reduce((n, m) => n + (m.type === 'impairment reversal' ? -Math.abs(Number(m.amount) || 0) : Number(m.amount || 0)), 0)); }
 export function assetDepreciationComponents(asset) {
   const out = {cost: 0, additions: 0, revaluation: 0};
-  for (const m of assetMovements(asset).filter((x) => ['depreciation', 'opening depreciation'].includes(x.type))) {
+  for (const m of assetMovements(asset).filter((x) => ['depreciation', 'opening depreciation', 'depreciation correction'].includes(x.type))) {
     if (m.components) {
       for (const component of ['cost', 'additions', 'revaluation']) out[component] = r2(out[component] + Number(m.components[component] || 0));
     } else {
@@ -356,6 +387,8 @@ const customers = PARTIES.filter((p) => p.type === 'customer');
 registerArray(ITEMS, 'items');
 registerArray(STOCK_MOVES, 'stock-movements');
 registerArray(BATCHES, 'batches');
+export const SERIALS = [];
+registerArray(SERIALS, 'serials');
 registerArray(BOMS, 'boms');
 registerArray(WORK_ORDERS, 'work-orders');
 registerArray(ASSET_CATEGORIES, 'asset-categories');

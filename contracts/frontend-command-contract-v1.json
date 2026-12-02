@@ -1,5 +1,5 @@
 {
-  "version": 23,
+  "version": 24,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2606,15 +2606,38 @@
       "lifecycle browser journey"
     ],
     "inventoryRecalculation": {
-      "policy": "weighted average in fixture; FIFO/specific identification backend policies required",
-      "ordering": "business date, numeric sequence, stable id; never textual id alone",
-      "scope": "whole affected movement collection and all item/warehouse streams before authorization",
-      "batch": "batch-level remaining quantity checked; consumed batches block cancellation",
-      "destinations": "COGS, manufacturing/WIP, inventory transfer, asset and other expense classified by source, not assumed",
-      "impact": "corrected closing value minus original closing value; separately report removed value, destination deltas and COGS delta",
-      "evidence": "original values, unit costs, correction history, effective values, balanced adjustment journals",
-      "atomicity": "any negative stream/batch or posting failure leaves prior state intact",
-      "remaining": "manufacturing positive-output propagation, asset/depreciation, commission, closed periods, external corrections"
+      "policy": "weighted average in fixture; FIFO/specific identification backend policies remain required",
+      "ordering": "business date, numeric event sequence and stable id; textual ids are never the ordering authority",
+      "scope": "whole affected movement collection and every item/warehouse stream before authorization",
+      "comparison": "corrected closing value minus the actually recorded closing value; recalculated baseline is reported separately",
+      "sign": "an issue cost increase debits its destination and credits inventory; an output value increase debits output inventory and credits the source inventory accounts",
+      "relationships": "source type, posting account snapshots and exact historical mappings; unknown relationships are refused, not inferred from description text",
+      "dimensions": "project, location, cost centre, source document and source line are retained on every adjustment line",
+      "batch": "whole-operation projected remaining quantity; consumed batches and serial ownership block unsafe cancellation",
+      "cancellation": "the original movement posting is reversed and downstream valuation adjustments post in one balanced atomic journal",
+      "preservation": "original quantity, value and unit cost plus correction history, effective values and cancelled snapshot are retained",
+      "command": "canonical recalculateInventory validates period, is idempotent by source identity, rolls back atomically and supports an explicit external-reference path",
+      "propagation": "manufacturing input/output, transfer pairs, asset cost/depreciation and commission reversal use linked source records",
+      "remaining": "FIFO/specific identification, live external connectors, complete form/register customisation, broader pagination and unified print"
+    },
+    "assetRecalculation": {
+      "command": "recalculateAssetDepreciation and adjustAssetCost",
+      "preservation": "acquisition and prior depreciation movements remain; corrections are linked movements and journals",
+      "direction": "under-depreciation debits expense and credits accumulated depreciation; cost increase debits the asset account and credits the recorded source account",
+      "idempotency": "source identity plus asset and period replay the retained result"
+    },
+    "commissionRecalculation": {
+      "command": "recalculateCommission and reverseCommissionForSource",
+      "basis": "plan version and recorded source base; original amount/base retained",
+      "direction": "accrual increase debits commission expense and credits commission payable; reversal posts the opposite",
+      "linkage": "source document identity and linked negative clawback; original approved/paid commission is not rewritten"
+    },
+    "wipReleaseRecalculation": {
+      "command": "recalculateWipRelease",
+      "scope": "inventory batch value, asset cost and dependent depreciation",
+      "preservation": "original release, output movement, asset acquisition and history remain",
+      "direction": "increase debits the release destination and credits WIP control; reduction reverses",
+      "idempotency": "source identity plus release identity replays the retained result"
     }
   }
 }

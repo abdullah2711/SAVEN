@@ -1,0 +1,158 @@
+// Asset/depreciation and commission correction workflows: linked movements,
+// preserved originals, exact postings and idempotent replay.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {STOCK_MOVES, BATCHES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, assetCost, assetAccumulated, assetCarrying} from '../docs/design/save/ui/ops-model.js';
+import {SESSION_JOURNALS, postJournal} from '../docs/design/save/ui/ledger-store.js';
+import {applyInventoryCancellationCollection} from '../docs/design/save/ui/recalc-engine.js';
+import {COMMISSIONS, COMMISSION_PLANS} from '../docs/design/save/ui/hrm.js';
+import {ASSET_RECALCULATION_RUNS, recalculateAssetDepreciation, adjustAssetCost} from '../docs/design/save/ui/asset-recalc.js';
+import {COMMISSION_RECALCULATION_RUNS, recalculateCommission, reverseCommissionForSource} from '../docs/design/save/ui/commission-recalc.js';
+
+const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
+function resetJournals() { SESSION_JOURNALS.splice(0, SESSION_JOURNALS.length); }
+function balance(code) {
+  return money(SESSION_JOURNALS.reduce((n, journal) => n + journal.lines.filter((line) => line.account === code).reduce((m, line) => m + Number(line.debit || 0) - Number(line.credit || 0), 0), 0));
+}
+function totals(journal) {
+  return {
+    debit: money(journal.lines.reduce((n, line) => n + Number(line.debit || 0), 0)),
+    credit: money(journal.lines.reduce((n, line) => n + Number(line.credit || 0), 0)),
+  };
+}
+
+test('asset cost is not rewritten and depreciation corrections post exact linked adjustments', () => {
+  resetJournals();
+  ASSETS.splice(0, ASSETS.length);
+  ASSET_MOVEMENTS.splice(0, ASSET_MOVEMENTS.length);
+  ASSET_RECALCULATION_RUNS.splice(0, ASSET_RECALCULATION_RUNS.length);
+  ASSET_CATEGORIES.push({code: 'CAT-TEST', name: 'Test assets', method: 'straight line', rate: 10, life: 10, assetAccount: '105099', depAccount: '106099', impairAccount: '107099', expenseAccount: '504001'});
+  const asset = {code: 'AST-TEST', name: 'Test asset', category: 'CAT-TEST', location: 'HQ', custodian: 'A. Rehman', date: '2026-11-01', inService: '2026-11-01', cost: 12000, residual: 0, life: 10, method: 'straight line', rate: 10, status: 'in use'};
+  ASSETS.push(asset);
+  ASSET_MOVEMENTS.push({id: 'AM-TEST-ACQ', asset: 'AST-TEST', date: '2026-11-01', type: 'acquisition', amount: 12000, source: 'Opening register', reference: 'OPENING'});
+  ASSET_MOVEMENTS.push({id: 'AM-TEST-DEP', asset: 'AST-TEST', date: '2026-11-30', type: 'depreciation', amount: 80, component: 'cost', source: 'Depreciation run', reference: 'DEP-2026-11'});
+  postJournal({id: 'ORIG-ASSET', date: '2026-11-01', narrative: 'Asset acquisition', lines: [{account: '105099', debit: 12000, credit: 0}, {account: '301002', debit: 0, credit: 12000}]});
+  postJournal({id: 'ORIG-DEP', date: '2026-11-30', narrative: 'Depreciation', lines: [{account: '504001', debit: 80, credit: 0}, {account: '106099', debit: 0, credit: 80}]});
+  assert.equal(assetCost(asset), 12000);
+  assert.equal(assetAccumulated(asset), 80);
+  assert.equal(assetCarrying(asset), 11920);
+
+  const first = recalculateAssetDepreciation({assetCode: 'AST-TEST', periodEnd: '2026-11-30', date: '2026-11-30', sourceId: 'DEP-1'});
+  assert.equal(first.ok, true);
+  assert.equal(first.expected, 100);
+  assert.equal(first.existing, 80);
+  assert.equal(first.difference, 20);
+  assert.equal(assetAccumulated(asset), 100);
+  const depJournal = SESSION_JOURNALS.find((j) => j.id === first.journalId);
+  assert.deepEqual(totals(depJournal), {debit: 20, credit: 20});
+  assert.equal(Number(depJournal.lines.find((l) => l.account === '504001').debit), 20);
+  assert.equal(Number(depJournal.lines.find((l) => l.account === '106099').credit), 20);
+  assert.equal(ASSET_MOVEMENTS.find((m) => m.id === 'AM-TEST-DEP').amount, 80);
+
+  const replay = recalculateAssetDepreciation({assetCode: 'AST-TEST', periodEnd: '2026-11-30', date: '2026-11-30', sourceId: 'DEP-1'});
+  assert.equal(replay.replayed, true);
+  assert.equal(SESSION_JOURNALS.filter((j) => j.id === first.journalId).length, 1);
+
+  const cost = adjustAssetCost({assetCode: 'AST-TEST', newCost: 13200, date: '2026-11-30', sourceId: 'COST-1'});
+  assert.equal(cost.ok, true);
+  assert.equal(cost.difference, 1200);
+  assert.equal(assetCost(asset), 13200);
+  assert.equal(balance('105099'), 13200);
+  assert.equal(balance('301002'), -13200);
+  const costJournal = SESSION_JOURNALS.find((j) => j.id === cost.journalId);
+  assert.deepEqual(totals(costJournal), {debit: 1200, credit: 1200});
+
+  const next = recalculateAssetDepreciation({assetCode: 'AST-TEST', periodEnd: '2026-11-30', date: '2026-11-30', sourceId: 'DEP-2'});
+  assert.equal(next.ok, true);
+  assert.equal(next.expected, 110);
+  assert.equal(next.existing, 100);
+  assert.equal(next.difference, 10);
+  assert.equal(assetAccumulated(asset), 110);
+  assert.equal(assetCost(asset), 13200);
+  assert.equal(assetCarrying(asset), 13090);
+  assert.equal(balance('504001'), 110);
+  assert.equal(balance('106099'), -110);
+});
+
+test('commission recalculates from its plan and reversal preserves the original while posting a linked clawback', () => {
+  resetJournals();
+  COMMISSION_RECALCULATION_RUNS.splice(0, COMMISSION_RECALCULATION_RUNS.length);
+  COMMISSION_PLANS.push({code: 'CP-TEST', name: 'Test sales commission', metric: 'sales', basis: 'percent', rate: 2, source: 'Invoices', active: true});
+  const original = {id: 'COM-TEST', employee: 'EMP-003', plan: 'CP-TEST', period: '2026-11', metric: 'sales', base: 100000, amount: 2000, source: 'SI-TEST', sourceDocId: 'SI-TEST', date: '2026-11-30', status: 'approved', approvedBy: 'A. Rehman', notes: ''};
+  COMMISSIONS.push(original);
+  postJournal({id: 'ORIG-COMM', date: '2026-11-30', narrative: 'Commission accrual', lines: [{account: '502001', debit: 2000, credit: 0}, {account: '205001', debit: 0, credit: 2000}]});
+
+  const recalculated = recalculateCommission({commissionId: 'COM-TEST', base: 150000, date: '2026-11-30', sourceId: 'COMM-RECALC'});
+  assert.equal(recalculated.ok, true);
+  assert.equal(recalculated.previous, 2000);
+  assert.equal(recalculated.amount, 3000);
+  assert.equal(recalculated.difference, 1000);
+  assert.equal(original.originalAmount, 2000);
+  assert.equal(original.originalBase, 100000);
+  assert.equal(original.amount, 3000);
+  assert.equal(original.history.length, 1);
+  assert.equal(balance('502001'), 3000);
+  assert.equal(balance('205001'), -3000);
+
+  const replay = recalculateCommission({commissionId: 'COM-TEST', base: 150000, date: '2026-11-30', sourceId: 'COMM-RECALC'});
+  assert.equal(replay.replayed, true);
+  assert.equal(SESSION_JOURNALS.filter((j) => j.id === recalculated.journalId).length, 1);
+
+  const reversed = reverseCommissionForSource({sourceDocId: 'SI-TEST', date: '2026-11-30', sourceId: 'SI-CANCEL'});
+  assert.equal(reversed.ok, true);
+  assert.equal(reversed.reversed, 1);
+  const reversal = COMMISSIONS.find((c) => c.id === 'COM-TEST-REV');
+  assert.ok(reversal);
+  assert.equal(reversal.amount, -3000);
+  assert.equal(reversal.clawbackOf, 'COM-TEST');
+  assert.equal(original.status, 'approved');
+  assert.equal(original.reversedBy, 'COM-TEST-REV');
+  assert.equal(original.amount, 3000);
+  assert.equal(balance('502001'), 0);
+  assert.equal(balance('205001'), 0);
+  const reversalJournal = SESSION_JOURNALS.find((j) => j.id === 'COMM-REV-COM-TEST');
+  assert.deepEqual(totals(reversalJournal), {debit: 3000, credit: 3000});
+  assert.equal(Number(reversalJournal.lines.find((l) => l.account === '205001').debit), 3000);
+  assert.equal(Number(reversalJournal.lines.find((l) => l.account === '502001').credit), 3000);
+
+  const repeated = reverseCommissionForSource({sourceDocId: 'SI-TEST', date: '2026-11-30', sourceId: 'SI-CANCEL'});
+  assert.equal(repeated.replayed, true);
+  assert.equal(SESSION_JOURNALS.filter((j) => j.id === 'COMM-REV-COM-TEST').length, 1);
+});
+
+
+test('a stock issue capitalised to an asset updates asset cost and depreciation in the same correction', () => {
+  resetJournals();
+  STOCK_MOVES.splice(0, STOCK_MOVES.length);
+  BATCHES.splice(0, BATCHES.length);
+  ASSETS.splice(0, ASSETS.length);
+  ASSET_CATEGORIES.splice(0, ASSET_CATEGORIES.length);
+  ASSET_MOVEMENTS.splice(0, ASSET_MOVEMENTS.length);
+  ASSET_RECALCULATION_RUNS.splice(0, ASSET_RECALCULATION_RUNS.length);
+  ASSET_CATEGORIES.push({code: 'CAT-CAP', name: 'Capitalised assets', method: 'straight line', rate: 10, life: 10, assetAccount: '105099', depAccount: '106099', impairAccount: '107099', expenseAccount: '504001'});
+  const asset = {code: 'AST-CAP', name: 'Capitalised equipment', category: 'CAT-CAP', date: '2026-11-01', inService: '2026-11-01', cost: 500, residual: 0, life: 10, method: 'straight line', rate: 10, status: 'in use'};
+  ASSETS.push(asset);
+  ASSET_MOVEMENTS.push({id: 'AM-CAP-ACQ', asset: asset.code, date: '2026-11-01', type: 'acquisition', amount: 500, source: 'Inventory capitalisation', reference: 'A-CAP'});
+  const add = (id, date, qty, value, extra = {}) => { STOCK_MOVES.push({id, date, item: 'ITM-CAP', warehouse: 'WH-TEST', qty, value, unitCost: Math.abs(value / qty), ...extra}); return STOCK_MOVES.at(-1); };
+  const receipt = add('R1', '2026-11-01', 5, 500, {source: 'Goods receipt', sourceType: 'goods-receipt', inventoryAccount: '103005'});
+  add('R2', '2026-11-01', 5, 1500, {source: 'Goods receipt', sourceType: 'goods-receipt', inventoryAccount: '103005'});
+  add('A-CAP', '2026-11-02', -5, -500, {source: 'Asset capitalisation', sourceType: 'asset-capitalisation', assetCode: 'AST-CAP', destinationAccount: '105099', inventoryAccount: '103005'});
+  postJournal({id: 'ORIG-CAP-R1', date: '2026-11-01', narrative: 'Receipt R1', links: {stockMove: 'R1'}, lines: [{account: '103005', debit: 500, credit: 0}, {account: '204001', debit: 0, credit: 500}]});
+  postJournal({id: 'ORIG-CAP-R2', date: '2026-11-01', narrative: 'Receipt R2', lines: [{account: '103005', debit: 1500, credit: 0}, {account: '204001', debit: 0, credit: 1500}]});
+  postJournal({id: 'ORIG-CAP-A', date: '2026-11-02', narrative: 'Asset capitalisation', links: {stockMove: 'A-CAP'}, lines: [{account: '105099', debit: 500, credit: 0}, {account: '103005', debit: 0, credit: 500}]});
+  assert.equal(assetCost(asset), 500);
+
+  const applied = applyInventoryCancellationCollection([receipt], {date: '2026-11-30', sourceId: 'CAP-CANCEL'});
+  assert.equal(applied.ok, true);
+  assert.equal(applied.assetImpacts.length, 1);
+  assert.equal(applied.assetImpacts[0].amount, 1000);
+  assert.equal(assetCost(asset), 1500);
+  assert.equal(assetAccumulated(asset), 12.5);
+  assert.equal(balance('103005'), 0);
+  assert.equal(balance('105099'), 1500);
+  assert.equal(balance('106099'), -12.5);
+  assert.equal(balance('504001'), 12.5);
+  const costCorrection = ASSET_MOVEMENTS.find((m) => m.type === 'cost correction' && m.asset === 'AST-CAP');
+  assert.equal(costCorrection.amount, 1000);
+  assert.equal(ASSET_MOVEMENTS.find((m) => m.id === 'AM-CAP-ACQ').amount, 500);
+});

@@ -1,127 +1,505 @@
-// Shared inventory valuation recalculation engine. All calculations are
-// chronological, destination-aware and preserve original evidence.
-import {STOCK_MOVES, BATCHES, reverseBatchMovement} from './ops-model.js';
-import {postJournal} from './ledger-store.js';
-import {BUSINESS_TODAY} from './periods.js';
+// Shared inventory valuation and dependent-cost recalculation engine.
+// All calculations run in deterministic event order, compare corrected values
+// with the values actually recorded, preserve original evidence, and post
+// adjustment journals from authoritative source relationships.
+import {STOCK_MOVES, BATCHES, SERIALS, nextMovementSequence, roundQuantity} from './ops-model.js';
+import {ITEMS} from './accounting-model.js';
+import {destinationAccountFor, inventoryAccountFor} from './item-accounts.js';
+import {postJournal, SESSION_JOURNALS} from './ledger-store.js';
+import {recordAssetCostImpact, recalculateAssetDepreciation} from './asset-recalc.js';
+import {BUSINESS_TODAY, postingProblem} from './periods.js';
+import {runTransaction, registerArray} from './transaction.js';
 
+const EPS = 0.000001;
 const round = (n) => Math.round((Number(n) || 0) * 1000000) / 1000000;
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const active = (m) => m && !m.cancelled && Number(m.qty) !== 0 && m.item && m.warehouse;
-const sequence = (m) => Number(m.sequence || String(m.id).match(/(\d+)$/)?.[1] || 0);
-const compare = (a, b) => String(a.date || '').localeCompare(String(b.date || '')) || sequence(a) - sequence(b) || String(a.id).localeCompare(String(b.id));
+const active = (m) => m && !m.cancelled && (Number(m.qty) !== 0 || Number(m.value) !== 0) && m.item && m.warehouse;
+const itemOf = (m) => ITEMS.find((i) => i.code === m.item) || {code: m.item, unit: 'piece'};
 
-function destination(m) {
-  if (m.destinationAccount) return m.destinationAccount;
-  const src = String(m.source || '').toLowerCase();
-  if (src.includes('manufactur') || src.includes('production') || src.includes('work order')) return '103002';
-  if (src.includes('wip')) return '103004';
-  if (src.includes('asset')) return '104002';
-  if (src.includes('transfer')) return '103001';
-  if (src.includes('sales') || src.includes('delivery') || src.includes('pos')) return m.cogsAccount || '501001';
-  return m.cogsAccount || '502001';
+export const RECALCULATION_RUNS = [];
+export const CANCELLATION_RUNS = [];
+registerArray(RECALCULATION_RUNS, 'recalculation-runs');
+registerArray(CANCELLATION_RUNS, 'cancellation-runs');
+
+function ensureSequences() {
+  for (const m of STOCK_MOVES) if (!m.sequence) m.sequence = nextMovementSequence();
 }
 
-function simulate(item, warehouse, excludeIds = new Set()) {
-  const rows = STOCK_MOVES.filter((m) => active(m) && m.item === item && m.warehouse === warehouse && !excludeIds.has(m.id)).sort(compare);
-  let qty = 0, value = 0, negative = null;
-  const changes = [];
-  for (const movement of rows) {
-    const q = Number(movement.qty) || 0;
-    if (q > 0) { qty = round(qty + q); value = round(value + Number(movement.value || 0)); continue; }
-    const issueQty = Math.abs(q);
-    if (issueQty > qty + 0.000001) { negative = {movement, date: movement.date, item, warehouse, available: qty, requested: issueQty}; break; }
-    const before = Number(movement.value) || 0;
-    const corrected = round(-(qty ? value / qty : 0) * issueQty);
-    qty = round(qty - issueQty);
-    value = round(value + corrected);
-    if (Math.abs(corrected - before) > 0.000001) changes.push({movement, before, after: corrected, delta: round(corrected - before), destination: destination(movement)});
+function compare(a, b) {
+  return String(a.date || '').localeCompare(String(b.date || ''))
+    || Number(a.sequence || 0) - Number(b.sequence || 0)
+    || String(a.id).localeCompare(String(b.id));
+}
+
+function streamKey(m) { return `${m.item}|${m.warehouse}`; }
+
+function derivedValue(movement, values) {
+  if (!movement.costLinks?.length) return Number(movement.value) || 0;
+  const basis = movement.costBasis?.baseValue ?? movement.baseValue ?? (Number(movement.value) || 0);
+  let value = Number(basis) || 0;
+  for (const link of movement.costLinks) {
+    const current = values.has(link.movementId) ? values.get(link.movementId) : Number(link.currentValue ?? link.baseValue ?? 0);
+    value += (current - Number(link.baseValue || 0)) * Number(link.factor || 0);
   }
-  return {negative, changes, closingQty: qty, closingValue: value};
+  return round(value);
 }
 
-function baseline(item, warehouse) {
-  return simulate(item, warehouse);
+function simulateAll(excludeIds = new Set()) {
+  ensureSequences();
+  const rows = STOCK_MOVES.filter((m) => active(m) && !excludeIds.has(m.id)).sort(compare);
+  const values = new Map(rows.map((m) => [m.id, Number(m.value) || 0]));
+  let streams = new Map();
+  let negative = null;
+  let error = '';
+  let changed = true;
+  let passes = 0;
+  while (changed && passes < 20 && !negative && !error) {
+    changed = false;
+    streams = new Map();
+    for (const movement of rows) {
+      const key = streamKey(movement);
+      const stream = streams.get(key) || {item: movement.item, warehouse: movement.warehouse, qty: 0, value: 0};
+      streams.set(key, stream);
+      const qty = Number(movement.qty) || 0;
+      if (qty === 0) { stream.value = round(stream.value + (Number(movement.value) || 0)); continue; }
+      if (qty > 0) {
+        const next = derivedValue(movement, values);
+        if (Math.abs(next - values.get(movement.id)) > EPS) { values.set(movement.id, next); changed = true; }
+        stream.qty = roundQuantity(stream.qty + qty, movement.item);
+        stream.value = round(stream.value + next);
+        continue;
+      }
+      const issueQty = Math.abs(qty);
+      if (issueQty > stream.qty + EPS) {
+        negative = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.qty, requested: issueQty};
+        break;
+      }
+      const corrected = round(-(stream.qty ? stream.value / stream.qty : 0) * issueQty);
+      if (Math.abs(corrected - values.get(movement.id)) > EPS) { values.set(movement.id, corrected); changed = true; }
+      stream.qty = roundQuantity(stream.qty - issueQty, movement.item);
+      stream.value = round(stream.value + corrected);
+    }
+    passes += 1;
+  }
+  if (changed && !negative) error = 'The cost dependency graph did not converge; a circular production or transfer relationship must be corrected before recalculation.';
+  return {rows, values, streams, negative, error, passes};
+}
+
+function recordedStreams() {
+  const streams = new Map();
+  for (const movement of STOCK_MOVES.filter(active)) {
+    const key = streamKey(movement);
+    const stream = streams.get(key) || {item: movement.item, warehouse: movement.warehouse, qty: 0, value: 0};
+    stream.qty = roundQuantity(stream.qty + Number(movement.qty || 0), movement.item);
+    stream.value = round(stream.value + Number(movement.value || 0));
+    streams.set(key, stream);
+  }
+  return streams;
+}
+
+function outputContribution(link, values) {
+  const current = values.has(link.movementId) ? values.get(link.movementId) : Number(link.currentValue ?? link.baseValue ?? 0);
+  return round((current - Number(link.baseValue || 0)) * Number(link.factor || 0));
+}
+
+function consumptionFactors() {
+  const factors = new Map();
+  for (const movement of STOCK_MOVES.filter((m) => active(m) && m.costLinks?.length)) {
+    for (const link of movement.costLinks) {
+      factors.set(link.movementId, round((factors.get(link.movementId) || 0) + Math.abs(Number(link.factor || 0))));
+    }
+  }
+  for (const [id, factor] of factors) factors.set(id, Math.min(1, factor));
+  return factors;
+}
+
+function validateDependencies(excludeIds) {
+  for (const output of STOCK_MOVES.filter((m) => active(m) && !excludeIds.has(m.id) && m.costLinks?.length)) {
+    const broken = output.costLinks.find((link) => excludeIds.has(link.movementId));
+    if (broken) return `Output ${output.id} depends on cancelled movement ${broken.movementId}. Correct or cancel the dependent output first; its cost cannot be silently detached.`;
+  }
+  return '';
+}
+
+function validateBatches(excludeIds) {
+  const deltaByBatch = new Map();
+  for (const movement of STOCK_MOVES.filter((m) => active(m) && excludeIds.has(m.id) && m.batch)) {
+    const batch = BATCHES.find((b) => b.id === movement.batch);
+    if (!batch) return {error: `Movement ${movement.id} references batch ${movement.batch}, which no longer exists.`};
+    if (batch.item !== movement.item || batch.warehouse !== movement.warehouse) return {error: `Movement ${movement.id} and batch ${batch.id} disagree on item or warehouse.`};
+    const delta = Number(movement.qty) > 0 ? -Number(movement.qty) : Math.abs(Number(movement.qty));
+    deltaByBatch.set(batch.id, round((deltaByBatch.get(batch.id) || 0) + delta));
+  }
+  for (const [batchId, delta] of deltaByBatch) {
+    const batch = BATCHES.find((b) => b.id === batchId);
+    const projected = round(Number(batch.remaining) + delta);
+    if (projected < -EPS) return {error: `Batch ${batchId} has only ${batch.remaining} remaining; reversing the selected receipt would leave ${projected}. Resolve the consumed quantity first.`};
+  }
+  return {};
+}
+
+function validateSerials(excludeIds) {
+  for (const movement of STOCK_MOVES.filter((m) => active(m) && excludeIds.has(m.id))) {
+    const serials = movement.serials || (movement.serial ? [movement.serial] : []);
+    for (const serial of serials) {
+      const record = SERIALS.find((s) => s.serial === serial);
+      if (!record) return {error: `Movement ${movement.id} references serial ${serial}, which is not in the serial register.`};
+      if (Number(movement.qty) > 0 && record.status !== 'available') return {error: `Serial ${serial} is ${record.status}; the receipt cannot be cancelled while the unit is out of stock.`};
+      if (Number(movement.qty) > 0 && record.movementId && record.movementId !== movement.id) return {error: `Serial ${serial} is owned by movement ${record.movementId}, not ${movement.id}.`};
+    }
+  }
+  return {};
+}
+
+function analyze({excludeIds = new Set(), item = '', warehouse = '', cancellation = false} = {}) {
+  const dependencyProblem = cancellation ? validateDependencies(excludeIds) : '';
+  if (dependencyProblem) return {ok: false, reason: dependencyProblem};
+  if (cancellation) {
+    const batchProblem = validateBatches(excludeIds);
+    if (batchProblem.error) return {ok: false, reason: batchProblem.error};
+    const serialProblem = validateSerials(excludeIds);
+    if (serialProblem.error) return {ok: false, reason: serialProblem.error};
+  }
+  const before = simulateAll(new Set());
+  if (before.error) return {ok: false, reason: before.error};
+  const after = simulateAll(excludeIds);
+  if (after.error) return {ok: false, reason: after.error};
+  if (after.negative) return {ok: false, reason: `Cancelling or recalculating would make ${after.negative.item} negative in ${after.negative.warehouse} on ${after.negative.date}: available ${after.negative.available}, required ${after.negative.requested}.`, negative: after.negative};
+  const recorded = recordedStreams();
+  const factors = consumptionFactors();
+  const changes = [];
+  for (const movement of after.rows) {
+    if (item && movement.item !== item) continue;
+    if (warehouse && movement.warehouse !== warehouse) continue;
+    const recordedValue = Number(movement.value) || 0;
+    const corrected = after.values.get(movement.id);
+    if (Math.abs(corrected - recordedValue) <= EPS) continue;
+    const isOutput = Number(movement.qty) > 0 && movement.costLinks?.length;
+    const consumed = factors.get(movement.id) || 0;
+    let destination = '';
+    if (!isOutput && consumed < 1 - EPS) {
+      destination = destinationAccountFor(movement, itemOf(movement));
+      if (!destination) return {ok: false, reason: `Movement ${movement.id} (${movement.source || movement.sourceType || 'unknown source'}) has no authoritative destination account. Record the source relationship before correction.`};
+    }
+    const impact = isOutput ? round(corrected - recordedValue) : round(recordedValue - corrected);
+    const postingImpact = isOutput ? impact : round(impact * (1 - consumed));
+    const contributions = isOutput ? movement.costLinks.map((link) => ({
+      movementId: link.movementId,
+      account: inventoryAccountFor(STOCK_MOVES.find((m) => m.id === link.movementId) || {}, itemOf(STOCK_MOVES.find((m) => m.id === link.movementId) || {})),
+      amount: outputContribution(link, after.values),
+      factor: Number(link.factor) || 0,
+    })).filter((c) => Math.abs(c.amount) > EPS) : [];
+    changes.push({movement, kind: isOutput ? 'output' : 'issue', before: recordedValue, after: corrected, delta: round(corrected - recordedValue), impact, postingImpact, consumed, destination, contributions, item: movement.item, warehouse: movement.warehouse});
+  }
+  const selected = new Set(changes.map((c) => c.movement.id));
+  let originalClosing = 0;
+  let correctedClosing = 0;
+  for (const [key, stream] of recorded) {
+    if (item && stream.item !== item) continue;
+    if (warehouse && stream.warehouse !== warehouse) continue;
+    originalClosing = money(originalClosing + stream.value);
+    const afterStream = after.streams.get(key);
+    correctedClosing = money(correctedClosing + (afterStream ? afterStream.value : 0));
+  }
+  let baselineClosing = 0;
+  for (const [key, stream] of before.streams) {
+    if (item && stream.item !== item) continue;
+    if (warehouse && stream.warehouse !== warehouse) continue;
+    baselineClosing = money(baselineClosing + stream.value);
+  }
+  const destinations = changes.filter((c) => c.kind === 'issue' && c.destination).reduce((map, c) => {
+    map[c.destination] = money((map[c.destination] || 0) + c.impact);
+    return map;
+  }, {});
+  const postingDestinations = changes.filter((c) => c.kind === 'issue' && c.destination && Math.abs(c.postingImpact) > 0.005).reduce((map, c) => {
+    map[c.destination] = money((map[c.destination] || 0) + c.postingImpact);
+    return map;
+  }, {});
+  const removedValue = money([...excludeIds].reduce((n, id) => {
+    const m = STOCK_MOVES.find((x) => x.id === id);
+    return n + (m ? Number(m.value) || 0 : 0);
+  }, 0));
+  const assetImpacts = changes.filter((c) => c.kind === 'issue' && c.movement.assetCode && Math.abs(c.postingImpact) > 0.005).map((c) => ({assetCode: c.movement.assetCode, amount: c.postingImpact, movementId: c.movement.id, item: c.item, warehouse: c.warehouse}));
+  const cancelledMovements = STOCK_MOVES.filter((m) => excludeIds.has(m.id));
+  const cancellationPairs = [];
+  for (const movement of cancelledMovements) {
+    const posted = SESSION_JOURNALS.some((journal) => journal.links?.stockMove === movement.id || journal.id === 'GL-' + movement.id || (journal.links?.movements || []).includes(movement.id));
+    if (!posted) continue;
+    const value = Math.abs(Number(movement.value) || 0);
+    if (value < 0.005) continue;
+    const inventory = inventoryAccountFor(movement, itemOf(movement));
+    const destination = destinationAccountFor(movement, itemOf(movement));
+    if (!destination || destination === inventory) continue;
+    const dims = lineDimensions(movement);
+    const isInbound = Number(movement.qty) > 0 || (Number(movement.qty) === 0 && Number(movement.value) > 0);
+    if (isInbound) cancellationPairs.push({debit: destination, credit: inventory, amount: money(value), ...dims});
+    else cancellationPairs.push({debit: inventory, credit: destination, amount: money(value), ...dims});
+  }
+  return {
+    ok: true, changes, affected: changes.length, cancelledMovements,
+    movements: excludeIds.size, streams: new Set([...after.rows].map(streamKey)).size,
+    removedValue, originalClosingValue: originalClosing, baselineClosingValue: baselineClosing,
+    correctedClosingValue: correctedClosing,
+    stockValueDelta: money(correctedClosing - originalClosing),
+    existingValuationDifference: money(originalClosing - baselineClosing),
+    cogsDelta: money(destinations['501001'] || 0), destinations, postingDestinations,
+    cancellationPairs, assetImpacts, selected: [...selected],
+  };
 }
 
 export function previewInventoryCancellationCollection(movements = []) {
-  if (!movements.length) return {ok: false, reason: 'No stock movements were selected.'};
-  const streams = new Map();
-  movements.forEach((m) => { const key = m.item + '|' + m.warehouse; if (!streams.has(key)) streams.set(key, {item: m.item, warehouse: m.warehouse, movements: []}); streams.get(key).movements.push(m); });
-  const excluded = new Set(movements.map((m) => m.id));
-  const batches = [];
-  for (const movement of movements) {
-    if (movement.batch) {
-      const batch = BATCHES.find((b) => b.id === movement.batch);
-      if (batch && Number(movement.qty) > 0 && Number(batch.remaining) + 0.000001 < Number(movement.qty)) batches.push({movement, batch, reason: `Batch ${batch.id} has only ${batch.remaining} remaining; ${movement.qty} would be reversed.`});
-    }
-  }
-  let originalClosing = 0, correctedClosing = 0, affected = 0;
-  const changes = [];
-  for (const stream of streams.values()) {
-    const before = baseline(stream.item, stream.warehouse);
-    const after = simulate(stream.item, stream.warehouse, excluded);
-    if (after.negative) return {ok: false, reason: `Cancelling the selected movements would make ${stream.item} negative in ${stream.warehouse} on ${after.negative.date}: available ${after.negative.available}, required ${after.negative.requested}.`, negative: after.negative};
-    originalClosing = money(originalClosing + before.closingValue);
-    correctedClosing = money(correctedClosing + after.closingValue);
-    affected += after.changes.length;
-    changes.push(...after.changes.map((c) => ({...c, item: stream.item, warehouse: stream.warehouse})));
-  }
-  if (batches.length) return {ok: false, reason: batches[0].reason, batches};
-  const removedValue = money(movements.reduce((n, m) => n + Number(m.value || 0), 0));
-  const destinations = changes.reduce((map, c) => { map[c.destination] = money((map[c.destination] || 0) + c.delta); return map; }, {});
-  return {ok: true, movements: movements.length, streams: streams.size, affected, changes, removedValue, originalClosingValue: originalClosing, correctedClosingValue: correctedClosing, stockValueDelta: money(correctedClosing - originalClosing), cogsDelta: money(Object.entries(destinations).filter(([a]) => a === '501001').reduce((n, [, v]) => n + v, 0)), destinations};
+  const unique = [...new Map(movements.filter(Boolean).map((m) => [m.id, m])).values()];
+  if (!unique.length) return {ok: false, reason: 'No stock movements were selected.'};
+  const already = unique.find((m) => m.cancelled);
+  if (already) return {ok: false, reason: `Movement ${already.id} is already cancelled; original evidence is retained and cannot be overwritten.`};
+  return analyze({excludeIds: new Set(unique.map((m) => m.id)), cancellation: true});
 }
 
 export function previewInventoryCancellation(movement) { return previewInventoryCancellationCollection([movement]); }
 
+export function previewValuationRecalculation({item = '', warehouse = ''} = {}) {
+  return analyze({item, warehouse});
+}
+
 function recordCorrection(movement, after, source) {
   if (movement.originalValue === undefined) movement.originalValue = Number(movement.value) || 0;
   if (movement.originalUnitCost === undefined) movement.originalUnitCost = Number(movement.unitCost) || 0;
-  movement.correctionHistory = [...(movement.correctionHistory || []), {at: source?.date || movement.date, source: source?.id || 'recalculation', before: Number(movement.value) || 0, after, reason: source?.reason || 'Downstream valuation recalculation'}];
-  movement.value = after; movement.effectiveValue = after;
-  movement.unitCost = Number(movement.qty) ? Math.abs(after / Number(movement.qty)) : 0;
+  movement.correctionHistory = [...(movement.correctionHistory || []), {
+    at: source?.date || movement.date,
+    source: source?.id || 'recalculation',
+    reason: source?.reason || 'Downstream valuation recalculation',
+    before: Number(movement.value) || 0,
+    after,
+  }];
+  movement.value = after;
+  movement.effectiveValue = after;
+  movement.unitCost = Number(movement.qty) ? round(Math.abs(after / Number(movement.qty))) : 0;
   movement.effectiveUnitCost = movement.unitCost;
 }
 
-export function postValuationAdjustments(preview, {date = BUSINESS_TODAY, source = 'Recalculation', sourceId = ''} = {}) {
-  if (!preview?.ok || !preview.destinations) return null;
+function lineDimensions(movement) {
+  return {
+    project: movement.project || '',
+    location: movement.location || '',
+    costCentre: movement.costCentre || '',
+    sourceDocument: movement.sourceDocument || movement.reference || movement.invoice || movement.bill || '',
+    sourceLine: movement.sourceLine || movement.id,
+    stockMove: movement.id,
+    movementId: movement.id,
+    dimensions: {
+      project: movement.project || '',
+      location: movement.location || '',
+      costCentre: movement.costCentre || '',
+      item: movement.item || '',
+      warehouse: movement.warehouse || '',
+    },
+  };
+}
+
+function adjustmentLines(preview) {
+  const pairs = [...(preview.cancellationPairs || [])];
+  for (const change of preview.changes || []) {
+    const movement = change.movement;
+    if (change.kind === 'issue') {
+      if (Math.abs(change.postingImpact) < 0.005) continue;
+      const inventory = inventoryAccountFor(movement, itemOf(movement));
+      if (!change.destination || change.destination === inventory) continue;
+      const dims = lineDimensions(movement);
+      if (change.postingImpact > 0) pairs.push({debit: change.destination, credit: inventory, amount: money(change.postingImpact), ...dims});
+      else pairs.push({debit: inventory, credit: change.destination, amount: money(-change.postingImpact), ...dims});
+      continue;
+    }
+    if (change.kind === 'output') {
+      if (Math.abs(change.impact) < 0.005) continue;
+      const outputInventory = inventoryAccountFor(movement, itemOf(movement));
+      for (const contribution of change.contributions) {
+        if (Math.abs(contribution.amount) < 0.005) continue;
+        const dims = lineDimensions(movement);
+        if (change.impact > 0) pairs.push({debit: outputInventory, credit: contribution.account, amount: money(contribution.amount), ...dims});
+        else pairs.push({debit: contribution.account, credit: outputInventory, amount: money(-contribution.amount), ...dims});
+      }
+    }
+  }
+  const grouped = new Map();
+  for (const pair of pairs) {
+    if (pair.debit === pair.credit) continue;
+    const key = [pair.debit, pair.credit, pair.project, pair.location, pair.costCentre, pair.sourceDocument, pair.sourceLine].join('|');
+    const row = grouped.get(key) || {...pair, amount: 0};
+    row.amount = money(row.amount + pair.amount);
+    grouped.set(key, row);
+  }
+  return [...grouped.values()].filter((row) => Math.abs(row.amount) >= 0.005);
+}
+
+function journalLines(preview) {
   const lines = [];
-  Object.entries(preview.destinations).forEach(([account, delta]) => {
-    if (Math.abs(delta) < 0.005) return;
-    if (delta > 0) lines.push({account, debit: money(delta), credit: 0, description: 'Inventory valuation correction'} , {account: '103001', debit: 0, credit: money(delta), description: 'Inventory control correction'});
-    else lines.push({account: '103001', debit: money(-delta), credit: 0, description: 'Inventory control correction'}, {account, debit: 0, credit: money(-delta), description: 'Inventory valuation correction'});
-  });
+  const grouped = new Map();
+  const add = (account, side, amount, pair, description) => {
+    const key = [account, side, pair.project, pair.location, pair.costCentre, pair.sourceDocument, pair.sourceLine].join('|');
+    const row = grouped.get(key) || {account, side, amount: 0, project: pair.project, location: pair.location, costCentre: pair.costCentre, sourceDocument: pair.sourceDocument, sourceLine: pair.sourceLine, stockMove: pair.stockMove, movementId: pair.movementId, dimensions: pair.dimensions, description};
+    row.amount = money(row.amount + amount);
+    grouped.set(key, row);
+  };
+  for (const pair of adjustmentLines(preview)) {
+    add(pair.debit, 'debit', pair.amount, pair, 'Inventory valuation correction');
+    add(pair.credit, 'credit', pair.amount, pair, 'Inventory valuation correction');
+  }
+  for (const row of grouped.values()) {
+    if (Math.abs(row.amount) < 0.005) continue;
+    lines.push({
+      account: row.account,
+      debit: row.side === 'debit' ? row.amount : 0,
+      credit: row.side === 'credit' ? row.amount : 0,
+      project: row.project,
+      location: row.location,
+      costCentre: row.costCentre,
+      sourceDocument: row.sourceDocument,
+      sourceLine: row.sourceLine,
+      stockMove: row.stockMove,
+      movementId: row.movementId,
+      dimensions: row.dimensions,
+      description: row.description,
+    });
+  }
+  return lines;
+}
+
+export function postValuationAdjustments(preview, {date = BUSINESS_TODAY, source = 'Recalculation', sourceId = '', actor = 'A. Rehman'} = {}) {
+  if (!preview?.ok) return null;
+  const lock = postingProblem(date);
+  if (lock) return {error: lock};
+  const lines = journalLines(preview);
   if (!lines.length) return null;
-  const id = 'RECALC-' + (sourceId || String(Date.now()));
-  postJournal({id, date, narrative: `Inventory valuation correction · ${source}`, source: 'Recalculation', subtype: 'Valuation', reference: sourceId, lines});
-  return id;
+  const id = 'RECALC-' + (sourceId || 'UNSPECIFIED');
+  const fingerprint = JSON.stringify(adjustmentLines(preview));
+  const existing = SESSION_JOURNALS.find((j) => j.id === id);
+  if (existing) {
+    if (existing.metadata?.fingerprint === fingerprint) return {journalId: id, replayed: true};
+    return {error: `Journal ${id} already exists with different content. Original evidence is not overwritten; use a distinct correction identity.`};
+  }
+  postJournal({
+    id, date, narrative: `Inventory valuation correction · ${source}`, party: '',
+    source: 'Recalculation', subtype: 'Valuation', reference: sourceId, actor, lines,
+    links: {sourceId, movementIds: [...(preview.changes || []).map((c) => c.movement.id), ...(preview.cancelledMovements || []).map((m) => m.id)]},
+    metadata: {recalculation: true, fingerprint, originalClosingValue: preview.originalClosingValue, correctedClosingValue: preview.correctedClosingValue, stockValueDelta: preview.stockValueDelta},
+  });
+  return {journalId: id};
+}
+
+function applyBatchProjection(excludeIds) {
+  const deltaByBatch = new Map();
+  for (const movement of STOCK_MOVES.filter((m) => active(m) && excludeIds.has(m.id) && m.batch)) {
+    const delta = Number(movement.qty) > 0 ? -Number(movement.qty) : Math.abs(Number(movement.qty));
+    deltaByBatch.set(movement.batch, round((deltaByBatch.get(movement.batch) || 0) + delta));
+  }
+  for (const [batchId, delta] of deltaByBatch) {
+    const batch = BATCHES.find((b) => b.id === batchId);
+    if (!batch) throw new Error(`Batch ${batchId} no longer exists.`);
+    const remaining = roundQuantity(Number(batch.remaining) + delta, batch.item);
+    if (remaining < -EPS) throw new Error(`Batch ${batchId} would retain ${remaining}; cancellation is not safe.`);
+    batch.remaining = remaining;
+    batch.status = remaining <= 0.005 ? 'depleted' : 'open';
+  }
+}
+
+function updateSerialRegister(movements, date) {
+  for (const movement of movements) {
+    const serials = movement.serials || (movement.serial ? [movement.serial] : []);
+    for (const serial of serials) {
+      const record = SERIALS.find((s) => s.serial === serial);
+      if (!record) continue;
+      if (Number(movement.qty) > 0) { record.status = 'cancelled'; record.cancelledAt = date; }
+      else { record.status = 'available'; record.returnedAt = date; }
+      record.lastMovementId = movement.id;
+    }
+  }
+}
+
+function applyAssetImpacts(preview, {date, sourceId, reason}) {
+  const journals = [];
+  for (const impact of preview.assetImpacts || []) {
+    const recorded = recordAssetCostImpact({assetCode: impact.assetCode, amount: impact.amount, date, sourceId, reason, movementId: impact.movementId});
+    if (!recorded.ok) throw new Error(recorded.reason);
+    const depreciation = recalculateAssetDepreciation({assetCode: impact.assetCode, periodEnd: date, date, sourceId: `${sourceId || 'RECALC'}-DEP-${impact.assetCode}`, reason: `${reason} · ${impact.movementId}`});
+    if (!depreciation.ok) throw new Error(depreciation.reason);
+    if (depreciation.journalId) journals.push(depreciation.journalId);
+  }
+  return journals;
 }
 
 export function applyInventoryCancellationCollection(movements = [], {date = BUSINESS_TODAY, source = 'Cancellation', sourceId = '', postAdjustments = true} = {}) {
-  const preview = previewInventoryCancellationCollection(movements);
+  const unique = [...new Map(movements.filter(Boolean).map((m) => [m.id, m])).values()];
+  if (!unique.length) return {ok: false, reason: 'No stock movements were selected.'};
+  const lock = postingProblem(date);
+  if (lock) return {ok: false, reason: lock};
+  const already = unique.find((m) => m.cancelled);
+  if (already) return {ok: false, reason: `Movement ${already.id} is already cancelled; original evidence is retained and cannot be overwritten.`};
+  const replay = CANCELLATION_RUNS.find((run) => run.sourceId === sourceId && run.movementIds.join('|') === unique.map((m) => m.id).join('|'));
+  if (replay) return {...replay.result, replayed: true};
+  const preview = previewInventoryCancellationCollection(unique);
   if (!preview.ok) return preview;
-  movements.forEach((movement) => {
-    reverseBatchMovement(movement);
-    movement.cancelled = true; movement.cancelledAt = date; movement.cancelledBy = sourceId;
-    movement.originalQty = movement.qty; movement.originalValue = movement.value;
-    movement.qty = 0; movement.value = 0; movement.effectiveValue = 0;
-  });
-  preview.changes.forEach(({movement, after, delta, destination: dest}) => {
-    recordCorrection(movement, after, {id: sourceId, date, reason: `Cancellation ${sourceId}`});
-    movement.correctedByDestination = {...(movement.correctedByDestination || {}), [dest]: round((movement.correctedByDestination?.[dest] || 0) + delta)};
-  });
-  const journalId = postAdjustments ? postValuationAdjustments(preview, {date, source, sourceId}) : null;
-  return {...preview, journalId, recalculated: preview.changes.length};
+  let journal = null;
+  try {
+    runTransaction(() => {
+      if (postAdjustments) journal = postValuationAdjustments(preview, {date, source, sourceId});
+      if (journal?.error) throw new Error(journal.error);
+      applyBatchProjection(new Set(unique.map((m) => m.id)));
+      updateSerialRegister(unique, date);
+      for (const movement of unique) {
+        movement.cancelledSnapshot = {
+          qty: movement.qty, value: movement.value, unitCost: movement.unitCost,
+          batch: movement.batch, serials: movement.serials || (movement.serial ? [movement.serial] : []),
+          sequence: movement.sequence, source: movement.source, sourceType: movement.sourceType, reference: movement.reference,
+        };
+        if (movement.originalValue === undefined) movement.originalValue = Number(movement.value) || 0;
+        if (movement.originalUnitCost === undefined) movement.originalUnitCost = Number(movement.unitCost) || 0;
+        movement.cancelled = true;
+        movement.cancelledAt = date;
+        movement.cancelledBy = sourceId;
+        movement.qty = 0;
+        movement.value = 0;
+        movement.effectiveValue = 0;
+      }
+      for (const change of preview.changes) {
+        recordCorrection(change.movement, change.after, {id: sourceId, date, reason: `Cancellation ${sourceId}`});
+        change.movement.correctedByDestination = {...(change.movement.correctedByDestination || {}), [change.destination || 'output']: round((change.movement.correctedByDestination?.[change.destination || 'output'] || 0) + change.impact)};
+      }
+      applyAssetImpacts(preview, {date, sourceId, reason: `Cancellation ${sourceId}`});
+      CANCELLATION_RUNS.push({sourceId, movementIds: unique.map((m) => m.id), date, result: {...preview, journalId: journal?.journalId || ''}});
+    }, 'inventory-cancellation');
+  } catch (error) { return {ok: false, reason: error.message}; }
+  return {...preview, journalId: journal?.journalId || '', assetJournals: preview.assetImpacts?.length ? [journal?.journalId, ...(preview.assetImpacts || []).map((a) => `${sourceId || 'RECALC'}-DEP-${a.assetCode}`)] : [], recalculated: preview.changes.length};
 }
 
 export function applyInventoryCancellation(movement, options = {}) { return applyInventoryCancellationCollection([movement], options); }
 
+export function recalculateInventory({item = '', warehouse = '', date = BUSINESS_TODAY, sourceId = '', reason = 'Valuation recalculation', actor = 'A. Rehman', post = true, external = false, externalReference = ''} = {}) {
+  if (!item && !warehouse) return {ok: false, reason: 'Choose an item or warehouse to recalculate.'};
+  let postingDate = date;
+  if (external) {
+    if (!externalReference) return {ok: false, reason: 'An external correction requires the retained external reference.'};
+    postingDate = BUSINESS_TODAY;
+  }
+  const lock = postingProblem(postingDate);
+  if (lock) return {ok: false, reason: lock};
+  const key = `${sourceId}|${item}|${warehouse}|${date}`;
+  const replay = RECALCULATION_RUNS.find((run) => run.key === key);
+  if (replay) return {...replay.result, replayed: true};
+  const preview = previewValuationRecalculation({item, warehouse});
+  if (!preview.ok) return preview;
+  let journal = null;
+  try {
+    runTransaction(() => {
+      if (post) journal = postValuationAdjustments(preview, {date: postingDate, source: reason, sourceId, actor});
+      if (journal?.error) throw new Error(journal.error);
+      for (const change of preview.changes) recordCorrection(change.movement, change.after, {id: sourceId || 'recalculation', date: postingDate, reason});
+      applyAssetImpacts(preview, {date: postingDate, sourceId: sourceId || 'recalculation', reason});
+      RECALCULATION_RUNS.push({key, item, warehouse, date, postingDate, sourceId, external, externalReference, result: {...preview, journalId: journal?.journalId || ''}});
+    }, 'inventory-recalculation');
+  } catch (error) { return {ok: false, reason: error.message}; }
+  return {...preview, negative: null, beforeValue: preview.originalClosingValue, afterValue: preview.correctedClosingValue, journalId: journal?.journalId || ''};
+}
+
 export function recalculateItemWarehouse(item, warehouse, options = {}) {
-  // Full-stream recalculation without cancellation: compare current effective values.
-  const rows = STOCK_MOVES.filter((m) => active(m) && m.item === item && m.warehouse === warehouse).sort(compare);
-  const before = rows.reduce((n, m) => n + Number(m.value || 0), 0);
-  const result = simulate(item, warehouse);
-  if (result.negative) return result;
-  result.changes.forEach(({movement, after}) => recordCorrection(movement, after, options.source || {id: 'recalculation', date: options.date}));
-  return {...result, beforeValue: before, afterValue: result.closingValue};
+  return recalculateInventory({item, warehouse, ...options, sourceId: options.sourceId || `ITEM-${item}-${warehouse}`});
 }

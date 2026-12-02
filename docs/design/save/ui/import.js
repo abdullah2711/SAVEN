@@ -3,7 +3,8 @@
 // and financial stores through the context supplied by accounting-ui.
 import {escape as e} from './model.js';
 import {PARTIES, ITEMS} from './accounting-model.js';
-import {ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, WAREHOUSES, BATCHES, STOCK_MOVES, addBatch, forceBatchTracking, assetCost, assetAccumulated, assetRevaluation, assetImpairment} from './ops-model.js';
+import {ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, WAREHOUSES, BATCHES, STOCK_MOVES, addBatch, forceBatchTracking, assetCost, assetAccumulated, assetRevaluation, assetImpairment, registerStockMovement} from './ops-model.js';
+import {itemAccountFor} from './item-accounts.js';
 import {EMPLOYEES} from './hrm.js';
 import {postJournal} from './ledger-store.js';
 import {
@@ -221,7 +222,7 @@ function applyRows(typeId, rows, ctx, batchNo) {
       if (item.tracked) forceBatchTracking(item.code);
       const batch = addBatch({item: item.code, warehouse: String(v.Warehouse).trim(), qty, unitCost, source: 'Opening import', reference: String(v.Reference || batchNo), received: date, expiry: String(v.Expiry || '')});
       if (String(v.Batch || '').trim()) batch.id = String(v.Batch).trim();
-      STOCK_MOVES.push({id: 'MV-IMP-' + batchNo + '-' + (i + 1), date, type: 'receipt', item: item.code, warehouse: String(v.Warehouse).trim(), qty, unitCost, value: round2(qty * unitCost), source: 'Opening import', reference: String(v.Reference || batchNo), project: '', location: String(v.Warehouse).trim(), reason: 'Opening stock', batch: batch.id});
+      registerStockMovement({id: 'MV-IMP-' + batchNo + '-' + (i + 1), date, type: 'receipt', item: item.code, warehouse: String(v.Warehouse).trim(), qty, unitCost, value: round2(qty * unitCost), source: 'Opening import', sourceType: 'opening-import', sourceDocument: String(v.Reference || batchNo), reference: String(v.Reference || batchNo), project: '', location: String(v.Warehouse).trim(), reason: 'Opening stock', batch: batch.id, inventoryAccount: itemAccountFor('inventory', item)});
       postJournal({id: 'IMP-' + batchNo + '-INV' + (i + 1), date, narrative: 'Opening inventory · ' + item.name, party: '', source: 'Import', subtype: 'Opening', lines: [{account: '103001', party: '', debit: round2(qty * unitCost), credit: 0}, {account: '301001', party: '', debit: 0, credit: round2(qty * unitCost)}], reference: batchNo});
       return batch.id;
     }

@@ -1,0 +1,82 @@
+// WIP release correction. A release may be corrected after capitalization; the
+// original release, output movement and asset evidence remain, and the
+// difference is posted as a linked adjustment through the same WIP control.
+import {ASSETS, ASSET_MOVEMENTS, ASSET_CATEGORIES, BATCHES, STOCK_MOVES} from './ops-model.js';
+import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './screens.js';
+import {postJournal, SESSION_JOURNALS} from './ledger-store.js';
+import {postingProblem, BUSINESS_TODAY} from './periods.js';
+import {runTransaction, registerArray} from './transaction.js';
+import {recalculateAssetDepreciation} from './asset-recalc.js';
+
+const WIP_ACCOUNT = '103004';
+const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
+export const WIP_RECALCULATION_RUNS = [];
+registerArray(WIP_RECALCULATION_RUNS, 'wip-recalculation-runs');
+
+function wipBalanceFor(object) {
+  const costs = PROJECT_COSTS.filter((c) => (!object || c.project === object) && c.classification === 'capitalise').reduce((n, c) => n + Number(c.amount || 0), 0);
+  const releases = PROJECT_WIP_RELEASES.filter((r) => !object || r.project === object).reduce((n, r) => n + Number(r.amount || 0), 0);
+  return money(costs - releases);
+}
+
+export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TODAY, sourceId = '', reason = 'WIP release correction', actor = 'A. Rehman', recalculateDepreciation = true} = {}) {
+  const release = PROJECT_WIP_RELEASES.find((r) => r.id === releaseId);
+  if (!release) return {ok: false, reason: `WIP release ${releaseId} was not found.`};
+  if (!Number.isFinite(Number(newAmount)) || Number(newAmount) <= 0) return {ok: false, reason: 'A positive corrected release amount is required.'};
+  const lock = postingProblem(date);
+  if (lock) return {ok: false, reason: lock};
+  const key = `${sourceId}|${releaseId}`;
+  const replay = WIP_RECALCULATION_RUNS.find((run) => run.key === key);
+  if (replay) return {...replay.result, replayed: true};
+  const previous = money(release.amount);
+  const corrected = money(newAmount);
+  const difference = money(corrected - previous);
+  if (Math.abs(difference) < 0.005) return {ok: true, releaseId, previous, amount: previous, difference: 0, journalId: ''};
+  const available = wipBalanceFor(release.project);
+  if (difference > 0 && difference > available + 0.005) return {ok: false, reason: `The correction exceeds the remaining WIP balance of ${available.toFixed(2)} for ${release.project || 'the general object'}.`};
+  let journal = '';
+  let depreciationJournal = '';
+  try {
+    runTransaction(() => {
+      const movement = release.outputMoveId ? STOCK_MOVES.find((m) => m.id === release.outputMoveId) : null;
+      const asset = release.assetCode ? ASSETS.find((a) => a.code === release.assetCode) : null;
+      if (release.outputMoveId && !movement) throw new Error(`Release output movement ${release.outputMoveId} was not found.`);
+      if (release.assetCode && !asset) throw new Error(`Capitalized asset ${release.assetCode} was not found.`);
+      if (movement) {
+        if (movement.originalValue === undefined) movement.originalValue = Number(movement.value) || 0;
+        movement.correctionHistory = [...(movement.correctionHistory || []), {at: date, source: sourceId || releaseId, reason, before: Number(movement.value) || 0, after: corrected}];
+        movement.value = corrected;
+        movement.effectiveValue = corrected;
+        movement.unitCost = movement.qty ? Math.round((corrected / Math.abs(Number(movement.qty))) * 1000000) / 1000000 : 0;
+        if (movement.batch) {
+          const batch = BATCHES.find((b) => b.id === movement.batch);
+          if (batch) { batch.value = corrected; batch.unitCost = movement.unitCost; }
+        }
+      }
+      if (asset) {
+        const acquisition = ASSET_MOVEMENTS.find((m) => m.asset === asset.code && m.type === 'acquisition' && m.reference === release.id);
+        if (!acquisition) throw new Error(`Asset acquisition movement for ${release.id} was not found.`);
+        if (acquisition.originalAmount === undefined) acquisition.originalAmount = Number(acquisition.amount) || 0;
+        acquisition.correctionHistory = [...(acquisition.correctionHistory || []), {at: date, source: sourceId || releaseId, reason, before: Number(acquisition.amount) || 0, after: corrected}];
+        acquisition.amount = corrected;
+        acquisition.effectiveAmount = corrected;
+      }
+      journal = 'WIP-ADJ-' + (sourceId || releaseId);
+      const lines = difference > 0
+        ? [{account: release.destinationAccount, debit: difference, credit: 0}, {account: WIP_ACCOUNT, debit: 0, credit: difference}]
+        : [{account: WIP_ACCOUNT, debit: money(-difference), credit: 0}, {account: release.destinationAccount, debit: 0, credit: money(-difference)}];
+      postJournal({id: journal, date, narrative: `WIP release correction · ${release.id} · ${reason}`, source: 'WIP recalculation', subtype: 'WIP release correction', reference: sourceId || release.id, actor, links: {wipRelease: release.id, movement: release.outputMoveId || '', asset: release.assetCode || ''}, lines});
+      if (asset && recalculateDepreciation) {
+        const dep = recalculateAssetDepreciation({assetCode: asset.code, periodEnd: date, date, sourceId: (sourceId || releaseId) + '-DEP', reason: `WIP release correction ${release.id}`, actor});
+        if (!dep.ok) throw new Error(dep.reason);
+        depreciationJournal = dep.journalId;
+      }
+      release.originalAmount = release.originalAmount ?? previous;
+      release.amount = corrected;
+      release.effectiveAmount = corrected;
+      release.history = [...(release.history || []), {at: date, source: sourceId || release.id, reason, before: previous, after: corrected}];
+      WIP_RECALCULATION_RUNS.push({key, releaseId, sourceId, result: {ok: true, releaseId, previous, amount: corrected, difference, journalId: journal, depreciationJournal}});
+    }, 'wip-release-recalculation');
+  } catch (error) { return {ok: false, reason: error.message}; }
+  return {ok: true, releaseId, previous, amount: corrected, difference, journalId: journal, depreciationJournal};
+}

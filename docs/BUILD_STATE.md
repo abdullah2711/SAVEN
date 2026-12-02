@@ -1215,3 +1215,47 @@ correction scenarios remain explicit gaps for the PostgreSQL backend and further
 - Retained tests expanded to eight design tests in `tests/design-recalc.test.mjs`.
 - Multi-stage manufacturing output, asset/depreciation and commission propagation remain
   outstanding.
+
+## Recalculation accounting correction and multi-stage propagation — 2 December 2026
+
+The supervisor's accounting-direction defect is corrected in the engine itself, not only in
+the display:
+
+- `postValuationAdjustments()` now posts **Dr destination / Cr inventory** when a corrected
+  issue increases cost, and the opposite when it decreases. Output value increases post
+  **Dr output inventory / Cr source inventory**.
+- The impact formula compares the corrected closing inventory with the **recorded** closing
+  value. The independently recalculated baseline is reported separately (`baselineClosingValue`,
+  `existingValuationDifference`), so pre-existing differences cannot be concealed.
+- Cancelling a receipt now reverses that receipt's own inventory/clearing posting in the same
+  journal as the downstream COGS/valuation adjustments. Cancelled movements without a retained
+  original journal are not double-reversed.
+- Destinations come from recorded `sourceType`, account snapshots and an exact historical
+  source map. Unknown relationships are refused. Adjustment lines retain project, location,
+  cost centre, source document and source line.
+- Batch eligibility is projected across the entire correction, not movement by movement;
+  serial ownership is checked and updated in the same transaction.
+- The canonical `recalculateInventory` command validates the period, is idempotent by source
+  identity, rolls back atomically on failure and supports an explicit external-reference path.
+- Manufacturing inputs/outputs, transfer pairs, asset cost/depreciation and commission
+  clawbacks now use linked source records. A corrected receipt propagates through production
+  output and sale COGS; a corrected transfer-out propagates to its transfer-in.
+- New `asset-recalc.js` and `commission-recalc.js` commands preserve original records and post
+  linked corrections. Invoice cancellation reverses linked commissions.
+
+Verification: 108 design tests (including exact control-account reconciliation, recorded-value
+arithmetic, dimensions, combined batch/serial operations, canonical command rules, multi-stage
+production, transfers, assets, depreciation, commissions and WIP release corrections); 40/40 browser journeys; 219
+business routes / 1,314 checks at 1440/768/390 light/dark with 0 failures; 72 portal routes;
+`npm run check` passed.
+
+WIP release correction is implemented in `ui/wip-recalc.js` and the release register, retaining
+inventory batches, asset cost and depreciation links. Inventory capitalisation corrections also
+update the asset register and post dependent depreciation in the same transaction. The inventory
+ledger now pages 50 rows at a time with an explicit range, total and page count, and exposes an
+optional-column chooser instead of silently truncating at 120.
+
+Remaining explicit gaps: FIFO/specific-identification cost layers; live external/statutory
+connectors; form/register customisation beyond the implemented ledger/invoice column controls;
+broader large-dataset pagination; one unified print action. No supervisor or owner acceptance is
+claimed.

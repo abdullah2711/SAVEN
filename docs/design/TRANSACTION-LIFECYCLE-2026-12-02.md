@@ -126,20 +126,50 @@ Minimum retained scenarios:
 The frontend now includes a shared weighted-average inventory recalculation engine
 (`ui/recalc-engine.js`). Corrections include:
 
-- impact arithmetic using corrected closing value versus original closing value;
+- impact arithmetic using corrected closing value versus the **recorded** closing value;
+  a separately recalculated baseline is reported for diagnosis and cannot hide an existing
+  difference;
 - whole-collection previews across receipts/issues/transfers before authorization;
-- deterministic date + numeric sequence + stable ID ordering;
-- batch-level eligibility (consumed batches block unsafe receipt cancellation);
-- destination-aware issue classification (COGS, WIP, manufacturing, inventory transfer,
-  asset, other expense) rather than treating every issue as COGS;
-- preserved original quantity/value/unit cost plus correction history and effective values;
-- balanced inventory/destination valuation adjustment journals;
-- governed business dates from period state;
-- atomic refusal before effects when any stream or batch would become negative.
+- deterministic business date + numeric event sequence + stable ID ordering;
+- combined batch projection across the whole correction, serial ownership checks and
+  refusal when a batch or serial cannot be reversed safely;
+- destination-aware classification from recorded source relationships and account snapshots
+  (COGS, manufacturing/WIP, inventory transfer, asset, other expense); unknown relationships
+  are refused rather than guessed from prose;
+- preserved original quantity/value/unit cost, correction history, effective values,
+  project/location/cost-centre dimensions and source document/line relationships;
+- cancellation of the original movement's own inventory/control posting plus downstream
+  valuation adjustments, in one balanced journal;
+- governed business dates from period state and unit-of-measure precision helpers;
+- atomic refusal before effects when any stream, batch, serial or posting would fail;
+- idempotent journal creation with a content fingerprint so a reused correction identity
+  cannot overwrite retained evidence.
 
-Retained tests cover arithmetic, whole-collection interaction, destination classification,
-batch refusal, posting balance, preservation and deterministic same-date ordering.
+Canonical commands now include:
 
-Still outstanding: manufacturing multi-stage cost roll-up through positive output movements,
-asset/depreciation and commission propagation, FIFO/specific-identification policies,
-closed-period correction and external correction workflows. These are not claimed complete.
+- `recalculateInventory` — period validation, atomic rollback, idempotent replay and an
+  explicit external-correction path that retains the external reference and posts only in the
+  open period;
+- `recalculateAssetDepreciation` and `adjustAssetCost` — linked asset cost and depreciation
+  corrections with preserved acquisition/history movements;
+- `recalculateCommission` and `reverseCommissionForSource` — plan-derived commission
+  recalculation and linked clawbacks that preserve the original approved/paid commission;
+- `recalculateWipRelease` — linked correction of inventory or asset WIP releases, recalculating
+  batch value, asset cost and depreciation while retaining the original release.
+
+Production, WIP and transfer propagation now use explicit cost links. A corrected material
+issue updates the linked production output, and a corrected transfer-out updates its
+transfer-in counterpart. Asset and commission corrections retain their own linked journals.
+
+Retained tests cover exact debit/credit direction, control-account reconciliation, recorded
+versus baseline arithmetic, dimensions and source-line retention, combined batch and serial
+operations, canonical idempotency/atomicity/period rules, multi-stage manufacturing, transfer
+pairs, asset cost/depreciation and commission clawback.
+
+The WIP release register now exposes a correction editor, and the inventory ledger pages 50 rows
+at a time with an explicit range, total and page count instead of silently truncating.
+
+Still outstanding: FIFO/specific-identification cost layers (the fixture uses weighted
+average), live external/statutory connectors, complete form/register customisation beyond the
+implemented column controls, broader large-dataset pagination and one unified print action.
+These are not claimed complete.

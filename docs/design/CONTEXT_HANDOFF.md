@@ -1,3 +1,41 @@
+
+## Current continuation checkpoint — recalculation accounting correction — 2 December 2026
+
+Latest commit before this checkpoint: `2ad9bae`; the correction below is in the working tree
+until committed. Read `docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md`,
+`docs/BUILD_STATE.md` and contract version 24 first.
+
+Completed in this increment:
+
+- Reversed the valuation-adjustment signs: issue cost increases debit the destination and
+  credit inventory; output value increases debit output inventory and credit source inventory.
+- Compared corrected closing inventory with the recorded closing value, reporting the
+  recalculated baseline separately.
+- Reversed the cancelled movement's own posting in the same journal as downstream adjustments.
+- Replaced prose destination matching with recorded source relationships, account snapshots
+  and exact historical mapping; unknown relationships are refused.
+- Retained project, location, cost centre, source document and source line on every adjustment.
+- Added whole-operation batch projection, serial ownership checks and governed UOM precision.
+- Added canonical `recalculateInventory` with period validation, idempotency, atomic rollback
+  and explicit external-reference handling.
+- Added linked cost propagation through simple production, work-order output, transfer pairs,
+  asset cost/depreciation, commission reversal and WIP release correction.
+- Added explicit 50-row inventory-ledger paging with range, total and page count, plus optional columns.
+- Inventory capitalisation corrections now update asset cost and dependent depreciation atomically.
+- Expanded retained tests to 101 design tests, including exact trial-balance/control-account
+  reconciliation before and after correction.
+
+Verification: 40/40 browser journeys; 219 business routes / 1,314 checks at 1440/768/390
+light/dark with 0 failures; 72 portal routes; `npm run check` passed. Evidence is retained in
+`tests/design-recalc.test.mjs`, `tests/design-recalc-accounting.test.mjs`,
+`tests/design-recalc-downstream.test.mjs` and `docs/design/evidence/`.
+
+Exact next action: commit and push this correction, then continue with the remaining explicit
+gaps (FIFO/specific-identification, live external connectors, complete form/register
+customisation, broader pagination and unified print) and re-run the three system-wide audit
+cycles after the last interface correction.
+
+
 # Design session handoff — SAVEN accounting UI
 
 Paste this file at the start of a new session. It is the whole context.
