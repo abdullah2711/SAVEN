@@ -21,8 +21,8 @@ registerArray(WIP_RECALCULATION_RUNS, 'wip-recalculation-runs');
 registerArray(WIP_COST_REVERSAL_RUNS, 'wip-cost-reversal-runs');
 
 function wipBalanceFor(object) {
-  const costs = PROJECT_COSTS.filter((c) => (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + Number(c.amount || 0), 0);
-  const releases = PROJECT_WIP_RELEASES.filter((r) => !object || costObjectOf(r) === object).reduce((n, r) => n + Number(r.amount || 0), 0);
+  const costs = PROJECT_COSTS.filter((c) => !c.reversed && (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + Number(c.amount || 0), 0);
+  const releases = PROJECT_WIP_RELEASES.filter((r) => !r.reversed && (!object || costObjectOf(r) === object)).reduce((n, r) => n + Number(r.amount || 0), 0);
   return money(costs - releases);
 }
 

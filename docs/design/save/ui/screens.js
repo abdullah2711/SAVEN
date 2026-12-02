@@ -108,8 +108,8 @@ registerArray(PROJECT_WIP_RELEASES, 'project-wip-releases');
 
 const projectOf = (code) => PROJECTS.find((p) => p.code === code) || {};
 const boqOf = (id) => PROJECT_BOQ.find((b) => b.id === id) || {};
-const projectWip = (project) => round2(PROJECT_COSTS.filter((c) => c.project === project && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => r.project === project).reduce((n, r) => n + r.amount, 0));
-const projectWipTotal = () => round2(PROJECT_COSTS.filter((c) => c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.reduce((n, r) => n + r.amount, 0));
+const projectWip = (project) => round2(PROJECT_COSTS.filter((c) => !c.reversed && c.project === project && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => !r.reversed && r.project === project).reduce((n, r) => n + r.amount, 0));
+const projectWipTotal = () => round2(PROJECT_COSTS.filter((c) => !c.reversed && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => !r.reversed).reduce((n, r) => n + r.amount, 0));
 function projectWipGl(company) {
   return round2(fixture(company).concat(SESSION_JOURNALS).reduce((n, d) => n + d.lines.filter((l) => l.account === '103004').reduce((m, l) => m + num(l.debit) - num(l.credit), 0), 0));
 }
@@ -132,7 +132,7 @@ export function projectCostsScreen(company) {
   const wip = projectWipTotal();
   const glWip = projectWipGl(company);
   const difference = round2(wip - glWip);
-  const effort = PROJECTS.map((p) => ({...p, boq: round2(PROJECT_BOQ.filter((b) => b.project === p.code).reduce((n, b) => n + b.budget, 0)), actual: round2(PROJECT_COSTS.filter((c) => c.project === p.code).reduce((n, c) => n + c.amount, 0)), wip: projectWip(p.code)})).filter((p) => p.boq || p.actual || p.wip);
+  const effort = PROJECTS.map((p) => ({...p, boq: round2(PROJECT_BOQ.filter((b) => b.project === p.code).reduce((n, b) => n + b.budget, 0)), actual: round2(PROJECT_COSTS.filter((c) => !c.reversed && c.project === p.code).reduce((n, c) => n + c.amount, 0)), wip: projectWip(p.code)})).filter((p) => p.boq || p.actual || p.wip);
   return `<div class="stats"><section class="stat"><span class="stat-label">BOQ budget</span><strong class="value numeric">${money(round2(PROJECT_BOQ.reduce((n, b) => n + b.budget, 0)))}</strong><small>${PROJECT_BOQ.length} structured lines</small></section><section class="stat"><span class="stat-label">Project cost recorded</span><strong class="value numeric">${money(actual)}</strong><small>Source-linked WIP costs</small></section><section class="stat"><span class="stat-label">Project WIP</span><strong class="value numeric">${money(wip)}</strong><small>Capitalised less released</small></section><section class="stat"><span class="stat-label">GL 103004 difference</span><strong class="value numeric">${money(difference)}</strong><small>${Math.abs(difference) < 0.01 ? 'Reconciled' : 'Investigate posting or release'}</small></section></div>
   <section class="panel"><div class="panel-head"><h2>Project BOQ and WIP</h2><div class="related">${badge(effort.length + ' projects')}<button type="button" class="button primary" data-module="wip" data-tab="costs">Open WIP cost accumulation</button></div></div><div class="table-scroll"><table><thead><tr><th>Project</th><th>Name</th><th class="numeric">BOQ budget</th><th class="numeric">Actual cost</th><th class="numeric">WIP</th><th>BOQ version</th><th></th></tr></thead><tbody>${effort.map((p) => `<tr><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td class="numeric">${money(p.boq)}</td><td class="numeric">${money(p.actual)}</td><td class="numeric">${money(p.wip)}</td><td>${badge('v' + (p.boqVersion || 1))}</td><td><button type="button" class="text-button" data-module="projects" data-tab="boq" data-mode="editor" data-code="${e(p.code)}">Edit BOQ →</button></td></tr>`).join('') || '<tr><td colspan="7">No project BOQ or WIP activity yet.</td></tr>'}</tbody></table></div><div class="table-footer">BOQ is a structured, versioned document. Cost accumulation and WIP release are dedicated WIP entries, not forms embedded under this register.</div></section>
   <section class="panel"><div class="panel-head"><h2>WIP releases</h2><div class="related">${badge(PROJECT_WIP_RELEASES.length + ' releases')}<button type="button" class="button" data-module="wip" data-tab="release">Open WIP releases</button></div></div><div class="table-scroll"><table><thead><tr><th>Release</th><th>Date</th><th>Project</th><th class="numeric">Amount</th><th>Destination</th><th>Reference</th><th>Journal</th></tr></thead><tbody>${PROJECT_WIP_RELEASES.slice().reverse().map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.project)}</td><td class="numeric">${money(r.amount)}</td><td>${e(r.destination || '—')}</td><td>${e(r.reference)}</td><td class="mono">${e(r.journalId)}</td></tr>`).join('') || '<tr><td colspan="7">No WIP releases.</td></tr>'}</tbody></table></div></section>`;
@@ -537,6 +537,8 @@ let PAY_PAGE = 1;
 const PAY_PAGE_SIZE = 50;
 let RETURN_PAGE = 1;
 const RETURN_PAGE_SIZE = 50;
+let PARTY_PAGE = 1;
+const PARTY_PAGE_SIZE = 50;
 
 export function createScreens({getCompany, range, navigate, notify, accounts, trialView}) {
   const rows = () => trial(postedDocs(), range());
@@ -2526,6 +2528,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       && (!f.balance || (f.balance === 'debit' ? p.balance > 0 : f.balance === 'credit' ? p.balance < 0 : Math.abs(p.balance) < 0.01))
       && Object.entries(pf.cf || {}).every(([k, v]) => !v || !v.length || v.includes(String(partyColValue(p, k)))));
     rows = rows.slice().sort((a, b) => { const x = partyColValue(a, pf.sort.key), y = partyColValue(b, pf.sort.key); const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? '')); return pf.sort.dir === 'desc' ? -d : d; });
+    const partyPages = Math.max(1, Math.ceil(rows.length / PARTY_PAGE_SIZE));
+    const partyPage = Math.min(Math.max(1, PARTY_PAGE), partyPages);
+    const partyStart = (partyPage - 1) * PARTY_PAGE_SIZE;
+    const partyRowsPage = rows.slice(partyStart, partyStart + PARTY_PAGE_SIZE);
+    const partyPager = `<div class="table-footer"><span>Showing ${rows.length ? partyStart + 1 : 0}–${Math.min(partyStart + PARTY_PAGE_SIZE, rows.length)} of ${rows.length} parties · page ${partyPage} of ${partyPages}</span><div class="related">${partyPage > 1 ? '<button type="button" class="button" data-party-page="prev">Previous</button>' : ''}${partyPage < partyPages ? '<button type="button" class="button" data-party-page="next">Next</button>' : ''}</div></div>`;
     const receivable = round2(all.filter((p) => p.type === 'customer').reduce((n, p) => n + p.balance, 0));
     const payable = round2(all.filter((p) => p.type === 'supplier').reduce((n, p) => n + p.balance, 0));
     return tabs + `<form class="filterbar" data-filter="parties">
@@ -2545,10 +2552,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-list">${partyColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(partyColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-partapply="${key}">Apply filter</button></div></div></th>`;
           }).join('')}<th>Ledger</th></tr></thead>
-          <tbody>${rows.map((p) => `<tr class="row-link" data-edit="party:${e(p.code)}"><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td>${e(p.type)}</td><td>${e(p.group)}</td><td class="numeric">${p.terms || '—'}</td><td class="numeric">${p.limit ? money(p.limit) : '—'}</td><td class="numeric">${money(p.balance)}${asOf ? `<small class="secondary">current ${money(p.current)}</small>` : ''}</td><td>${badge(p.status, p.status === 'Active' ? 'good' : 'warn')}</td><td><button class="text-button" data-party-ledger="${e(p.name)}">Open</button></td></tr>`).join('') || '<tr><td colspan="9">No parties match these filters.</td></tr>'}</tbody>
+          <tbody>${partyRowsPage.map((p) => `<tr class="row-link" data-edit="party:${e(p.code)}"><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td>${e(p.type)}</td><td>${e(p.group)}</td><td class="numeric">${p.terms || '—'}</td><td class="numeric">${p.limit ? money(p.limit) : '—'}</td><td class="numeric">${money(p.balance)}${asOf ? `<small class="secondary">current ${money(p.current)}</small>` : ''}</td><td>${badge(p.status, p.status === 'Active' ? 'good' : 'warn')}</td><td><button class="text-button" data-party-ledger="${e(p.name)}">Open</button></td></tr>`).join('') || '<tr><td colspan="9">No parties match these filters.</td></tr>'}</tbody>
           <tfoot><tr><td colspan="6">Totals shown · receivables ${money(receivable)} · payables ${money(payable)}</td><td class="numeric">${money(round2(rows.reduce((n, p) => n + p.balance, 0)))}</td><td colspan="2"></td></tr></tfoot>
         </table></div>
-        <div class="table-footer">Balance is the party's position on its control account, read at the chosen date or today. <strong>Open</strong> leads to the general ledger with that party already filtered, so you can set the dates yourself. Click the row to edit the party.</div>
+        ${partyPager}<div class="table-footer">Balance is the party's position on its control account, read at the chosen date or today. <strong>Open</strong> leads to the general ledger with that party already filtered, so you can set the dates yourself. Click the row to edit the party.</div>
       </section>`;
   }
 
@@ -2609,6 +2616,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       navigate({module: 'accounting', tab: 'ledger'});
     }));
     document.querySelector('[data-party-form] [data-form-cancel]')?.addEventListener('click', goBack);
+    document.querySelectorAll('[data-party-page]').forEach((b) => b.addEventListener('click', () => { PARTY_PAGE = Math.max(1, PARTY_PAGE + (b.dataset.partyPage === 'next' ? 1 : -1)); rerender(); }));
     document.querySelectorAll('[data-party-sort]').forEach((b) => b.addEventListener('click', () => {
       const key = b.dataset.partySort;
       FILTERS.parties.sort = {key, dir: FILTERS.parties.sort.key === key && FILTERS.parties.sort.dir === 'asc' ? 'desc' : 'asc'};
@@ -7658,7 +7666,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelectorAll('[data-filter]').forEach((form) => {
       const key = form.dataset.filter;
       if (!FILTERS[key]) return;
-      const apply = () => { FILTERS[key] = {...FILTERS[key], ...Object.fromEntries(new FormData(form))}; if (key === 'invoices' || key === 'invoiceReturns') { INVOICE_PAGE = 1; RETURN_PAGE = 1; } if (key === 'payments') PAY_PAGE = 1; };
+      const apply = () => { FILTERS[key] = {...FILTERS[key], ...Object.fromEntries(new FormData(form))}; if (key === 'invoices' || key === 'invoiceReturns') { INVOICE_PAGE = 1; RETURN_PAGE = 1; } if (key === 'payments') PAY_PAGE = 1; if (key === 'parties') PARTY_PAGE = 1; };
       let searchTimer = 0;
       form.addEventListener('input', (ev) => {
         apply();

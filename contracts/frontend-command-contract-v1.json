@@ -1,5 +1,5 @@
 {
-  "version": 28,
+  "version": 29,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2657,7 +2657,9 @@
       "preservation": "plan version/snapshot, recipient, source document, allocation/settlement links, original amount and all recovery links are retained",
       "eligibility": "explicit invoice assignment of plan and representative; customer/transaction scope; collection plans defer invoice accrual; unrelated active plans and default recipients never earn",
       "returnAllocation": "return base is allocated proportionally across original eligible invoice/collection records and receipt allocations; repeated returns cap at the earned amount",
-      "assignmentScope": "explicit invoice plan/recipient/customer/transaction assignment; collection plans defer invoice accrual; unrelated plans/default recipients do not earn"
+      "assignmentScope": "explicit invoice plan/recipient/customer/transaction assignment; collection plans defer invoice accrual; unrelated plans/default recipients do not earn",
+      "multiInvoiceCancellation": "each source invoice has an allocation-level correction identity and recovered amount; cancelling one invoice does not block recovery against another invoice in the same collection commission",
+      "reconciliation": "earned, recovered and remaining amounts reconcile per original commission and per invoice allocation"
     },
     "wipCostObjects": {
       "identity": "durable costObject is independent of the optional project relationship",
@@ -2669,7 +2671,8 @@
       "allocation": "partial allocations across multiple cost objects, remaining available balance rechecked, source line retained",
       "reversal": "reversing a WIP cost retains the original, posts linked reversal where applicable and releases the source allocation",
       "reversalDependency": "reversal is refused if released inventory/assets would become unsupported; source capacity is released only after a valid reversal",
-      "sourceAllocation": "recorded purchase/expense source line, partial allocations across cost objects, remaining eligible amount, existing source relationships"
+      "sourceAllocation": "recorded purchase/expense source line, partial allocations across cost objects, remaining eligible amount, existing source relationships",
+      "effectiveBalance": "all registers, releases, corrections, reversals and reconciliation exclude reversed costs and reversed releases"
     },
     "costingPolicies": {
       "weighted-average": "ordinary issues and corrections use the moving weighted-average pool",
@@ -2687,7 +2690,8 @@
       "save": "draft creation/editing retains commission plan snapshot in the correct scope without ledger or commission accrual",
       "reopen": "draft can be reopened and edited without posting",
       "submit": "submission changes lifecycle state only; no ledger or commission recognition until posting",
-      "coverage": "sales with commission, sales without commission, purchase without commission"
+      "coverage": "sales with commission, sales without commission, purchase without commission",
+      "commissionSnapshot": "draft save/edit computes the plan snapshot in local scope and never posts commission before submission/posting"
     }
   }
 }

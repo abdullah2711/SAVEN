@@ -96,6 +96,9 @@ function recoveryRemaining(original) {
   const recovered = COMMISSIONS.filter((c) => c.recoveryOf === original.id || c.clawbackOf === original.id).reduce((n, c) => n + Math.abs(Number(c.amount) || 0), 0);
   return money(Math.abs(Number(original.amount) || 0) - recovered);
 }
+function allocationRecovered(original, sourceDocId) {
+  return money(COMMISSIONS.filter((c) => (c.recoveryOf === original.id || c.clawbackOf === original.id) && (c.correctionSource === sourceDocId || c.sourceDocId === sourceDocId)).reduce((n, c) => n + Math.abs(Number(c.amount) || 0), 0));
+}
 function findReplay(key) { return COMMISSION_RECALCULATION_RUNS.find((run) => run.key === key); }
 function remember(key, result, fingerprint = '') { COMMISSION_RECALCULATION_RUNS.push({key, result, fingerprint}); return result; }
 
@@ -357,7 +360,7 @@ export function recoverCommissionForReturn({invoiceId, returnId, base, date = BU
           const id = original.id + '-RET-' + returnId;
           if (COMMISSIONS.some((c) => c.id === id)) return;
           const baseShare = money(targetBase * record.eligibleBase / group.totalBase);
-          const recovery = {...newRecord({plan: {code: original.plan, ...snapshotOf(original)}, employee: original.employee || '', externalAgent: original.externalAgent || '', party: original.party || '', date, sourceDocId: invoiceId, eventType: 'return', source: 'RET-' + returnId, base: -Math.abs(baseShare), amount: -requested, recognition: 'recoverable', settlementStatus: 'earned', notes: reason}), id, recoveryOf: original.id, payrollTreatment: original.externalAgent ? 'external-payable' : 'recovery'};
+          const recovery = {...newRecord({plan: {code: original.plan, ...snapshotOf(original)}, employee: original.employee || '', externalAgent: original.externalAgent || '', party: original.party || '', date, sourceDocId: invoiceId, eventType: 'return', source: 'RET-' + returnId, base: -Math.abs(baseShare), amount: -requested, recognition: 'recoverable', settlementStatus: 'earned', notes: reason}), id, recoveryOf: original.id, correctionSource: invoiceId, payrollTreatment: original.externalAgent ? 'external-payable' : 'recovery'};
           COMMISSIONS.push(recovery);
           original.recoveredAmount = money(Number(original.recoveredAmount || 0) + requested);
           original.history = [...(original.history || []), {at: date, action: 'return recovery', by: sourceId || returnId, detail: `${requested} recovered against ${returnId}`}];
@@ -386,27 +389,30 @@ export function reverseCommissionForSource({sourceDocId, date = BUSINESS_TODAY, 
   try {
     runTransaction(() => {
       for (const original of linked) {
-        const id = original.id + '-REV';
+        const id = original.id + '-REV-' + sourceDocId;
         if (COMMISSIONS.some((c) => c.id === id)) { reversed.push({original: original.id, reversal: id}); continue; }
         const remaining = recoveryRemaining(original);
         const allocated = original.eventType === 'collection'
           ? money((original.allocations || []).filter((a) => a.invoiceId === sourceDocId).reduce((n, a) => n + Number(a.amount || 0), 0))
           : Number(original.base) || 0;
-        const requested = Math.min(remaining, Math.abs(amountFor(snapshotOf(original), allocated)));
+        const allocationAmount = Math.abs(amountFor(snapshotOf(original), allocated));
+        const alreadyRecovered = allocationRecovered(original, sourceDocId);
+        const requested = Math.min(remaining, money(Math.max(0, allocationAmount - alreadyRecovered)));
         if (!(requested > 0.005)) continue;
-        const reversal = {...newRecord({plan: {code: original.plan, ...snapshotOf(original)}, employee: original.employee || '', externalAgent: original.externalAgent || '', date, sourceDocId, eventType: 'invoice-reversal', source: 'REV-' + sourceDocId, base: -Math.abs(Number(allocated) || 0), amount: -requested, recognition: 'recoverable', settlementStatus: 'earned', notes: reason}), id, clawbackOf: original.id, payrollTreatment: original.externalAgent ? 'external-payable' : 'recovery'};
+        const reversal = {...newRecord({plan: {code: original.plan, ...snapshotOf(original)}, employee: original.employee || '', externalAgent: original.externalAgent || '', date, sourceDocId, eventType: 'invoice-reversal', source: 'REV-' + sourceDocId, base: -Math.abs(Number(allocated) || 0), amount: -requested, recognition: 'recoverable', settlementStatus: 'earned', notes: reason}), id, clawbackOf: original.id, correctionSource: sourceDocId, payrollTreatment: original.externalAgent ? 'external-payable' : 'recovery'};
         COMMISSIONS.push(reversal);
         if (['approved', 'paid'].includes(original.status)) {
-          const journal = postCommission({id: 'COMM-REV-' + original.id, date, amount: -requested, record: original, sourceId: sourceId || sourceDocId, reason: `reversal ${original.id}`, actor});
+          const journal = postCommission({id: 'COMM-REV-' + original.id + '-' + sourceDocId, date, amount: -requested, record: original, sourceId: sourceId || sourceDocId, reason: `reversal ${original.id} for ${sourceDocId}`, actor});
           if (journal) journalIds.push(journal);
         }
         original.recoveredAmount = money(Number(original.recoveredAmount || 0) + requested);
+        original.allocationRecoveries = {...(original.allocationRecoveries || {}), [sourceDocId]: money(Number(original.allocationRecoveries?.[sourceDocId] || 0) + requested)};
         if (recoveryRemaining(original) <= 0.005) {
           original.reversedBy = id;
           original.reversedAt = date;
           original.reversalReason = reason;
         }
-        original.history = [...(original.history || []), {at: date, action: 'invoice cancellation recovery', by: sourceId || sourceDocId, detail: `${requested} recovered`}];
+        original.history = [...(original.history || []), {at: date, action: 'invoice cancellation recovery', by: sourceId || sourceDocId, detail: `${requested} recovered against ${sourceDocId}`}];
         reversed.push({original: original.id, reversal: id});
       }
       remember(key, {ok: true, sourceDocId, reversed: reversed.length, journalIds, links: reversed}, JSON.stringify({sourceDocId, date, reason}));

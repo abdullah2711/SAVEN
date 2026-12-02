@@ -108,23 +108,23 @@ test('commission recalculates from its plan and reversal preserves the original 
   const reversed = reverseCommissionForSource({sourceDocId: 'SI-TEST', date: '2026-11-30', sourceId: 'SI-CANCEL'});
   assert.equal(reversed.ok, true);
   assert.equal(reversed.reversed, 1);
-  const reversal = COMMISSIONS.find((c) => c.id === 'COM-TEST-REV');
+  const reversal = COMMISSIONS.find((c) => c.id === 'COM-TEST-REV-SI-TEST');
   assert.ok(reversal);
   assert.equal(reversal.amount, -3000);
   assert.equal(reversal.clawbackOf, 'COM-TEST');
   assert.equal(original.status, 'approved');
-  assert.equal(original.reversedBy, 'COM-TEST-REV');
+  assert.equal(original.reversedBy, 'COM-TEST-REV-SI-TEST');
   assert.equal(original.amount, 3000);
   assert.equal(balance('502001'), 0);
   assert.equal(balance('205003'), 0);
-  const reversalJournal = SESSION_JOURNALS.find((j) => j.id === 'COMM-REV-COM-TEST');
+  const reversalJournal = SESSION_JOURNALS.find((j) => j.id === 'COMM-REV-COM-TEST-SI-TEST');
   assert.deepEqual(totals(reversalJournal), {debit: 3000, credit: 3000});
   assert.equal(Number(reversalJournal.lines.find((l) => l.account === '205003').debit), 3000);
   assert.equal(Number(reversalJournal.lines.find((l) => l.account === '502001').credit), 3000);
 
   const repeated = reverseCommissionForSource({sourceDocId: 'SI-TEST', date: '2026-11-30', sourceId: 'SI-CANCEL'});
   assert.equal(repeated.replayed, true);
-  assert.equal(SESSION_JOURNALS.filter((j) => j.id === 'COMM-REV-COM-TEST').length, 1);
+  assert.equal(SESSION_JOURNALS.filter((j) => j.id === 'COMM-REV-COM-TEST-SI-TEST').length, 1);
 });
 
 

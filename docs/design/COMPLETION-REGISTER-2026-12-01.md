@@ -54,13 +54,15 @@ Implemented and self-verified in this increment:
 |---|---|---|
 | Commission recognition vs collection earning vs recipient payment vs payroll | Implemented with separate records/fields and capped recoveries | `tests/design-payment-commission.test.mjs`; payroll and payment-lifecycle journeys |
 | Return recovery across multiple receipts and invoices | Implemented by allocating the return base proportionally across original eligible invoice/collection records; repeated returns cap at earned amount | payment-commission tests |
+| Per-invoice cancellation of a multi-invoice collection commission | Implemented with allocation-level recovery identities and recovered amounts; cancelling one invoice does not block another | payment-commission tests |
 | Sales and purchase draft save/reopen/edit/submit | Implemented; commission snapshot computed in draft scope | `draft` journey; invoice/purchase draft tests |
 | Collection commission from actual partial/multiple receipt allocations and explicit invoice assignment | Implemented with customer/transaction scope; collection plans defer invoice accrual; unrelated plans/default employees do not earn | payment-commission tests; `payment-lifecycle` journey |
 | External-agent commission ownership and recipient payable | Implemented | commission tests; commission register/record |
 | FIFO, weighted-average and specific identification in original issue paths | Implemented with item/warehouse/as-of-date pools, quantity-zero revaluations, one chronological layer engine, policy snapshots and correction consistency | `tests/design-costing.test.mjs`; item editor |
+| Sales and purchase draft save/reopen/edit/submit | Implemented with commission snapshot in correct scope and no ledger/commission effect before posting | `draft` journey |
 | Mixed positive/negative production contributions | Implemented per contribution | `tests/design-recalc-accounting.test.mjs` |
 | Independent WIP cost objects including `WIP-GENERAL` and recorded source-line allocations | Implemented with `costObject` primary key, partial source allocations, remaining balances and reversals | `tests/design-wip-recalc.test.mjs`; `wip-release` journey |
-| WIP cost reversal dependency guard | Reversal refused when released costs would become unsupported; source capacity released only after a valid reversal | WIP tests |
+| WIP cost reversal dependency guard and effective balances | Reversal refused when released costs would become unsupported; source capacity released only after a valid reversal; every register/reconciliation excludes reversed costs and releases | WIP tests; project/WIP journeys |
 | WIP correction event identity | Stable per event, unique per subsequent correction | WIP editor; WIP tests |
 | Multi-period asset depreciation with historical policy versions | Implemented in range recalculation and WIP asset correction | asset/WIP tests |
 | Scoped correction isolated from unrelated broken streams | Implemented with scope-aware simulation | recalc tests |
@@ -70,8 +72,8 @@ Implemented and self-verified in this increment:
 Remaining frontend gaps, not silently omitted:
 
 - Form/register customisation beyond implemented payment/invoice/inventory columns and payment
-  custom fields: asset, batch, return and party column choosers remain. Asset, batch and return
-  paging is now implemented; party and other specialist register paging still remain.
+  custom fields: asset, batch, return and party column choosers remain. Asset, batch, return and
+  party paging is implemented; other specialist register paging may remain.
 - Print design: versioned template designer and retained print journeys exist, but not every
   document type/paper format has separate browser evidence.
 - Capability transitions: feature activation/deactivation is tested; cross-capability accounting
@@ -84,9 +86,9 @@ Remaining frontend gaps, not silently omitted:
 - Live FBR/PRA, R2, Workers AI/OpenRouter and PostgreSQL migration/cutover remain externally
   blocked or unauthorized.
 
-Three complete self-audit cycles were run after the final correction: design tests, all 41 browser
-journeys, and the 219-route/1,314-check visual audit at 1440/768/390 light/dark all passed in
-each cycle.
+Three complete self-audit cycles were run after the final correction: 142 design tests, all 41
+browser journeys, and the 219-route/1,314-check visual audit at 1440/768/390 light/dark all passed
+in each cycle.
 
 No row in this register is independent-supervisor or owner acceptance.
 

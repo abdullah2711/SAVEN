@@ -216,3 +216,33 @@ test('WIP cost reversal is refused when released costs would become unsupported 
     OPERATIONAL_DOCUMENTS.splice(OPERATIONAL_DOCUMENTS.indexOf(doc), 1);
   }
 });
+
+test('successive WIP reversals respect partial releases and effective balances', () => {
+  reset();
+  const doc = {id: 'BILL-WIP-SUCC', kind: 'purchase', docType: 'purchase-bill', state: 'posted', date: '2026-11-10', party: 'Willow Supplies', lines: [{account: '502001', description: 'Successive source', qty: '1', price: '1000'}]};
+  OPERATIONAL_DOCUMENTS.push(doc);
+  try {
+    const key = 'BILL-WIP-SUCC|1';
+    PROJECT_COSTS.push({id: 'WIP-SUCC-A', costObject: 'WIP-SUCC-OBJ', date: '2026-11-10', amount: 600, classification: 'capitalise', sourceKey: key, sourceAccount: '502001', sourceId: doc.id, sourceLine: '1'});
+    PROJECT_COSTS.push({id: 'WIP-SUCC-B', costObject: 'WIP-SUCC-OBJ', date: '2026-11-10', amount: 400, classification: 'capitalise', sourceKey: key, sourceAccount: '502001', sourceId: doc.id, sourceLine: '1'});
+    PROJECT_WIP_RELEASES.push({id: 'WIP-SUCC-R', costObject: 'WIP-SUCC-OBJ', date: '2026-11-15', amount: 200, destinationAccount: '501001'});
+    assert.equal(wipBalance('WIP-SUCC-OBJ'), 800);
+    const first = reverseWipCost({costId: 'WIP-SUCC-A', date: '2026-11-30', sourceId: 'WIP-SUCC-REV-A'});
+    assert.equal(first.ok, true);
+    assert.equal(wipBalance('WIP-SUCC-OBJ'), 200);
+    assert.equal(wipSourceAvailable(key), 600);
+    const second = reverseWipCost({costId: 'WIP-SUCC-B', date: '2026-11-30', sourceId: 'WIP-SUCC-REV-B'});
+    assert.equal(second.ok, false);
+    assert.match(second.reason, /negative/);
+    assert.equal(PROJECT_COSTS.find((c) => c.id === 'WIP-SUCC-B').reversed, undefined);
+    assert.equal(wipSourceAvailable(key), 600);
+    PROJECT_COSTS.push({id: 'WIP-SUCC-C', costObject: 'WIP-SUCC-OBJ', date: '2026-11-20', amount: 300, classification: 'capitalise', sourceKey: key, sourceAccount: '502001', sourceId: doc.id, sourceLine: '1'});
+    assert.equal(wipBalance('WIP-SUCC-OBJ'), 500);
+    const third = reverseWipCost({costId: 'WIP-SUCC-B', date: '2026-11-30', sourceId: 'WIP-SUCC-REV-B-2'});
+    assert.equal(third.ok, true);
+    assert.equal(wipBalance('WIP-SUCC-OBJ'), 100);
+    assert.equal(wipSourceAvailable(key), 700);
+  } finally {
+    OPERATIONAL_DOCUMENTS.splice(OPERATIONAL_DOCUMENTS.indexOf(doc), 1);
+  }
+});

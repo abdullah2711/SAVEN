@@ -251,3 +251,41 @@ test('return recovery is allocated across multiple receipts and multiple invoice
   assert.equal(returnA.recovered, 600);
   assert.equal(collection.recoveredAmount, 600);
 });
+
+test('cancelling one invoice from a multi-invoice collection commission does not block the other', () => {
+  reset();
+  COMMISSION_PLANS.push({code: 'CP-MULTI-CANCEL', name: 'Multi cancel', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true});
+  const payment = applyCommissionForPayment({paymentId: 'PAY-MC-1', allocations: [{invoiceId: 'SI-MC-A', amount: 30000}, {invoiceId: 'SI-MC-B', amount: 20000}], assignments: [{invoiceId: 'SI-MC-A', planCode: 'CP-MULTI-CANCEL', employee: 'EMP-003', party: 'Atlas Studio'}, {invoiceId: 'SI-MC-B', planCode: 'CP-MULTI-CANCEL', employee: 'EMP-003', party: 'Atlas Studio'}], date: '2026-11-30', sourceId: 'PAY-MC-1'});
+  assert.equal(payment.collectionIds.length, 1);
+  const original = COMMISSIONS.find((c) => c.id === payment.collectionIds[0]);
+  assert.equal(original.amount, 1000);
+  const first = reverseCommissionForSource({sourceDocId: 'SI-MC-A', date: '2026-11-30', sourceId: 'CANCEL-A'});
+  assert.equal(first.ok, true);
+  const firstReversal = COMMISSIONS.find((c) => c.id === original.id + '-REV-SI-MC-A');
+  assert.equal(firstReversal.amount, -600);
+  assert.equal(original.reversedBy, undefined);
+  const second = reverseCommissionForSource({sourceDocId: 'SI-MC-B', date: '2026-11-30', sourceId: 'CANCEL-B'});
+  assert.equal(second.ok, true);
+  const secondReversal = COMMISSIONS.find((c) => c.id === original.id + '-REV-SI-MC-B');
+  assert.equal(secondReversal.amount, -400);
+  assert.equal(original.reversedBy, original.id + '-REV-SI-MC-B');
+  assert.equal(money(Math.abs(firstReversal.amount) + Math.abs(secondReversal.amount)), 1000);
+});
+
+test('a partial return before invoice cancellation reduces only that invoice allocation recovery', () => {
+  reset();
+  COMMISSION_PLANS.push({code: 'CP-PART-CANCEL', name: 'Partial cancel', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true});
+  const payment = applyCommissionForPayment({paymentId: 'PAY-PC-1', allocations: [{invoiceId: 'SI-PC-A', amount: 30000}, {invoiceId: 'SI-PC-B', amount: 20000}], assignments: [{invoiceId: 'SI-PC-A', planCode: 'CP-PART-CANCEL', employee: 'EMP-003', party: 'Atlas Studio'}, {invoiceId: 'SI-PC-B', planCode: 'CP-PART-CANCEL', employee: 'EMP-003', party: 'Atlas Studio'}], date: '2026-11-30', sourceId: 'PAY-PC-1'});
+  const original = COMMISSIONS.find((c) => c.id === payment.collectionIds[0]);
+  const returned = recoverCommissionForReturn({invoiceId: 'SI-PC-A', returnId: 'SR-PC-A', base: 10000, date: '2026-11-30', sourceId: 'SR-PC-A'});
+  assert.equal(returned.recovered, 200);
+  const cancelled = reverseCommissionForSource({sourceDocId: 'SI-PC-A', date: '2026-11-30', sourceId: 'CANCEL-PC-A'});
+  assert.equal(cancelled.ok, true);
+  const reversal = COMMISSIONS.find((c) => c.id === original.id + '-REV-SI-PC-A');
+  assert.equal(reversal.amount, -400);
+  const totalA = COMMISSIONS.filter((c) => (c.recoveryOf === original.id || c.clawbackOf === original.id) && c.correctionSource === 'SI-PC-A').reduce((n, c) => n + Math.abs(c.amount), 0);
+  assert.equal(money(totalA), 600);
+  const cancelB = reverseCommissionForSource({sourceDocId: 'SI-PC-B', date: '2026-11-30', sourceId: 'CANCEL-PC-B'});
+  assert.equal(cancelB.ok, true);
+  assert.equal(COMMISSIONS.find((c) => c.id === original.id + '-REV-SI-PC-B').amount, -400);
+});

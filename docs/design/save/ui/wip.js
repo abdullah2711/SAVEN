@@ -39,7 +39,7 @@ function objectRows() {
   if (!objects.includes(GENERAL_OBJECT) && PROJECT_COSTS.length === 0) objects.push(GENERAL_OBJECT);
   return objects.map((code) => {
     const costs = PROJECT_COSTS.filter((c) => !c.reversed && costObjectOf(c) === code);
-    const releases = PROJECT_WIP_RELEASES.filter((r) => costObjectOf(r) === code);
+    const releases = PROJECT_WIP_RELEASES.filter((r) => !r.reversed && costObjectOf(r) === code);
     return {code, name: objectName(code), capitalised: round2(costs.filter((c) => c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0)), expensed: round2(costs.filter((c) => c.classification !== 'capitalise').reduce((n, c) => n + c.amount, 0)), released: round2(releases.reduce((n, r) => n + r.amount, 0)), balance: wipBalance(code), status: wipBalance(code) > 0.005 ? 'Accumulating' : 'Released'};
   });
 }

@@ -1,4 +1,29 @@
 
+## Current continuation checkpoint — effective WIP and allocation-level commission — 2 December 2026
+
+Latest pushed commit before this increment: `e862620`; this increment is in the working tree
+until committed. Read the completion register, lifecycle contract and BUILD_STATE.
+
+Completed in this increment:
+
+- All effective WIP balance displays and commands exclude reversed costs/releases.
+- Successive WIP reversals after partial releases are tested, including refusal and later valid
+  reversal when remaining costs support the release.
+- Commission cancellation uses per-invoice allocation identities and per-allocation recovered
+  amounts; multi-invoice collection corrections no longer block one another.
+- Draft commission-snapshot scope is fixed and browser-verified for sales and purchase drafts.
+- Original/correction FIFO layers are unified, including quantity-zero revaluations and batch
+  issue valuation.
+- Party-register paging completes the main register paging set.
+- Three complete acceptance cycles passed: 142 design tests, 41/41 browser journeys, 219 business
+  routes/1,314 visual checks at 1440/768/390 light/dark, 72 portal routes, plan validation and
+  capability check.
+
+Exact next action: commit and push this increment, then finish the remaining external
+connectors, PostgreSQL evidence, specialist column choosers, print-format evidence and any
+unproven commission/WIP browser branches recorded in the completion register.
+
+
 ## Current continuation checkpoint — draft lifecycle, recovery allocation and WIP reversal — 2 December 2026
 
 Latest pushed commit: `810a231`. Read the completion register, lifecycle contract and BUILD_STATE.
@@ -14,7 +39,7 @@ Completed in this increment:
   refused and source capacity is released only after a valid correction.
 - Unified original and correction FIFO layer reconstruction, including quantity-zero
   revaluations, and made batch-issue FIFO valuation use the same chronological layers.
-- Ran three complete independent acceptance cycles: 139 design tests, 41/41 browser journeys and
+- Ran three complete independent acceptance cycles: 142 design tests, 41/41 browser journeys and
   219 business routes/1,314 visual checks at 1440/768/390 light/dark each cycle, plus 72 portal
   routes, plan validation and capability check.
 
@@ -40,7 +65,7 @@ Completed in this increment:
   reversals that release the source allocation.
 - Independent cost objects no longer receive fictitious project dimensions.
 
-Verification: 139 design tests; 41/41 browser journeys; 219 business routes / 1,314 checks at
+Verification: 142 design tests; 41/41 browser journeys; 219 business routes / 1,314 checks at
 1440/768/390 light/dark; 72 portal routes; plan validation and capability check pass.
 
 Exact next action: commit and push this increment, then continue with the remaining external
@@ -72,7 +97,7 @@ Completed in this increment:
   legitimate correction.
 - Completion register now lists all remaining gaps explicitly.
 
-Asset, batch and return registers now also page at 50 rows. Verification: 139 design tests;
+Asset, batch and return registers now also page at 50 rows. Verification: 142 design tests;
 41/41 browser journeys; 219 business routes / 1,314 checks at 1440/768/390 light/dark; 72 portal
 routes; plan validation and capability check pass.
 

@@ -1340,7 +1340,7 @@ This increment addresses the supervisor's second source-inspection list:
 - Completion register now records the remaining form/register, print, capability-transition,
   commission-browser and specialist-register gaps explicitly.
 
-Asset, batch and return registers now also page at 50 rows. Verification: **139 design tests**,
+Asset, batch and return registers now also page at 50 rows. Verification: **142 design tests**,
 **41/41 browser journeys**, **219 business routes / 1,314 checks** at 1440/768/390 light/dark,
 **72 portal routes**, plan validation and capability check pass.
 
@@ -1364,7 +1364,7 @@ every commission/WIP permutation. No supervisor or owner acceptance is claimed.
   relationships and support linked reversals that release the allocation.
 - Cost object dimensions are no longer copied into project dimensions unless the object is an
   actual project.
-- Verification: **139 design tests**, **41/41 browser journeys**, **219 business routes / 1,314
+- Verification: **142 design tests**, **41/41 browser journeys**, **219 business routes / 1,314
   checks** at 1440/768/390 light/dark, **72 portal routes**, plan validation and capability check
   pass.
 
@@ -1381,6 +1381,29 @@ every commission/WIP permutation. No supervisor or owner acceptance is claimed.
   source allocation is not released. Valid reversals release capacity only after the correction.
 - Original FIFO and correction now share one chronological layer engine. Quantity-zero
   revaluations participate in layers; batch-issue FIFO values derive from the same layers.
-- Three complete acceptance cycles passed after the final correction: 139 design tests, 41/41
+- Three complete acceptance cycles passed after the final correction: 142 design tests, 41/41
   browser journeys and 219 business routes/1,314 visual checks at 1440/768/390 light/dark in each
   cycle, plus 72 portal routes, plan validation and capability check.
+
+### Effective WIP balances, allocation-level commission cancellation and unified FIFO — 2 December 2026
+
+- Fixed `wipBalanceFor()` and all related WIP balance displays to exclude reversed costs and
+  reversed releases. Register, accumulation, release, correction, reversal and reconciliation
+  now use the same effective-balance rules.
+- Added successive-reversal tests against the same cost object after partial releases, including
+  blocked second reversal, later allowed reversal after additional supported cost, and source
+  capacity release.
+- Commission cancellation now uses a per-invoice allocation identity and tracks recovered
+  amounts per allocation. A collection commission covering multiple invoices can be corrected
+  one invoice at a time; cancelling one invoice no longer blocks another. Partial returns before
+  cancellation reduce only that invoice's remaining recoverable amount.
+- Fixed the draft commission-snapshot scope regression and expanded the draft browser journey
+  across sales with commission and purchase bills without commission, including reopen, edit and
+  submission.
+- Unified the original/correction FIFO layer engine, including quantity-zero revaluations, and
+  made batch-issue FIFO valuation use the same chronological layers.
+- Added party-register paging. Main inventory, invoice, payment, POS, journal, asset, batch,
+  return and party registers now page at 50 rows.
+- Three complete acceptance cycles passed after the final correction: **142 design tests**,
+  **41/41 browser journeys**, **219 business routes/1,314 checks** at 1440/768/390 light/dark,
+  **72 portal routes**, plus plan validation and capability check.
