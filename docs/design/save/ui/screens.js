@@ -13,7 +13,7 @@ import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BA
 import {icon} from './icons.js';
 import {featureView, bindFeatures} from './features.js';
 import {SETTINGS_CATEGORIES, SETTINGS_TABS, settingsCategoryFor} from './settings-ia.js';
-import {STOCK_MOVES, stockOf, WAREHOUSES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement} from './ops-model.js';
+import {STOCK_MOVES, stockOf, WAREHOUSES, BATCHES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE, accountSetting} from './settings-store.js';
@@ -27,6 +27,7 @@ import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
+import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions} from './custom-fields.js';
 
 
 const activeItems = () => ITEMS.filter((i) => (i.status || 'Active') !== 'Archived');
@@ -128,14 +129,14 @@ export function projectBoqEditor(code) {
     <div class="panel-body"><div class="section-title">Version history</div><div class="table-scroll"><table><thead><tr><th class="numeric">Version</th><th>Saved</th><th>By</th><th class="numeric">Lines</th><th class="numeric">Budget</th></tr></thead><tbody>${BOQ_HISTORY.filter((h) => h.project === code).slice().reverse().map((h) => `<tr><td class="numeric">${h.version}</td><td>${e(h.at)}</td><td>${e(h.by)}</td><td class="numeric">${h.lines}</td><td class="numeric">${money(h.budget)}</td></tr>`).join('') || '<tr><td colspan="5">No saved BOQ version yet.</td></tr>'}</tbody></table></div></div></section>`;
 }
 export function projectCostsScreen(company) {
-  const actual = round2(PROJECT_COSTS.reduce((n, c) => n + c.amount, 0));
+  const actual = round2(PROJECT_COSTS.filter((c) => !c.reversed).reduce((n, c) => n + c.amount, 0));
   const wip = projectWipTotal();
   const glWip = projectWipGl(company);
   const difference = round2(wip - glWip);
   const effort = PROJECTS.map((p) => ({...p, boq: round2(PROJECT_BOQ.filter((b) => b.project === p.code).reduce((n, b) => n + b.budget, 0)), actual: round2(PROJECT_COSTS.filter((c) => !c.reversed && c.project === p.code).reduce((n, c) => n + c.amount, 0)), wip: projectWip(p.code)})).filter((p) => p.boq || p.actual || p.wip);
   return `<div class="stats"><section class="stat"><span class="stat-label">BOQ budget</span><strong class="value numeric">${money(round2(PROJECT_BOQ.reduce((n, b) => n + b.budget, 0)))}</strong><small>${PROJECT_BOQ.length} structured lines</small></section><section class="stat"><span class="stat-label">Project cost recorded</span><strong class="value numeric">${money(actual)}</strong><small>Source-linked WIP costs</small></section><section class="stat"><span class="stat-label">Project WIP</span><strong class="value numeric">${money(wip)}</strong><small>Capitalised less released</small></section><section class="stat"><span class="stat-label">GL 103004 difference</span><strong class="value numeric">${money(difference)}</strong><small>${Math.abs(difference) < 0.01 ? 'Reconciled' : 'Investigate posting or release'}</small></section></div>
   <section class="panel"><div class="panel-head"><h2>Project BOQ and WIP</h2><div class="related">${badge(effort.length + ' projects')}<button type="button" class="button primary" data-module="wip" data-tab="costs">Open WIP cost accumulation</button></div></div><div class="table-scroll"><table><thead><tr><th>Project</th><th>Name</th><th class="numeric">BOQ budget</th><th class="numeric">Actual cost</th><th class="numeric">WIP</th><th>BOQ version</th><th></th></tr></thead><tbody>${effort.map((p) => `<tr><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td class="numeric">${money(p.boq)}</td><td class="numeric">${money(p.actual)}</td><td class="numeric">${money(p.wip)}</td><td>${badge('v' + (p.boqVersion || 1))}</td><td><button type="button" class="text-button" data-module="projects" data-tab="boq" data-mode="editor" data-code="${e(p.code)}">Edit BOQ →</button></td></tr>`).join('') || '<tr><td colspan="7">No project BOQ or WIP activity yet.</td></tr>'}</tbody></table></div><div class="table-footer">BOQ is a structured, versioned document. Cost accumulation and WIP release are dedicated WIP entries, not forms embedded under this register.</div></section>
-  <section class="panel"><div class="panel-head"><h2>WIP releases</h2><div class="related">${badge(PROJECT_WIP_RELEASES.length + ' releases')}<button type="button" class="button" data-module="wip" data-tab="release">Open WIP releases</button></div></div><div class="table-scroll"><table><thead><tr><th>Release</th><th>Date</th><th>Project</th><th class="numeric">Amount</th><th>Destination</th><th>Reference</th><th>Journal</th></tr></thead><tbody>${PROJECT_WIP_RELEASES.slice().reverse().map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.project)}</td><td class="numeric">${money(r.amount)}</td><td>${e(r.destination || '—')}</td><td>${e(r.reference)}</td><td class="mono">${e(r.journalId)}</td></tr>`).join('') || '<tr><td colspan="7">No WIP releases.</td></tr>'}</tbody></table></div></section>`;
+  <section class="panel"><div class="panel-head"><h2>WIP releases</h2><div class="related">${badge(PROJECT_WIP_RELEASES.filter((r) => !r.reversed).length + ' effective releases')}<button type="button" class="button" data-module="wip" data-tab="release">Open WIP releases</button></div></div><div class="table-scroll"><table><thead><tr><th>Release</th><th>Date</th><th>Project</th><th class="numeric">Amount</th><th>Status</th><th>Destination</th><th>Reference</th><th>Journal</th></tr></thead><tbody>${PROJECT_WIP_RELEASES.slice().reverse().map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.project)}</td><td class="numeric">${money(r.amount)}</td><td>${r.reversed ? badge('Reversed', 'warn') : badge('Effective', 'good')}</td><td>${e(r.destination || '—')}</td><td>${e(r.reference)}</td><td class="mono">${e(r.journalId)}</td></tr>`).join('') || '<tr><td colspan="8">No WIP releases.</td></tr>'}</tbody></table></div></section>`;
 }
 export function bindProjectBoq(rerender, notify) {
   const form = document.querySelector('[data-boq-form]');
@@ -409,6 +410,7 @@ const SAVED_VIEWS = [
   {name: 'Customer balances', scope: 'Parties', detail: 'Customers only · balance descending'},
 ];
 const PRINT_DOCUMENTS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt', 'Payment', 'Delivery note', 'Goods receipt', 'Stock transfer', 'Stock count', 'Stock adjustment', 'Work order', 'Bill of material', 'Asset register', 'Depreciation schedule', 'Party statement', 'Trial balance', 'Financial statements'];
+let CUSTOM_FIELD_EDIT = '';
 const PRINT_TEMPLATES = PRINT_DOCUMENTS.map((doc, index) => ({document: doc, name: doc + ' template', audience: doc === 'Journal entry' ? 'Internal' : 'Party', size: doc === 'Receipt' || doc === 'Payment' ? '80 mm' : 'A4', paper: doc === 'Receipt' || doc === 'Payment' ? '80 mm' : 'A4', orientation: 'Portrait', logo: true, qr: doc !== 'Journal entry', copies: doc === 'Sales invoice' || doc === 'Delivery note' ? 2 : 1, margin: 12, header: 'Northstar Trading (Pvt) Ltd', footer: 'Northstar Trading (Pvt) Ltd', fields: ['Document number', 'Date', 'Party', 'Lines', 'Totals'], version: 1, status: 'Active', defaultFor: doc, updated: '2026-11-30', versions: [{version: 1, at: '2026-11-30', status: 'Active', summary: 'Initial standard template'}]}));
 let ITEM_IMAGE_DRAFT = '';
 let ITEM_IMAGE_FILE_DRAFT = '';
@@ -537,8 +539,18 @@ let PAY_PAGE = 1;
 const PAY_PAGE_SIZE = 50;
 let RETURN_PAGE = 1;
 const RETURN_PAGE_SIZE = 50;
+const RETURN_BASE_COLUMNS = ['date', 'id', 'invoiceId', 'party', 'gross'];
+const RETURN_OPTIONAL_COLUMNS = [['net', 'Net'], ['tax', 'Tax'], ['reason', 'Reason']];
+let RETURN_VISIBLE = new Set(['net', 'tax', 'reason']);
 let PARTY_PAGE = 1;
 const PARTY_PAGE_SIZE = 50;
+const PARTY_BASE_COLUMNS = ['code', 'name', 'type', 'balance'];
+const PARTY_OPTIONAL_COLUMNS = [['group', 'Group'], ['terms', 'Terms'], ['limit', 'Limit'], ['status', 'Status']];
+let PARTY_VISIBLE = new Set(['group', 'terms', 'limit', 'status']);
+let ITEM_PAGE = 1;
+const ITEM_PAGE_SIZE = 50;
+let CASH_PAGE = 1;
+const CASH_PAGE_SIZE = 50;
 
 export function createScreens({getCompany, range, navigate, notify, accounts, trialView}) {
   const rows = () => trial(postedDocs(), range());
@@ -2018,6 +2030,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, {numeric: true});
       return f.sort.dir === 'desc' ? -d : d;
     });
+    const cashPages = Math.max(1, Math.ceil(rows.length / CASH_PAGE_SIZE));
+    const cashPage = Math.min(Math.max(1, CASH_PAGE), cashPages);
+    const cashStart = (cashPage - 1) * CASH_PAGE_SIZE;
+    const cashRows = rows.slice(cashStart, cashStart + CASH_PAGE_SIZE);
+    const cashPager = `<div class="table-footer"><span>Showing ${rows.length ? cashStart + 1 : 0}–${Math.min(cashStart + CASH_PAGE_SIZE, rows.length)} of ${rows.length} accounts · page ${cashPage} of ${cashPages}</span><div class="related">${cashPage > 1 ? '<button type="button" class="button" data-cash-page="prev">Previous</button>' : ''}${cashPage < cashPages ? '<button type="button" class="button" data-cash-page="next">Next</button>' : ''}</div></div>`;
     const cols = [['code', 'Code'], ['name', 'Account'], ['kind', 'Kind'], ['control', 'Control head'], ['status', 'Status'], ['postings', 'Postings', 'numeric'], ['balance', 'Balance', 'numeric'], ['projects', 'Projects'], ['locations', 'Locations']];
     const cells = {
       code: (x) => `<td class="col col-code mono">${e(x.code)}</td>`,
@@ -2047,10 +2064,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-list">${cashColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(cashColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-cashapply="${key}">Apply filter</button></div></div></th>`;
           }).join('')}<th>Ledger</th></tr></thead>
-          <tbody>${rows.map((x) => `<tr class="row-link" data-edit="cash:${e(x.code)}">${cols.map(([key]) => cells[key](x)).join('')}<td><button class="text-button" data-cash-ledger="${e(x.name)}">Open</button></td></tr>`).join('') || `<tr><td colspan="10">No cash or bank sub-account matches these filters.</td></tr>`}</tbody>
+          <tbody>${cashRows.map((x) => `<tr class="row-link" data-edit="cash:${e(x.code)}">${cols.map(([key]) => cells[key](x)).join('')}<td><button class="text-button" data-cash-ledger="${e(x.name)}">Open</button></td></tr>`).join('') || `<tr><td colspan="10">No cash or bank sub-account matches these filters.</td></tr>`}</tbody>
           <tfoot><tr><td colspan="6">Total shown · ${rows.length} of ${list.length}${asOf ? ` · as at ${e(asOf)}` : ' · current'}</td><td class="numeric">${money(round2(rows.reduce((n, x) => n + x.balance, 0)))}</td><td colspan="3"></td></tr></tfoot>
         </table></div>
-        <div class="table-footer">A sub-account is the party inside a control head. Any head flagged as a bank or cash control can hold sub-accounts. Click a row to open its form. Set a date to see the balance as it stood then; the small figure under it stays the current balance. Reset returns to current.</div>
+        ${cashPager}<div class="table-footer">A sub-account is the party inside a control head. Any head flagged as a bank or cash control can hold sub-accounts. Click a row to open its form. Set a date to see the balance as it stood then; the small figure under it stays the current balance. Reset returns to current.</div>
       </section>`;
   }
 
@@ -2338,6 +2355,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           ${ms('cb-projects', 'Allowed projects', PROJECTS.map((p) => [p.code, `${p.code} · ${p.name}`]), v('projects', []))}
           ${ms('cb-locations', 'Allowed locations', LOCATIONS.map((l) => [l.code, `${l.code} · ${l.name}`]), v('locations', []))}
         ${evidenceSection('cash', CASH_FILES[code || 'new'] || [])}
+        ${customFieldInputs('Cash / bank sub-account', editingRow)}
         ${ledgerIllustration('Opening entry preview', (() => {
           const opening = round2(Number(v('opening', '0')) || 0);
           if (!opening) return [];
@@ -2351,6 +2369,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   function bindCashBank(rerender, notify, navigate) {
     const goBack = () => navigate({module: 'accounting', tab: 'cash'});
+    document.querySelectorAll('[data-cash-page]').forEach((b) => b.addEventListener('click', () => { CASH_PAGE = Math.max(1, CASH_PAGE + (b.dataset.cashPage === 'next' ? 1 : -1)); rerender(); }));
     document.querySelector('[data-cash-reset]')?.addEventListener('click', () => {
       Object.assign(FILTERS.cash, {q: '', asof: '', kind: '', control: '', status: '', location: '', cf: {}});
       rerender();
@@ -2437,7 +2456,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const editingCode = v2.editingCode || '';
       if (!editingCode && CASH_BANK.some((s) => s.code === v2.code || s.name.trim().toLowerCase() === v2.name.trim().toLowerCase())) { notify('That code or name already exists.'); return; }
       const [proj, loc] = form.querySelectorAll('.ms');
-      const record = {code: v2.code, name: v2.name.trim(), kind: v2.kind, control: v2.control, reference: v2.reference || '', bank: v2.bank || '', branch: v2.branch || '', currency: v2.currency || CURRENCIES.primary, rate: Number(v2.rate) || 1, opening: round2(Number(v2.opening) || 0), status: v2.status || 'Active', notes: v2.notes || '', projects: picked(proj), locations: picked(loc)};
+      const record = {code: v2.code, name: v2.name.trim(), kind: v2.kind, control: v2.control, reference: v2.reference || '', bank: v2.bank || '', branch: v2.branch || '', currency: v2.currency || CURRENCIES.primary, rate: Number(v2.rate) || 1, opening: round2(Number(v2.opening) || 0), status: v2.status || 'Active', notes: v2.notes || '', projects: picked(proj), locations: picked(loc), custom: readCustomFields(form, 'Cash / bank sub-account', editingCode ? (CASH_BANK.find((s) => s.code === editingCode)?.custom || {}) : {})};
       if (editingCode) {
         const target = CASH_BANK.find((s) => s.code === editingCode);
         if (target) Object.assign(target, record);
@@ -2533,6 +2552,19 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const partyStart = (partyPage - 1) * PARTY_PAGE_SIZE;
     const partyRowsPage = rows.slice(partyStart, partyStart + PARTY_PAGE_SIZE);
     const partyPager = `<div class="table-footer"><span>Showing ${rows.length ? partyStart + 1 : 0}–${Math.min(partyStart + PARTY_PAGE_SIZE, rows.length)} of ${rows.length} parties · page ${partyPage} of ${partyPages}</span><div class="related">${partyPage > 1 ? '<button type="button" class="button" data-party-page="prev">Previous</button>' : ''}${partyPage < partyPages ? '<button type="button" class="button" data-party-page="next">Next</button>' : ''}</div></div>`;
+    const allPartyCols = [['code', 'Code'], ['name', 'Name'], ['type', 'Type'], ['group', 'Group'], ['terms', 'Terms'], ['limit', 'Limit'], ['balance', 'Balance'], ['status', 'Status']];
+    const partyCols = allPartyCols.filter(([key]) => PARTY_BASE_COLUMNS.includes(key) || PARTY_VISIBLE.has(key));
+    const partyCell = (p, key) => {
+      if (key === 'code') return `<td class="mono col col-code">${e(p.code)}</td>`;
+      if (key === 'name') return `<td class="col col-name">${e(p.name)}</td>`;
+      if (key === 'type') return `<td class="col col-type">${e(p.type)}</td>`;
+      if (key === 'group') return `<td class="col col-group">${e(p.group)}</td>`;
+      if (key === 'terms') return `<td class="numeric col col-terms">${p.terms || '—'}</td>`;
+      if (key === 'limit') return `<td class="numeric col col-limit">${p.limit ? money(p.limit) : '—'}</td>`;
+      if (key === 'balance') return `<td class="numeric col col-balance">${money(p.balance)}${asOf ? `<small class="secondary">current ${money(p.current)}</small>` : ''}</td>`;
+      if (key === 'status') return `<td class="col col-status">${badge(p.status, p.status === 'Active' ? 'good' : 'warn')}</td>`;
+      return '<td></td>';
+    };
     const receivable = round2(all.filter((p) => p.type === 'customer').reduce((n, p) => n + p.balance, 0));
     const payable = round2(all.filter((p) => p.type === 'supplier').reduce((n, p) => n + p.balance, 0));
     return tabs + `<form class="filterbar" data-filter="parties">
@@ -2541,9 +2573,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <button class="button" type="button" data-filter-reset="parties">Reset to current</button>
       </form>
       <section class="panel">
-        <div class="panel-head"><h2>Parties</h2><div class="related"><span class="badge">${rows.length} of ${all.length} records</span><span class="badge">${asOf ? `balances as at ${e(asOf)}` : 'current balances'}</span><button class="button" data-export-table>Export CSV</button></div></div>
+        <div class="panel-head"><h2>Parties</h2><div class="related"><span class="badge">${rows.length} of ${all.length} records</span><span class="badge">${asOf ? `balances as at ${e(asOf)}` : 'current balances'}</span><details class="form-menu"><summary class="button">Columns</summary><div class="menu check-menu">${PARTY_OPTIONAL_COLUMNS.map(([key, label]) => `<label class="menu-check"><input type="checkbox" data-party-col="${key}" ${PARTY_VISIBLE.has(key) ? 'checked' : ''}> ${label}</label>`).join('')}</div></details><button class="button" data-export-table>Export CSV</button></div></div>
         <div class="table-scroll" data-hscroll><table>
-          <thead><tr>${[['code','Code'],['name','Name'],['type','Type'],['group','Group'],['terms','Terms'],['limit','Limit'],['balance','Balance'],['status','Status']].map(([key,label]) => {
+          <thead><tr>${partyCols.map(([key,label]) => {
             const sel = (pf.cf && pf.cf[key]) || [];
             return `<th class="col col-${key} ${['terms','limit','balance'].includes(key) ? 'numeric' : ''}"><div class="th-flex"><button class="sortable" data-party-sort="${key}" aria-sort="${pf.sort.key === key ? (pf.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}<span class="sort-mark">${pf.sort.key === key ? (pf.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></button><button type="button" class="col-filter-btn" data-partf="${key}" aria-label="Filter ${label}" aria-expanded="false">${icon('chevron')}${sel.length ? `<b>${sel.length}</b>` : ''}</button></div>
               <div class="col-filter-panel" data-partp="${key}" hidden><div class="gl-sortrow"><span class="gl-sortlabel">Sort</span><button type="button" class="sort-toggle ${pf.sort.key === key ? 'active' : ''}" data-parttoggle="${key}">${pf.sort.key === key ? (pf.sort.dir === 'asc' ? '↑' : '↓') : '↕'}</button></div>
@@ -2552,8 +2584,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-list">${partyColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(partyColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-partapply="${key}">Apply filter</button></div></div></th>`;
           }).join('')}<th>Ledger</th></tr></thead>
-          <tbody>${partyRowsPage.map((p) => `<tr class="row-link" data-edit="party:${e(p.code)}"><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td>${e(p.type)}</td><td>${e(p.group)}</td><td class="numeric">${p.terms || '—'}</td><td class="numeric">${p.limit ? money(p.limit) : '—'}</td><td class="numeric">${money(p.balance)}${asOf ? `<small class="secondary">current ${money(p.current)}</small>` : ''}</td><td>${badge(p.status, p.status === 'Active' ? 'good' : 'warn')}</td><td><button class="text-button" data-party-ledger="${e(p.name)}">Open</button></td></tr>`).join('') || '<tr><td colspan="9">No parties match these filters.</td></tr>'}</tbody>
-          <tfoot><tr><td colspan="6">Totals shown · receivables ${money(receivable)} · payables ${money(payable)}</td><td class="numeric">${money(round2(rows.reduce((n, p) => n + p.balance, 0)))}</td><td colspan="2"></td></tr></tfoot>
+          <tbody>${partyRowsPage.map((p) => `<tr class="row-link" data-edit="party:${e(p.code)}">${partyCols.map(([key]) => partyCell(p, key)).join('')}<td><button class="text-button" data-party-ledger="${e(p.name)}">Open</button></td></tr>`).join('') || `<tr><td colspan="${partyCols.length + 1}">No parties match these filters.</td></tr>`}</tbody>
+          <tfoot><tr><td colspan="${Math.max(1, partyCols.length - 1)}">Totals shown · receivables ${money(receivable)} · payables ${money(payable)}</td><td class="numeric">${money(round2(rows.reduce((n, p) => n + p.balance, 0)))}</td><td></td></tr></tfoot>
         </table></div>
         ${partyPager}<div class="table-footer">Balance is the party's position on its control account, read at the chosen date or today. <strong>Open</strong> leads to the general ledger with that party already filtered, so you can set the dates yourself. Click the row to edit the party.</div>
       </section>`;
@@ -2586,6 +2618,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         ${ms('party-projects', 'Allowed projects', PROJECTS.map((p) => [p.code, `${p.code} · ${p.name}`]), v('projects', []))}
         ${ms('party-locations', 'Allowed locations', LOCATIONS.map((l) => [l.code, `${l.code} · ${l.name}`]), v('locations', []))}
         ${evidenceSection('party', PARTY_FILES[code || 'new'] || [])}
+        ${customFieldInputs('Party', editingRow)}
         ${ledgerIllustration('Opening entry preview', (() => {
           const opening = round2(Number(v('opening', '0')) || 0);
           if (!opening) return [];
@@ -2617,6 +2650,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }));
     document.querySelector('[data-party-form] [data-form-cancel]')?.addEventListener('click', goBack);
     document.querySelectorAll('[data-party-page]').forEach((b) => b.addEventListener('click', () => { PARTY_PAGE = Math.max(1, PARTY_PAGE + (b.dataset.partyPage === 'next' ? 1 : -1)); rerender(); }));
+    document.querySelectorAll('[data-party-col]').forEach((input) => input.addEventListener('change', () => { if (input.checked) PARTY_VISIBLE.add(input.dataset.partyCol); else PARTY_VISIBLE.delete(input.dataset.partyCol); rerender(); }));
     document.querySelectorAll('[data-party-sort]').forEach((b) => b.addEventListener('click', () => {
       const key = b.dataset.partySort;
       FILTERS.parties.sort = {key, dir: FILTERS.parties.sort.key === key && FILTERS.parties.sort.dir === 'asc' ? 'desc' : 'asc'};
@@ -2696,7 +2730,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const editingCode = v2.editingCode || '';
       if (!editingCode && PARTIES.some((p) => p.code === v2.code || p.name.trim().toLowerCase() === v2.name.trim().toLowerCase())) { notify('That code or name already exists.'); return; }
       const [proj, loc] = form.querySelectorAll('.ms');
-      const record = {code: v2.code, name: v2.name.trim(), type: v2.type, group: v2.group || 'General', control: v2.control || partyControl(v2.type), terms: Number(v2.terms) || 0, limit: round2(Number(v2.limit) || 0), opening: round2(Number(v2.opening) || 0), status: v2.status || 'Active', taxId: v2.taxId || '', contact: v2.contact || '', phone: v2.phone || '', email: v2.email || '', address: v2.address || '', bankName: v2.bankName || '', bankAccount: v2.bankAccount || '', currency: CURRENCIES.primary, notes: v2.notes || '', projects: picked(proj), locations: picked(loc)};
+      const record = {code: v2.code, name: v2.name.trim(), type: v2.type, group: v2.group || 'General', control: v2.control || partyControl(v2.type), terms: Number(v2.terms) || 0, limit: round2(Number(v2.limit) || 0), opening: round2(Number(v2.opening) || 0), status: v2.status || 'Active', taxId: v2.taxId || '', contact: v2.contact || '', phone: v2.phone || '', email: v2.email || '', address: v2.address || '', bankName: v2.bankName || '', bankAccount: v2.bankAccount || '', currency: CURRENCIES.primary, notes: v2.notes || '', projects: picked(proj), locations: picked(loc), custom: readCustomFields(form, 'Party', editingCode ? (PARTIES.find((p) => p.code === editingCode)?.custom || {}) : {})};
       if (editingCode) {
         const target = PARTIES.find((p) => p.code === editingCode);
         if (target) {
@@ -2897,7 +2931,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <label>Date<input name="date" type="date" value="${e(PAY_FORM.date || '2026-11-30')}" required></label>
           <label>Party outstanding<input readonly value="${party ? money(outstanding) : 'Choose a party first'}"></label>
           <label class="wide">Notes<input name="notes" maxlength="100" value="${e(PAY_FORM.notes || '')}" placeholder="What this money is for"></label>
-          ${CUSTOM_FIELDS.filter((f) => f.form === 'Receipt / payment').map((f) => `<label>${e(f.name)}${f.type === 'date' ? `<input type="date" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((PAY_FORM.custom && PAY_FORM.custom[f.name]) || '')}">` : f.type === 'number' ? `<input inputmode="decimal" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((PAY_FORM.custom && PAY_FORM.custom[f.name]) || '')}">` : f.type === 'checkbox' ? `<select name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}"><option value="">—</option><option value="yes" ${PAY_FORM.custom && PAY_FORM.custom[f.name] === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${PAY_FORM.custom && PAY_FORM.custom[f.name] === 'no' ? 'selected' : ''}>No</option></select>` : `<input name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" maxlength="120" value="${e((PAY_FORM.custom && PAY_FORM.custom[f.name]) || '')}">`}${f.required ? '<small class="secondary">Required</small>' : ''}</label>`).join('')}
+          ${customFieldInputs('Receipt / payment', PAY_FORM)}
         </div>
         <div class="panel-body">
           <div class="section-title">Documents settled${party ? ` · ${money(outstanding)} outstanding for ${e(party.name)}` : ''}</div>
@@ -2924,8 +2958,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       account: tr.querySelector('[data-line-field="account"]')?.value || '',
       amount: tr.querySelector('[data-line-field="amount"]')?.value || '',
     }));
-    const custom = {};
-    for (const [key, value] of Object.entries(v)) if (key.startsWith('custom_')) { const field = CUSTOM_FIELDS.find((f) => f.form === 'Receipt / payment' && 'custom_' + f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') === key); if (field) custom[field.name] = value; }
+    const custom = readCustomFields(form, 'Receipt / payment', PAY_FORM.custom || {});
     PAY_FORM = {direction: v.direction, party: v.party, date: v.date, notes: v.notes || '', lines, custom};
     return {...v, lines, custom};
   }
@@ -3644,7 +3677,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <label>${isSales ? 'Customer reference' : 'Supplier invoice no'}<input name="reference" maxlength="40" value="${e(draft ? draft.reference || '' : '')}"></label>
           <label>Location<select name="location" class="inline-input">${LOCATIONS.map((l) => `<option value="${e(l.code)}" ${draft && l.code === (draft.location || 'HQ') ? 'selected' : ''}>${e(l.code)} · ${e(l.name)}</option>`).join('')}</select></label>
           ${isSales ? `<label>Sales commission plan<select name="commissionPlan"><option value="">No commission</option>${COMMISSION_PLANS.filter((p) => p.active !== false && p.basis && p.rate).map((p) => `<option value="${e(p.code)}" ${draft && p.code === draft.commissionPlan ? 'selected' : ''}>${e(p.name)} · ${p.basis === 'percent' ? p.rate + '%' : money(p.rate)}</option>`).join('')}</select></label><label>Commission owner<select name="commissionEmployee"><option value="">Use plan default</option>${EMPLOYEES.filter((x) => x.status === 'Active').map((x) => `<option value="${e(x.code)}" ${draft && x.code === draft.commissionEmployee ? 'selected' : ''}>${e(x.name)} · ${e(x.code)}</option>`).join('')}</select></label>` : ''}
-          ${CUSTOM_FIELDS.filter((f) => f.form === (isSales ? 'Sales invoice' : 'Purchase bill')).map((f) => `<label>${e(f.name)}${f.type === 'date' ? `<input type="date" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((draft && draft.custom && draft.custom[f.name]) || '')}">` : f.type === 'number' ? `<input inputmode="decimal" name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" value="${e((draft && draft.custom && draft.custom[f.name]) || '')}">` : f.type === 'checkbox' ? `<select name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}"><option value="">—</option><option value="yes" ${draft && draft.custom && draft.custom[f.name] === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${draft && draft.custom && draft.custom[f.name] === 'no' ? 'selected' : ''}>No</option></select>` : `<input name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))}" maxlength="120" value="${e((draft && draft.custom && draft.custom[f.name]) || '')}">`}${f.required ? '<small class="secondary">Required</small>' : ''}${f.help ? `<small class="secondary">${e(f.help)}</small>` : ''}</label>`).join('')}
+          ${customFieldInputs(isSales ? 'Sales invoice' : 'Purchase bill', draft || {})}
           <label class="wide">Description<textarea name="description" maxlength="200" placeholder="What this document is for">${e(draft ? draft.description || '' : '')}</textarea></label>
           
         </div>
@@ -3755,7 +3788,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const returnStart = (returnPage - 1) * RETURN_PAGE_SIZE;
       const returnRows = returns.slice(returnStart, returnStart + RETURN_PAGE_SIZE);
       const returnPager = `<div class="table-footer"><span>Showing ${returns.length ? returnStart + 1 : 0}–${Math.min(returnStart + RETURN_PAGE_SIZE, returns.length)} of ${returns.length} returns · page ${returnPage} of ${returnPages}</span><div class="related">${returnPage > 1 ? '<button type="button" class="button" data-return-page="prev">Previous</button>' : ''}${returnPage < returnPages ? '<button type="button" class="button" data-return-page="next">Next</button>' : ''}</div></div>`;
-      const cols = [['date', 'Date'], ['id', 'Return'], ['invoiceId', 'Original'], ['party', 'Party'], ['net', 'Net', 'numeric'], ['tax', 'Tax', 'numeric'], ['gross', 'Gross', 'numeric'], ['reason', 'Reason']];
+      const allReturnCols = [['date', 'Date'], ['id', 'Return'], ['invoiceId', 'Original'], ['party', 'Party'], ['net', 'Net', 'numeric'], ['tax', 'Tax', 'numeric'], ['gross', 'Gross', 'numeric'], ['reason', 'Reason']];
+      const cols = allReturnCols.filter(([key]) => RETURN_BASE_COLUMNS.includes(key) || RETURN_VISIBLE.has(key));
       const cells = {
         date: (r) => `<td class="col col-date">${e(r.date)}</td>`,
         id: (r) => `<td class="col col-id mono">${e(r.id)}</td>`,
@@ -3774,7 +3808,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <button class="button primary" type="button" data-new-return="${kind}">New return</button>
         </form>
         <section class="panel">
-          <div class="panel-head"><h2>Returns</h2><div class="related"><span class="badge">${returns.length} of ${RETURNS[kind].length} documents</span><button class="button" data-export-table>Export CSV</button></div></div>
+          <div class="panel-head"><h2>Returns</h2><div class="related"><span class="badge">${returns.length} of ${RETURNS[kind].length} documents</span><details class="form-menu"><summary class="button">Columns</summary><div class="menu check-menu">${RETURN_OPTIONAL_COLUMNS.map(([key, label]) => `<label class="menu-check"><input type="checkbox" data-return-col="${key}" ${RETURN_VISIBLE.has(key) ? 'checked' : ''}> ${label}</label>`).join('')}</div></details><button class="button" data-export-table>Export CSV</button></div></div>
           <div class="table-scroll" data-hscroll><table class="pay-register">
             <thead><tr>${cols.map(([key, label, cls]) => {
               const sel = (f.cf && f.cf[key]) || [];
@@ -3786,7 +3820,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
                 <div class="gl-applyrow"><button type="button" class="button primary" data-invapply="returns:${key}">Apply filter</button></div></div></th>`;
             }).join('')}</tr></thead>
             <tbody>${returnRows.map((r) => `<tr class="row-link" data-inv-open-return="${kind}:${e(r.id)}">${cols.map(([key]) => cells[key](r)).join('')}</tr>`).join('') || '<tr><td colspan="8">No returns match these filters.</td></tr>'}</tbody>
-            <tfoot><tr><td colspan="4">Total shown</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.net, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.tax, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.gross, 0)))}</td><td></td></tr></tfoot>
+            <tfoot><tr>${['net', 'tax', 'gross'].every((key) => cols.some(([k]) => k === key)) ? `<td colspan="4">Total shown</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.net, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.tax, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.gross, 0)))}</td><td></td>` : `<td colspan="${cols.length}">Total shown · net ${money(round2(returns.reduce((n, r) => n + r.net, 0)))} · tax ${money(round2(returns.reduce((n, r) => n + r.tax, 0)))} · gross ${money(round2(returns.reduce((n, r) => n + r.gross, 0)))}</td>`}</tr></tfoot>
           </table></div>
           ${returnPager}<div class="table-footer">A return reduces the original document's balance. Partial returns are allowed; the original stays posted and keeps its number.</div>
         </section>`;
@@ -3864,6 +3898,29 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const qty = sold.reduce((n, m) => n + Math.abs(Number(m.qty) || 0), 0);
     const value = sold.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0);
     return qty > 0 ? round2(value / qty) : round2(averageCost(itemCode) || 0);
+  }
+  // A supplier return consumes the batches actually received on the original
+  // purchase before any other open layer. This keeps the stock subledger and
+  // the inventory control posting on the same valuation.
+  function purchaseReturnPicks(inv, itemCode, warehouse, qty) {
+    const picks = [];
+    let left = round2(qty);
+    const receipts = STOCK_MOVES
+      .filter((m) => m.invoice === inv.id && m.item === itemCode && Number(m.qty) > 0 && m.batch)
+      .slice()
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)));
+    for (const movement of receipts) {
+      if (left <= 0.005) break;
+      const batch = BATCHES.find((b) => b.id === movement.batch);
+      if (!batch || Number(batch.remaining) <= 0.005) continue;
+      const take = round2(Math.min(left, Number(batch.remaining)));
+      batch.remaining = round2(Number(batch.remaining) - take);
+      if (batch.remaining <= 0.005) batch.status = 'depleted';
+      picks.push({batch: batch.id, qty: take, unitCost: Number(batch.unitCost ?? movement.unitCost) || 0});
+      left = round2(left - take);
+    }
+    if (left > 0.005) picks.push(...allocateBatches(itemCode, warehouse, left));
+    return picks;
   }
   function returnStockCost(kind, inv, l) {
     const qty = Number(l.returnQty) || 0;
@@ -4013,8 +4070,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       advance: (tr.querySelector('[data-inv-adv]') || {}).value || '',
       amount: (tr.querySelector('[data-inv-adv-amount]') || {}).value || '',
     }));
-    const custom = {};
-    form.querySelectorAll('[name^="custom_"]').forEach((el) => { const field = CUSTOM_FIELDS.find((f) => f.form === (isSales ? 'Sales invoice' : 'Purchase bill') && 'custom_' + f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') === el.name); if (field) custom[field.name] = el.value; });
+    const custom = readCustomFields(form, isSales ? 'Sales invoice' : 'Purchase bill', draft.custom || {});
     Object.assign(draft, {party: v.party, date: v.date, due: v.due, terms: v.terms, reference: v.reference, location: v.location, description: v.description, lines, withholding, advances, taxAuthority: v.taxAuthority || draft.taxAuthority || '', stockMove: v.stockMove || 'no', warehouse: v.warehouse || 'HQ', custom});
     return draft;
   }
@@ -4026,6 +4082,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelector('[data-return-back]')?.addEventListener('click', () => { INV_TAB[kind] = 'returns'; goBack(); });
     document.querySelectorAll('[data-invoice-page]').forEach((b) => b.addEventListener('click', () => { INVOICE_PAGE = Math.max(1, INVOICE_PAGE + (b.dataset.invoicePage === 'next' ? 1 : -1)); rerender(); }));
     document.querySelectorAll('[data-return-page]').forEach((b) => b.addEventListener('click', () => { RETURN_PAGE = Math.max(1, RETURN_PAGE + (b.dataset.returnPage === 'next' ? 1 : -1)); rerender(); }));
+    document.querySelectorAll('[data-return-col]').forEach((input) => input.addEventListener('change', () => { if (input.checked) RETURN_VISIBLE.add(input.dataset.returnCol); else RETURN_VISIBLE.delete(input.dataset.returnCol); rerender(); }));
     document.querySelectorAll('[data-inv-col]').forEach((input) => input.addEventListener('change', () => {
       if (input.checked) INVOICE_VISIBLE.add(input.dataset.invCol); else INVOICE_VISIBLE.delete(input.dataset.invCol);
       rerender();
@@ -4666,32 +4723,41 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           const item = ITEMS.find((x) => x.code === l.item) || {};
           const qty = Number(l.returnQty) || 0;
           const unitCost = kind === 'sales' ? soldUnitCost(inv.id, l.item) : round2(retLineCalc(l).net / qty);
-          const picks = kind === 'purchase' && batchPolicyOf(l.item) !== 'none' ? allocateBatches(l.item, warehouse, qty) : null;
-          prepared.push({...l, qty, unitCost, picks});
+          prepared.push({...l, qty, unitCost, cost: round2(unitCost * qty), picks: null});
         }
       } catch (error) { notify(error.message); return; }
       try {
         runTransaction(() => {
         auditDoc('return', retId, `Return against ${inv.id}`, kind);
+        for (const l of prepared) {
+          if (kind === 'purchase' && batchPolicyOf(l.item) !== 'none') {
+            const picks = purchaseReturnPicks(inv, l.item, warehouse, l.qty);
+            l.picks = picks;
+            l.cost = round2(picks.reduce((n, pick) => n + Number(pick.qty) * Number(pick.unitCost), 0));
+            l.unitCost = l.qty ? round2(l.cost / l.qty) : 0;
+          }
+        }
         const stockByAccount = new Map();
         for (const l of prepared) {
           const item = ITEMS.find((i) => i.code === l.item) || {};
-          const cost = round2((Number(l.qty) || 0) * (Number(l.unitCost) || 0));
+          const cost = l.cost !== undefined ? round2(l.cost) : round2((Number(l.qty) || 0) * (Number(l.unitCost) || 0));
           if (!cost) continue;
           const key = `${itemAccountFor('inventory', item) || '103001'}|${itemAccountFor('cogs', item) || '501001'}`;
           stockByAccount.set(key, round2((stockByAccount.get(key) || 0) + cost));
         }
         const trackedCost = round2([...stockByAccount.values()].reduce((n, v) => n + v, 0));
-        const nonTrackedNet = round2(totals.net - prepared.reduce((n, l) => n + (Number(l.qty) || 0) * (Number(l.price) || 0), 0));
+        const trackedInvoiceNet = round2(prepared.reduce((n, l) => n + retLineCalc(l).net, 0));
+        const nonTrackedNet = round2(totals.net - trackedInvoiceNet);
         const stockPosting = [];
         for (const [key, cost] of stockByAccount) {
           const [inventory, cogs] = key.split('|');
           if (kind === 'sales') stockPosting.push({account: inventory, party: '', debit: cost, credit: 0, project: inv.project || '', location: warehouse}, {account: cogs, party: '', debit: 0, credit: cost, project: inv.project || '', location: warehouse});
           else stockPosting.push({account: inventory, party: '', debit: 0, credit: cost, project: inv.project || '', location: warehouse});
         }
+        const valuationDifference = round2(trackedInvoiceNet - trackedCost);
         const postingLines = kind === 'sales'
           ? [{account: '404001', party: '', debit: totals.net, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '202001', party: '', debit: totals.tax, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross, project: inv.project || '', location: inv.location || ''}, ...stockPosting]
-          : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '104001', party: '', debit: 0, credit: totals.tax, project: inv.project || '', location: inv.location || ''}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet, project: inv.project || '', location: inv.location || ''}] : []), ...stockPosting];
+          : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '104001', party: '', debit: 0, credit: totals.tax, project: inv.project || '', location: inv.location || ''}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet, project: inv.project || '', location: inv.location || ''}] : []), ...(valuationDifference > 0.005 ? [{account: '505001', party: '', debit: 0, credit: valuationDifference, project: inv.project || '', location: inv.location || ''}] : valuationDifference < -0.005 ? [{account: '505001', party: '', debit: round2(-valuationDifference), credit: 0, project: inv.project || '', location: inv.location || ''}] : []), ...stockPosting];
         RETURNS[kind].push({id: retId, kind, docType: kind === 'sales' ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines});
         if (kind === 'sales') { const recovery = recoverCommissionForReturn({invoiceId: inv.id, returnId: retId, base: totals.net, date: v.date, sourceId: 'RET-' + retId, reason: v.reason || 'Sales return'}); if (!recovery.ok) throw new Error(recovery.reason); }
         for (const l of prepared) {
@@ -4744,6 +4810,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const accountName = (code) => (accounts().find((a) => a.code === code) || {}).name || code;
     const ruleName = (code) => (TAX_RULES.find((r) => r.code === code) || {}).name || 'No tax';
     const tracked = ITEMS.filter((i) => i.tracked).length;
+    const itemPages = Math.max(1, Math.ceil(rows.length / ITEM_PAGE_SIZE));
+    const itemPage = Math.min(Math.max(1, ITEM_PAGE), itemPages);
+    const itemStart = (itemPage - 1) * ITEM_PAGE_SIZE;
+    const itemRows = rows.slice(itemStart, itemStart + ITEM_PAGE_SIZE);
+    const itemPager = `<div class="table-footer"><span>Showing ${rows.length ? itemStart + 1 : 0}–${Math.min(itemStart + ITEM_PAGE_SIZE, rows.length)} of ${rows.length} items · page ${itemPage} of ${itemPages}</span><div class="related">${itemPage > 1 ? '<button type="button" class="button" data-item-page="prev">Previous</button>' : ''}${itemPage < itemPages ? '<button type="button" class="button" data-item-page="next">Next</button>' : ''}</div></div>`;
     const editingRow = editRecord('item', ITEMS) || {};
     const v = (key, fallback = '') => (editingRow[key] !== undefined ? editingRow[key] : fallback);
     return `<form class="filterbar" data-filter="items">
@@ -4757,9 +4828,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <div class="panel-head"><h2>Items</h2><div class="related"><span class="badge">${rows.length} of ${ITEMS.length}</span><button class="button" data-export-table>Export CSV</button></div></div>
         <div class="table-scroll" data-hscroll><table>
           <thead><tr><th>Code</th><th>Barcode</th><th>Item</th><th>Group</th><th>Unit</th><th>Income head</th><th>Expense head</th><th>Sales tax</th><th>Purchase tax</th><th>Costing</th><th>Batches</th><th class="numeric">On hand</th><th>Stock</th><th></th></tr></thead>
-          <tbody>${rows.map((i) => `<tr class="row-link" data-edit="item:${e(i.code)}"><td class="mono">${e(i.code)}</td><td>${e(i.barcode || '—')}</td><td>${i.image ? `<img src="${e(i.image)}" alt="" width="28" height="28"> ` : ''}${e(i.name)}</td><td>${e(i.group || 'General')}</td><td>${e(i.unit)}</td><td>${e(i.income)} · ${e(accountName(i.income))}</td><td>${e(i.expense)} · ${e(accountName(i.expense))}</td><td>${e(ruleName(i.salesTax || i.tax))}</td><td>${e(ruleName(i.purchaseTax || i.tax))}</td><td>${e(i.costingPolicy === 'fifo' ? 'FIFO' : i.costingPolicy === 'specific' ? 'Specific' : 'Weighted avg')}</td><td>${i.batchPolicy === 'required' ? badge('Required') : i.batchPolicy === 'optional' ? badge('Optional') : 'Off'}</td><td class="numeric">${i.tracked ? stockOf(i.code) : 'N/A'}</td><td>${i.tracked ? badge('Tracked', 'good') : badge('Service / N/A')}</td><td class="row-go">›</td></tr>`).join('')}</tbody>
+          <tbody>${itemRows.map((i) => `<tr class="row-link" data-edit="item:${e(i.code)}"><td class="mono">${e(i.code)}</td><td>${e(i.barcode || '—')}</td><td>${i.image ? `<img src="${e(i.image)}" alt="" width="28" height="28"> ` : ''}${e(i.name)}</td><td>${e(i.group || 'General')}</td><td>${e(i.unit)}</td><td>${e(i.income)} · ${e(accountName(i.income))}</td><td>${e(i.expense)} · ${e(accountName(i.expense))}</td><td>${e(ruleName(i.salesTax || i.tax))}</td><td>${e(ruleName(i.purchaseTax || i.tax))}</td><td>${e(i.costingPolicy === 'fifo' ? 'FIFO' : i.costingPolicy === 'specific' ? 'Specific' : 'Weighted avg')}</td><td>${i.batchPolicy === 'required' ? badge('Required') : i.batchPolicy === 'optional' ? badge('Optional') : 'Off'}</td><td class="numeric">${i.tracked ? stockOf(i.code) : 'N/A'}</td><td>${i.tracked ? badge('Tracked', 'good') : badge('Service / N/A')}</td><td class="row-go">›</td></tr>`).join('')}</tbody>
         </table></div>
-        <div class="table-footer">The item master is shared with Inventory. Accounting stores the accounts and the tax default; Inventory owns quantity, valuation and movement. An item line appears in the ledger only when an invoice or bill is posted.</div>
+        ${itemPager}<div class="table-footer">The item master is shared with Inventory. Accounting stores the accounts and the tax default; Inventory owns quantity, valuation and movement. An item line appears in the ledger only when an invoice or bill is posted.</div>
       </section>
 `;
   }
@@ -4791,6 +4862,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <label>Sale price<input name="salePrice" inputmode="decimal" value="${e(v('salePrice', '0.00'))}"></label>
         <label>Purchase price<input name="purchasePrice" inputmode="decimal" value="${e(v('purchasePrice', '0.00'))}"></label>
         <label>Status<select name="status" class="inline-input"><option ${v('status', 'Active') === 'Active' ? 'selected' : ''}>Active</option><option ${v('status') === 'Archived' ? 'selected' : ''}>Archived</option></select></label>
+        ${customFieldInputs('Item', editingRow)}
         <div class="related"><button class="button primary">${editingRow.code ? 'Save changes' : 'Add item'}</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
       </form>
     </section>`;
@@ -4807,6 +4879,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (type !== 'item') return;
       navigate({module: 'inventory', tab: 'items', mode: 'editor', code});
     }));
+    document.querySelectorAll('[data-item-page]').forEach((b) => b.addEventListener('click', () => { ITEM_PAGE = Math.max(1, ITEM_PAGE + (b.dataset.itemPage === 'next' ? 1 : -1)); rerender(); }));
     document.querySelector('[data-item-form] [data-form-cancel]')?.addEventListener('click', () => { ITEM_IMAGE_DRAFT = ''; ITEM_IMAGE_FILE_DRAFT = ''; ITEM_IMAGE_META = null; goBack(); });
     document.querySelector('[data-item-image]')?.addEventListener('change', (ev) => {
       const file = ev.target.files?.[0];
@@ -4849,7 +4922,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const file = addDriveFile({name: ITEM_IMAGE_META.name, folder: 'FLD-ITEMS', type: ITEM_IMAGE_META.type, size: ITEM_IMAGE_META.size, system: true, linkedType: 'item', linkedId: v2.code, dataUrl: ITEM_IMAGE_META.dataUrl});
         ITEM_IMAGE_DRAFT = file.dataUrl; ITEM_IMAGE_FILE_DRAFT = file.id;
       }
-      const record = {code: v2.code, name: v2.name, barcode: v2.barcode || '', group: v2.group || 'General', unit: v2.unit, description: v2.description || '', income: v2.income, expense: v2.expense, tax: v2.salesTax || v2.tax, salesTax: v2.salesTax || '', purchaseTax: v2.purchaseTax || '', tracked, salePrice: round2(salePrice), purchasePrice: round2(purchasePrice), reorder: round2(reorder), leadTime, batchPolicy, batchMethod: v2.batchMethod === 'fefo' ? 'fefo' : 'fifo', costingPolicy, status: v2.status || 'Active', image: ITEM_IMAGE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.image || '') : ''), imageFileId: ITEM_IMAGE_FILE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.imageFileId || '') : '')};
+      const record = {code: v2.code, name: v2.name, barcode: v2.barcode || '', group: v2.group || 'General', unit: v2.unit, description: v2.description || '', income: v2.income, expense: v2.expense, tax: v2.salesTax || v2.tax, salesTax: v2.salesTax || '', purchaseTax: v2.purchaseTax || '', tracked, salePrice: round2(salePrice), purchasePrice: round2(purchasePrice), reorder: round2(reorder), leadTime, batchPolicy, batchMethod: v2.batchMethod === 'fefo' ? 'fefo' : 'fifo', costingPolicy, status: v2.status || 'Active', custom: readCustomFields(form, 'Item', editingCode ? (ITEMS.find((i) => i.code === editingCode)?.custom || {}) : {}), image: ITEM_IMAGE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.image || '') : ''), imageFileId: ITEM_IMAGE_FILE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.imageFileId || '') : '')};
       if (editingCode) {
         const target = ITEMS.find((i) => i.code === editingCode);
         if (target) {
@@ -7410,22 +7483,38 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           </tbody></table></div>
           <div class="panel-body"><p class="form-note">The close checklist lives in Accounting → Period close. This page is the list of periods and their state; locking here and there is the same switch.</p></div>
         </section>`
-      : current === 'forms' ? `<section class="panel">
-          <div class="panel-head"><h2>Form inventory</h2><span class="badge">Versioned per business</span></div>
-          <div class="table-scroll" data-hscroll><table class="forms-register"><thead><tr><th>Form</th><th class="numeric">Standard fields</th><th>Custom fields</th><th>Last change</th></tr></thead><tbody>
-            ${[['Journal entry', 12], ['Sales invoice', 9], ['Purchase bill', 9], ['Receipt / payment', 7], ['Party', 9], ['Item', 7], ['Cash / bank sub-account', 6]].map(([name, count]) => `<tr><td>${e(name)}</td><td class="numeric">${count}</td><td>${CUSTOM_FIELDS.filter((f) => f.form === name).map((f) => `${e(f.name)}${f.required ? ' (required)' : ''}`).join(', ') || '—'}</td><td>This session</td></tr>`).join('')}
+      : current === 'forms' ? (() => {
+          const fields = allCustomFields();
+          const editing = fields.find((f) => f.id === CUSTOM_FIELD_EDIT) || null;
+          const standard = [['Journal entry', 12], ['Sales invoice', 9], ['Purchase bill', 9], ['Receipt / payment', 7], ['Party', 9], ['Item', 7], ['Cash / bank sub-account', 6]];
+          return `<section class="panel">
+          <div class="panel-head"><h2>Form inventory</h2><div class="related"><span class="badge">${fields.filter((f) => f.active !== false).length} active fields</span><span class="badge">${fields.length} defined</span></div></div>
+          <div class="table-scroll" data-hscroll><table class="forms-register"><thead><tr><th>Form</th><th class="numeric">Standard fields</th><th class="numeric">Active custom</th><th class="numeric">Archived</th><th class="numeric">Highest version</th><th>Last change</th></tr></thead><tbody>
+            ${standard.map(([name, count]) => { const usage = customFieldUsage(name); return `<tr><td>${e(name)}</td><td class="numeric">${count}</td><td class="numeric">${usage.active}</td><td class="numeric">${usage.archived}</td><td class="numeric">${fields.filter((f) => f.form === name).reduce((n, f) => Math.max(n, Number(f.version || 1)), 0) || '—'}</td><td>${e(usage.lastChange)}</td></tr>`; }).join('')}
           </tbody></table></div>
-          <div class="panel-body"><div class="section-title">Add a custom field</div></div>
+          <div class="panel-body"><p class="form-note">Custom fields belong to one form, keep their identity and version history, and appear on the matching editor and register where supported. Archiving hides a field from new entry but retains values on historical documents.</p></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Custom fields</h2><div class="related"><span class="badge">${fields.filter((f) => f.active !== false).length} active</span><span class="badge">${fields.filter((f) => f.active === false).length} archived</span></div></div>
+          <div class="table-scroll" data-hscroll><table class="custom-fields-register"><thead><tr><th>Field</th><th>Form</th><th>Type</th><th>Required</th><th>Options / help</th><th>Status</th><th class="numeric">Version</th><th>Updated</th><th></th></tr></thead><tbody>
+            ${fields.map((field) => `<tr><td><strong>${e(field.name)}</strong><small class="secondary mono">${e(field.id)}</small></td><td>${e(field.form)}</td><td>${e(field.type)}</td><td>${field.required ? 'Yes' : 'No'}</td><td>${e((field.options || []).join(', ') || field.help || '—')}${field.options?.length && field.help ? `<small class="secondary">${e(field.help)}</small>` : ''}</td><td>${badge(field.active === false ? 'Archived' : 'Active', field.active === false ? 'warn' : 'good')}</td><td class="numeric">${field.version || 1}</td><td>${e(field.updatedAt || field.createdAt || '—')}</td><td>${field.active === false ? `<button type="button" class="text-button" data-cf-restore="${e(field.id)}">Restore</button>` : `<button type="button" class="text-button" data-cf-edit="${e(field.id)}">Edit</button><button type="button" class="text-button" data-cf-archive="${e(field.id)}">Archive</button>`}</td></tr>`).join('') || '<tr><td colspan="9">No custom fields defined. Add one below; it will appear on the selected form immediately.</td></tr>'}
+          </tbody></table></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>${editing ? `Edit ${e(editing.name)}` : 'Add a custom field'}</h2><div class="related">${editing ? `<span class="badge">Version ${editing.version || 1}</span><span class="badge">${e(editing.form)}</span>` : '<span class="badge">Versioned per business</span>'}</div></div>
           <form data-field-form class="panel-body form-grid">
-            <label>Form<select name="form" class="inline-input">${['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt / payment', 'Party', 'Item', 'Cash / bank sub-account'].map((n) => `<option>${n}</option>`).join('')}</select></label>
-            <label>Field label<input name="name" required maxlength="40" placeholder="Cost centre note"></label>
-            <label>Type<select name="type" class="inline-input"><option>Text</option><option>Number</option><option>Date</option><option>Yes / no</option><option>Choice</option></select></label>
-            <label>Required<select name="required" class="inline-input"><option value="no">Optional</option><option value="yes">Required</option></select></label>
-            <label>Help text<input name="help" maxlength="70" placeholder="Shown under the field"></label>
-            <div class="related"><button class="button primary">Add field</button></div>
+            <input type="hidden" name="editingId" value="${e(editing?.id || '')}">
+            <label>Form<select name="form" class="inline-input" ${editing ? 'disabled' : ''}>${CUSTOM_FIELD_FORMS.map((n) => `<option ${editing?.form === n ? 'selected' : ''}>${n}</option>`).join('')}</select>${editing ? `<small class="secondary">A field cannot move between forms; create a new field instead.</small>` : ''}</label>
+            <label>Field label<input name="name" required maxlength="40" value="${e(editing?.name || '')}" placeholder="Cost centre note"></label>
+            <label>Type<select name="type" class="inline-input">${customFieldTypeOptions(editing?.type || 'Text')}</select></label>
+            <label>Required<select name="required" class="inline-input"><option value="no" ${editing?.required ? '' : 'selected'}>Optional</option><option value="yes" ${editing?.required ? 'selected' : ''}>Required</option></select></label>
+            <label>Choice options<input name="options" maxlength="120" value="${e((editing?.options || []).join(', '))}" placeholder="Open, On hold, Closed"><small class="secondary">Comma separated; used by the Choice type.</small></label>
+            <label>Help text<input name="help" maxlength="70" value="${e(editing?.help || '')}" placeholder="Shown under the field"></label>
+            <div class="related"><button class="button primary">${editing ? 'Save field version' : 'Add field'}</button>${editing ? '<button type="button" class="button" data-cf-cancel>Cancel edit</button>' : ''}</div>
           </form>
-          <div class="panel-body"><p class="form-note">Custom fields are added to the form and stored with the document. On the journal they appear on the More info tab. Field permissions, required rules and version history are enforced by the backend, not by this page.</p></div>
-        </section>`
+          <div class="panel-body"><p class="form-note">Saving an existing field increments its version and records the change. Archiving is logical: historical values and the field definition remain available for audit. Required rules are enforced by each form, and server commands must independently recheck them.</p></div>
+        </section>`;
+        })()
       : current === 'views' ? `<section class="panel">
           <div class="panel-head"><h2>Saved view register</h2><span class="badge">${SAVED_VIEWS.length} views</span></div>
           <div class="table-scroll" data-hscroll><table><thead><tr><th>Name</th><th>Scope</th><th>Columns, filters, sort</th></tr></thead><tbody>${SAVED_VIEWS.map((v) => `<tr><td>${e(v.name)}</td><td>${e(v.scope)}</td><td>${e(v.detail)}</td></tr>`).join('')}</tbody></table></div>
@@ -7833,13 +7922,39 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       ROLE_EDIT = '';
       rerender();
     });
+    document.querySelectorAll('[data-cf-edit]').forEach((b) => b.addEventListener('click', () => { CUSTOM_FIELD_EDIT = b.dataset.cfEdit; rerender(); }));
+    document.querySelector('[data-cf-cancel]')?.addEventListener('click', () => { CUSTOM_FIELD_EDIT = ''; rerender(); });
+    document.querySelectorAll('[data-cf-archive]').forEach((b) => b.addEventListener('click', () => {
+      const result = archiveCustomField(b.dataset.cfArchive, {reason: 'Archived in Settings → Forms & fields'});
+      if (!result.ok) { notify(result.reason); return; }
+      CUSTOM_FIELD_EDIT = '';
+      notify('Field archived. Historical values and its definition are retained.');
+      rerender();
+    }));
+    document.querySelectorAll('[data-cf-restore]').forEach((b) => b.addEventListener('click', () => {
+      const result = restoreCustomField(b.dataset.cfRestore);
+      if (!result.ok) { notify(result.reason); return; }
+      notify('Field restored to its form.');
+      rerender();
+    }));
     document.querySelector('[data-field-form]')?.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const form = ev.target;
       if (!form.reportValidity()) return;
       const v = Object.fromEntries(new FormData(form));
-      CUSTOM_FIELDS.push({form: v.form, name: v.name, type: v.type, required: v.required === 'yes', help: v.help || ''});
-      notify('Custom field added for this session.');
+      const editing = v.editingId || '';
+      const options = String(v.options || '').split(',').map((x) => x.trim()).filter(Boolean);
+      if (editing) {
+        const current = allCustomFields().find((f) => f.id === editing);
+        const result = updateCustomField(editing, {name: v.name, type: v.type, required: v.required === 'yes', help: v.help || '', options, summary: 'Edited in Settings → Forms & fields'});
+        if (!result.ok) { notify(result.reason); return; }
+        CUSTOM_FIELD_EDIT = '';
+        notify(`Field saved as version ${result.field.version} for ${current?.form || 'the form'}.`);
+      } else {
+        const result = addCustomField({form: v.form, name: v.name, type: v.type, required: v.required === 'yes', help: v.help || '', options});
+        if (!result.ok) { notify(result.reason); return; }
+        notify('Custom field added to the form for this session.');
+      }
       rerender();
     });
     document.querySelector('[data-view-form]')?.addEventListener('submit', (ev) => {

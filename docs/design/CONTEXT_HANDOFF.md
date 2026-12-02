@@ -1,4 +1,47 @@
 
+## Current continuation checkpoint — one commission entitlement ledger and frontend completion — 3 December 2026
+
+Latest pushed commit before this increment: `954d2b0`; the increment is in the working tree
+until the checkpoint commit. Read the completion register, lifecycle contract version 30 and
+BUILD_STATE.
+
+Completed in this increment:
+
+- Commission accrual, collection, returns, invoice cancellation, payment unallocation, manual
+  clawback, recipient availability and aggregate reconciliation now read one allocation-level
+  entitlement ledger (`commission-entitlement.js`). Each positive commission owns invoice/payment
+  allocations with entitled, recovered and remaining amounts.
+- Recovery events name the exact allocation consumed and are capped by that allocation. Repeated
+  partial returns, multiple receipts per invoice, multiple invoices per receipt, prior recoveries,
+  payment unallocation after returns and multi-invoice cancellation are retained as exact tests.
+- Returns/cancellations/unallocations that find no remaining entitlement record a zero-amount
+  event identity, so a retry after a later recalculation cannot consume restored entitlement.
+- Shared correction identities now produce commission-specific adjustment journal identities;
+  manual clawback cannot act on a linked recovery.
+- WIP/project register counts, project cost totals and release status exclude reversed records
+  consistently while retaining and marking the historical rows.
+- System-wide custom fields cover all seven supported forms with text/number/date/yes-no/choice
+  types, required rules, choices, help, versioning, rename history, archive/restore and retained
+  historical values. Party, return and batch registers now have column choosers; item, cash/bank
+  and commission registers now page at 50 rows.
+- Print-format management is browser-verified for A4 invoice, A5 purchase bill, 80 mm receipt and
+  internal journal formats, with versioning, duplication, logical archive and truthful simulated
+  statutory output.
+- Capability transitions now include print disable/restore with retained templates and fulfilment
+  disable/restore with retained deliveries.
+- Added retained order-to-cash and procure-to-pay journeys covering invoice, stock, receipt,
+  payment, return, commission recovery, cancellation, unallocated funds, trial balance and
+  stock-to-ledger reconciliation. Purchase returns now consume the original receipt batch first
+  and post any valuation difference, keeping subledger and control aligned.
+- Three complete acceptance cycles passed after the final correction: **162 design tests**,
+  **44/44 browser journeys**, **219 business routes / 1,314 checks** at 1440/768/390 light/dark,
+  **72 portal routes**, `npm run check`, plan validation and capability-catalog check.
+
+Exact next action: commit and push this increment, then hand over for independent
+project-supervisor visual/usability review and owner acceptance. Live FBR/PRA, R2,
+Workers AI/OpenRouter, PostgreSQL migration/cutover and durable custom-field/register-preference
+storage remain blocked or unauthorized; do not describe the simulated fixture as production.
+
 ## Current continuation checkpoint — effective WIP and allocation-level commission — 2 December 2026
 
 Latest pushed commit: `53612cb`. Read the completion register, lifecycle contract and BUILD_STATE.

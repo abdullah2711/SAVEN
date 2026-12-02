@@ -86,14 +86,46 @@ Remaining frontend gaps, not silently omitted:
 - Live FBR/PRA, R2, Workers AI/OpenRouter and PostgreSQL migration/cutover remain externally
   blocked or unauthorized.
 
-Three complete self-audit cycles were run after the final correction: 142 design tests, all 41
-browser journeys, and the 219-route/1,314-check visual audit at 1440/768/390 light/dark all passed
-in each cycle.
+## Allocation entitlement and frontend completion — 3 December 2026
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| One authoritative allocation-level commission entitlement ledger | Implemented: every positive commission owns invoice/payment allocations with entitled, recovered and remaining amounts; accrual, collection, returns, cancellation, payment unallocation, manual clawback and recipient availability read the same ledger | `commission-entitlement.js`; `commissionEntitlementReport()`; 24 commission tests |
+| Recovery against one invoice cannot consume another invoice | Implemented: recovery events name exact allocations and are capped by each allocation's remaining entitlement | repeated-return, multi-invoice and multi-receipt tests |
+| Repeated partial returns with prior recoveries | Implemented: repeated returns consume only the returned invoice allocations across multiple receipts; prior recoveries and previous cancellations are respected | `tests/design-payment-commission.test.mjs` |
+| Multi-invoice collection cancellation | Implemented: one correction identity per invoice allocation; cancelling one invoice leaves the other available | `tests/design-payment-commission.test.mjs` |
+| Zero-recovery event identity | Implemented: returns, cancellations and unallocations that find no remaining entitlement record a zero-amount identity, so a retry after recalculation cannot consume the restored amount | commission tests |
+| Payment unallocation after returns | Implemented: cancelling a receipt recovers only that payment's allocation remainder; other receipts remain available | `tests/design-payment-commission.test.mjs`; payment-lifecycle journey |
+| Recalculation after recovery | Implemented: entitlement cannot be reduced below amounts already recovered; accepted corrections reallocate the remaining entitlement and post the difference | commission tests |
+| Manual clawback and recipient payment | Implemented: both use remaining allocation entitlement; recovery records cannot themselves be clawed back; aggregate report has no unallocated recovery | commission tests; payroll journey |
+| Effective WIP balances and register displays | Implemented: registers, project summaries, cost/release counts and reconciliation exclude reversed costs/releases and mark retained reversed records | WIP tests; projects/WIP journeys |
+| System-wide custom form fields | Implemented for Journal entry, Sales invoice, Purchase bill, Receipt/payment, Party, Item and Cash/bank sub-account with types, required rules, choices, help, versioning, rename history and archive/restore | `tests/design-custom-fields.test.mjs`; `forms` journey |
+| Custom register columns | Implemented for invoice, payment, journal, inventory ledger, asset, party, sales/purchase return and batch registers; party/return/batch choosers added in this increment | `registers` and `ledger-columns` journeys |
+| Specialist-register pagination | Implemented at 50 rows for invoice, return, payment, party, item, cash/bank, commission, batch, asset, journal, POS and inventory registers | `registers` journey; route audit |
+| Print-format management | Implemented: 17 versioned templates, A4/A5/80 mm, orientation, fields, header/footer, default per document, duplicate and logical archive; live preview never fabricates an official QR/reference | `tests/design-print-formats.test.mjs`; `print` journey |
+| Capability transitions | Implemented: review activation, dependency refusal, accounting-impact refusal, future-effective disable, print disable/restore with retained templates and fulfilment disable/restore with retained deliveries | `features` journey; capability tests |
+| Comprehensive business scenarios | Implemented: retained order-to-cash and procure-to-pay journeys combine invoice, stock, receipt/payment, return, commission, cancellation, trial balance and stock-to-ledger reconciliation | `order-to-cash`, `procure-to-pay` and supporting journeys |
+
+### Remaining boundaries, not silently omitted
+
+- Live FBR/PRA connectors: no authorized credentials or server-side adapter; simulated acknowledgements only.
+- Live R2 object storage and Workers AI/OpenRouter inference: no authorized bucket/binding or server-side credentials.
+- PostgreSQL production migration/cutover: not authorized; no migration, parity, restore or concurrency evidence.
+- Custom field definitions, versions and register display preferences are session-only in the design fixture; durable storage and server-side revalidation remain backend work.
+- Representative print formats are browser-verified (A4 invoice, A5 purchase bill, 80 mm receipt, internal journal). The remaining document types have registered templates but not a dedicated browser capture each.
+- Independent project-supervisor visual/usability review and owner acceptance are not claimed.
+
+Three complete self-audit cycles were run after the final correction. Each cycle passed **162
+design tests**, **44/44 browser journeys**, the **219-route / 1,314-check** visual audit at
+1440/768/390 light/dark, the **72 portal routes**, `npm run check`, plan validation and the
+capability-catalog check. Results are recorded in `docs/BUILD_STATE.md` and the continuation
+handoff.
 
 No row in this register is independent-supervisor or owner acceptance.
 
 ## Next action
 
-Implementation commit `1c7f741` is superseded by the 2 December increments. The current
-implementation commit is `a7709c5`, pushed to `origin/opencode/design-theme-v1`. Hand over for independent project-supervisor review and owner acceptance.
+Hand over the 3 December increment for independent project-supervisor review and owner
+acceptance. The external blockers above remain owner/authority decisions; they do not
+authorize destructive removal of retained scope or historical records.
 Do not treat any row as owner or independent acceptance.

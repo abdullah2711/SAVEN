@@ -1407,3 +1407,49 @@ every commission/WIP permutation. No supervisor or owner acceptance is claimed.
 - Three complete acceptance cycles passed after the final correction: **142 design tests**,
   **41/41 browser journeys**, **219 business routes/1,314 checks** at 1440/768/390 light/dark,
   **72 portal routes**, plus plan validation and capability check.
+
+### One allocation-level commission entitlement ledger and frontend completion — 3 December 2026
+
+- Commission accrual, collection earning, returns, invoice cancellation, payment unallocation,
+  manual clawback, recipient payment availability and aggregate reconciliation now read one
+  allocation-level entitlement ledger. Every positive commission owns invoice/payment
+  allocations with entitled, recovered and remaining amounts.
+- Recovery events name the exact allocation consumed and are capped by that allocation's
+  remaining entitlement. Repeated partial returns, multiple receipts per invoice, multiple
+  invoices per receipt, prior recoveries, payment unallocation after returns and multi-invoice
+  cancellation are retained as exact tests.
+- A return, cancellation or unallocation that finds no remaining entitlement records a
+  zero-amount event identity. A retry after a later entitlement increase replays that event and
+  cannot consume the restored amount.
+- Manual clawback and recipient payment use the same remaining entitlement. Recovery records
+  cannot themselves be clawed back and the commission register/record now shows allocation
+  history and marks linked recoveries.
+- WIP/project register counts, project cost totals and release status now consistently exclude
+  reversed costs/releases while retaining and marking reversed records.
+- System-wide custom form fields now cover Journal entry, Sales invoice, Purchase bill,
+  Receipt/payment, Party, Item and Cash/bank sub-account with text/number/date/yes-no/choice
+  types, required rules, help, stable identities, versioning, rename history, logical archive
+  and restore. Existing values survive rename and archive.
+- Added custom column choosers to party, sales/purchase return and batch registers. Invoice,
+  payment, journal, inventory ledger and asset registers already had them.
+- Added 50-row paging to the item, cash/bank and commission registers, completing the main and
+  specialist register set.
+- Print-format management is exercised across A4 invoice, A5 purchase bill, 80 mm receipt and
+  internal journal formats; versioning, default selection, duplication, logical archive and
+  truthful simulated-statutory output are retained.
+- Capability transitions now include print disable/restore with retained templates and
+  fulfilment disable/restore with retained deliveries, in addition to review activation,
+  dependency refusal, accounting-impact refusal and future-effective disable.
+- Added comprehensive order-to-cash and procure-to-pay browser scenarios covering invoice,
+  stock, partial receipt/payment, return, commission recovery, cancellation, unallocated funds,
+  trial balance and stock-to-ledger reconciliation.
+- Corrected purchase-return valuation to consume the original receipt batch first and post any
+  remaining valuation difference, keeping the stock subledger and inventory control aligned.
+- Verification after the final correction: **162 design tests**, **44/44 browser journeys**,
+  **219 business routes / 1,314 checks** at 1440/768/390 light/dark in each of three complete
+  cycles, **72 portal routes**, `npm run check`, plan validation and capability-catalog check all
+  pass.
+
+Remaining boundaries are unchanged: live FBR/PRA, R2, Workers AI/OpenRouter, PostgreSQL
+migration/cutover and durable custom-field/register-preference storage need authority or backend
+work. Independent supervisor and owner acceptance are not claimed.

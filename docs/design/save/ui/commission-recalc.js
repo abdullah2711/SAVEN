@@ -1,32 +1,25 @@
 // Commission lifecycle. Recognition sources, collection earning, recipient
-// settlement and recovery are separate events. A customer receipt earns or
-// settles a commission; it never pays the commission recipient.
-import {COMMISSIONS, COMMISSION_PLANS} from './hrm.js';
-import {postJournal} from './ledger-store.js';
+// settlement, returns, cancellations, payment unallocation and recovery all
+// read and write the allocation-level entitlement ledger. A customer receipt
+// earns or settles a commission; it never pays the commission recipient.
+import {COMMISSIONS, COMMISSION_PLANS} from './commission-store.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
-import {accountSetting} from './settings-store.js';
 import {runTransaction, registerArray} from './transaction.js';
+import {
+  planOf, planSnapshot, commissionPlanSnapshot, commissionPlanKind, snapshotOf, amountFor,
+  recipientAccount, recipientName, nextCommissionId, commissionRecord, postCommissionJournal,
+  normalizeAllocations, commissionSummary, commissionRecoveryEvents, reconcileCommission,
+  recoverCommissionEvent, adjustCommissionEntitlement, commissionAvailableForRecipient,
+  allocationRecovered, clawbackCommission, COMMISSION_RECOVERY_EVENTS,
+} from './commission-entitlement.js';
 
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const EPS = 0.005;
 export const COMMISSION_RECALCULATION_RUNS = [];
 registerArray(COMMISSION_RECALCULATION_RUNS, 'commission-recalculation-runs');
 
-function planOf(code, version) {
-  const plans = COMMISSION_PLANS.filter((p) => p.code === code);
-  if (!plans.length) return {};
-  if (version === undefined) return plans[0];
-  return plans.find((p) => Number(p.version || 1) === Number(version)) || plans[0];
-}
-export function commissionPlanSnapshot(code, version) { const plan = planOf(code, version); return plan.code ? planSnapshot(plan) : null; }
-export function commissionPlanKind(codeOrPlan) { const plan = typeof codeOrPlan === 'string' ? planOf(codeOrPlan) : codeOrPlan; const text = `${plan.metric || ''} ${plan.source || ''}`.toLowerCase(); if (/collection|receipt/.test(text)) return 'collection'; if (/return|credit note/.test(text)) return 'recovery'; if (/invoice|sales/.test(text)) return 'invoice'; return 'other'; }
-function planSnapshot(plan) {
-  return {code: plan.code, version: Number(plan.version || 1), name: plan.name || plan.code, basis: plan.basis, rate: Number(plan.rate || 0), metric: plan.metric || '', source: plan.source || '', employees: [...(plan.employees || [])], customerCodes: [...(plan.customerCodes || [])], partyGroups: [...(plan.partyGroups || [])], from: plan.from || '', to: plan.to || ''};
-}
-function snapshotOf(commission) {
-  if (commission.planSnapshot) return commission.planSnapshot;
-  const plan = planOf(commission.plan, commission.planVersion);
-  return planSnapshot(plan);
-}
+export {commissionPlanSnapshot, commissionPlanKind, commissionSummary, commissionRecoveryEvents, clawbackCommission, planOf, planSnapshot, snapshotOf, amountFor};
+
 function assignmentEligible(snapshot, assignment, date) {
   if (snapshot.from && date < snapshot.from) return false;
   if (snapshot.to && date > snapshot.to) return false;
@@ -34,52 +27,11 @@ function assignmentEligible(snapshot, assignment, date) {
   if (snapshot.partyGroups?.length && !snapshot.partyGroups.includes(assignment.partyGroup)) return false;
   return true;
 }
-function amountFor(snapshot, base) {
-  const value = Number(base) || 0;
-  return money(snapshot.basis === 'percent' ? value * Number(snapshot.rate || 0) / 100 : value * Number(snapshot.rate || 0));
-}
-function recipientAccount() { return accountSetting('payroll', 'commissionPayableAccount', '205001'); }
-function recipientName(record) { return record.externalAgent || (record.employee || 'Unassigned recipient'); }
-function postCommission({id, date, amount, record, sourceId, reason, actor = 'A. Rehman', cashAccount = '', payableOverride = ''}) {
-  if (Math.abs(amount) < 0.005) return '';
-  const expense = accountSetting('payroll', 'commissionExpenseAccount', '502001');
-  const payable = payableOverride || recipientAccount();
-  const party = recipientName(record || {});
-  const lines = cashAccount
-    ? amount > 0
-      ? [{account: payable, party, debit: amount, credit: 0}, {account: cashAccount, party: '', debit: 0, credit: amount}]
-      : [{account: cashAccount, party: '', debit: money(-amount), credit: 0}, {account: payable, party, debit: 0, credit: money(-amount)}]
-    : amount > 0
-      ? [{account: expense, party: '', debit: amount, credit: 0}, {account: payable, party, debit: 0, credit: amount}]
-      : [{account: payable, party, debit: money(-amount), credit: 0}, {account: expense, party: '', debit: 0, credit: money(-amount)}];
-  postJournal({id, date, narrative: `Commission ${reason}`, source: 'Commission lifecycle', subtype: 'Commission', reference: sourceId, actor, lines});
-  return id;
-}
-function nextCommissionId() {
-  const numbers = COMMISSIONS.map((c) => Number((String(c.id).match(/(\d+)$/) || [])[1]) || 0);
-  return 'COM-2026-' + String((numbers.length ? Math.max(...numbers) : 0) + 1).padStart(3, '0');
-}
-function newRecord({plan, employee = '', externalAgent = '', party = '', date, sourceDocId, eventType, source, base, amount, recognition, settlementStatus, notes}) {
-  const snapshot = planSnapshot(plan);
-  const external = Boolean(externalAgent);
-  return {
-    id: nextCommissionId(), employee: external ? '' : employee, externalAgent: externalAgent || '',
-    recipientType: external ? 'external-agent' : 'employee', recipientName: external ? externalAgent : (employee || ''), party: party || '',
-    recipientAccount: recipientAccount(), plan: snapshot.code, planVersion: snapshot.version, planSnapshot: snapshot,
-    period: date.slice(0, 7), metric: snapshot.metric, base: money(base), amount: money(amount),
-    earnedAmount: recognition === 'earned' ? money(amount) : 0, collectedAmount: 0,
-    paidAmount: 0, recoveredAmount: 0,
-    source, sourceDocId, eventType, recognition, settlementStatus, paymentStatus: 'unpaid',
-    payrollTreatment: external ? 'external-payable' : 'earning', date, status: 'approved', approvedBy: 'A. Rehman',
-    notes: notes || '', history: [{at: date, action: recognition, by: sourceDocId || source, detail: notes || ''}],
-    settlementLinks: [], journalIds: [],
-  };
-}
 function appendSettlement(commission, link) {
   commission.settlementLinks = [...(commission.settlementLinks || []), link];
   const active = commission.settlementLinks.filter((entry) => !entry.releasedAt).reduce((n, entry) => n + Number(entry.amount || 0), 0);
   commission.collectedAmount = money(Math.min(Number(commission.base) || 0, active));
-  commission.settlementStatus = commission.collectedAmount >= (Number(commission.base) || 0) - 0.005 ? 'earned' : commission.collectedAmount > 0.005 ? 'partly-earned' : 'unsettled';
+  commission.settlementStatus = commission.collectedAmount >= (Number(commission.base) || 0) - EPS ? 'earned' : commission.collectedAmount > EPS ? 'partly-earned' : 'unsettled';
   if (commission.settlementStatus === 'earned') commission.earnedAmount = money(commission.amount);
 }
 function releaseSettlement(commission, paymentId, date, reason) {
@@ -91,13 +43,6 @@ function releaseSettlement(commission, paymentId, date, reason) {
   });
   if (changed) appendSettlement(commission, {});
   return changed;
-}
-function recoveryRemaining(original) {
-  const recovered = COMMISSIONS.filter((c) => c.recoveryOf === original.id || c.clawbackOf === original.id).reduce((n, c) => n + Math.abs(Number(c.amount) || 0), 0);
-  return money(Math.abs(Number(original.amount) || 0) - recovered);
-}
-function allocationRecovered(original, sourceDocId) {
-  return money(COMMISSIONS.filter((c) => (c.recoveryOf === original.id || c.clawbackOf === original.id) && (c.correctionSource === sourceDocId || c.sourceDocId === sourceDocId)).reduce((n, c) => n + Math.abs(Number(c.amount) || 0), 0));
 }
 function findReplay(key) { return COMMISSION_RECALCULATION_RUNS.find((run) => run.key === key); }
 function remember(key, result, fingerprint = '') { COMMISSION_RECALCULATION_RUNS.push({key, result, fingerprint}); return result; }
@@ -128,11 +73,13 @@ export function accrueCommissionForInvoice({invoiceId, base, party = '', date = 
   let journal = '';
   try {
     runTransaction(() => {
-      const record = newRecord({plan, employee, externalAgent, party, date, sourceDocId: invoiceId, eventType: 'invoice', source: 'INV-' + invoiceId, base, amount, recognition: 'accrued', settlementStatus: 'unsettled', notes: notes || `Accrued from invoice ${invoiceId}`});
+      const record = commissionRecord({plan, employee, externalAgent, party, date, sourceDocId: invoiceId, eventType: 'invoice', source: 'INV-' + invoiceId, base, amount, recognition: 'accrued', settlementStatus: 'unsettled', notes: notes || `Accrued from invoice ${invoiceId}`});
       record.id = id;
-      journal = postCommission({id: 'COMM-ACC-' + id, date, amount, record, sourceId: invoiceId, reason: `accrual ${id}`});
+      record.allocations = [{id: `${id}-A1`, invoiceId, paymentId: '', base: money(base), entitlement: amount, date}];
+      journal = postCommissionJournal({id: 'COMM-ACC-' + id, date, amount, record, sourceId: invoiceId, reason: `accrual ${id}`});
       record.journalIds = journal ? [journal] : [];
       COMMISSIONS.push(record);
+      reconcileCommission(record);
     }, 'commission-accrual');
   } catch (error) { return {ok: false, reason: error.message}; }
   return {ok: true, commissionId: id, amount, journalId: journal};
@@ -172,26 +119,28 @@ export function applyCommissionForPayment({paymentId, allocations = [], assignme
         const employee = assignment.employee || '';
         const externalAgent = assignment.externalAgent || '';
         if (!employee && !externalAgent) continue;
-        const key = `${snapshot.code}|${employee}|${externalAgent}`;
-        const group = groups.get(key) || {snapshot, employee, externalAgent, party: assignment.party || '', base: 0, invoiceIds: [], allocations: [], links: []};
+        const groupKey = `${snapshot.code}|${employee}|${externalAgent}`;
+        const group = groups.get(groupKey) || {snapshot, employee, externalAgent, party: assignment.party || '', base: 0, invoiceIds: [], allocations: [], links: []};
         group.base = money(group.base + allocation.amount);
         group.invoiceIds.push(allocation.invoiceId);
-        group.allocations.push({...allocation, paymentId});
+        group.allocations.push({...allocation, paymentId, date});
         group.links.push({paymentId, invoiceId: allocation.invoiceId, amount: allocation.amount, date, earned: true});
-        groups.set(key, group);
+        groups.set(groupKey, group);
       }
       for (const group of groups.values()) {
         const existing = COMMISSIONS.find((c) => c.sourceDocId === paymentId && c.eventType === 'collection' && c.plan === group.snapshot.code && c.employee === group.employee && c.externalAgent === group.externalAgent && !c.reversedBy);
         if (existing) continue;
         const amount = amountFor(group.snapshot, group.base);
         if (!(amount > 0)) continue;
-        const record = newRecord({plan: group.snapshot, employee: group.employee, externalAgent: group.externalAgent, party: group.party || '', date, sourceDocId: paymentId, eventType: 'collection', source: 'COL-' + paymentId, base: group.base, amount, recognition: 'earned', settlementStatus: 'earned', notes: `Collection commission from ${paymentId}`});
+        const record = commissionRecord({plan: group.snapshot, employee: group.employee, externalAgent: group.externalAgent, party: group.party || '', date, sourceDocId: paymentId, eventType: 'collection', source: 'COL-' + paymentId, base: group.base, amount, recognition: 'earned', settlementStatus: 'earned', notes: `Collection commission from ${paymentId}`});
         record.invoiceIds = [...new Set(group.invoiceIds)];
-        record.allocations = group.allocations;
+        record.allocations = group.allocations.map((a) => ({...a}));
         record.settlementLinks = group.links;
         record.collectedAmount = group.base;
         record.earnedAmount = amount;
-        const journal = postCommission({id: 'COMM-COL-' + record.id, date, amount, record, sourceId: paymentId, reason: `collection earning ${record.id}`});
+        normalizeAllocations(record);
+        reconcileCommission(record);
+        const journal = postCommissionJournal({id: 'COMM-COL-' + record.id, date, amount, record, sourceId: paymentId, reason: `collection earning ${record.id}`});
         record.journalIds = journal ? [journal] : [];
         COMMISSIONS.push(record);
         collectionIds.push(record.id);
@@ -227,25 +176,39 @@ export function reverseCommissionsForPayment({paymentId, date = BUSINESS_TODAY, 
   try {
     runTransaction(() => {
       for (const commission of COMMISSIONS.filter((c) => c.eventType === 'invoice' && !c.reversedBy)) releaseSettlement(commission, paymentId, date, reason);
-      const earned = COMMISSIONS.filter((c) => c.sourceDocId === paymentId && c.eventType === 'collection' && !c.reversedBy && Number(c.amount) > 0);
+      const earned = COMMISSIONS.filter((c) => c.sourceDocId === paymentId && c.eventType === 'collection' && Number(c.amount) > 0);
       for (const original of earned) {
-        const id = original.id + '-REC';
-        if (COMMISSIONS.some((c) => c.id === id)) { links.push({original: original.id, recovery: id}); continue; }
-        const remaining = recoveryRemaining(original);
-        if (!(remaining > 0.005)) { original.reversedBy = id; original.reversedAt = date; original.reversalReason = reason; continue; }
-        const recovery = {
-          ...newRecord({plan: {code: original.plan, ...snapshotOf(original)}, employee: original.employee || '', externalAgent: original.externalAgent || '', date, sourceDocId: paymentId, eventType: 'payment-recovery', source: 'REC-' + paymentId, base: -Math.abs(Number(original.base) || 0), amount: -remaining, recognition: 'recoverable', settlementStatus: 'earned', notes: reason}),
-          id, recoveryOf: original.id, payrollTreatment: original.externalAgent ? 'external-payable' : 'recovery',
-        };
-        COMMISSIONS.push(recovery);
-        const journal = postCommission({id: 'COMM-REC-' + original.id, date, amount: recovery.amount, record: original, sourceId: sourceId || paymentId, reason: `recovery ${original.id}`});
-        if (journal) journalIds.push(journal);
-        original.settlementStatus = 'reversed';
-        original.reversedBy = id;
-        original.reversedAt = date;
-        original.reversalReason = reason;
-        original.history = [...(original.history || []), {at: date, action: 'recovery', by: sourceId || paymentId, detail: reason}];
-        links.push({original: original.id, recovery: id});
+        const summary = commissionSummary(original);
+        const requests = summary.allocations.filter((a) => a.paymentId === paymentId && a.remaining > EPS).map((a) => ({allocationId: a.id, amount: a.remaining, base: a.base}));
+        if (!requests.length) {
+          const eventKey = `${original.id}|payment-recovery|${paymentId}`;
+          const existing = COMMISSIONS.find((c) => c.eventKey === eventKey);
+          const prior = COMMISSION_RECOVERY_EVENTS.find((event) => event.key === eventKey);
+          if (existing) links.push({original: original.id, recovery: existing.id});
+          else if (prior) { /* zero event already retained; still a replay */ }
+          else {
+            const zero = recoverCommissionEvent({commission: original, eventType: 'payment-recovery', eventId: paymentId, correctionSource: paymentId, date, sourceId: sourceId || paymentId, reason, requests: [], id: `${original.id}-REC`});
+            if (!zero.ok) throw new Error(zero.reason);
+          }
+          continue;
+        }
+        const result = recoverCommissionEvent({
+          commission: original,
+          eventType: 'payment-recovery',
+          eventId: paymentId,
+          correctionSource: paymentId,
+          date,
+          sourceId: sourceId || paymentId,
+          reason,
+          requests,
+          id: `${original.id}-REC`,
+          journalId: `COMM-REC-${original.id}`,
+        });
+        if (!result.ok) throw new Error(result.reason);
+        if (result.recovery) {
+          links.push({original: original.id, recovery: result.recovery.id});
+          if (result.journalId) journalIds.push(result.journalId);
+        }
       }
     }, 'commission-payment-recovery');
   } catch (error) { return {ok: false, reason: error.message}; }
@@ -260,9 +223,9 @@ export function payCommissionToRecipient({commissionId, amount, date = BUSINESS_
   if (!cashAccount) return {ok: false, reason: 'A cash or bank account is required.'};
   const lock = postingProblem(date);
   if (lock) return {ok: false, reason: lock};
-  const available = money(Math.abs(Number(commission.amount) || 0) - Number(commission.paidAmount || 0) - Number(commission.recoveredAmount || 0));
+  const available = commissionAvailableForRecipient(commission);
   const value = money(amount);
-  if (!(value > 0) || value > available + 0.005) return {ok: false, reason: `The payment exceeds the ${available.toFixed(2)} unpaid commission balance.`};
+  if (!(value > 0) || value > available + EPS) return {ok: false, reason: `The payment exceeds the ${available.toFixed(2)} unpaid commission balance.`};
   const key = `pay-recipient|${commissionId}|${sourceId}`;
   const fingerprint = JSON.stringify({commissionId, amount: value, date, cashAccount});
   const replay = findReplay(key);
@@ -273,12 +236,14 @@ export function payCommissionToRecipient({commissionId, amount, date = BUSINESS_
   let journal = '';
   try {
     runTransaction(() => {
-      journal = postCommission({id: 'COMM-PAY-' + commissionId + '-' + String((commission.journalIds || []).length + 1).padStart(2, '0'), date, amount: value, record: commission, sourceId: sourceId || commissionId, reason, cashAccount, payableOverride: commission.recipientAccount || ''});
+      journal = postCommissionJournal({id: 'COMM-PAY-' + commissionId + '-' + String((commission.journalIds || []).length + 1).padStart(2, '0'), date, amount: value, record: commission, sourceId: sourceId || commissionId, reason, cashAccount, payableOverride: commission.recipientAccount || ''});
       commission.paidAmount = money(Number(commission.paidAmount || 0) + value);
-      commission.paymentStatus = commission.paidAmount >= available - 0.005 ? 'paid' : 'partly-paid';
+      const remaining = commissionSummary(commission).remaining;
+      commission.paymentStatus = commission.paidAmount >= remaining - EPS ? 'paid' : 'partly-paid';
       commission.paidAt = date;
       commission.history = [...(commission.history || []), {at: date, action: 'recipient payment', by: sourceId || commissionId, detail: `${value} paid through ${cashAccount}`}];
       commission.journalIds = [...(commission.journalIds || []), journal];
+      reconcileCommission(commission);
     }, 'commission-recipient-payment');
   } catch (error) { return {ok: false, reason: error.message}; }
   const result = {ok: true, commissionId, amount: value, journalId: journal, paidAmount: commission.paidAmount};
@@ -297,78 +262,89 @@ export function recalculateCommission({commissionId, base, date = BUSINESS_TODAY
   const key = `${sourceId}|${commissionId}`;
   const expected = amountFor(snapshot, base);
   const previous = money(commission.amount);
-  const difference = money(expected - previous);
   const replay = findReplay(key);
   if (replay) {
     if (money(replay.result.amount) === expected) return {...replay.result, replayed: true};
     return {ok: false, reason: `Commission correction identity ${sourceId || '(blank)'} was already used for a different amount. Use a new identity.`};
   }
-  if (Math.abs(difference) < 0.005) return {ok: true, commissionId, amount: previous, difference: 0, journalId: ''};
-  let journal = '';
-  try {
-    runTransaction(() => {
-      if (commission.originalAmount === undefined) commission.originalAmount = previous;
-      if (commission.originalBase === undefined) commission.originalBase = Number(commission.base) || 0;
-      commission.history = [...(commission.history || []), {at: date, source: sourceId, reason, before: previous, after: expected}];
-      commission.base = Number(base);
-      commission.amount = expected;
-      commission.effectiveAmount = expected;
-      if (commission.recognition === 'earned') commission.earnedAmount = expected;
-      if (['approved', 'paid'].includes(commission.status)) journal = postCommission({id: 'COMM-ADJ-' + (sourceId || commissionId), date, amount: difference, record: commission, sourceId, reason, actor});
-      if (journal) commission.journalIds = [...(commission.journalIds || []), journal];
-      const result = {ok: true, commissionId, previous, amount: expected, difference, journalId: journal};
-      remember(key, result, JSON.stringify({commissionId, base: expected}));
-    }, 'commission-recalculation');
-  } catch (error) { return {ok: false, reason: error.message}; }
-  return {ok: true, commissionId, previous, amount: expected, difference, journalId: journal};
+  const result = adjustCommissionEntitlement({commission, base, amount: expected, date, sourceId, reason, actor});
+  if (!result.ok) return result;
+  remember(key, result, JSON.stringify({commissionId, base: expected}));
+  return {ok: true, commissionId, ...result};
 }
 
 export function recoverCommissionForReturn({invoiceId, returnId, base, date = BUSINESS_TODAY, sourceId = '', reason = 'Sales return'} = {}) {
   if (!invoiceId || !returnId) return {ok: false, reason: 'Invoice and return identities are required.'};
-  const linked = COMMISSIONS.filter((c) => (c.sourceDocId === invoiceId || (c.invoiceIds || []).includes(invoiceId)) && ['invoice', 'collection'].includes(c.eventType) && !c.reversedBy && Number(c.amount) > 0);
+  const linked = COMMISSIONS.filter((c) => (c.sourceDocId === invoiceId || (c.invoiceIds || []).includes(invoiceId)) && ['invoice', 'collection'].includes(c.eventType) && Number(c.amount) > 0);
   if (!linked.length) return {ok: true, invoiceId, returnId, recovered: 0, journalIds: [], journalId: ''};
   const groups = new Map();
   for (const original of linked) {
-    const eligibleBase = original.eventType === 'collection'
-      ? money((original.allocations || []).filter((a) => a.invoiceId === invoiceId).reduce((n, a) => n + Number(a.amount || 0), 0))
-      : Math.abs(Number(original.base) || 0);
-    if (!(eligibleBase > 0.005)) continue;
+    const summary = commissionSummary(original);
+    const allocations = summary.allocations.filter((a) => a.invoiceId === invoiceId);
+    if (!allocations.length) continue;
     const snapshot = snapshotOf(original);
-    const key = `${snapshot.code}|${snapshot.version}|${original.employee || ''}|${original.externalAgent || ''}`;
-    const group = groups.get(key) || {snapshot, records: [], totalBase: 0};
-    group.records.push({original, eligibleBase});
-    group.totalBase = money(group.totalBase + eligibleBase);
-    groups.set(key, group);
+    const groupKey = `${snapshot.code}|${snapshot.version}|${original.employee || ''}|${original.externalAgent || ''}`;
+    const group = groups.get(groupKey) || {snapshot, records: [], totalRemaining: 0};
+    group.records.push({original, allocations});
+    group.totalRemaining = money(group.totalRemaining + allocations.reduce((n, a) => n + a.remaining, 0));
+    groups.set(groupKey, group);
   }
   let total = 0;
   const journals = [];
   try {
     runTransaction(() => {
       for (const group of groups.values()) {
-        const targetBase = Math.min(Math.abs(Number(base) || 0), group.totalBase);
-        const targetAmount = Math.abs(amountFor(group.snapshot, targetBase));
-        if (!(targetAmount > 0.005)) continue;
-        let allocatedAmount = 0;
+        const target = Math.min(Math.abs(amountFor(group.snapshot, base)), group.totalRemaining);
+        if (!(target > EPS)) {
+          for (const record of group.records) {
+            recoverCommissionEvent({
+              commission: record.original,
+              eventType: 'return',
+              eventId: returnId,
+              correctionSource: invoiceId,
+              date,
+              sourceId: sourceId || returnId,
+              reason: `${reason} ${returnId}`,
+              requests: [],
+              id: `${record.original.id}-RET-${returnId}`,
+            });
+          }
+          continue;
+        }
+        let allocated = 0;
+        let remainingToAllocate = target;
         group.records.forEach((record, index) => {
-          const original = record.original;
-          const remaining = recoveryRemaining(original);
-          if (!(remaining > 0.005)) return;
           const isLast = index === group.records.length - 1;
-          const share = isLast ? money(targetAmount - allocatedAmount) : money(targetAmount * record.eligibleBase / group.totalBase);
-          const requested = Math.min(remaining, share);
-          if (!(requested > 0.005)) return;
-          const id = original.id + '-RET-' + returnId;
-          if (COMMISSIONS.some((c) => c.id === id)) return;
-          const baseShare = money(targetBase * record.eligibleBase / group.totalBase);
-          const recovery = {...newRecord({plan: {code: original.plan, ...snapshotOf(original)}, employee: original.employee || '', externalAgent: original.externalAgent || '', party: original.party || '', date, sourceDocId: invoiceId, eventType: 'return', source: 'RET-' + returnId, base: -Math.abs(baseShare), amount: -requested, recognition: 'recoverable', settlementStatus: 'earned', notes: reason}), id, recoveryOf: original.id, correctionSource: invoiceId, payrollTreatment: original.externalAgent ? 'external-payable' : 'recovery'};
-          COMMISSIONS.push(recovery);
-          original.recoveredAmount = money(Number(original.recoveredAmount || 0) + requested);
-          original.history = [...(original.history || []), {at: date, action: 'return recovery', by: sourceId || returnId, detail: `${requested} recovered against ${returnId}`}];
-          const journal = postCommission({id: 'COMM-RET-' + returnId + '-' + original.id, date, amount: -requested, record: original, sourceId: sourceId || returnId, reason: `return recovery ${original.id}`});
-          if (journal) journals.push(journal);
-          total = money(total + requested);
-          allocatedAmount = money(allocatedAmount + share);
+          const recordRemaining = money(record.allocations.reduce((n, a) => n + a.remaining, 0));
+          const recordTarget = isLast ? money(target - allocated) : money(target * recordRemaining / group.totalRemaining);
+          allocated = money(allocated + recordTarget);
+          let recordAllocated = 0;
+          const requests = record.allocations.map((allocation, allocationIndex) => {
+            const share = allocationIndex === record.allocations.length - 1
+              ? money(recordTarget - recordAllocated)
+              : money(recordTarget * allocation.remaining / recordRemaining);
+            recordAllocated = money(recordAllocated + share);
+            return {allocationId: allocation.id, amount: share, base: allocation.base};
+          });
+          const result = recoverCommissionEvent({
+            commission: record.original,
+            eventType: 'return',
+            eventId: returnId,
+            correctionSource: invoiceId,
+            date,
+            sourceId: sourceId || returnId,
+            reason: `${reason} ${returnId}`,
+            requests,
+            id: `${record.original.id}-RET-${returnId}`,
+            journalId: `COMM-RET-${returnId}-${record.original.id}`,
+          });
+          if (!result.ok) throw new Error(result.reason);
+          if (result.recovery) {
+            total = money(total + result.recovered);
+            if (result.journalId) journals.push(result.journalId);
+          }
         });
+        remainingToAllocate = money(remainingToAllocate - target);
       }
     }, 'commission-return-recovery');
   } catch (error) { return {ok: false, reason: error.message}; }
@@ -382,42 +358,71 @@ export function reverseCommissionForSource({sourceDocId, date = BUSINESS_TODAY, 
   const key = `reverse|${sourceDocId}|${sourceId}`;
   const replay = findReplay(key);
   if (replay) return {...replay.result, replayed: true};
-  const linked = COMMISSIONS.filter((c) => (c.sourceDocId === sourceDocId || (c.invoiceIds || []).includes(sourceDocId)) && ['invoice', 'collection'].includes(c.eventType) && !c.reversedBy && Number(c.amount) > 0);
+  const linked = COMMISSIONS.filter((c) => (c.sourceDocId === sourceDocId || (c.invoiceIds || []).includes(sourceDocId)) && ['invoice', 'collection'].includes(c.eventType) && Number(c.amount) > 0);
   if (!linked.length) return {ok: true, sourceDocId, reversed: 0, journalIds: []};
   const reversed = [];
   const journalIds = [];
   try {
     runTransaction(() => {
       for (const original of linked) {
-        const id = original.id + '-REV-' + sourceDocId;
-        if (COMMISSIONS.some((c) => c.id === id)) { reversed.push({original: original.id, reversal: id}); continue; }
-        const remaining = recoveryRemaining(original);
-        const allocated = original.eventType === 'collection'
-          ? money((original.allocations || []).filter((a) => a.invoiceId === sourceDocId).reduce((n, a) => n + Number(a.amount || 0), 0))
-          : Number(original.base) || 0;
-        const allocationAmount = Math.abs(amountFor(snapshotOf(original), allocated));
-        const alreadyRecovered = allocationRecovered(original, sourceDocId);
-        const requested = Math.min(remaining, money(Math.max(0, allocationAmount - alreadyRecovered)));
-        if (!(requested > 0.005)) continue;
-        const reversal = {...newRecord({plan: {code: original.plan, ...snapshotOf(original)}, employee: original.employee || '', externalAgent: original.externalAgent || '', date, sourceDocId, eventType: 'invoice-reversal', source: 'REV-' + sourceDocId, base: -Math.abs(Number(allocated) || 0), amount: -requested, recognition: 'recoverable', settlementStatus: 'earned', notes: reason}), id, clawbackOf: original.id, correctionSource: sourceDocId, payrollTreatment: original.externalAgent ? 'external-payable' : 'recovery'};
-        COMMISSIONS.push(reversal);
-        if (['approved', 'paid'].includes(original.status)) {
-          const journal = postCommission({id: 'COMM-REV-' + original.id + '-' + sourceDocId, date, amount: -requested, record: original, sourceId: sourceId || sourceDocId, reason: `reversal ${original.id} for ${sourceDocId}`, actor});
-          if (journal) journalIds.push(journal);
+        const summary = commissionSummary(original);
+        const allocations = summary.allocations.filter((a) => a.invoiceId === sourceDocId && a.remaining > EPS);
+        if (!allocations.length) {
+          recoverCommissionEvent({commission: original, eventType: 'invoice-reversal', eventId: sourceDocId, correctionSource: sourceDocId, date, sourceId: sourceId || sourceDocId, reason: `${reason} ${sourceDocId}`, actor, requests: []});
+          continue;
         }
-        original.recoveredAmount = money(Number(original.recoveredAmount || 0) + requested);
-        original.allocationRecoveries = {...(original.allocationRecoveries || {}), [sourceDocId]: money(Number(original.allocationRecoveries?.[sourceDocId] || 0) + requested)};
-        if (recoveryRemaining(original) <= 0.005) {
-          original.reversedBy = id;
-          original.reversedAt = date;
-          original.reversalReason = reason;
+        const result = recoverCommissionEvent({
+          commission: original,
+          eventType: 'invoice-reversal',
+          eventId: sourceDocId,
+          correctionSource: sourceDocId,
+          date,
+          sourceId: sourceId || sourceDocId,
+          reason: `${reason} ${sourceDocId}`,
+          actor,
+          requests: allocations.map((a) => ({allocationId: a.id, amount: a.remaining, base: a.base})),
+          id: `${original.id}-REV-${sourceDocId}`,
+          journalId: `COMM-REV-${original.id}-${sourceDocId}`,
+        });
+        if (!result.ok) throw new Error(result.reason);
+        if (result.recovery) {
+          if (result.journalId) journalIds.push(result.journalId);
+          reversed.push({original: original.id, reversal: result.recovery.id});
         }
-        original.history = [...(original.history || []), {at: date, action: 'invoice cancellation recovery', by: sourceId || sourceDocId, detail: `${requested} recovered against ${sourceDocId}`}];
-        reversed.push({original: original.id, reversal: id});
       }
       remember(key, {ok: true, sourceDocId, reversed: reversed.length, journalIds, links: reversed}, JSON.stringify({sourceDocId, date, reason}));
     }, 'commission-reversal');
   } catch (error) { return {ok: false, reason: error.message}; }
   if (!reversed.length) return {ok: true, sourceDocId, reversed: 0, journalIds: []};
   return {ok: true, sourceDocId, reversed: reversed.length, journalIds, links: reversed};
+}
+
+// Aggregate reconciliation used by the commission register and tests: every
+// positive commission reconciles to its allocations, and every recovery event
+// is attributed to exactly the allocation it consumed.
+export function commissionEntitlementReport() {
+  const originals = COMMISSIONS.filter((c) => Number(c.amount) > 0 && !c.recoveryOf && !c.clawbackOf && !['return', 'invoice-reversal', 'payment-recovery', 'clawback'].includes(c.eventType));
+  const rows = originals.map((commission) => {
+    const summary = commissionSummary(commission);
+    const events = commissionRecoveryEvents(commission);
+    return {
+      commissionId: commission.id,
+      entitlement: summary.entitlement,
+      recovered: summary.recovered,
+      remaining: summary.remaining,
+      paid: summary.paid,
+      outstanding: summary.outstanding,
+      allocations: summary.allocations,
+      recoveryEvents: events.map((event) => ({id: event.id, amount: Math.abs(money(event.amount)), allocations: event.recoveryAllocations || []})),
+    };
+  });
+  return {
+    rows,
+    entitlement: money(rows.reduce((n, r) => n + r.entitlement, 0)),
+    recovered: money(rows.reduce((n, r) => n + r.recovered, 0)),
+    remaining: money(rows.reduce((n, r) => n + r.remaining, 0)),
+    paid: money(rows.reduce((n, r) => n + r.paid, 0)),
+    outstanding: money(rows.reduce((n, r) => n + r.outstanding, 0)),
+    unallocatedRecovery: money(COMMISSIONS.filter((c) => (c.recoveryOf || c.clawbackOf) && !rows.some((r) => r.commissionId === (c.recoveryOf || c.clawbackOf))).reduce((n, c) => n + Math.abs(money(c.amount)), 0)),
+  };
 }

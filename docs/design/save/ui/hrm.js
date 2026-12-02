@@ -16,6 +16,8 @@ const today = '2026-11-30';
 const AUDIT = [];
 const audit = (action, id, detail = '') => AUDIT.push({at: new Date().toISOString(), action, id, detail, actor: 'A. Rehman'});
 const F = {q: '', status: '', tab: 'employees'};
+let COMMISSION_PAGE = 1;
+const COMMISSION_PAGE_SIZE = 50;
 
 export const DEPARTMENTS = ['Finance', 'Operations', 'Sales', 'Warehouse', 'Production', 'Administration'];
 export const EMPLOYEES = [
@@ -90,18 +92,10 @@ export const BENEFITS = [
   {id: 'BEN-002', employee: 'EMP-001', contract: 'CON-2026-001', type: 'Provident fund', amount: 9000, taxable: false, from: '2026-07-01', to: '', status: 'Active'},
   {id: 'BEN-003', employee: 'EMP-004', contract: 'CON-2026-004', type: 'Transport', amount: 5000, taxable: true, from: '2026-09-01', to: '', status: 'Active'},
 ];
-export const COMMISSION_PLANS = [
-  {code: 'CP-COLLECT', name: 'Collections commission', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true},
-  {code: 'CP-SALES', name: 'Sales commission', metric: 'sales', basis: 'percent', rate: 1.5, source: 'Invoices', active: true},
-  {code: 'CP-RETURNS', name: 'Returns clawback', metric: 'returns', basis: 'percent', rate: -2, source: 'Credit notes', active: true},
-  {code: 'CP-NEW', name: 'New customer commission', metric: 'customers acquired', basis: 'fixed', rate: 500, source: 'First invoice', active: true},
-  {code: 'CP-LEADS', name: 'Qualified lead commission', metric: 'leads', basis: 'fixed', rate: 250, source: 'Lead register', active: true},
-];
-export const COMMISSIONS = [
-  {id: 'COM-2026-001', employee: 'EMP-003', plan: 'CP-COLLECT', period: '2026-11', metric: 'collections', base: 500000, amount: 10000, source: 'COL-2026-11', date: '2026-11-30', status: 'approved', approvedBy: 'A. Rehman', notes: 'Approved November collections commission'},
-  {id: 'COM-2026-002', employee: 'EMP-003', plan: 'CP-NEW', period: '2026-11', metric: 'customers acquired', base: 3, amount: 1500, source: 'CUS-2026-11', date: '2026-11-30', status: 'draft', approvedBy: '', notes: 'Three new customers; awaiting review'},
-  {id: 'COM-2026-003', employee: 'EMP-003', plan: 'CP-SALES', period: '2026-10', metric: 'sales', base: 400000, amount: 6000, source: 'INV-2026-10', date: '2026-10-31', status: 'paid', approvedBy: 'A. Rehman', notes: 'October sales commission'},
-];
+import {COMMISSION_PLANS, COMMISSIONS} from './commission-store.js';
+import {payCommissionToRecipient, clawbackCommission} from './commission-recalc.js';
+import {commissionSummary} from './commission-entitlement.js';
+export {COMMISSION_PLANS, COMMISSIONS} from './commission-store.js';
 export const PAYROLL_REMITTANCES = [];
 registerArray(EMPLOYEES, 'employees');
 registerArray(CONTRACTS, 'contracts');
@@ -112,8 +106,6 @@ registerArray(ATTENDANCE, 'attendance');
 registerArray(LEAVE_REQUESTS, 'leave-requests');
 registerArray(PAYROLL_RUNS, 'payroll-runs');
 registerArray(BENEFITS, 'benefits');
-registerArray(COMMISSION_PLANS, 'commission-plans');
-registerArray(COMMISSIONS, 'commissions');
 registerArray(PAYROLL_REMITTANCES, 'payroll-remittances');
 
 
@@ -405,9 +397,14 @@ function commissionRows() {
 }
 function commissionsPage() {
   const rows = commissionRows();
+  const pages = Math.max(1, Math.ceil(rows.length / COMMISSION_PAGE_SIZE));
+  const page = Math.min(Math.max(1, COMMISSION_PAGE), pages);
+  const start = (page - 1) * COMMISSION_PAGE_SIZE;
+  const pageRows = rows.slice(start, start + COMMISSION_PAGE_SIZE);
+  const pager = `<div class="table-footer"><span>Showing ${rows.length ? start + 1 : 0}–${Math.min(start + COMMISSION_PAGE_SIZE, rows.length)} of ${rows.length} commissions · page ${page} of ${pages}</span><div class="related">${page > 1 ? '<button type="button" class="button" data-commission-page="prev">Previous</button>' : ''}${page < pages ? '<button type="button" class="button" data-commission-page="next">Next</button>' : ''}</div></div>`;
   return filterBar('Employee, plan, metric or source') + `<section class="panel"><div class="panel-head"><h2>Commissions</h2><div class="related"><span class="badge">${rows.length} of ${COMMISSIONS.length}</span><button class="button primary" data-hrm-new="commission">New commission</button><button class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Commission</th><th>Recipient</th><th>Plan</th><th>Period</th><th>Recognition</th><th>Collection</th><th>Recipient payment</th><th class="numeric">Base</th><th class="numeric">Amount</th><th>Payroll</th><th>Source</th></tr></thead><tbody>${rows.map((c) => `<tr class="row-link" data-hrm-open="commission:${e(c.id)}"><td class="mono">${e(c.id)}</td><td>${e(c.externalAgent || employeeOf(c.employee).name || c.employee || 'External agent')}</td><td>${e(c.planSnapshot?.name || planOf(c.plan).name || c.plan)} v${e(c.planVersion || c.planSnapshot?.version || 1)}</td><td>${e(c.period)}</td><td>${badge(c.recognition || c.status, c.recognition === 'recoverable' ? 'warn' : 'good')}</td><td>${e(c.settlementStatus || '—')}${c.collectedAmount ? `<small class="secondary">${money(c.collectedAmount)} collected</small>` : ''}</td><td>${e(c.paymentStatus || 'unpaid')}${c.paidAmount ? `<small class="secondary">${money(c.paidAmount)} paid</small>` : ''}</td><td class="numeric">${money(c.base)}</td><td class="numeric">${money(c.amount)}</td><td>${e(c.payrollTreatment || 'earning')}</td><td class="mono">${e(c.source || '—')}</td></tr>`).join('') || '<tr><td colspan="11">No commissions match these filters.</td></tr>'}</tbody></table></div>
-    <div class="table-footer">Approved commissions for the payroll period are included as earnings. Clawbacks create a linked negative commission; payroll history is never rewritten.</div></section>`;
+    <div class="table-scroll" data-hscroll><table class="commission-register"><thead><tr><th>Commission</th><th>Recipient</th><th>Plan</th><th>Period</th><th>Allocations</th><th>Recognition</th><th>Collection</th><th>Recipient payment</th><th class="numeric">Base</th><th class="numeric">Entitled</th><th class="numeric">Recovered</th><th class="numeric">Remaining</th><th>Payroll</th><th>Source</th></tr></thead><tbody>${pageRows.map((c) => { const summary = commissionSummary(c); const isRecovery = Boolean(c.recoveryOf || c.clawbackOf); const allocationCount = isRecovery ? (c.recoveryAllocations || []).length : summary.allocations.length; return `<tr class="row-link" data-hrm-open="commission:${e(c.id)}"><td class="mono">${e(c.id)}</td><td>${e(c.externalAgent || employeeOf(c.employee).name || c.employee || 'External agent')}</td><td>${e(c.planSnapshot?.name || planOf(c.plan).name || c.plan)} v${e(c.planVersion || c.planSnapshot?.version || 1)}</td><td>${e(c.period)}</td><td>${allocationCount ? `${allocationCount} invoice${allocationCount === 1 ? '' : 's'}` : '—'}</td><td>${badge(c.recognition || c.status, c.recognition === 'recoverable' ? 'warn' : 'good')}</td><td>${e(c.settlementStatus || '—')}${c.collectedAmount ? `<small class="secondary">${money(c.collectedAmount)} collected</small>` : ''}</td><td>${e(c.paymentStatus || 'unpaid')}${c.paidAmount ? `<small class="secondary">${money(c.paidAmount)} paid</small>` : ''}</td><td class="numeric">${money(c.base)}</td><td class="numeric">${isRecovery ? money(c.amount) : money(summary.entitlement)}</td><td class="numeric">${isRecovery ? money(Math.abs(c.amount)) : money(summary.recovered)}</td><td class="numeric">${isRecovery ? money(0) : money(summary.remaining)}</td><td>${e(c.payrollTreatment || 'earning')}</td><td class="mono">${e(c.source || '—')}</td></tr>`; }).join('') || '<tr><td colspan="14">No commissions match these filters.</td></tr>'}</tbody></table></div>
+    ${pager}<div class="table-footer">Every row reconciles to invoice-level allocations: entitled minus recovered equals remaining. Approved commissions for the payroll period are included as earnings. Recoveries create linked negative commissions; payroll history is never rewritten.</div></section>`;
 }
 function liabilities() {
   const accrued = {'202007': 0, '205002': 0, '205001': 0};
@@ -420,8 +417,8 @@ function liabilities() {
   });
   const remitted = {'202007': 0, '205002': 0, '205001': 0};
   PAYROLL_REMITTANCES.forEach((r) => { remitted[r.account] = round2((remitted[r.account] || 0) + r.amount); });
-  const commissionAccrued = round2(COMMISSIONS.filter((c) => ['approved', 'paid'].includes(c.status) || c.paymentStatus === 'partly-paid').reduce((n, c) => n + Number(c.amount || 0), 0));
   const commissionPaid = round2(COMMISSIONS.reduce((n, c) => n + Number(c.paidAmount || 0), 0));
+  const commissionAccrued = round2(COMMISSIONS.filter((c) => !c.recoveryOf && !c.clawbackOf && Number(c.amount) > 0 && (['approved', 'paid', 'clawed'].includes(c.status) || c.paymentStatus === 'partly-paid')).reduce((n, c) => n + commissionSummary(c).remaining, 0));
   return [
     {account: '202007', name: 'Income tax withholding', accrued: accrued['202007'], remitted: remitted['202007'], outstanding: round2(accrued['202007'] - remitted['202007'])},
     {account: '205002', name: 'Employer/employee contributions', accrued: accrued['205002'], remitted: remitted['205002'], outstanding: round2(accrued['205002'] - remitted['205002'])},
@@ -465,26 +462,25 @@ function commissionForm(rec) {
 }
 function payCommissionRecipient(c, amount, cashAccount) {
   const value = round2(amount);
-  const available = round2(Math.abs(Number(c.amount) || 0) - Number(c.paidAmount || 0) - Number(c.recoveredAmount || 0));
-  if (!(value > 0) || value > available + 0.005) return {error: `The payment exceeds the ${money(available)} unpaid commission balance.`};
   if (!CASH_BANK.some((x) => x.control === cashAccount)) return {error: 'Choose a valid cash or bank account.'};
-  const payable = c.recipientAccount || accountSetting('payroll', 'commissionPayableAccount', '205003');
-  runTransaction(() => {
-    postJournal({id: 'COMM-PAY-' + c.id + '-' + String((c.journalIds || []).length + 1).padStart(2, '0'), date: today, narrative: `Commission paid to ${c.externalAgent || employeeOf(c.employee).name || c.employee}`, party: c.externalAgent || employeeOf(c.employee).name || c.employee, source: 'Commission lifecycle', subtype: 'Commission payment', reference: c.id, lines: [{account: payable, party: c.externalAgent || employeeOf(c.employee).name || c.employee, debit: value, credit: 0}, {account: cashAccount, party: '', debit: 0, credit: value}]});
-    c.paidAmount = round2(Number(c.paidAmount || 0) + value);
-    c.paymentStatus = c.paidAmount >= available - 0.005 ? 'paid' : 'partly-paid';
-    c.paidAt = today; c.paidBy = 'A. Rehman';
-    c.history = [...(c.history || []), {at: today, action: 'recipient payment', by: 'A. Rehman', detail: `${value} paid through ${cashAccount}`}];
-  }, 'commission-recipient-payment');
+  const result = payCommissionToRecipient({commissionId: c.id, amount: value, date: today, cashAccount, sourceId: 'HRM-' + c.id + '-' + String((c.journalIds || []).length + 1).padStart(2, '0'), reason: 'Commission paid to recipient'});
+  if (!result.ok) return {error: result.reason};
+  c.paidBy = 'A. Rehman';
   return {ok: true};
 }
 
 function recordCommission(id) {
   const c = COMMISSIONS.find((x) => x.id === id);
   if (!c) return '<section class="panel"><div class="panel-body"><p>Commission not found.</p></div></section>';
-  return `<section class="panel"><div class="panel-head"><h2>${e(c.id)}</h2><div class="related">${badge(c.status, c.status === 'approved' || c.status === 'paid' ? 'good' : c.status === 'clawed' || c.status === 'cancelled' ? 'warn' : '')}<details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">${c.status === 'draft' ? '<button type="button" data-hrm-action="approve-commission">Approve commission</button><button type="button" data-hrm-action="cancel-commission">Cancel commission</button>' : ''}${['approved', 'paid'].includes(c.status) ? '<button type="button" data-hrm-action="clawback-commission">Record clawback</button>' : ''}</div></details></div></div>
-    <div class="panel-body"><div class="record-summary"><div><small>Recipient</small>${e(c.externalAgent || employeeOf(c.employee).name || c.employee || 'External agent')}</div><div><small>Recipient type</small>${e(c.recipientType || (c.externalAgent ? 'external-agent' : 'employee'))}</div><div><small>Payable account</small>${e(c.recipientAccount || '205003')}</div><div><small>Plan</small>${e(c.planSnapshot?.name || planOf(c.plan).name || c.plan)} · v${e(c.planVersion || c.planSnapshot?.version || 1)}</div><div><small>Period</small>${e(c.period)}</div><div><small>Recognition</small>${e(c.recognition || c.status)}</div><div><small>Collection</small>${e(c.settlementStatus || '—')}${c.collectedAmount ? ` · ${money(c.collectedAmount)}` : ''}</div><div><small>Recipient payment</small>${e(c.paymentStatus || 'unpaid')}${c.paidAmount ? ` · ${money(c.paidAmount)}` : ''}</div><div><small>Base</small>${money(c.base)}</div><div><small>Amount</small>${money(c.amount)}</div><div><small>Recovered</small>${money(c.recoveredAmount || 0)}</div><div><small>Payroll treatment</small>${e(c.payrollTreatment || 'earning')}</div><div><small>Source</small>${e(c.source || '—')}</div><div><small>Status</small>${e(c.status)}</div><div><small>Approved by</small>${e(c.approvedBy || '—')}</div></div><p class="form-note">${e(c.notes || '')}</p></div>
-    ${['approved', 'partly-paid', 'unpaid'].includes(c.paymentStatus || 'unpaid') && Number(c.amount) > Number(c.paidAmount || 0) + Number(c.recoveredAmount || 0) + 0.005 ? `<form data-hrm-pay-commission="${e(c.id)}" class="panel-body form-grid"><label>Pay recipient from<select name="cashAccount">${CASH_BANK.filter((x) => x.control).map((x) => `<option value="${e(x.control)}">${e(x.name)} · ${e(x.control)}</option>`).join('')}</select></label><label>Amount<input name="amount" inputmode="decimal" value="${Math.max(0, Number(c.amount) - Number(c.paidAmount || 0) - Number(c.recoveredAmount || 0)).toFixed(2)}"></label><div class="related"><button class="button primary">Pay commission recipient</button></div><p class="form-note wide">This pays the recipient's commission payable. It is separate from customer collection and employee payroll.</p></form>` : ''}
+  const isRecovery = Boolean(c.recoveryOf || c.clawbackOf);
+  const summary = commissionSummary(c);
+  const allocationRows = isRecovery
+    ? (c.recoveryAllocations || []).map((row) => `<tr><td class="mono">${e(row.allocationId)}</td><td>${e(row.invoiceId || '—')}</td><td>${e(row.paymentId || '—')}</td><td class="numeric">${money(row.amount)}</td></tr>`).join('')
+    : summary.allocations.map((row) => `<tr><td class="mono">${e(row.id)}</td><td>${e(row.invoiceId || '—')}</td><td>${e(row.paymentId || '—')}</td><td class="numeric">${money(row.entitlement)}</td><td class="numeric">${money(row.recovered)}</td><td class="numeric">${money(row.remaining)}</td></tr>`).join('');
+  return `<section class="panel"><div class="panel-head"><h2>${e(c.id)}</h2><div class="related">${badge(isRecovery ? 'Linked recovery' : c.status, isRecovery ? 'warn' : c.status === 'approved' || c.status === 'paid' ? 'good' : c.status === 'clawed' || c.status === 'cancelled' ? 'warn' : '')}${isRecovery ? '' : `<details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">${c.status === 'draft' ? '<button type="button" data-hrm-action="approve-commission">Approve commission</button><button type="button" data-hrm-action="cancel-commission">Cancel commission</button>' : ''}${['approved', 'paid'].includes(c.status) ? '<button type="button" data-hrm-action="clawback-commission">Record clawback</button>' : ''}</div></details>`}</div></div>
+    <div class="panel-body"><div class="record-summary"><div><small>Recipient</small>${e(c.externalAgent || employeeOf(c.employee).name || c.employee || 'External agent')}</div><div><small>Recipient type</small>${e(c.recipientType || (c.externalAgent ? 'external-agent' : 'employee'))}</div><div><small>Payable account</small>${e(c.recipientAccount || '205003')}</div><div><small>Plan</small>${e(c.planSnapshot?.name || planOf(c.plan).name || c.plan)} · v${e(c.planVersion || c.planSnapshot?.version || 1)}</div><div><small>Period</small>${e(c.period)}</div><div><small>Recognition</small>${e(c.recognition || c.status)}</div><div><small>Collection</small>${e(c.settlementStatus || '—')}${c.collectedAmount ? ` · ${money(c.collectedAmount)}` : ''}</div><div><small>Recipient payment</small>${e(c.paymentStatus || 'unpaid')}${c.paidAmount ? ` · ${money(c.paidAmount)}` : ''}</div><div><small>Base</small>${money(c.base)}</div><div><small>Entitled</small>${money(commissionSummary(c).entitlement)}</div><div><small>Recovered</small>${money(commissionSummary(c).recovered)}</div><div><small>Remaining</small>${money(commissionSummary(c).remaining)}</div><div><small>Payroll treatment</small>${e(c.payrollTreatment || 'earning')}</div><div><small>Source</small>${e(c.source || '—')}</div><div><small>Status</small>${e(c.status)}</div><div><small>Approved by</small>${e(c.approvedBy || '—')}</div></div><p class="form-note">${e(c.notes || '')}</p></div>
+    ${['approved', 'partly-paid', 'unpaid'].includes(c.paymentStatus || 'unpaid') && summary.outstanding > 0.005 && !isRecovery ? `<form data-hrm-pay-commission="${e(c.id)}" class="panel-body form-grid"><label>Pay recipient from<select name="cashAccount">${CASH_BANK.filter((x) => x.control).map((x) => `<option value="${e(x.control)}">${e(x.name)} · ${e(x.control)}</option>`).join('')}</select></label><label>Amount<input name="amount" inputmode="decimal" value="${summary.outstanding.toFixed(2)}"></label><div class="related"><button class="button primary">Pay commission recipient</button></div><p class="form-note wide">This pays the recipient's commission payable. It is separate from customer collection and employee payroll.</p></form>` : ''}
+    <div class="panel-body"><div class="section-title">${isRecovery ? 'Allocations recovered by this event' : 'Invoice allocations'}</div><div class="table-scroll"><table class="commission-allocations"><thead><tr><th>Allocation</th><th>Invoice</th><th>Payment</th><th class="numeric">${isRecovery ? 'Recovered' : 'Entitled'}</th>${isRecovery ? '' : '<th class="numeric">Recovered</th><th class="numeric">Remaining</th>'}</tr></thead><tbody>${allocationRows || `<tr><td colspan="${isRecovery ? 4 : 6}">No allocation rows.</td></tr>`}</tbody></table></div><p class="form-note">Recovery events name the exact allocation they consumed; no event can consume another invoice's entitlement.</p></div>
     <div class="panel-body"><div class="related"><button class="button" data-hrm-edit="commission-edit:${e(c.id)}">Edit draft</button><button class="button" data-hrm-tab="commissions">Back to commissions</button></div></div></section>`;
 }
 
@@ -695,10 +691,11 @@ function recordView(form, code) {
 
 export function bind(render, notify, navigate, dirty) {
   document.querySelectorAll('[data-hrm-filter]').forEach((form) => {
-    form.addEventListener('input', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; clearTimeout(form._t); form._t = setTimeout(() => render(), 160); });
-    form.addEventListener('change', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; F.status = v.status || ''; render(); });
+    form.addEventListener('input', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; COMMISSION_PAGE = 1; clearTimeout(form._t); form._t = setTimeout(() => render(), 160); });
+    form.addEventListener('change', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; F.status = v.status || ''; COMMISSION_PAGE = 1; render(); });
   });
-  document.querySelector('[data-hrm-reset]')?.addEventListener('click', () => { F.q = ''; F.status = ''; render(); });
+  document.querySelector('[data-hrm-reset]')?.addEventListener('click', () => { F.q = ''; F.status = ''; COMMISSION_PAGE = 1; render(); });
+  document.querySelectorAll('[data-commission-page]').forEach((b) => b.addEventListener('click', () => { COMMISSION_PAGE = Math.max(1, COMMISSION_PAGE + (b.dataset.commissionPage === 'next' ? 1 : -1)); render(); }));
   document.querySelectorAll('[data-hrm-tab]').forEach((b) => b.addEventListener('click', () => navigate({module: 'people', tab: b.dataset.hrmTab})));
   document.querySelectorAll('[data-hrm-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'people', tab: F.tab, mode: 'editor', form: b.dataset.hrmNew, code: ''})));
   document.querySelectorAll('[data-hrm-open]').forEach((tr) => tr.addEventListener('click', () => { const parts = tr.dataset.hrmOpen.split(':'); const form = parts[0]; const code = parts.slice(1).join(':'); navigate({module: 'people', tab: F.tab, mode: 'editor', form, code}); }));
@@ -911,13 +908,16 @@ function action(name, notify, navigate, render) {
       c.status = 'cancelled'; audit('cancel-commission', c.id, 'Cancelled before approval'); notify('Commission cancelled.'); render(); return;
     }
     if (name === 'clawback-commission') {
+      if (c.recoveryOf || c.clawbackOf) { notify('A linked recovery cannot itself be clawed back.'); return; }
       if (!['approved', 'paid'].includes(c.status)) { notify('Only an approved or paid commission can be clawed back.'); return; }
-      if (COMMISSIONS.some((x) => x.clawbackOf === c.id)) { notify('This commission already has a clawback.'); return; }
-      const id = nextCommissionId();
-      COMMISSIONS.push({id, employee: c.employee, plan: c.plan, period: today.slice(0, 7), metric: 'clawback', base: -Math.abs(c.base), amount: -Math.abs(c.amount), source: 'CLW-' + c.id, date: today, status: 'approved', approvedBy: 'A. Rehman', clawbackOf: c.id, notes: 'Linked clawback of ' + c.id});
-      c.status = 'clawed'; c.clawedBy = id;
-      audit('clawback-commission', c.id, `Linked negative commission ${id}`);
-      notify(`Clawback ${id} created for ${money(Math.abs(c.amount))}; it offsets a future payroll run.`); render(); return;
+      const remaining = commissionSummary(c).remaining;
+      if (!(remaining > 0.005)) { notify('Nothing remains to claw back on this commission.'); return; }
+      const result = clawbackCommission({commissionId: c.id, date: today, sourceId: 'CLW-' + c.id + '-' + String((c.journalIds || []).length + 1), reason: 'Manual commission clawback'});
+      if (!result.ok) { notify(result.reason); return; }
+      c.clawedBy = result.recovery?.id || '';
+      if (commissionSummary(c).remaining <= 0.005) c.status = 'clawed';
+      audit('clawback-commission', c.id, `Linked recovery ${c.clawedBy} for ${money(result.recovered)}`);
+      notify(`Clawback ${c.clawedBy} recovered ${money(result.recovered)} from the remaining allocation entitlement.`); render(); return;
     }
   }
   if (name === 'calculate' || name === 'approve' || name === 'pay' || name === 'cancel' || name === 'delete') {

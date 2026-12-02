@@ -6,6 +6,7 @@ import {createAccountingSetup} from './accounting-setup.js';
 import {createScreens,plannedPage} from './screens.js';
 import {BUSINESS_TODAY} from './periods.js';
 import {canCurrent, currentUser, withinLimit} from './access-store.js';
+import {customFieldInputs, readCustomFields, fieldKey} from './custom-fields.js';
 const button=(label,action,extra='',primary=false)=>`<button type="button" class="button ${primary?'primary':''}" data-ac="${action}" ${extra}>${label}</button>`;
 const field=(name,label,value,type='text',extra='')=>`<label>${label}<input name="${name}" value="${e(value)}" type="${type}" ${extra}></label>`;
 const options=(values,current)=>values.map(([v,t])=>`<option value="${e(v)}" ${v===current?'selected':''}>${e(t)}</option>`).join('');
@@ -204,7 +205,7 @@ export function createAccountingUI({render,navigate,notify,dirty,getCompany}){
            <div><small>Submitted by</small>${e(draft.submittedBy||'Not submitted')}</div>
            <div><small>Source</small>${e(draft.origin||'User')}</div>
          </div>
-         ${CUSTOM_FIELDS.filter(f=>f.form==='Journal entry').map(f=>`<label>${e(f.name)}${f.required?' *':''}<input name="custom_${e(f.name.toLowerCase().replace(/[^a-z0-9]+/g,'_'))}" ${f.required?'required':''} value="${e(draft['custom_'+f.name.toLowerCase().replace(/[^a-z0-9]+/g,'_')]||'')}">${f.help?`<small class="secondary">${e(f.help)}</small>`:''}</label>`).join('')}
+         ${customFieldInputs('Journal entry', draft)}
          <p class="form-note wide">Fields added in Settings → Forms & fields appear here. Created and submitted are separate identities: one person may do both, or a preparer may submit for an approver.</p>
        </div>
 
@@ -370,7 +371,7 @@ screens.bindGL(render,navigate);screens.bindChartAccount(render,notify,navigate)
  document.querySelectorAll('[data-form-action]').forEach(b=>b.addEventListener('click',()=>{
    const act=b.dataset.formAction;
    const controlProblem=()=>{for(const [i,l] of draft.lines.entries()){const a=accounts.find(x=>x.code===l.account);if(a&&a.subtype==='tax')return `${a.code} ${a.name} on line ${i+1} is a tax control account. Post it through Tax → Tax entry, not the general journal.`;if(a&&a.control&&!String(l.party||'').trim())return `${a.code} ${a.name} on line ${i+1} is a control account. Choose a party or sub-account before continuing.`;}return '';};
-   const customPatch=()=>{const out={};CUSTOM_FIELDS.filter(f=>f.form==='Journal entry').forEach(f=>{const k='custom_'+f.name.toLowerCase().replace(/[^a-z0-9]+/g,'_');out[k]=draft[k]||'';});return out;};
+   const customPatch=()=>{const out={};for(const [key,value] of Object.entries(draft))if(key.startsWith('custom_'))out[key]=value;const journal=document.querySelector('#accounting-journal');if(journal){for(const [name,value] of Object.entries(readCustomFields(journal,'Journal entry')))out[fieldKey(name)]=value;}return out;};
    const patch=()=>({date:draft.date,narrative:draft.narrative,location:draft.location,subtype:draft.entrySubtype||'journal',reference:draft.reference||'',lines:draft.lines.map(l=>({account:l.account,debit:l.debit,credit:l.credit,party:l.party,project:l.project,costCentre:l.costCentre})),...customPatch()});
    if(act==='save'){capture();const problem=controlProblem();if(problem){notify(problem);return;}if(draft.editingId){screens.updateJournalDoc(draft.editingId,patch());notify('Draft updated. No ledger effect.');navigate({module:'accounting',tab:'journals'});return;}localStorage.setItem('sa7en:sample-journal:v1',JSON.stringify(draft));saved=true;notify('Saved as a draft. No ledger effect.');render();return;}
    if(act==='submit'||act==='approval'){capture();const problem=controlProblem();if(problem){notify(problem);return;}if(!draft.date||draft.date<BUSINESS_START){notify('Choose a date on or after the business start.');return;}if(draft.date>BUSINESS_TODAY){notify('Do not post a future-dated journal.');return;}if(!OPEN_PERIODS.some(([f,t])=>draft.date>=f&&draft.date<=t)){notify('The posting date is outside the open period.');return;}try{reviewJournal(draft,accounts);}catch(error){notify(error.message);return;}const state=act==='submit'?'posted':'returned';if(draft.editingId){screens.updateJournalDoc(draft.editingId,{...patch(),state});notify(act==='submit'?'Submitted and posted.':'Submitted for approval.');navigate({module:'accounting',tab:'journals'});return;}const id=takeJournalNumber();draft.number=id;screens.addJournalDoc({...patch(),id,state,subtype:draft.entrySubtype||'journal',source:'Journal',party:(draft.lines.find(l=>l.party)||{}).party||'',evidence:[]});notify(act==='submit'?'Submitted and posted.':'Submitted for approval.');navigate({module:'accounting',tab:'journals'});return;}

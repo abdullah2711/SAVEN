@@ -1,5 +1,5 @@
 {
-  "version": 29,
+  "version": 30,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2399,7 +2399,8 @@
       "ledger": "Optional columns use fixed readable minimum widths and a horizontally scrolling table; selecting columns increases table width rather than compressing columns.",
       "trialBalance": "Compact accounting register with the mandated columns, readable alignment, filters and drill-through.",
       "registers": "Large datasets must use efficient filtering/rendering and retained saved views; full-page rerenders are reserved for genuine navigation or record changes."
-    }
+    },
+    "businessScenarioEvidence": "retained order-to-cash and procure-to-pay journeys combine invoice, inventory, payment, return, commission, cancellation and reconciliation assertions"
   },
   "globalSearch": {
     "status": "implemented in the browser fixture; PostgreSQL index/pagination contract defined",
@@ -2653,13 +2654,23 @@
       "collection": "actual eligible receipt allocation per invoice; partial and multiple receipts are incremental; customer collection is not payment to the recipient",
       "recipient": "recipient payment uses the historical recipient account snapshot and a separate payable/cash journal",
       "payroll": "employee commission earning/recovery is reclassified from commission payable to net-pay clearing; external agents remain outside employee payroll",
-      "recovery": "return, unallocation, invoice cancellation and payment cancellation create capped linked recoverable records",
+      "recovery": "return, unallocation, invoice cancellation, payment cancellation and manual clawback use one allocation-level entitlement ledger; each event is capped by the remaining entitlement of the allocation it names",
       "preservation": "plan version/snapshot, recipient, source document, allocation/settlement links, original amount and all recovery links are retained",
       "eligibility": "explicit invoice assignment of plan and representative; customer/transaction scope; collection plans defer invoice accrual; unrelated active plans and default recipients never earn",
       "returnAllocation": "return base is allocated proportionally across original eligible invoice/collection records and receipt allocations; repeated returns cap at the earned amount",
       "assignmentScope": "explicit invoice plan/recipient/customer/transaction assignment; collection plans defer invoice accrual; unrelated plans/default recipients do not earn",
       "multiInvoiceCancellation": "each source invoice has an allocation-level correction identity and recovered amount; cancelling one invoice does not block recovery against another invoice in the same collection commission",
-      "reconciliation": "earned, recovered and remaining amounts reconcile per original commission and per invoice allocation"
+      "reconciliation": "earned, recovered and remaining amounts reconcile per original commission and per invoice allocation",
+      "allocationLedger": "every positive commission owns invoice/payment allocations with entitled, recovered and remaining amounts; allocation rows are the only authority for further recovery",
+      "recoveryIdentity": "one event identity per original commission, event type, source document and allocation; retries replay and conflicting payload reuse is refused",
+      "repeatedReturns": "repeated partial returns consume only the returned invoice allocations and never the remaining entitlement of another invoice",
+      "multiReceipt": "multiple receipts for one invoice share a return recovery proportionally and each retains its own recovered amount",
+      "unallocation": "cancelling or unallocating one receipt recovers only that payment's allocations; other receipts and invoices remain available",
+      "manualClawback": "manual clawback is distributed across remaining allocation entitlement and cannot exceed it",
+      "recipientAvailability": "recipient payment availability equals remaining entitlement less amounts already paid to the recipient",
+      "aggregateReport": "commissionEntitlementReport reconciles entitlement, recovered, remaining, paid and outstanding per commission and per allocation, with no unallocated recovery",
+      "zeroRecoveryIdentity": "a return, invoice cancellation or payment unallocation that finds no remaining entitlement records a zero-amount event identity; a retry after a later entitlement increase cannot consume the restored amount",
+      "eventLedger": "COMMISSION_RECOVERY_EVENTS retains every positive and zero recovery event with its commission, event type, source, date and amount"
     },
     "wipCostObjects": {
       "identity": "durable costObject is independent of the optional project relationship",
@@ -2672,7 +2683,8 @@
       "reversal": "reversing a WIP cost retains the original, posts linked reversal where applicable and releases the source allocation",
       "reversalDependency": "reversal is refused if released inventory/assets would become unsupported; source capacity is released only after a valid reversal",
       "sourceAllocation": "recorded purchase/expense source line, partial allocations across cost objects, remaining eligible amount, existing source relationships",
-      "effectiveBalance": "all registers, releases, corrections, reversals and reconciliation exclude reversed costs and reversed releases"
+      "effectiveBalance": "all registers, releases, corrections, reversals and reconciliation exclude reversed costs and reversed releases",
+      "registerDisplays": "WIP and project registers show effective cost/release counts and mark reversed records; reversed amounts never reduce effective balances"
     },
     "costingPolicies": {
       "weighted-average": "ordinary issues and corrections use the moving weighted-average pool",
@@ -2693,5 +2705,35 @@
       "coverage": "sales with commission, sales without commission, purchase without commission",
       "commissionSnapshot": "draft save/edit computes the plan snapshot in local scope and never posts commission before submission/posting"
     }
+  },
+  "formCustomization": {
+    "scope": "Journal entry, Sales invoice, Purchase bill, Receipt / payment, Party, Item and Cash / bank sub-account",
+    "identity": "stable field id, owning form, type, required rule, help text, choice options, active state, version and history",
+    "versioning": "editing increments the field version and appends history; renaming retains previous names so values already stored on historical records remain readable",
+    "archive": "logical archive hides the field from new entry while retaining its definition, history and stored values",
+    "validation": "required, number/date and choice rules render on every supported form; server commands must independently recheck them",
+    "registers": "custom journal and payment values expose optional register columns"
+  },
+  "registerColumns": {
+    "standard": "invoice, payment, journal, inventory ledger and asset registers",
+    "added": "party, sales/purchase return and batch registers expose optional column choosers",
+    "specialistPaging": "invoice, return, payment, party, item, cash/bank, commission, batch, asset, journal, POS and inventory registers page at 50 rows",
+    "persistence": "the design fixture keeps display preference in the session; saved views and server-side preference storage remain backend work"
+  },
+  "printFormatManagement": {
+    "templates": "17 document types with a versioned template, default per document, audience, paper A4/A5/80 mm, orientation, margins, copies, header/footer and visible fields",
+    "versioning": "saving an existing template creates a new version and retains prior version metadata; duplicate creates a custom template; archive is logical",
+    "preview": "live preview uses a real or sample record, reflects field selection and paper, and never fabricates an official QR or authority reference",
+    "evidence": "tests/design-print-formats.test.mjs; print browser journey covering A4 invoice, A5 purchase bill, 80 mm receipt and internal journal formats"
+  },
+  "capabilityTransitions": {
+    "tested": "review activation, dependency refusal, accounting-impact refusal, future-effective disable, print capability disable/restore with retained templates, fulfilment disable/restore with retained deliveries",
+    "preservation": "capability history records actor, reason, direction, effective date and policy version; disabling a capability never deletes business records",
+    "directRoute": "a disabled page explains the capability state instead of rendering an empty or misleading register"
+  },
+  "businessScenarioEvidence": {
+    "orderToCash": "invoice with commission, stock issue, partial receipt, partial return, commission recovery and trial/inventory reconciliation",
+    "procureToPay": "purchase bill, goods receipt, supplier payment, purchase return using the original receipt batch, trial/inventory reconciliation",
+    "supporting": "POS sale/return, payroll/commission, WIP release, assets, import round-trip, approvals, payment lifecycle and statutory simulation journeys remain retained"
   }
 }
