@@ -1,8 +1,7 @@
 
 ## Current continuation checkpoint — commission, costing and WIP object correction — 2 December 2026
 
-Latest pushed commit before this increment: `002c408`; this increment is in the working tree
-until committed. Read `docs/design/COMPLETION-REGISTER-2026-12-01.md`,
+Latest pushed commit: `5f01d27`. Read `docs/design/COMPLETION-REGISTER-2026-12-01.md`,
 `docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md`, `docs/BUILD_STATE.md` and contract version 26.
 
 Completed in this increment:
