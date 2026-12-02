@@ -7,21 +7,25 @@ import {postJournal, SESSION_JOURNALS} from './ledger-store.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {accountSetting} from './settings-store.js';
 import {runTransaction, registerArray} from './transaction.js';
-import {recalculateAssetDepreciation} from './asset-recalc.js';
+import {recalculateAssetDepreciationRange} from './asset-recalc.js';
 import {recalculateInventory} from './recalc-engine.js';
+import {can} from './access-store.js';
 
 const WIP_ACCOUNT = accountSetting('wip', 'controlAccount', '103004');
+const GENERAL_OBJECT = 'WIP-GENERAL';
+const costObjectOf = (record) => record.costObject || record.project || GENERAL_OBJECT;
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const WIP_RECALCULATION_RUNS = [];
 registerArray(WIP_RECALCULATION_RUNS, 'wip-recalculation-runs');
 
 function wipBalanceFor(object) {
-  const costs = PROJECT_COSTS.filter((c) => (!object || c.project === object) && c.classification === 'capitalise').reduce((n, c) => n + Number(c.amount || 0), 0);
-  const releases = PROJECT_WIP_RELEASES.filter((r) => !object || r.project === object).reduce((n, r) => n + Number(r.amount || 0), 0);
+  const costs = PROJECT_COSTS.filter((c) => (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + Number(c.amount || 0), 0);
+  const releases = PROJECT_WIP_RELEASES.filter((r) => !object || costObjectOf(r) === object).reduce((n, r) => n + Number(r.amount || 0), 0);
   return money(costs - releases);
 }
 
-export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TODAY, sourceId = '', reason = 'WIP release correction', actor = 'A. Rehman', recalculateDepreciation = true} = {}) {
+export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TODAY, sourceId = '', reason = 'WIP release correction', actor = 'A. Rehman', recalculateDepreciation = true, external = false, externalReference = ''} = {}) {
+  if (!can('wip', 'release', 'edit') && !can('wip', 'release', 'create')) return {ok: false, reason: 'The current user has no WIP release correction authority.'};
   const release = PROJECT_WIP_RELEASES.find((r) => r.id === releaseId);
   if (!release) return {ok: false, reason: `WIP release ${releaseId} was not found.`};
   if (!Number.isFinite(Number(newAmount)) || Number(newAmount) <= 0) return {ok: false, reason: 'A positive corrected release amount is required.'};
@@ -37,8 +41,9 @@ export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TOD
     return {ok: false, reason: `WIP correction identity ${sourceId || '(blank)'} was already used for a different released amount. Use a new identity.`};
   }
   if (Math.abs(difference) < 0.005) return {ok: true, releaseId, previous, amount: previous, difference: 0, journalId: ''};
-  const available = wipBalanceFor(release.project);
-  if (difference > 0 && difference > available + 0.005) return {ok: false, reason: `The correction exceeds the remaining WIP balance of ${available.toFixed(2)} for ${release.project || 'the general object'}.`};
+  const costObject = costObjectOf(release);
+  const available = wipBalanceFor(costObject);
+  if (difference > 0 && difference > available + 0.005) return {ok: false, reason: `The correction exceeds the remaining WIP balance of ${available.toFixed(2)} for ${costObject}.`};
   let journal = '';
   let depreciationJournal = '';
   let dependentJournal = '';
@@ -78,9 +83,9 @@ export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TOD
         dependentJournal = dependent.journalId || '';
       }
       if (asset && recalculateDepreciation) {
-        const dep = recalculateAssetDepreciation({assetCode: asset.code, periodEnd: date, date, sourceId: (sourceId || releaseId) + '-DEP', reason: `WIP release correction ${release.id}`, actor});
+        const dep = recalculateAssetDepreciationRange({assetCode: asset.code, throughPeriod: date, date, sourceId: (sourceId || releaseId) + '-DEP-RANGE', reason: `WIP release correction ${release.id}`, actor, external, externalReference});
         if (!dep.ok) throw new Error(dep.reason);
-        depreciationJournal = dep.journalId;
+        depreciationJournal = dep.journalIds?.[0] || '';
       }
       release.originalAmount = release.originalAmount ?? previous;
       release.amount = corrected;

@@ -44,8 +44,48 @@ external dependency without stopping unrelated work.
 - PostgreSQL migration/cutover: not authorized; docs only.
 - Production prices/statutory packaging/AI data-processing terms: owner/commercial decision.
 
+
+
+## Reconciliation increment — 2 December 2026
+
+Implemented and self-verified in this increment:
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Commission recognition vs collection earning vs recipient payment vs payroll | Implemented with separate records/fields and capped recoveries | `tests/design-payment-commission.test.mjs`; payroll and payment-lifecycle journeys |
+| Collection commission from actual partial/multiple receipt allocations | Implemented | payment-commission tests; `payment-lifecycle` journey |
+| External-agent commission ownership and recipient payable | Implemented | commission tests; commission register/record |
+| FIFO, weighted-average and specific identification in original issue paths | Implemented in inventory, POS, orders, manufacturing and transfers; item policy exposed | `tests/design-costing.test.mjs`; item editor |
+| Mixed positive/negative production contributions | Implemented per contribution | `tests/design-recalc-accounting.test.mjs` |
+| Independent WIP cost objects including `WIP-GENERAL` | Implemented with `costObject` primary key | `tests/design-wip-recalc.test.mjs`; `wip-release` journey |
+| WIP correction event identity | Stable per event, unique per subsequent correction | WIP editor; WIP tests |
+| Multi-period asset depreciation with historical policy versions | Implemented in range recalculation and WIP asset correction | asset/WIP tests |
+| Scoped correction isolated from unrelated broken streams | Implemented with scope-aware simulation | recalc tests |
+| Payment cancellation/logical deletion | Implemented; no physical source splice | payment tests; `payment-lifecycle` journey |
+| Payment custom fields and payment-register paging | Implemented | payment register/editor |
+
+Remaining frontend gaps, not silently omitted:
+
+- Form/register customisation beyond implemented payment/invoice/inventory columns and payment
+  custom fields: asset, batch, return and party column choosers and broader specialist-register
+  pagination remain.
+- Print design: versioned template designer and retained print journeys exist, but not every
+  document type/paper format has separate browser evidence.
+- Capability transitions: feature activation/deactivation is tested; cross-capability accounting
+  transition browser scenarios remain limited.
+- Commission browser evidence covers invoice accrual, customer receipt and cancellation; the
+  partial/multiple collection calculations are retained in unit tests but not every branch has a
+  dedicated browser journey.
+- WIP browser evidence now covers a project object, asset release and `WIP-GENERAL`; additional
+  custom independent-object UI permutations remain.
+- Live FBR/PRA, R2, Workers AI/OpenRouter and PostgreSQL migration/cutover remain externally
+  blocked or unauthorized.
+
+No row in this register is independent-supervisor or owner acceptance.
+
 ## Next action
 
-Implementation commit `1c7f741` is pushed to `origin/opencode/design-theme-v1`. Hand over
-for independent project-supervisor review and owner acceptance. Do not treat any row as
-owner or independent acceptance.
+Implementation commit `1c7f741` is superseded by the 2 December increments. The current
+implementation commit is recorded in the handoff and pushed to `origin/opencode/design-theme-v1`
+after every increment. Hand over for independent project-supervisor review and owner acceptance.
+Do not treat any row as owner or independent acceptance.

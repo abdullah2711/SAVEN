@@ -1,4 +1,36 @@
 
+## Current continuation checkpoint — commission, costing and WIP object correction — 2 December 2026
+
+Latest pushed commit before this increment: `002c408`; this increment is in the working tree
+until committed. Read `docs/design/COMPLETION-REGISTER-2026-12-01.md`,
+`docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md`, `docs/BUILD_STATE.md` and contract version 26.
+
+Completed in this increment:
+
+- Commission accrual, collection earning, settlement, recipient payment, payroll treatment and
+  recovery are separate mechanisms. Partial/multiple receipts are linked to actual allocations;
+  plan versions, recipient accounts and settlement links are retained.
+- Commission payable is a separate 205003 control with recipient party detail; payroll
+  reclassifies employee commissions only, and external agents are paid separately.
+- Weighted average, FIFO and specific identification are applied in ordinary inventory, POS,
+  order, manufacturing and transfer issue paths, with item-master configuration.
+- Production corrections post each source contribution independently, including mixed
+  increase/decrease cases.
+- WIP uses `costObject` independent of project; general and custom objects reconcile separately.
+- WIP correction identities are per event, and WIP asset corrections run multi-period
+  depreciation ranges with historical policy versions.
+- Scoped previews do not mutate sequence state and unrelated broken streams do not block a
+  legitimate correction.
+- Completion register now lists all remaining gaps explicitly.
+
+Verification: 131 design tests; 41/41 browser journeys; 219 business routes / 1,314 checks at
+1440/768/390 light/dark; 72 portal routes; plan validation and capability check pass.
+
+Exact next action: commit and push this increment, then continue with the remaining external
+connectors, PostgreSQL evidence and specialist register/print/browser coverage. Re-run the three
+system-wide audit cycles after the final interface correction.
+
+
 ## Current continuation checkpoint — dependent corrections and payment lifecycle — 2 December 2026
 
 Latest pushed commit: `140bd26`; this increment is in the working tree until committed. Read

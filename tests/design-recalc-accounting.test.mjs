@@ -438,3 +438,56 @@ test('cancelling a FIFO receipt revalues the retained issue from the remaining l
   assert.equal(issue.value, -3000);
   assert.equal(issue.correctionHistory.length, 1);
 });
+
+test('production correction posts mixed source contributions independently, not from the total sign', () => {
+  reset();
+  const mixReceiptA = add('MIX-R1', '2026-11-01', 10, 1000, {item: 'MIX-A', warehouse: 'WH-M', source: 'Goods receipt', inventoryAccount: '103003'});
+  const mixReceiptB = add('MIX-R2', '2026-11-01', 10, 1000, {item: 'MIX-B', warehouse: 'WH-M', source: 'Goods receipt', inventoryAccount: '103004'});
+  const inputA = add('MIX-I1', '2026-11-02', -10, -1000, {item: 'MIX-A', warehouse: 'WH-M', source: 'Simple production input', sourceType: 'simple-production-input', inventoryAccount: '103003'});
+  const inputB = add('MIX-I2', '2026-11-02', -10, -1000, {item: 'MIX-B', warehouse: 'WH-M', source: 'Simple production input', sourceType: 'simple-production-input', inventoryAccount: '103004'});
+  const output = add('MIX-OUT', '2026-11-02', 10, 2000, {
+    item: 'MIX-FIN', warehouse: 'WH-M2', source: 'Simple production', sourceType: 'simple-production-output', inventoryAccount: '103001',
+    costLinks: [{movementId: 'MIX-I1', factor: -1, baseValue: -1000}, {movementId: 'MIX-I2', factor: -1, baseValue: -1000}],
+    costBasis: {baseValue: 2000, links: [{movementId: 'MIX-I1', factor: -1, baseValue: -1000}, {movementId: 'MIX-I2', factor: -1, baseValue: -1000}]},
+  });
+  mixReceiptA.value = 1500;
+  mixReceiptB.value = 800;
+  const result = recalculateInventory({item: 'MIX-A', warehouse: 'WH-M', date: '2026-11-30', sourceId: 'MIXED-CONTRIB'});
+  assert.equal(result.ok, true);
+  assert.equal(output.value, 2300);
+  const journal = SESSION_JOURNALS.find((j) => j.id === result.journalId);
+  const finishDebit = journal.lines.filter((l) => l.account === '103001').reduce((n, l) => n + Number(l.debit || 0), 0);
+  const finishCredit = journal.lines.filter((l) => l.account === '103001').reduce((n, l) => n + Number(l.credit || 0), 0);
+  const aCredit = journal.lines.filter((l) => l.account === '103003').reduce((n, l) => n + Number(l.credit || 0), 0);
+  const bDebit = journal.lines.filter((l) => l.account === '103004').reduce((n, l) => n + Number(l.debit || 0), 0);
+  assert.equal(money(finishDebit), 500);
+  assert.equal(money(finishCredit), 200);
+  assert.equal(money(aCredit), 500);
+  assert.equal(money(bDebit), 200);
+  const debit = journal.lines.reduce((n, l) => n + Number(l.debit || 0), 0);
+  const credit = journal.lines.reduce((n, l) => n + Number(l.credit || 0), 0);
+  assert.equal(money(debit), 700);
+  assert.equal(money(credit), 700);
+});
+
+test('scoped correction ignores an unrelated broken stream and preview does not mutate movement state', () => {
+  reset();
+  const targetReceipt = add('GOOD-R1', '2026-11-01', 10, 1000, {item: 'GOOD', warehouse: 'WH-G', source: 'Goods receipt'});
+  add('GOOD-R2', '2026-11-01', 20, 4000, {item: 'GOOD', warehouse: 'WH-G', source: 'Goods receipt'});
+  const targetIssue = add('GOOD-I', '2026-11-02', -10, -1500, {item: 'GOOD', warehouse: 'WH-G', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  add('BAD-R', '2026-11-01', 10, 1000, {item: 'BAD', warehouse: 'WH-B', source: 'Goods receipt'});
+  const badIssue = add('BAD-I', '2026-11-02', -20, -2000, {item: 'BAD', warehouse: 'WH-B', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  delete targetIssue.sequence;
+  const before = JSON.stringify({good: targetIssue, bad: badIssue});
+  const preview = previewInventoryCancellationCollection([targetReceipt]);
+  assert.equal(preview.ok, true);
+  assert.ok(preview.unrelatedFailures.length >= 1);
+  assert.equal(preview.changes[0].movement.id, 'GOOD-I');
+  assert.equal(preview.changes[0].after, -2000);
+  assert.equal(JSON.stringify({good: targetIssue, bad: badIssue}), before);
+  assert.equal(targetIssue.sequence, undefined);
+  const applied = applyInventoryCancellationCollection([targetReceipt], {date: '2026-11-30', sourceId: 'SCOPED-GOOD'});
+  assert.equal(applied.ok, true);
+  assert.equal(targetIssue.value, -2000);
+  assert.equal(badIssue.value, -2000);
+});

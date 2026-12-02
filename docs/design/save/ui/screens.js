@@ -5,8 +5,9 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 // derived from accounting-model.js so the screens cannot contradict it.
 import {escape as e} from './model.js';
 import {previewInventoryCancellationCollection, applyInventoryCancellationCollection} from './recalc-engine.js';
-import {reverseCommissionForSource, reverseCommissionsForPayment, settleCommissionsForPayment, accrueCommissionForInvoice, recoverCommissionForReturn} from './commission-recalc.js';
+import {reverseCommissionForSource, reverseCommissionsForPayment, applyCommissionForPayment, accrueCommissionForInvoice, recoverCommissionForReturn} from './commission-recalc.js';
 import {COMMISSION_PLANS, EMPLOYEES, COMMISSIONS} from './hrm.js';
+import {issueValuation} from './costing.js';
 import {cancelPaymentRecord, deletePaymentRecord, paymentIsEffective, visiblePayments} from './payment-lifecycle.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart,ADVANCES_SEED,ADVANCE_APPLIED_SEED} from './accounting-model.js';
 import {icon} from './icons.js';
@@ -3114,7 +3115,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             custom: v.custom || {},
             session: true,
           });
-          const settled = settleCommissionsForPayment({paymentId: number, invoiceIds: [...new Set(lines.map((l) => l.doc))], date: v.date, sourceId: 'PAY-' + number});
+          const settled = applyCommissionForPayment({paymentId: number, allocations: lines.map((l) => ({invoiceId: l.doc, amount: l.amount})), date: v.date, sourceId: 'PAY-' + number});
           if (!settled.ok) throw new Error(settled.reason);
         }, 'payment-save');
       } catch (error) { notify(`Payment was not saved; nothing was changed: ${error.message}`); return; }
@@ -4531,8 +4532,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             const item = ITEMS.find((i) => i.code === line.item) || {};
             const quantity = round2(Number(line.qty) || 0);
             if (!quantity) continue;
-            const unitCost = kind === 'sales' ? round2(averageCost(line.item) || item.purchasePrice || 0) : round2(Number(line.price) || item.purchasePrice || 0);
-            const movement = registerStockMovement({id: 'MV-' + String(11001 + STOCK_MOVES.length), session: true, date: v.date, type: kind === 'sales' ? 'issue' : 'receipt', item: line.item, warehouse: v.warehouse, qty: kind === 'sales' ? -quantity : quantity, unitCost, value: round2(unitCost * (kind === 'sales' ? -quantity : quantity)), source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', sourceType: kind === 'sales' ? 'sales-invoice' : 'goods-receipt', sourceDocument: inv.id, sourceLine: line.id || '', reference: inv.id, invoice: inv.id, project: line.project || '', location: (WAREHOUSES.find((w) => w.code === v.warehouse) || {}).location || '', reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+            const valuation = kind === 'sales' ? issueValuation({item: line.item, warehouse: v.warehouse, qty: quantity, date: v.date}) : {unitCost: round2(Number(line.price) || item.purchasePrice || 0), value: round2(quantity * (Number(line.price) || item.purchasePrice || 0))};
+            const movement = registerStockMovement({id: 'MV-' + String(11001 + STOCK_MOVES.length), session: true, date: v.date, type: kind === 'sales' ? 'issue' : 'receipt', item: line.item, warehouse: v.warehouse, qty: kind === 'sales' ? -quantity : quantity, unitCost: valuation.unitCost, value: round2(kind === 'sales' ? -valuation.value : valuation.value), source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', sourceType: kind === 'sales' ? 'sales-invoice' : 'goods-receipt', sourceDocument: inv.id, sourceLine: line.id || '', reference: inv.id, invoice: inv.id, project: line.project || '', location: (WAREHOUSES.find((w) => w.code === v.warehouse) || {}).location || '', reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
             const value = Math.abs(Number(movement.value) || 0);
             const cogs = movement.cogsAccount || '501001';
             const inventory = movement.inventoryAccount || '103001';
@@ -4737,8 +4738,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       <section class="panel">
         <div class="panel-head"><h2>Items</h2><div class="related"><span class="badge">${rows.length} of ${ITEMS.length}</span><button class="button" data-export-table>Export CSV</button></div></div>
         <div class="table-scroll" data-hscroll><table>
-          <thead><tr><th>Code</th><th>Barcode</th><th>Item</th><th>Group</th><th>Unit</th><th>Income head</th><th>Expense head</th><th>Sales tax</th><th>Purchase tax</th><th>Batches</th><th class="numeric">On hand</th><th>Stock</th><th></th></tr></thead>
-          <tbody>${rows.map((i) => `<tr class="row-link" data-edit="item:${e(i.code)}"><td class="mono">${e(i.code)}</td><td>${e(i.barcode || '—')}</td><td>${i.image ? `<img src="${e(i.image)}" alt="" width="28" height="28"> ` : ''}${e(i.name)}</td><td>${e(i.group || 'General')}</td><td>${e(i.unit)}</td><td>${e(i.income)} · ${e(accountName(i.income))}</td><td>${e(i.expense)} · ${e(accountName(i.expense))}</td><td>${e(ruleName(i.salesTax || i.tax))}</td><td>${e(ruleName(i.purchaseTax || i.tax))}</td><td>${i.batchPolicy === 'required' ? badge('Required') : i.batchPolicy === 'optional' ? badge('Optional') : 'Off'}</td><td class="numeric">${i.tracked ? stockOf(i.code) : 'N/A'}</td><td>${i.tracked ? badge('Tracked', 'good') : badge('Service / N/A')}</td><td class="row-go">›</td></tr>`).join('')}</tbody>
+          <thead><tr><th>Code</th><th>Barcode</th><th>Item</th><th>Group</th><th>Unit</th><th>Income head</th><th>Expense head</th><th>Sales tax</th><th>Purchase tax</th><th>Costing</th><th>Batches</th><th class="numeric">On hand</th><th>Stock</th><th></th></tr></thead>
+          <tbody>${rows.map((i) => `<tr class="row-link" data-edit="item:${e(i.code)}"><td class="mono">${e(i.code)}</td><td>${e(i.barcode || '—')}</td><td>${i.image ? `<img src="${e(i.image)}" alt="" width="28" height="28"> ` : ''}${e(i.name)}</td><td>${e(i.group || 'General')}</td><td>${e(i.unit)}</td><td>${e(i.income)} · ${e(accountName(i.income))}</td><td>${e(i.expense)} · ${e(accountName(i.expense))}</td><td>${e(ruleName(i.salesTax || i.tax))}</td><td>${e(ruleName(i.purchaseTax || i.tax))}</td><td>${e(i.costingPolicy === 'fifo' ? 'FIFO' : i.costingPolicy === 'specific' ? 'Specific' : 'Weighted avg')}</td><td>${i.batchPolicy === 'required' ? badge('Required') : i.batchPolicy === 'optional' ? badge('Optional') : 'Off'}</td><td class="numeric">${i.tracked ? stockOf(i.code) : 'N/A'}</td><td>${i.tracked ? badge('Tracked', 'good') : badge('Service / N/A')}</td><td class="row-go">›</td></tr>`).join('')}</tbody>
         </table></div>
         <div class="table-footer">The item master is shared with Inventory. Accounting stores the accounts and the tax default; Inventory owns quantity, valuation and movement. An item line appears in the ledger only when an invoice or bill is posted.</div>
       </section>
@@ -4766,6 +4767,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <label>Stock<select name="tracked" class="inline-input"><option value="no" ${v('tracked') ? '' : 'selected'}>Service or untracked</option><option value="yes" ${v('tracked') ? 'selected' : ''}>Tracked in Inventory</option></select></label>
         <label>Batch tracking<select name="batchPolicy" class="inline-input"><option value="none" ${v('batchPolicy', 'none') === 'none' ? 'selected' : ''}>Off — quantity only</option><option value="optional" ${v('batchPolicy') === 'optional' ? 'selected' : ''}>Optional — capture purchase batches</option><option value="required" ${v('batchPolicy') === 'required' ? 'selected' : ''}>Required — batch on every movement</option></select><small class="secondary">Turning it on with stock creates one opening batch per warehouse. Turning it off hides selection but keeps history.</small></label>
         <label>Batch issue method<select name="batchMethod" class="inline-input"><option value="fifo" ${v('batchMethod', 'fifo') === 'fifo' ? 'selected' : ''}>FIFO — oldest first</option><option value="fefo" ${v('batchMethod', 'fefo') === 'fefo' ? 'selected' : ''}>FEFO — earliest expiry first</option></select></label>
+        <label>Costing policy<select name="costingPolicy" class="inline-input"><option value="weighted-average" ${v('costingPolicy', 'weighted-average') === 'weighted-average' ? 'selected' : ''}>Weighted average</option><option value="fifo" ${v('costingPolicy') === 'fifo' ? 'selected' : ''}>FIFO cost layers</option><option value="specific" ${v('costingPolicy') === 'specific' ? 'selected' : ''}>Specific identification</option></select><small class="secondary">Used by sales, POS, inventory issues, transfers, returns and manufacturing. Specific identification requires batch or cost-layer selection.</small></label>
         <label>Reorder point<input name="reorder" inputmode="decimal" value="${e(v('reorder', '0'))}"></label>
         <label>Lead time (days)<input name="leadTime" inputmode="numeric" value="${e(v('leadTime', '0'))}"></label>
         <label>Sale price<input name="salePrice" inputmode="decimal" value="${e(v('salePrice', '0.00'))}"></label>
@@ -4823,11 +4825,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (!Number.isFinite(reorder) || reorder < 0 || !Number.isInteger(leadTime) || leadTime < 0) { notify('Reorder point and lead time must be zero or more.'); return; }
       const tracked = v2.tracked === 'yes';
       const batchPolicy = tracked && ['optional', 'required'].includes(v2.batchPolicy) ? v2.batchPolicy : 'none';
+      const costingPolicy = ['fifo', 'specific'].includes(v2.costingPolicy) ? v2.costingPolicy : 'weighted-average';
+      if (costingPolicy === 'specific' && batchPolicy === 'none') { notify('Specific identification requires batch tracking or an explicit cost-layer workflow.'); return; }
       if (ITEM_IMAGE_META) {
         const file = addDriveFile({name: ITEM_IMAGE_META.name, folder: 'FLD-ITEMS', type: ITEM_IMAGE_META.type, size: ITEM_IMAGE_META.size, system: true, linkedType: 'item', linkedId: v2.code, dataUrl: ITEM_IMAGE_META.dataUrl});
         ITEM_IMAGE_DRAFT = file.dataUrl; ITEM_IMAGE_FILE_DRAFT = file.id;
       }
-      const record = {code: v2.code, name: v2.name, barcode: v2.barcode || '', group: v2.group || 'General', unit: v2.unit, description: v2.description || '', income: v2.income, expense: v2.expense, tax: v2.salesTax || v2.tax, salesTax: v2.salesTax || '', purchaseTax: v2.purchaseTax || '', tracked, salePrice: round2(salePrice), purchasePrice: round2(purchasePrice), reorder: round2(reorder), leadTime, batchPolicy, batchMethod: v2.batchMethod === 'fefo' ? 'fefo' : 'fifo', status: v2.status || 'Active', image: ITEM_IMAGE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.image || '') : ''), imageFileId: ITEM_IMAGE_FILE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.imageFileId || '') : '')};
+      const record = {code: v2.code, name: v2.name, barcode: v2.barcode || '', group: v2.group || 'General', unit: v2.unit, description: v2.description || '', income: v2.income, expense: v2.expense, tax: v2.salesTax || v2.tax, salesTax: v2.salesTax || '', purchaseTax: v2.purchaseTax || '', tracked, salePrice: round2(salePrice), purchasePrice: round2(purchasePrice), reorder: round2(reorder), leadTime, batchPolicy, batchMethod: v2.batchMethod === 'fefo' ? 'fefo' : 'fifo', costingPolicy, status: v2.status || 'Active', image: ITEM_IMAGE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.image || '') : ''), imageFileId: ITEM_IMAGE_FILE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.imageFileId || '') : '')};
       if (editingCode) {
         const target = ITEMS.find((i) => i.code === editingCode);
         if (target) {

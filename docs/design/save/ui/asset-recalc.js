@@ -5,6 +5,7 @@ import {ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, assetCost, assetAccumulated, 
 import {postJournal, SESSION_JOURNALS} from './ledger-store.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {runTransaction, registerArray} from './transaction.js';
+import {can} from './access-store.js';
 
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const ASSET_RECALCULATION_RUNS = [];
@@ -52,6 +53,11 @@ function previousDay(date) {
   const value = new Date(Date.parse(date + 'T00:00:00Z') - 86400000);
   return value.toISOString().slice(0, 10);
 }
+function policyAt(asset, periodEnd) {
+  const history = (asset.policyHistory || []).filter((entry) => entry.from && entry.from <= periodEnd && (!entry.to || periodEnd < entry.to));
+  const effective = history.sort((a, b) => String(b.from).localeCompare(String(a.from)))[0];
+  return effective ? {...asset, ...effective} : asset;
+}
 function expectedChargeForPeriod(asset, periodEnd) {
   const start = asset.inService || asset.date;
   const finish = asset.disposedOn && asset.disposedOn < periodEnd ? asset.disposedOn : periodEnd;
@@ -63,12 +69,13 @@ function expectedChargeForPeriod(asset, periodEnd) {
   if (!days) return 0;
   const opening = assetBasisAt(asset, previousDay(periodStart));
   const current = assetBasisAt(asset, periodEnd);
+  const policy = policyAt(asset, periodEnd);
   const category = ASSET_CATEGORIES.find((c) => c.code === asset.category) || {};
-  const method = asset.method || category.method || 'straight line';
-  const life = Number(asset.life || 0);
-  let rate = Number(asset.rate ?? category.rate ?? 0);
+  const method = policy.method || category.method || 'straight line';
+  const life = Number(policy.life || 0);
+  let rate = Number(policy.rate ?? category.rate ?? 0);
   if (!(rate > 0) && life > 0) rate = 100 / life;
-  const residual = Number(asset.residual || 0);
+  const residual = Number(policy.residual || 0);
   const remaining = Math.max(0, current.cost - opening.accumulated - current.impairment - residual);
   const base = method === 'reducing balance' ? Math.max(0, current.cost - opening.accumulated - current.impairment) : Math.max(0, current.cost - residual);
   const monthly = money(Math.min(remaining, (base * rate) / 100 / 12));
@@ -86,6 +93,7 @@ function monthEndsBetween(fromDate, throughDate) {
 }
 
 export function recalculateAssetDepreciationRange({assetCode, throughPeriod, date = BUSINESS_TODAY, sourceId = '', reason = 'Depreciation recalculation', actor = 'A. Rehman', external = false, externalReference = ''} = {}) {
+  if (!can('assets', 'depreciation', 'create')) return {ok: false, reason: 'The current user has no depreciation correction authority.'};
   const asset = ASSETS.find((a) => a.code === assetCode);
   if (!asset) return {ok: false, reason: `Asset ${assetCode} was not found.`};
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(throughPeriod || ''))) return {ok: false, reason: 'A valid through-period date is required.'};
@@ -128,6 +136,7 @@ export function recalculateAssetDepreciationRange({assetCode, throughPeriod, dat
 }
 
 export function recalculateAssetDepreciation({assetCode, periodEnd, date = BUSINESS_TODAY, sourceId = '', reason = 'Depreciation recalculation', actor = 'A. Rehman'} = {}) {
+  if (!can('assets', 'depreciation', 'create')) return {ok: false, reason: 'The current user has no depreciation correction authority.'};
   const asset = ASSETS.find((a) => a.code === assetCode);
   if (!asset) return {ok: false, reason: `Asset ${assetCode} was not found.`};
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(periodEnd || ''))) return {ok: false, reason: 'A valid period end is required.'};
@@ -164,6 +173,7 @@ export function recalculateAssetDepreciation({assetCode, periodEnd, date = BUSIN
 }
 
 export function adjustAssetCost({assetCode, newCost, date = BUSINESS_TODAY, sourceId = '', reason = 'Asset cost correction', sourceAccount = '301002', actor = 'A. Rehman'} = {}) {
+  if (!can('assets', 'register', 'edit') && !can('assets', 'register', 'create')) return {ok: false, reason: 'The current user has no asset cost correction authority.'};
   const asset = ASSETS.find((a) => a.code === assetCode);
   if (!asset) return {ok: false, reason: `Asset ${assetCode} was not found.`};
   if (!Number.isFinite(Number(newCost)) || Number(newCost) < 0) return {ok: false, reason: 'A valid non-negative asset cost is required.'};

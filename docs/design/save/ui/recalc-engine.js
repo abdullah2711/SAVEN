@@ -2,13 +2,14 @@
 // All calculations run in deterministic event order, compare corrected values
 // with the values actually recorded, preserve original evidence, and post
 // adjustment journals from authoritative source relationships.
-import {STOCK_MOVES, BATCHES, SERIALS, nextMovementSequence, roundQuantity} from './ops-model.js';
+import {STOCK_MOVES, BATCHES, SERIALS, roundQuantity} from './ops-model.js';
 import {ITEMS} from './accounting-model.js';
 import {destinationAccountFor, inventoryAccountFor} from './item-accounts.js';
 import {postJournal, SESSION_JOURNALS} from './ledger-store.js';
 import {recordAssetCostImpact, recalculateAssetDepreciation} from './asset-recalc.js';
 import {BUSINESS_TODAY, postingProblem} from './periods.js';
 import {setting} from './settings-store.js';
+import {can} from './access-store.js';
 import {runTransaction, registerArray} from './transaction.js';
 
 const EPS = 0.000001;
@@ -22,13 +23,10 @@ export const CANCELLATION_RUNS = [];
 registerArray(RECALCULATION_RUNS, 'recalculation-runs');
 registerArray(CANCELLATION_RUNS, 'cancellation-runs');
 
-function ensureSequences() {
-  for (const m of STOCK_MOVES) if (!m.sequence) m.sequence = nextMovementSequence();
-}
-
 function compare(a, b) {
+  const order = (movement) => Number(movement.sequence || 0) || STOCK_MOVES.indexOf(movement) + 1;
   return String(a.date || '').localeCompare(String(b.date || ''))
-    || Number(a.sequence || 0) - Number(b.sequence || 0)
+    || order(a) - order(b)
     || String(a.id).localeCompare(String(b.id));
 }
 
@@ -82,8 +80,9 @@ function consumeSpecific(stream, issueQty, movement) {
   return {value};
 }
 
-function simulateAll(excludeIds = new Set()) {
-  ensureSequences();
+function simulateAll(excludeIds = new Set(), scopeStreams = null) {
+  const unrelatedFailures = [];
+  const failedStreams = new Set();
   const rows = STOCK_MOVES.filter((m) => active(m) && !excludeIds.has(m.id)).sort(compare);
   const values = new Map(rows.map((m) => [m.id, Number(m.value) || 0]));
   let streams = new Map();
@@ -96,6 +95,7 @@ function simulateAll(excludeIds = new Set()) {
     streams = new Map();
     for (const movement of rows) {
       const key = streamKey(movement);
+      if (failedStreams.has(key)) continue;
       const stream = streams.get(key) || {item: movement.item, warehouse: movement.warehouse, qty: 0, value: 0, layers: []};
       streams.set(key, stream);
       const qty = Number(movement.qty) || 0;
@@ -123,17 +123,24 @@ function simulateAll(excludeIds = new Set()) {
         corrected = consumeFifo(stream, issueQty, movement);
       } else if (policy.includes('specific') || policy.includes('identification')) {
         const specific = consumeSpecific(stream, issueQty, movement);
-        if (specific.error) { error = specific.error; break; }
+        if (specific.error) {
+          if (scopeStreams && !scopeStreams.has(key)) { failedStreams.add(key); unrelatedFailures.push({stream: key, reason: specific.error}); continue; }
+          error = specific.error; break;
+        }
         corrected = specific.value;
       } else {
         if (issueQty > stream.qty + EPS) {
-          negative = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.qty, requested: issueQty};
+          const failure = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.qty, requested: issueQty};
+          if (scopeStreams && !scopeStreams.has(key)) { failedStreams.add(key); unrelatedFailures.push({stream: key, reason: `Insufficient quantity for ${movement.id}`}); continue; }
+          negative = failure;
           break;
         }
         corrected = round(-(stream.qty ? stream.value / stream.qty : 0) * issueQty);
       }
       if (corrected === null) {
-        negative = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.layers.reduce((n, layer) => n + layer.qty, 0), requested: issueQty};
+        const failure = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.layers.reduce((n, layer) => n + layer.qty, 0), requested: issueQty};
+        if (scopeStreams && !scopeStreams.has(key)) { failedStreams.add(key); unrelatedFailures.push({stream: key, reason: `Insufficient cost layers for ${movement.id}`}); continue; }
+        negative = failure;
         break;
       }
       if (Math.abs(corrected - values.get(movement.id)) > EPS) { values.set(movement.id, corrected); changed = true; }
@@ -142,9 +149,9 @@ function simulateAll(excludeIds = new Set()) {
     }
     passes += 1;
   }
-  if (error) return {rows, values, streams, negative, error, passes};
+  if (error) return {rows, values, streams, negative, error, passes, unrelatedFailures};
   if (changed && !negative) error = 'The cost dependency graph did not converge; a circular production or transfer relationship must be corrected before recalculation.';
-  return {rows, values, streams, negative, error, passes};
+  return {rows, values, streams, negative, error, passes, unrelatedFailures};
 }
 
 function recordedStreams() {
@@ -216,7 +223,6 @@ function validateSerials(excludeIds) {
 }
 
 function dependencyClosure({seedMovementIds = [], item = '', warehouse = ''} = {}) {
-  ensureSequences();
   const included = new Set();
   const queue = [];
   const addMovement = (movement) => {
@@ -255,9 +261,10 @@ function analyze({excludeIds = new Set(), item = '', warehouse = '', scopeIds = 
     const serialProblem = validateSerials(excludeIds);
     if (serialProblem.error) return {ok: false, reason: serialProblem.error};
   }
-  const before = simulateAll(new Set());
+  const scopeStreams = scopeIds ? new Set([...scopeIds].map((id) => { const m = STOCK_MOVES.find((x) => x.id === id); return m ? streamKey(m) : ''; }).filter(Boolean)) : null;
+  const before = simulateAll(new Set(), scopeStreams);
   if (before.error) return {ok: false, reason: before.error};
-  const after = simulateAll(excludeIds);
+  const after = simulateAll(excludeIds, scopeStreams);
   if (after.error) return {ok: false, reason: after.error};
   if (after.negative) return {ok: false, reason: `Cancelling or recalculating would make ${after.negative.item} negative in ${after.negative.warehouse} on ${after.negative.date}: available ${after.negative.available}, required ${after.negative.requested}.`, negative: after.negative};
   const recorded = recordedStreams();
@@ -294,7 +301,6 @@ function analyze({excludeIds = new Set(), item = '', warehouse = '', scopeIds = 
     changes.push({movement, kind: isOutput ? 'output' : 'issue', before: recordedValue, after: corrected, delta: round(corrected - recordedValue), impact, postingImpact, consumed, destination, contributions, item: movement.item, warehouse: movement.warehouse});
   }
   const selected = new Set(changes.map((c) => c.movement.id));
-  const scopeStreams = scopeIds ? new Set([...scopeIds].map((id) => { const m = STOCK_MOVES.find((x) => x.id === id); return m ? streamKey(m) : ''; }).filter(Boolean)) : null;
   const inScope = (stream) => scopeStreams ? scopeStreams.has(`${stream.item}|${stream.warehouse}`) : (!item || stream.item === item) && (!warehouse || stream.warehouse === warehouse);
   let originalClosing = 0;
   let correctedClosing = 0;
@@ -346,6 +352,7 @@ function analyze({excludeIds = new Set(), item = '', warehouse = '', scopeIds = 
     existingValuationDifference: money(originalClosing - baselineClosing),
     cogsDelta: money(destinations['501001'] || 0), destinations, postingDestinations,
     cancellationPairs, assetImpacts, scopeIds: scopeIds ? [...scopeIds] : [], selected: [...selected],
+    unrelatedFailures: after.unrelatedFailures || [],
   };
 }
 
@@ -419,7 +426,7 @@ function adjustmentLines(preview) {
       for (const contribution of change.contributions) {
         if (Math.abs(contribution.amount) < 0.005) continue;
         const dims = lineDimensions(movement);
-        if (change.impact > 0) pairs.push({debit: outputInventory, credit: contribution.account, amount: money(contribution.amount), ...dims});
+        if (contribution.amount > 0) pairs.push({debit: outputInventory, credit: contribution.account, amount: money(contribution.amount), ...dims});
         else pairs.push({debit: contribution.account, credit: outputInventory, amount: money(-contribution.amount), ...dims});
       }
     }
@@ -581,6 +588,7 @@ export function applyInventoryCancellationCollection(movements = [], {date = BUS
 export function applyInventoryCancellation(movement, options = {}) { return applyInventoryCancellationCollection([movement], options); }
 
 export function recalculateInventory({item = '', warehouse = '', date = BUSINESS_TODAY, sourceId = '', reason = 'Valuation recalculation', actor = 'A. Rehman', post = true, external = false, externalReference = ''} = {}) {
+  if (!can('inventory', 'movements', 'create') && !can('inventory', 'adjustments', 'create')) return {ok: false, reason: 'The current user has no inventory correction authority.'};
   if (!item && !warehouse) return {ok: false, reason: 'Choose an item or warehouse to recalculate.'};
   let postingDate = date;
   if (external) {

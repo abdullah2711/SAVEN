@@ -6,6 +6,7 @@ import {ITEMS, PARTIES, TAX_RULES, chart} from './accounting-model.js';
 import {postingProblem} from './periods.js';
 import {WAREHOUSES, STOCK_MOVES, BATCHES, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, averageCost, registerStockMovement} from './ops-model.js';
 import {itemAccountFor} from './item-accounts.js';
+import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -473,15 +474,17 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
         for (const x of moving) {
           const batches = [];
           if (module === 'sales') {
+            if (costingPolicy(x.line.item).includes('specific') || costingPolicy(x.line.item).includes('identification')) throw new Error(`Specific identification for ${x.line.item} requires an explicit batch; use the batch issue workflow.`);
             if (batchPolicyOf(x.line.item) !== 'none') {
               const picks = allocateBatches(x.line.item, warehouse, x.qty);
-              for (const pick of picks) {
+              const costs = batchIssueCost({item: x.line.item, warehouse, qty: x.qty, date: v.date, picks});
+              for (const pick of costs) {
                 batches.push(pick.batch);
-                registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: pick.batch, order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
+                registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: pick.batch, order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
               }
             } else {
-              const cost = averageCost(x.line.item);
-              registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -x.qty, unitCost: cost, value: round2(-cost * x.qty), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: '', order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
+              const valuation = issueValuation({item: x.line.item, warehouse, qty: x.qty, date: v.date});
+              registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -x.qty, unitCost: valuation.unitCost, value: round2(-valuation.value), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: '', order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
             }
           } else {
             ensureOpeningBatches(x.line.item);

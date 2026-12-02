@@ -827,10 +827,18 @@ async function wipReleaseScenario() {
   await exec(`const f=document.querySelector('[data-wip-correction-form]'); f.elements.amount.value='500'; f.elements.reason.value='Release value corrected after supporting evidence review'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(550);
   assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('corrected'), 'WIP release correction did not complete');
+  await nav('module=wip&tab=costs&mode=editor&form=cost');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-wip-cost-form]'); f.elements.project.value='WIP-GENERAL'; f.elements.sourceId.value='BILL-GEN-REG-1'; f.elements.description.value='General WIP cost'; f.elements.classification.value='capitalise'; f.elements.sourceAccount.value='502001'; f.elements.amount.value='200'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  await nav('module=wip&tab=release&mode=editor&form=release');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-wip-release-form]'); f.elements.project.value='WIP-GENERAL'; f.elements.amount.value='100'; f.elements.destination.value='501001'; f.elements.reference.value='REL-GEN-REG'; f.elements.reason.value='General WIP release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
   await nav('module=wip&tab=reconciliation');
   await sleep(400);
   const recon = await exec(`return document.body.innerText`);
-  assert(recon.includes('Difference') && recon.includes('0.00') && recon.includes('Control agrees'), 'WIP reconciliation did not agree after operational releases');
+  assert(recon.includes('WIP-GENERAL') && recon.includes('Difference') && recon.includes('0.00') && recon.includes('Control agrees'), 'General WIP cost object did not reconcile');
 }
 
 async function payrollScenario() {
@@ -1266,6 +1274,12 @@ async function paymentLifecycleScenario() {
   await sleep(500);
   const cancelled = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',hash:location.hash}`);
   assert(cancelled.toast.includes('cancelled'), `Receipt cancellation did not complete: ${JSON.stringify(cancelled)}`);
+  await nav('module=people&tab=commissions');
+  await sleep(400);
+  const commissionState = await exec(`return document.body.innerText`);
+  assert(/recover|partly-earned|earned/i.test(commissionState), 'Commission workspace did not retain collection/recovery state after receipt cancellation');
+  await nav('module=accounting&tab=payments');
+  await sleep(350);
   await exec(`document.querySelector('[data-pay-open="'+arguments[0]+'"]')?.click(); return true;`, [paymentId]);
   await sleep(350);
   await exec(`document.querySelector('[data-pay-delete-rec]')?.click(); return true;`);

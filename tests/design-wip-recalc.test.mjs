@@ -7,6 +7,7 @@ import {SESSION_JOURNALS, postJournal} from '../docs/design/save/ui/ledger-store
 import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from '../docs/design/save/ui/screens.js';
 import {wipBalance} from '../docs/design/save/ui/wip.js';
 import {WIP_RECALCULATION_RUNS, recalculateWipRelease} from '../docs/design/save/ui/wip-recalc.js';
+import {OPEN_PERIODS} from '../docs/design/save/ui/periods.js';
 
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
 function reset() {
@@ -116,4 +117,43 @@ test('WIP release correction propagates through subsequent issues and COGS', () 
   assert.equal(balance('501001'), 800);
   assert.equal(balance('103004'), -800);
   assert.equal(wipBalance('PRJ-DEP'), 200);
+});
+
+test('independent WIP cost objects reconcile without project dependencies, including general WIP', () => {
+  reset();
+  PROJECT_COSTS.push({id: 'WIP-CO-A-C', costObject: 'WIP-CO-A', project: '', date: '2026-11-01', amount: 1000, classification: 'capitalise'});
+  PROJECT_COSTS.push({id: 'WIP-CO-B-C', costObject: 'WIP-CO-B', project: '', date: '2026-11-01', amount: 500, classification: 'capitalise'});
+  PROJECT_COSTS.push({id: 'WIP-GEN-C', project: '', date: '2026-11-01', amount: 300, classification: 'capitalise'});
+  PROJECT_WIP_RELEASES.push({id: 'WIP-CO-A-R', costObject: 'WIP-CO-A', project: '', date: '2026-11-10', amount: 400, destinationAccount: '501001'});
+  PROJECT_WIP_RELEASES.push({id: 'WIP-GEN-R', project: 'WIP-GENERAL', date: '2026-11-10', amount: 100, destinationAccount: '501001'});
+  assert.equal(wipBalance('WIP-CO-A'), 600);
+  assert.equal(wipBalance('WIP-CO-B'), 500);
+  assert.equal(wipBalance('WIP-GENERAL'), 200);
+  assert.equal(wipBalance('WIP-CO-A') + wipBalance('WIP-CO-B') + wipBalance('WIP-GENERAL'), 1300);
+});
+
+
+test('asset WIP correction recalculates all historical depreciation periods, not only the current month', () => {
+  reset();
+  const originalPeriods = OPEN_PERIODS.splice(0, OPEN_PERIODS.length);
+  OPEN_PERIODS.push(['2026-09-01', '2026-09-30'], ['2026-10-01', '2026-10-31'], ['2026-11-01', '2026-11-30']);
+  try {
+    ASSET_CATEGORIES.push({code: 'CAT-WIP-MULTI', name: 'WIP multi assets', method: 'straight line', rate: 10, life: 10, assetAccount: '105099', depAccount: '106099', impairAccount: '107099', expenseAccount: '504001'});
+    const asset = {code: 'AST-WIP-MULTI', name: 'Constructed multi-period asset', category: 'CAT-WIP-MULTI', date: '2026-09-01', inService: '2026-09-01', cost: 600, residual: 0, life: 10, method: 'straight line', rate: 10, status: 'in use'};
+    ASSETS.push(asset);
+    ASSET_MOVEMENTS.push({id: 'AM-WIP-MULTI-ACQ', asset: asset.code, date: '2026-09-01', type: 'acquisition', amount: 600, source: 'WIP release', reference: 'WIP-R-MULTI'});
+    PROJECT_COSTS.push({id: 'WIP-C-MULTI', costObject: 'WIP-MULTI', project: '', date: '2026-09-01', amount: 1000, classification: 'capitalise'});
+    PROJECT_WIP_RELEASES.push({id: 'WIP-R-MULTI', costObject: 'WIP-MULTI', project: '', date: '2026-09-01', amount: 600, destinationAccount: '105099', assetCode: asset.code, reference: 'REL-MULTI', journalId: 'GL-WIP-R-MULTI'});
+    postJournal({id: 'GL-WIP-R-MULTI', date: '2026-09-01', narrative: 'WIP asset release', links: {wipRelease: 'WIP-R-MULTI', asset: asset.code}, lines: [{account: '105099', debit: 600, credit: 0}, {account: '103004', debit: 0, credit: 600}]});
+    const corrected = recalculateWipRelease({releaseId: 'WIP-R-MULTI', newAmount: 800, date: '2026-11-30', sourceId: 'WIP-MULTI-CORR'});
+    assert.equal(corrected.ok, true);
+    assert.equal(assetCost(asset), 800);
+    assert.equal(ASSET_MOVEMENTS.find((m) => m.id === 'AM-WIP-MULTI-ACQ').amount, 800);
+    assert.ok(assetAccumulated(asset) >= 20);
+    const periods = new Set(ASSET_MOVEMENTS.filter((m) => m.asset === asset.code && m.type === 'depreciation correction').map((m) => m.date.slice(0, 7)));
+    assert.deepEqual([...periods].sort(), ['2026-09', '2026-10', '2026-11']);
+    assert.equal(wipBalance('WIP-MULTI'), 200);
+  } finally {
+    OPEN_PERIODS.splice(0, OPEN_PERIODS.length, ...originalPeriods);
+  }
 });

@@ -27,7 +27,7 @@ export const SETTINGS_STATE = {
   },
   payroll: {
     commissionExpenseAccount: '502001 · Operating expenses',
-    commissionPayableAccount: '205001 · Labour clearing',
+    commissionPayableAccount: '205003 · Commission payable',
   },
   assets: {
     defaultView: 'basic',

@@ -85,9 +85,9 @@ test('commission recalculates from its plan and reversal preserves the original 
   resetJournals();
   COMMISSION_RECALCULATION_RUNS.splice(0, COMMISSION_RECALCULATION_RUNS.length);
   COMMISSION_PLANS.push({code: 'CP-TEST', name: 'Test sales commission', metric: 'sales', basis: 'percent', rate: 2, source: 'Invoices', active: true});
-  const original = {id: 'COM-TEST', employee: 'EMP-003', plan: 'CP-TEST', period: '2026-11', metric: 'sales', base: 100000, amount: 2000, source: 'SI-TEST', sourceDocId: 'SI-TEST', date: '2026-11-30', status: 'approved', approvedBy: 'A. Rehman', notes: ''};
+  const original = {id: 'COM-TEST', employee: 'EMP-003', plan: 'CP-TEST', period: '2026-11', metric: 'sales', base: 100000, amount: 2000, source: 'SI-TEST', sourceDocId: 'SI-TEST', eventType: 'invoice', date: '2026-11-30', status: 'approved', approvedBy: 'A. Rehman', notes: ''};
   COMMISSIONS.push(original);
-  postJournal({id: 'ORIG-COMM', date: '2026-11-30', narrative: 'Commission accrual', lines: [{account: '502001', debit: 2000, credit: 0}, {account: '205001', debit: 0, credit: 2000}]});
+  postJournal({id: 'ORIG-COMM', date: '2026-11-30', narrative: 'Commission accrual', lines: [{account: '502001', debit: 2000, credit: 0}, {account: '205003', debit: 0, credit: 2000}]});
 
   const recalculated = recalculateCommission({commissionId: 'COM-TEST', base: 150000, date: '2026-11-30', sourceId: 'COMM-RECALC'});
   assert.equal(recalculated.ok, true);
@@ -99,7 +99,7 @@ test('commission recalculates from its plan and reversal preserves the original 
   assert.equal(original.amount, 3000);
   assert.equal(original.history.length, 1);
   assert.equal(balance('502001'), 3000);
-  assert.equal(balance('205001'), -3000);
+  assert.equal(balance('205003'), -3000);
 
   const replay = recalculateCommission({commissionId: 'COM-TEST', base: 150000, date: '2026-11-30', sourceId: 'COMM-RECALC'});
   assert.equal(replay.replayed, true);
@@ -116,10 +116,10 @@ test('commission recalculates from its plan and reversal preserves the original 
   assert.equal(original.reversedBy, 'COM-TEST-REV');
   assert.equal(original.amount, 3000);
   assert.equal(balance('502001'), 0);
-  assert.equal(balance('205001'), 0);
+  assert.equal(balance('205003'), 0);
   const reversalJournal = SESSION_JOURNALS.find((j) => j.id === 'COMM-REV-COM-TEST');
   assert.deepEqual(totals(reversalJournal), {debit: 3000, credit: 3000});
-  assert.equal(Number(reversalJournal.lines.find((l) => l.account === '205001').debit), 3000);
+  assert.equal(Number(reversalJournal.lines.find((l) => l.account === '205003').debit), 3000);
   assert.equal(Number(reversalJournal.lines.find((l) => l.account === '502001').credit), 3000);
 
   const repeated = reverseCommissionForSource({sourceDocId: 'SI-TEST', date: '2026-11-30', sourceId: 'SI-CANCEL'});
@@ -238,6 +238,31 @@ test('historical depreciation correction is refused unless an explicit external 
     assert.equal(movement.externalReference, 'AUDIT-ADJ-1');
     const journal = SESSION_JOURNALS.find((j) => j.id === external.journalIds[0]);
     assert.equal(journal.date, '2026-11-30');
+  } finally {
+    OPEN_PERIODS.splice(0, OPEN_PERIODS.length, ...originalPeriods);
+  }
+});
+
+test('historical depreciation uses the policy version effective in each period', () => {
+  resetJournals();
+  ASSETS.splice(0, ASSETS.length);
+  ASSET_CATEGORIES.splice(0, ASSET_CATEGORIES.length);
+  ASSET_MOVEMENTS.splice(0, ASSET_MOVEMENTS.length);
+  ASSET_RECALCULATION_RUNS.splice(0, ASSET_RECALCULATION_RUNS.length);
+  const originalPeriods = OPEN_PERIODS.splice(0, OPEN_PERIODS.length);
+  OPEN_PERIODS.push(['2026-09-01', '2026-09-30'], ['2026-10-01', '2026-10-31'], ['2026-11-01', '2026-11-30']);
+  try {
+    ASSET_CATEGORIES.push({code: 'CAT-POLICY', name: 'Policy assets', method: 'straight line', rate: 10, life: 10, assetAccount: '105099', depAccount: '106099', impairAccount: '107099', expenseAccount: '504001'});
+    const asset = {code: 'AST-POLICY', name: 'Policy asset', category: 'CAT-POLICY', date: '2026-09-01', inService: '2026-09-01', cost: 1200, residual: 0, life: 10, method: 'straight line', rate: 20, status: 'in use', policyHistory: [{from: '2026-09-01', to: '2026-10-01', life: 10, method: 'straight line', rate: 10, residual: 0}, {from: '2026-10-01', life: 10, method: 'straight line', rate: 20, residual: 0}]};
+    ASSETS.push(asset);
+    ASSET_MOVEMENTS.push({id: 'AM-POLICY-ACQ', asset: asset.code, date: '2026-09-01', type: 'acquisition', amount: 1200});
+    const result = recalculateAssetDepreciationRange({assetCode: asset.code, throughPeriod: '2026-11-30', date: '2026-11-30', sourceId: 'POLICY-RANGE'});
+    assert.equal(result.ok, true);
+    const expected = Object.fromEntries(result.adjustments.map((a) => [a.period, a.expected]));
+    assert.deepEqual(expected, {'2026-09': 10, '2026-10': 20, '2026-11': 20});
+    assert.equal(assetAccumulated(asset), 50);
+    assert.equal(balance('504001'), 50);
+    assert.equal(balance('106099'), -50);
   } finally {
     OPEN_PERIODS.splice(0, OPEN_PERIODS.length, ...originalPeriods);
   }

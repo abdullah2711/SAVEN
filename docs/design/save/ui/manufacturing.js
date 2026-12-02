@@ -2,6 +2,7 @@
 // subcontracting, costing and reports. Session documents on stock movements.
 import {ITEMS, chart} from './accounting-model.js';
 import {itemAccountFor, inventoryAccountFor} from './item-accounts.js';
+import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
 import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking, registerStockMovement} from './ops-model.js';
 import {postJournal} from './ledger-store.js';
 import {setting, accountSetting} from './settings-store.js';
@@ -35,16 +36,19 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 function issueComponent({date, item, warehouse, qty, cost, reference, reason = '', sourceType = 'work-order-issue', sourceDocument = '', collect = null}) {
   forceBatchTracking(item);
   const itemRecord = ITEMS.find((i) => i.code === item);
+  if (costingPolicy(item).includes('specific') || costingPolicy(item).includes('identification')) throw new Error(`Specific identification for ${item} requires an explicit production cost layer.`);
   if (batchPolicyOf(item) !== 'none') {
     const picks = allocateBatches(item, warehouse, qty);
-    picks.forEach((pick) => {
-      const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: pick.batch, inventoryAccount: inventoryAccountFor({}, itemRecord)});
+    const costs = batchIssueCost({item, warehouse, qty, date, picks});
+    costs.forEach((pick) => {
+      const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: pick.batch, inventoryAccount: inventoryAccountFor({}, itemRecord)});
       if (collect) collect.push(movement);
     });
-    return round2(picks.reduce((n, p2) => n + p2.qty * p2.unitCost, 0));
+    return round2(costs.reduce((n, p2) => n + p2.value, 0));
   }
-  const unit = Number(cost) || averageCost(item);
-  const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -qty, unitCost: unit, value: round2(-unit * qty), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: '', inventoryAccount: inventoryAccountFor({}, itemRecord)});
+  const valuation = issueValuation({item, warehouse, qty, date});
+  const unit = valuation.unitCost;
+  const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -qty, unitCost: unit, value: round2(-valuation.value), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: '', inventoryAccount: inventoryAccountFor({}, itemRecord)});
   if (collect) collect.push(movement);
   return round2(unit * qty);
 }

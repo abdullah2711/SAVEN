@@ -33,6 +33,7 @@ export const chart = [
   ['204001', 'Goods received clearing', 'liability', 'Clearing', '', 'clearing'],
   ['205001', 'Labour clearing', 'liability', 'Loans and other', '', ''],
   ['205002', 'Employer contributions payable', 'liability', 'Loans and other', '', ''],
+  ['205003', 'Commission payable', 'liability', 'Loans and other', '', ''],
   ['301001', 'Owner capital', 'equity', 'Capital and reserves', '', ''],
   ['301002', 'Opening balance equity', 'equity', 'Capital and reserves', '', ''],
   ['302001', 'Revaluation surplus', 'equity', 'Capital and reserves', '', ''],

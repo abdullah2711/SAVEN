@@ -6,6 +6,7 @@ import {ITEMS, TAX_RULES, PARTIES, CASH_BANK, LOCATIONS} from './accounting-mode
 import {WAREHOUSES, STOCK_MOVES, stockBalances, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, openBatches, registerStockMovement} from './ops-model.js';
 import {postingProblem} from './periods.js';
 import {itemAccountFor} from './item-accounts.js';
+import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
 import {registerArray, registerObject, runTransaction} from './transaction.js';
 import {currentUser, can, resourceAllowed, limitFor, withinLimit, canField} from './access-store.js';
 import {simulateSubmission, submissionFor, isEnabled as integrationEnabled, integrationProblem, INTEGRATION_CONFIG} from './integrations-store.js';
@@ -370,8 +371,12 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
         const saleResult = posSale({party: CART.customer || 'Walk-in customer', date: today, lines, tenders, profile: CART.profile, reference: v.reference, location: profileOf(CART.profile).location || 'HQ'});
         for (const l of CART.lines) {
           const item = itemOf(l.item); if (!item.tracked) continue;
-          if (batchPolicyOf(l.item) !== 'none') { for (const pick of allocateBatches(l.item, warehouse, l.qty)) registerStockMovement({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), session: true, date: today, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'POS sale', sourceType: 'pos-sale', sourceDocument: saleResult.id, reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: pick.batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)}); }
-          else { const cost = averageCost(l.item); registerStockMovement({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), session: true, date: today, type: 'issue', item: l.item, warehouse, qty: -l.qty, unitCost: cost, value: round2(-cost * l.qty), source: 'POS sale', sourceType: 'pos-sale', sourceDocument: saleResult.id, reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)}); }
+          if (costingPolicy(l.item).includes('specific') || costingPolicy(l.item).includes('identification')) throw new Error(`Specific identification for ${l.item} requires a selected batch; use the batch issue workflow.`);
+          if (batchPolicyOf(l.item) !== 'none') {
+            const picks = allocateBatches(l.item, warehouse, l.qty);
+            const costs = batchIssueCost({item: l.item, warehouse, qty: l.qty, date: today, picks});
+            for (const pick of costs) registerStockMovement({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), session: true, date: today, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), source: 'POS sale', sourceType: 'pos-sale', sourceDocument: saleResult.id, reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: pick.batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+          } else { const valuation = issueValuation({item: l.item, warehouse, qty: l.qty, date: today}); registerStockMovement({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), session: true, date: today, type: 'issue', item: l.item, warehouse, qty: -l.qty, unitCost: valuation.unitCost, value: round2(-valuation.value), source: 'POS sale', sourceType: 'pos-sale', sourceDocument: saleResult.id, reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)}); }
         }
         const change = round2(Math.max(paid - gross, 0));
         const completed = {id: saleResult.id, date: today, time: new Date().toISOString().slice(11, 19), profile: CART.profile, till: CART.till, operator: currentUser().name, customer: CART.customer || 'Walk-in customer', lines: CART.lines.slice(), net: t.net, tax: t.tax, gross, tenders, paid, change, status: 'completed', reference: v.reference || '', paymentId: saleResult.paymentId};

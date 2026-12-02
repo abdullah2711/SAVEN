@@ -1305,3 +1305,46 @@ Remaining explicit gaps: live external/statutory connectors and credentials; com
 form/register customisation beyond the implemented column controls; pagination for remaining
 specialist registers; production-grade PostgreSQL concurrency, bounded processing and migration
 evidence. No supervisor or owner acceptance is claimed.
+
+## Commission, costing, WIP objects and historical policy reconciliation — 2 December 2026
+
+This increment addresses the supervisor's second source-inspection list:
+
+- Commission lifecycle is now split into invoice accrual, collection earning, recipient
+  payment, payroll reclassification and recoverable correction. Customer receipts update
+  collection/settlement and can earn collection commission; they never post as payment of the
+  commission recipient. Partial and multiple receipts create incremental collection records.
+  Plan snapshots and versions, recipient accounts and settlement links are retained.
+- Commission payable is a separate control account (`205003`), with recipient party detail.
+  Employee payroll reclassifies only employee commissions from commission payable to net pay;
+  external agents remain outside employee payroll and use a distinct recipient-payment path.
+- Ordinary issue valuation now uses the item costing policy: weighted average, FIFO layers or
+  specific identification. The item master exposes the policy. Inventory, POS, orders,
+  manufacturing and transfers use the same policy; batch issues honour weighted average rather
+  than silently using batch cost.
+- Production correction posts each positive or negative source contribution independently.
+  Mixed material increases/decreases no longer inherit the total output sign.
+- WIP has a durable `costObject` independent of the optional project. General WIP costs and
+  releases both use `WIP-GENERAL`; multiple independent objects are supported and reconcile
+  separately to the same 103004 control.
+- WIP correction forms carry a unique correction-event identity, stable across retries and new
+  for each subsequent correction. WIP asset corrections invoke multi-period depreciation range
+  recalculation.
+- Asset depreciation range uses historical policy versions by effective date, in addition to
+  dated acquisition, additions, revaluation, impairment, disposal and prior charges.
+- Scoped inventory previews no longer mutate sequence state. Unrelated broken streams are
+  reported as diagnostics but do not block a legitimate scoped correction. Canonical inventory
+  correction checks authority, period, source identity and payload fingerprint.
+- Commission payment/recovery/recipient-payment commands have payload fingerprints and
+  idempotent replay/conflict separation.
+- Completion register now records the remaining form/register, print, capability-transition,
+  commission-browser and specialist-register gaps explicitly.
+
+Verification: **131 design tests**, **41/41 browser journeys**, **219 business routes / 1,314
+checks** at 1440/768/390 light/dark, **72 portal routes**, plan validation and capability check
+pass.
+
+Remaining explicit gaps: live FBR/PRA/R2/AI credentials and connectors; PostgreSQL concurrency,
+bounded processing and migration/cutover evidence; broader asset/batch/return/party register
+customisation and pagination; dedicated browser evidence for every print format and every
+commission/WIP permutation. No supervisor or owner acceptance is claimed.

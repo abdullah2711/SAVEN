@@ -319,8 +319,16 @@ export function bind(render, notify, navigate, dirty) {
           if (rate < 0 || rate > 100) { notify('Depreciation rate must be between 0 and 100 percent per year.'); return; }
           if (editing) {
             const a = ASSETS.find((x) => x.code === editing); if (!a) { notify('That asset no longer exists.'); return; }
+            const policyChanged = Number(a.life) !== life || a.method !== v.method || Number(a.rate) !== rate || Number(a.residual || 0) !== (Number(v.residual) || 0);
+            if (policyChanged) {
+              const history = [...(a.policyHistory || [])];
+              if (!history.length) history.push({from: a.inService || a.date, to: BUSINESS_TODAY, life: Number(a.life || 0), method: a.method, rate: Number(a.rate || 0), residual: Number(a.residual || 0)});
+              else if (!history[history.length - 1].to) history[history.length - 1].to = BUSINESS_TODAY;
+              history.push({from: BUSINESS_TODAY, life, method: v.method, rate, residual: Number(v.residual) || 0});
+              a.policyHistory = history;
+            }
             Object.assign(a, {name: v.name, serial: v.serial, supplier: v.supplier, invoiceRef: v.invoiceRef, category: v.category, location: v.location, custodian: v.custodian, inService: v.inService, life, method: v.method, rate, residual: Number(v.residual) || 0, condition: v.condition, notes: v.notes});
-            notify('Asset assumptions updated. Future depreciation uses the revised life, method and rate; posted history is unchanged.');
+            notify('Asset assumptions updated with a dated policy version. Historical depreciation periods retain the prior policy; posted history is unchanged.');
             if (dirty) dirty(false); navigate({module: 'assets', tab: 'register', mode: 'editor', form: 'asset', code: editing}); return;
           }
           if (ASSETS.some((a) => a.code === v.code)) { notify('That asset code exists.'); return; }
