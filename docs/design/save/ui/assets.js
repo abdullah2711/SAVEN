@@ -26,6 +26,8 @@ const AS_OPT = new Set();
 const AS_VIEW = {mode: setting('assets', 'defaultView', 'basic'), userSet: false};
 const BASIC_ASSET_COLUMNS = new Set(['code', 'name', 'category', 'date', 'inService', 'location', 'life', 'method', 'rate', 'original', 'additions', 'gross', 'totalDep', 'impairment', 'carrying', 'status']);
 const AS_SORT = {key: 'code', dir: 'asc'};
+let AS_PAGE = 1;
+const AS_PAGE_SIZE = 50;
 const DEP_RUNS = [{id: 'DEP-2026-11', period: 'November 2026', date: '2026-11-30', status: 'posted', source: 'Seeded operational run'}];
 let MOVESEQ = ASSET_MOVEMENTS.length;
 registerArray(DEP_RUNS, 'asset-depreciation-runs');
@@ -152,6 +154,11 @@ function registerPage() {
     if (typeof a === 'number' && typeof b === 'number') return (a - b) * direction;
     return String(a).localeCompare(String(b), undefined, {numeric: true}) * direction;
   });
+  const pages = Math.max(1, Math.ceil(rows.length / AS_PAGE_SIZE));
+  const page = Math.min(Math.max(1, AS_PAGE), pages);
+  const pageStart = (page - 1) * AS_PAGE_SIZE;
+  const pageRows = rows.slice(pageStart, pageStart + AS_PAGE_SIZE);
+  const pager = `<div class="table-footer"><span>Showing ${rows.length ? pageStart + 1 : 0}–${Math.min(pageStart + AS_PAGE_SIZE, rows.length)} of ${rows.length} assets · page ${page} of ${pages}</span><div class="related">${page > 1 ? '<button type="button" class="button" data-as-page="prev">Previous</button>' : ''}${page < pages ? '<button type="button" class="button" data-as-page="next">Next</button>' : ''}</div></div>`;
   const columns = selectableColumns();
   const viewMode = AS_VIEW.userSet ? AS_VIEW.mode : setting('assets', 'defaultView', 'basic');
   const totals = rows.reduce((t, {f}) => {
@@ -165,9 +172,9 @@ function registerPage() {
   return filterBar() + `<section class="panel"><div class="panel-head"><h2>Asset register</h2><div class="related"><span class="badge">${rows.length} assets</span>${badge('As at ' + at)}${badge(viewMode === 'basic' ? 'Basic view' : 'Comprehensive view')}${exportBtn}</div></div>
     <div class="related" role="group" aria-label="Asset register columns"><button type="button" class="button" data-as-view="basic" aria-pressed="${viewMode === 'basic'}">Basic</button><button type="button" class="button" data-as-view="comprehensive" aria-pressed="${viewMode === 'comprehensive'}">Comprehensive</button></div>
     ${columnChooser()}
-    <div class="table-scroll" data-hscroll><table class="asset-register"><thead><tr>${columns.map(([key, label, , kind]) => `<th class="${kind === 'numeric' ? 'numeric' : ''}"><button type="button" class="text-button" data-as-sort="${key}" title="Sort by ${esc(label)}">${esc(label)}${AS_SORT.key === key ? (AS_SORT.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(({a, f}) => `<tr class="row-link" data-as-edit="asset:${esc(a.code)}">${columns.map(([key, , get, kind]) => { let value; if (key === 'totalDep') value = money(f.totalAccumulated); else if (['original', 'additions', 'revaluation', 'gross', 'impairment', 'carrying'].includes(key)) value = money(f[key]); else if (['depCost', 'depAdditions', 'depRevaluation'].includes(key)) value = money(f.components[key.replace('dep', '').toLowerCase()]); else value = get(a, f); return `<td class="${kind === 'numeric' ? 'numeric' : ''}">${value}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${columns.length}">No assets match these filters.</td></tr>`}</tbody>
+    <div class="table-scroll" data-hscroll><table class="asset-register"><thead><tr>${columns.map(([key, label, , kind]) => `<th class="${kind === 'numeric' ? 'numeric' : ''}"><button type="button" class="text-button" data-as-sort="${key}" title="Sort by ${esc(label)}">${esc(label)}${AS_SORT.key === key ? (AS_SORT.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead><tbody>${pageRows.map(({a, f}) => `<tr class="row-link" data-as-edit="asset:${esc(a.code)}">${columns.map(([key, , get, kind]) => { let value; if (key === 'totalDep') value = money(f.totalAccumulated); else if (['original', 'additions', 'revaluation', 'gross', 'impairment', 'carrying'].includes(key)) value = money(f[key]); else if (['depCost', 'depAdditions', 'depRevaluation'].includes(key)) value = money(f.components[key.replace('dep', '').toLowerCase()]); else value = get(a, f); return `<td class="${kind === 'numeric' ? 'numeric' : ''}">${value}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${columns.length}">No assets match these filters.</td></tr>`}</tbody>
     <tfoot><tr><td colspan="9">Grand total</td>${columns.slice(9).map(([key]) => { const value = {original: totals.original, additions: totals.additions, revaluation: totals.revaluation, gross: totals.gross, depCost: totals.depCost, depAdditions: totals.depAdditions, depRevaluation: totals.depRevaluation, totalDep: totals.totalDep, impairment: totals.impairment, carrying: totals.carrying}[key]; return `<td class="numeric">${value === undefined ? '' : money(value)}</td>`; }).join('')}</tr></tfoot></table></div>
-    <div class="table-footer">Original cost is preserved independently. Additions are capitalised expenditure; revaluation is a separate net movement; accumulated depreciation is split by original cost, additions and revaluation; impairment is separate. Carrying amount = gross carrying amount − total accumulated depreciation − accumulated impairment.</div>
+    ${pager}<div class="table-footer">Original cost is preserved independently. Additions are capitalised expenditure; revaluation is a separate net movement; accumulated depreciation is split by original cost, additions and revaluation; impairment is separate. Carrying amount = gross carrying amount − total accumulated depreciation − accumulated impairment.</div>
     <div class="panel-body"><div class="silent-chips"><span class="badge ${Math.abs(costDiff) < 0.01 ? 'good' : 'warn'}">Register gross ${money(totals.gross)} · ledger ${money(ledgerCost)} · difference ${money(costDiff)}</span><span class="badge ${Math.abs(accumDiff) < 0.01 ? 'good' : 'warn'}">Register depreciation + impairment ${money(round2(totals.totalDep + totals.impairment))} · ledger ${money(ledgerAccum)} · difference ${money(accumDiff)}</span></div><p class="form-note">A difference is explicitly identified, not forced to zero: register-only opening assets and linked or register-only movements remain reconciling items until their accounting entries are recorded.</p></div></section>`;
 }
 const exportBtn = '<button class="button" data-export-table>Export CSV</button>';

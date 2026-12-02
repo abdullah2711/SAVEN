@@ -23,8 +23,9 @@ Completed in this increment:
   legitimate correction.
 - Completion register now lists all remaining gaps explicitly.
 
-Verification: 131 design tests; 41/41 browser journeys; 219 business routes / 1,314 checks at
-1440/768/390 light/dark; 72 portal routes; plan validation and capability check pass.
+Asset, batch and return registers now also page at 50 rows. Verification: 131 design tests;
+41/41 browser journeys; 219 business routes / 1,314 checks at 1440/768/390 light/dark; 72 portal
+routes; plan validation and capability check pass.
 
 Exact next action: commit and push this increment, then continue with the remaining external
 connectors, PostgreSQL evidence and specialist register/print/browser coverage. Re-run the three

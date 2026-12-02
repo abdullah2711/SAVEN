@@ -1340,11 +1340,11 @@ This increment addresses the supervisor's second source-inspection list:
 - Completion register now records the remaining form/register, print, capability-transition,
   commission-browser and specialist-register gaps explicitly.
 
-Verification: **131 design tests**, **41/41 browser journeys**, **219 business routes / 1,314
-checks** at 1440/768/390 light/dark, **72 portal routes**, plan validation and capability check
-pass.
+Asset, batch and return registers now also page at 50 rows. Verification: **131 design tests**,
+**41/41 browser journeys**, **219 business routes / 1,314 checks** at 1440/768/390 light/dark,
+**72 portal routes**, plan validation and capability check pass.
 
 Remaining explicit gaps: live FBR/PRA/R2/AI credentials and connectors; PostgreSQL concurrency,
-bounded processing and migration/cutover evidence; broader asset/batch/return/party register
-customisation and pagination; dedicated browser evidence for every print format and every
-commission/WIP permutation. No supervisor or owner acceptance is claimed.
+bounded processing and migration/cutover evidence; asset/batch/return/party column choosers and
+party/other specialist-register paging; dedicated browser evidence for every print format and
+every commission/WIP permutation. No supervisor or owner acceptance is claimed.

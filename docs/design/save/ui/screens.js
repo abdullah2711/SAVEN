@@ -535,6 +535,8 @@ let INVOICE_PAGE = 1;
 const INVOICE_PAGE_SIZE = 50;
 let PAY_PAGE = 1;
 const PAY_PAGE_SIZE = 50;
+let RETURN_PAGE = 1;
+const RETURN_PAGE_SIZE = 50;
 
 export function createScreens({getCompany, range, navigate, notify, accounts, trialView}) {
   const rows = () => trial(postedDocs(), range());
@@ -3739,6 +3741,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to)
         && Object.entries(f.cf || {}).every(([k, v]) => !v || !v.length || v.includes(String(returnColValue(r, k)))));
       returns = returns.sort((a, b) => { const x = returnColValue(a, f.sort.key), y = returnColValue(b, f.sort.key); const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, {numeric: true}); return f.sort.dir === 'desc' ? -d : d; });
+      const returnPages = Math.max(1, Math.ceil(returns.length / RETURN_PAGE_SIZE));
+      const returnPage = Math.min(Math.max(1, RETURN_PAGE), returnPages);
+      const returnStart = (returnPage - 1) * RETURN_PAGE_SIZE;
+      const returnRows = returns.slice(returnStart, returnStart + RETURN_PAGE_SIZE);
+      const returnPager = `<div class="table-footer"><span>Showing ${returns.length ? returnStart + 1 : 0}–${Math.min(returnStart + RETURN_PAGE_SIZE, returns.length)} of ${returns.length} returns · page ${returnPage} of ${returnPages}</span><div class="related">${returnPage > 1 ? '<button type="button" class="button" data-return-page="prev">Previous</button>' : ''}${returnPage < returnPages ? '<button type="button" class="button" data-return-page="next">Next</button>' : ''}</div></div>`;
       const cols = [['date', 'Date'], ['id', 'Return'], ['invoiceId', 'Original'], ['party', 'Party'], ['net', 'Net', 'numeric'], ['tax', 'Tax', 'numeric'], ['gross', 'Gross', 'numeric'], ['reason', 'Reason']];
       const cells = {
         date: (r) => `<td class="col col-date">${e(r.date)}</td>`,
@@ -3769,10 +3776,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
                 <div class="ms-list">${returnColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(returnColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
                 <div class="gl-applyrow"><button type="button" class="button primary" data-invapply="returns:${key}">Apply filter</button></div></div></th>`;
             }).join('')}</tr></thead>
-            <tbody>${returns.map((r) => `<tr class="row-link" data-inv-open-return="${kind}:${e(r.id)}">${cols.map(([key]) => cells[key](r)).join('')}</tr>`).join('') || '<tr><td colspan="8">No returns match these filters.</td></tr>'}</tbody>
+            <tbody>${returnRows.map((r) => `<tr class="row-link" data-inv-open-return="${kind}:${e(r.id)}">${cols.map(([key]) => cells[key](r)).join('')}</tr>`).join('') || '<tr><td colspan="8">No returns match these filters.</td></tr>'}</tbody>
             <tfoot><tr><td colspan="4">Total shown</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.net, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.tax, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.gross, 0)))}</td><td></td></tr></tfoot>
           </table></div>
-          <div class="table-footer">A return reduces the original document's balance. Partial returns are allowed; the original stays posted and keeps its number.</div>
+          ${returnPager}<div class="table-footer">A return reduces the original document's balance. Partial returns are allowed; the original stays posted and keeps its number.</div>
         </section>`;
     }
     const f = FILTERS.invoices;
@@ -4009,6 +4016,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const goBack = () => navigate({module: docModule, tab: tabOf});
     document.querySelector('[data-return-back]')?.addEventListener('click', () => { INV_TAB[kind] = 'returns'; goBack(); });
     document.querySelectorAll('[data-invoice-page]').forEach((b) => b.addEventListener('click', () => { INVOICE_PAGE = Math.max(1, INVOICE_PAGE + (b.dataset.invoicePage === 'next' ? 1 : -1)); rerender(); }));
+    document.querySelectorAll('[data-return-page]').forEach((b) => b.addEventListener('click', () => { RETURN_PAGE = Math.max(1, RETURN_PAGE + (b.dataset.returnPage === 'next' ? 1 : -1)); rerender(); }));
     document.querySelectorAll('[data-inv-col]').forEach((input) => input.addEventListener('change', () => {
       if (input.checked) INVOICE_VISIBLE.add(input.dataset.invCol); else INVOICE_VISIBLE.delete(input.dataset.invCol);
       rerender();
@@ -7648,7 +7656,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelectorAll('[data-filter]').forEach((form) => {
       const key = form.dataset.filter;
       if (!FILTERS[key]) return;
-      const apply = () => { FILTERS[key] = {...FILTERS[key], ...Object.fromEntries(new FormData(form))}; if (key === 'invoices' || key === 'invoiceReturns') INVOICE_PAGE = 1; if (key === 'payments') PAY_PAGE = 1; };
+      const apply = () => { FILTERS[key] = {...FILTERS[key], ...Object.fromEntries(new FormData(form))}; if (key === 'invoices' || key === 'invoiceReturns') { INVOICE_PAGE = 1; RETURN_PAGE = 1; } if (key === 'payments') PAY_PAGE = 1; };
       let searchTimer = 0;
       form.addEventListener('input', (ev) => {
         apply();

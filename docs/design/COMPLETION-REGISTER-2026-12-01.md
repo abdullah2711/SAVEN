@@ -67,8 +67,8 @@ Implemented and self-verified in this increment:
 Remaining frontend gaps, not silently omitted:
 
 - Form/register customisation beyond implemented payment/invoice/inventory columns and payment
-  custom fields: asset, batch, return and party column choosers and broader specialist-register
-  pagination remain.
+  custom fields: asset, batch, return and party column choosers remain. Asset, batch and return
+  paging is now implemented; party and other specialist register paging still remain.
 - Print design: versioned template designer and retained print journeys exist, but not every
   document type/paper format has separate browser evidence.
 - Capability transitions: feature activation/deactivation is tested; cross-capability accounting

@@ -24,6 +24,8 @@ let MOVE_PAGE = 1;
 const MOVE_PAGE_SIZE = 50;
 const MOVE_OPTIONAL = [['batch', 'Batch'], ['unitCost', 'Unit cost'], ['value', 'Value'], ['project', 'Project'], ['reason', 'Reason']];
 let MOVE_VISIBLE = new Set(['batch', 'project', 'reason']);
+let BATCH_PAGE = 1;
+const BATCH_PAGE_SIZE = 50;
 const BF = {q: '', warehouse: '', status: ''};
 const STOCK_AUDIT = [];
 const auditStock = (action, reference, detail = '') => STOCK_AUDIT.push({at: new Date().toISOString(), action, reference, detail, actor: 'A. Rehman'});
@@ -148,6 +150,11 @@ function batchesPage() {
     && (!BF.warehouse || b.warehouse === BF.warehouse) && (!BF.status || statusOf(b) === BF.status))
     .sort((a, b) => a.item.localeCompare(b.item) || a.received.localeCompare(b.received) || a.id.localeCompare(b.id));
   const total = round2(rows.reduce((n, b) => n + b.remaining * b.unitCost, 0));
+  const pages = Math.max(1, Math.ceil(rows.length / BATCH_PAGE_SIZE));
+  const page = Math.min(Math.max(1, BATCH_PAGE), pages);
+  const pageStart = (page - 1) * BATCH_PAGE_SIZE;
+  const pageRows = rows.slice(pageStart, pageStart + BATCH_PAGE_SIZE);
+  const pager = `<div class="table-footer"><span>Showing ${rows.length ? pageStart + 1 : 0}–${Math.min(pageStart + BATCH_PAGE_SIZE, rows.length)} of ${rows.length} batches · page ${page} of ${pages}</span><div class="related">${page > 1 ? '<button type="button" class="button" data-batch-page="prev">Previous</button>' : ''}${page < pages ? '<button type="button" class="button" data-batch-page="next">Next</button>' : ''}</div></div>`;
   return `<form class="filterbar" data-batch-filter>
       <label>Search<input type="search" name="q" value="${esc(BF.q)}" placeholder="Batch, item, source or reference"></label>
       <label>Warehouse<select name="warehouse"><option value="">All warehouses</option>${WAREHOUSES.map((w) => `<option value="${esc(w.code)}" ${BF.warehouse === w.code ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
@@ -156,8 +163,8 @@ function batchesPage() {
     </form>
     <section class="panel"><div class="panel-head"><h2>Purchase and production batches</h2><div class="related"><span class="badge">${rows.length} of ${BATCHES.length}</span><span class="badge">${money(total)} remaining value</span>${exportBtn}</div></div>
     <div class="table-scroll" data-hscroll><table><thead><tr><th>Batch</th><th>Item</th><th>Warehouse</th><th>Received</th><th>Expiry</th><th>Source</th><th>Reference</th><th class="numeric">Received qty</th><th class="numeric">Remaining</th><th class="numeric">Unit cost</th><th class="numeric">Value</th><th>Status</th></tr></thead>
-    <tbody>${rows.map((b) => `<tr class="row-link" data-batch-open="${esc(b.id)}"><td class="mono">${esc(b.id)}</td><td>${esc(b.item)} · ${esc(itemName(b.item))}</td><td>${esc(whName(b.warehouse))}</td><td>${esc(b.received)}</td><td>${esc(b.expiry || '—')}</td><td>${esc(b.source)}</td><td class="mono">${esc(b.reference || '—')}</td><td class="numeric">${b.qty}</td><td class="numeric">${b.remaining}</td><td class="numeric">${money(b.unitCost)}</td><td class="numeric">${money(round2(b.remaining * b.unitCost))}</td><td>${badge(statusOf(b), statusOf(b) === 'open' ? 'good' : statusOf(b) === 'blocked' || statusOf(b) === 'expired' ? 'warn' : '')}</td></tr>`).join('') || '<tr><td colspan="12">No batches match these filters. Batches appear when a batch-tracked item is received or when tracking is enabled on an item with stock.</td></tr>'}</tbody></table></div>
-    <div class="table-footer">Every batch belongs to one item and one warehouse. Enabling tracking on an item with existing stock creates one opening batch per warehouse. Expired or blocked batches cannot be issued without an explicit override. Manufacturing always consumes and produces batches.</div></section>`;
+    <tbody>${pageRows.map((b) => `<tr class="row-link" data-batch-open="${esc(b.id)}"><td class="mono">${esc(b.id)}</td><td>${esc(b.item)} · ${esc(itemName(b.item))}</td><td>${esc(whName(b.warehouse))}</td><td>${esc(b.received)}</td><td>${esc(b.expiry || '—')}</td><td>${esc(b.source)}</td><td class="mono">${esc(b.reference || '—')}</td><td class="numeric">${b.qty}</td><td class="numeric">${b.remaining}</td><td class="numeric">${money(b.unitCost)}</td><td class="numeric">${money(round2(b.remaining * b.unitCost))}</td><td>${badge(statusOf(b), statusOf(b) === 'open' ? 'good' : statusOf(b) === 'blocked' || statusOf(b) === 'expired' ? 'warn' : '')}</td></tr>`).join('') || '<tr><td colspan="12">No batches match these filters. Batches appear when a batch-tracked item is received or when tracking is enabled on an item with stock.</td></tr>'}</tbody></table></div>
+    ${pager}<div class="table-footer">Every batch belongs to one item and one warehouse. Enabling tracking on an item with existing stock creates one opening batch per warehouse. Expired or blocked batches cannot be issued without an explicit override. Manufacturing always consumes and produces batches.</div></section>`;
 }
 function warehousesPage() {
   const rows = WAREHOUSES.filter((w) => hit(w.code, w.name, w.location, w.custodian));
@@ -540,7 +547,8 @@ export function bind(render, notify, navigate, invoiceRows) {
   const batchFilter = document.querySelector('[data-batch-filter]');
   batchFilter?.addEventListener('input', (ev) => { const v = Object.fromEntries(new FormData(batchFilter)); BF.q = v.q || ''; clearTimeout(batchFilter._t); batchFilter._t = setTimeout(() => render(), 180); });
   batchFilter?.addEventListener('change', (ev) => { const v = Object.fromEntries(new FormData(batchFilter)); BF.q = v.q || ''; BF.warehouse = v.warehouse || ''; BF.status = v.status || ''; render(); });
-  document.querySelector('[data-batch-reset]')?.addEventListener('click', () => { Object.assign(BF, {q: '', warehouse: '', status: ''}); render(); });
+  document.querySelector('[data-batch-reset]')?.addEventListener('click', () => { Object.assign(BF, {q: '', warehouse: '', status: ''}); BATCH_PAGE = 1; render(); });
+  document.querySelectorAll('[data-batch-page]').forEach((b) => b.addEventListener('click', () => { BATCH_PAGE = Math.max(1, BATCH_PAGE + (b.dataset.batchPage === 'next' ? 1 : -1)); render(); }));
   document.querySelectorAll('[data-inv-item-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'inventory', tab: 'items', mode: 'editor', code: tr.dataset.invItemOpen})));
   document.querySelectorAll('[data-batch-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'inventory', tab: 'batches', mode: 'editor', form: 'batch', code: tr.dataset.batchOpen})));
   document.querySelector('[data-batch-form]')?.addEventListener('submit', (ev) => {

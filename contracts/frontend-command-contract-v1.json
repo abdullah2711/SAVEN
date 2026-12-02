@@ -2618,7 +2618,7 @@
       "preservation": "original quantity, value and unit cost plus correction history, effective values, cost layers and cancelled snapshot are retained",
       "command": "canonical recalculateInventory checks authority, period, idempotent replay versus conflicting payload and rolls back atomically; external historical corrections retain their reference",
       "propagation": "WIP release, manufacturing input/output, transfer pairs, asset cost/depreciation and commission reversal use linked source records and the shared dependency engine",
-      "remaining": "live external connectors, complete form/register customisation, remaining specialist-register pagination and PostgreSQL concurrency/bounded-processing evidence",
+      "remaining": "live external connectors, asset/batch/return/party column choosers, party and other specialist-register paging, and PostgreSQL concurrency/bounded-processing evidence",
       "impact": "issue cost changes compare recorded and corrected values; output contributions compare previously effective linked-source values and post each positive/negative contribution independently"
     },
     "assetRecalculation": {
