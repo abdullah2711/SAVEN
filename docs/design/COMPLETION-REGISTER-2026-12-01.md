@@ -86,6 +86,5 @@ No row in this register is independent-supervisor or owner acceptance.
 ## Next action
 
 Implementation commit `1c7f741` is superseded by the 2 December increments. The current
-implementation commit is recorded in the handoff and pushed to `origin/opencode/design-theme-v1`
-after every increment. Hand over for independent project-supervisor review and owner acceptance.
+implementation commit is `a7709c5`, pushed to `origin/opencode/design-theme-v1`. Hand over for independent project-supervisor review and owner acceptance.
 Do not treat any row as owner or independent acceptance.

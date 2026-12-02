@@ -1,8 +1,7 @@
 
 ## Current continuation checkpoint — assignment, costing pools and WIP source relationships — 2 December 2026
 
-Latest pushed commit before this increment: `f621d4d`; this increment is in the working tree
-until committed. Read the completion register, lifecycle contract and BUILD_STATE.
+Latest pushed commit: `a7709c5`. Read the completion register, lifecycle contract and BUILD_STATE.
 
 Completed in this increment:
 
