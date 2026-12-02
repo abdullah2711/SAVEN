@@ -1182,7 +1182,9 @@ standards, lifecycle architecture and contract version 21).
 - The backend contract specifies dependency scope, exact arithmetic, atomic recovery,
   concurrency, idempotency and bounded recalculation.
 
-Verification: 83 design tests; targeted lifecycle/invoice/POS/WIP/manufacturing journeys pass.
-Full suite/audit evidence follows the current run. Full downstream inventory-valuation
+Verification: 83 design tests; 40/40 browser journeys including `lifecycle`, `pos-speed`,
+`ledger-columns`, `wip-release`, `import-lines`, `logs-support` and `custom fields`-safe
+invoice editing; 172 discovery routes and 219 business routes/1,314 checks at 1440/768/390 px
+light/dark with 0 failures; 72 portal routes. Full downstream inventory-valuation
 recalculation, multi-stage costing propagation, commissions, cross-period and external
 correction scenarios remain explicit gaps for the PostgreSQL backend and further fixtures.
