@@ -219,3 +219,35 @@ test('collection commission respects the assigned customer and transaction scope
   assert.equal(right.collectionIds.length, 1);
   assert.equal(COMMISSIONS.find((c) => c.id === right.collectionIds[0]).amount, 200);
 });
+
+test('return recovery is allocated across multiple receipts and multiple invoices without double recovery', () => {
+  reset();
+  COMMISSION_PLANS.push({code: 'CP-MULTI-RET', name: 'Multi return', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true});
+  const assignments = [{invoiceId: 'SI-MULTI-1', planCode: 'CP-MULTI-RET', employee: 'EMP-003', party: 'Atlas Studio'}];
+  const first = applyCommissionForPayment({paymentId: 'PAY-MULTI-1', allocations: [{invoiceId: 'SI-MULTI-1', amount: 50000}], assignments, date: '2026-11-30', sourceId: 'PAY-MULTI-1'});
+  const second = applyCommissionForPayment({paymentId: 'PAY-MULTI-2', allocations: [{invoiceId: 'SI-MULTI-1', amount: 50000}], assignments, date: '2026-11-30', sourceId: 'PAY-MULTI-2'});
+  const commissions = first.collectionIds.concat(second.collectionIds).map((id) => COMMISSIONS.find((c) => c.id === id));
+  assert.equal(commissions.length, 2);
+  assert.equal(money(commissions.reduce((n, c) => n + c.amount, 0)), 2000);
+  const firstReturn = recoverCommissionForReturn({invoiceId: 'SI-MULTI-1', returnId: 'SR-MULTI-1', base: 40000, date: '2026-11-30', sourceId: 'SR-MULTI-1'});
+  assert.equal(firstReturn.recovered, 800);
+  const firstRecoveries = COMMISSIONS.filter((c) => c.recoveryOf && commissions.some((x) => x.id === c.recoveryOf));
+  assert.equal(firstRecoveries.length, 2);
+  assert.equal(money(firstRecoveries.reduce((n, c) => n + Math.abs(c.amount), 0)), 800);
+  const secondReturn = recoverCommissionForReturn({invoiceId: 'SI-MULTI-1', returnId: 'SR-MULTI-2', base: 30000, date: '2026-11-30', sourceId: 'SR-MULTI-2'});
+  assert.equal(secondReturn.recovered, 600);
+  const thirdReturn = recoverCommissionForReturn({invoiceId: 'SI-MULTI-1', returnId: 'SR-MULTI-3', base: 40000, date: '2026-11-30', sourceId: 'SR-MULTI-3'});
+  assert.equal(thirdReturn.recovered, 600);
+  const totalRecovered = COMMISSIONS.filter((c) => c.recoveryOf && commissions.some((x) => x.id === c.recoveryOf)).reduce((n, c) => n + Math.abs(c.amount), 0);
+  assert.equal(money(totalRecovered), 2000);
+
+  reset();
+  COMMISSION_PLANS.push({code: 'CP-MULTI-INV', name: 'Multi invoice', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true});
+  const payment = applyCommissionForPayment({paymentId: 'PAY-MULTI-INV', allocations: [{invoiceId: 'SI-MI-A', amount: 30000}, {invoiceId: 'SI-MI-B', amount: 20000}], assignments: [{invoiceId: 'SI-MI-A', planCode: 'CP-MULTI-INV', employee: 'EMP-003', party: 'Atlas Studio'}, {invoiceId: 'SI-MI-B', planCode: 'CP-MULTI-INV', employee: 'EMP-003', party: 'Atlas Studio'}], date: '2026-11-30', sourceId: 'PAY-MULTI-INV'});
+  assert.equal(payment.collectionIds.length, 1);
+  const collection = COMMISSIONS.find((c) => c.id === payment.collectionIds[0]);
+  assert.equal(collection.base, 50000);
+  const returnA = recoverCommissionForReturn({invoiceId: 'SI-MI-A', returnId: 'SR-MI-A', base: 30000, date: '2026-11-30', sourceId: 'SR-MI-A'});
+  assert.equal(returnA.recovered, 600);
+  assert.equal(collection.recoveredAmount, 600);
+});

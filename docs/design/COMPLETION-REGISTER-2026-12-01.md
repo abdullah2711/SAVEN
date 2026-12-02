@@ -53,11 +53,14 @@ Implemented and self-verified in this increment:
 | Requirement | Status | Evidence |
 |---|---|---|
 | Commission recognition vs collection earning vs recipient payment vs payroll | Implemented with separate records/fields and capped recoveries | `tests/design-payment-commission.test.mjs`; payroll and payment-lifecycle journeys |
+| Return recovery across multiple receipts and invoices | Implemented by allocating the return base proportionally across original eligible invoice/collection records; repeated returns cap at earned amount | payment-commission tests |
+| Sales and purchase draft save/reopen/edit/submit | Implemented; commission snapshot computed in draft scope | `draft` journey; invoice/purchase draft tests |
 | Collection commission from actual partial/multiple receipt allocations and explicit invoice assignment | Implemented with customer/transaction scope; collection plans defer invoice accrual; unrelated plans/default employees do not earn | payment-commission tests; `payment-lifecycle` journey |
 | External-agent commission ownership and recipient payable | Implemented | commission tests; commission register/record |
-| FIFO, weighted-average and specific identification in original issue paths | Implemented with item/warehouse/as-of-date pools, policy snapshots and correction consistency | `tests/design-costing.test.mjs`; item editor |
+| FIFO, weighted-average and specific identification in original issue paths | Implemented with item/warehouse/as-of-date pools, quantity-zero revaluations, one chronological layer engine, policy snapshots and correction consistency | `tests/design-costing.test.mjs`; item editor |
 | Mixed positive/negative production contributions | Implemented per contribution | `tests/design-recalc-accounting.test.mjs` |
 | Independent WIP cost objects including `WIP-GENERAL` and recorded source-line allocations | Implemented with `costObject` primary key, partial source allocations, remaining balances and reversals | `tests/design-wip-recalc.test.mjs`; `wip-release` journey |
+| WIP cost reversal dependency guard | Reversal refused when released costs would become unsupported; source capacity released only after a valid reversal | WIP tests |
 | WIP correction event identity | Stable per event, unique per subsequent correction | WIP editor; WIP tests |
 | Multi-period asset depreciation with historical policy versions | Implemented in range recalculation and WIP asset correction | asset/WIP tests |
 | Scoped correction isolated from unrelated broken streams | Implemented with scope-aware simulation | recalc tests |
@@ -80,6 +83,10 @@ Remaining frontend gaps, not silently omitted:
   custom independent-object UI permutations remain.
 - Live FBR/PRA, R2, Workers AI/OpenRouter and PostgreSQL migration/cutover remain externally
   blocked or unauthorized.
+
+Three complete self-audit cycles were run after the final correction: design tests, all 41 browser
+journeys, and the 219-route/1,314-check visual audit at 1440/768/390 light/dark all passed in
+each cycle.
 
 No row in this register is independent-supervisor or owner acceptance.
 

@@ -1,5 +1,5 @@
 {
-  "version": 27,
+  "version": 28,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2655,7 +2655,9 @@
       "payroll": "employee commission earning/recovery is reclassified from commission payable to net-pay clearing; external agents remain outside employee payroll",
       "recovery": "return, unallocation, invoice cancellation and payment cancellation create capped linked recoverable records",
       "preservation": "plan version/snapshot, recipient, source document, allocation/settlement links, original amount and all recovery links are retained",
-      "eligibility": "explicit invoice assignment of plan and representative; customer/transaction scope; collection plans defer invoice accrual; unrelated active plans and default recipients never earn"
+      "eligibility": "explicit invoice assignment of plan and representative; customer/transaction scope; collection plans defer invoice accrual; unrelated active plans and default recipients never earn",
+      "returnAllocation": "return base is allocated proportionally across original eligible invoice/collection records and receipt allocations; repeated returns cap at the earned amount",
+      "assignmentScope": "explicit invoice plan/recipient/customer/transaction assignment; collection plans defer invoice accrual; unrelated plans/default recipients do not earn"
     },
     "wipCostObjects": {
       "identity": "durable costObject is independent of the optional project relationship",
@@ -2665,7 +2667,9 @@
       "authority": "cost accumulation, release and correction enforce access authority",
       "source": "eligible purchase/expense document line selected from recorded sources; free-text references are not accepted as financial relationships",
       "allocation": "partial allocations across multiple cost objects, remaining available balance rechecked, source line retained",
-      "reversal": "reversing a WIP cost retains the original, posts linked reversal where applicable and releases the source allocation"
+      "reversal": "reversing a WIP cost retains the original, posts linked reversal where applicable and releases the source allocation",
+      "reversalDependency": "reversal is refused if released inventory/assets would become unsupported; source capacity is released only after a valid reversal",
+      "sourceAllocation": "recorded purchase/expense source line, partial allocations across cost objects, remaining eligible amount, existing source relationships"
     },
     "costingPolicies": {
       "weighted-average": "ordinary issues and corrections use the moving weighted-average pool",
@@ -2676,7 +2680,14 @@
       "pool": "original and correction valuation use the same item/warehouse/as-of-date pool",
       "policy_snapshot": "the movement stores the policy used at original processing and correction honours it",
       "zero_qty": "quantity-zero revaluations affect the pool and both original and correction valuation",
-      "consistency": "an ordinary issue valued by the original path produces no change when the same stream is recalculated"
+      "consistency": "an ordinary issue valued by the original path produces no change when the same stream is recalculated",
+      "layerEngine": "one chronological layer engine includes quantity-zero revaluations and is used by original processing, batch issue valuation and correction"
+    },
+    "invoiceDrafts": {
+      "save": "draft creation/editing retains commission plan snapshot in the correct scope without ledger or commission accrual",
+      "reopen": "draft can be reopened and edited without posting",
+      "submit": "submission changes lifecycle state only; no ledger or commission recognition until posting",
+      "coverage": "sales with commission, sales without commission, purchase without commission"
     }
   }
 }

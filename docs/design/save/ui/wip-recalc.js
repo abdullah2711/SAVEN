@@ -110,6 +110,13 @@ export function reverseWipCost({costId, date = BUSINESS_TODAY, sourceId = '', re
   const replay = WIP_COST_REVERSAL_RUNS.find((run) => run.key === key);
   if (replay) return {...replay.result, replayed: true};
   if (cost.reversed) return {ok: false, reason: `WIP cost ${costId} is already reversed; original evidence is retained.`};
+  const costObject = costObjectOf(cost);
+  const balanceBefore = wipBalanceFor(costObject);
+  const balanceAfter = money(balanceBefore - (cost.classification === 'capitalise' ? Number(cost.amount) : 0));
+  if (cost.classification === 'capitalise' && balanceAfter < -0.005) {
+    const releases = PROJECT_WIP_RELEASES.filter((r) => !r.reversed && costObjectOf(r) === costObject && r.amount > 0);
+    return {ok: false, reason: `Reversing ${costId} would make ${costObject} WIP negative (${balanceBefore.toFixed(2)} before, ${balanceAfter.toFixed(2)} after). Correct or reverse the linked releases first.`, dependencies: releases.map((r) => ({id: r.id, amount: r.amount, destination: r.destinationAccount || r.destination}))};
+  }
   const journalId = 'WIP-COST-REV-' + (sourceId || costId);
   try {
     runTransaction(() => {
@@ -124,6 +131,7 @@ export function reverseWipCost({costId, date = BUSINESS_TODAY, sourceId = '', re
       cost.reversalReason = reason;
       cost.reversalJournalId = cost.classification === 'wip' ? '' : journalId;
       cost.history = [...(cost.history || []), {at: date, action: 'reversed', by: sourceId || 'WIP reversal', before: cost.amount, after: 0, reason}];
+      if (cost.classification === 'capitalise' && wipBalanceFor(costObject) < -0.005) throw new Error(`Reversal leaves ${costObject} WIP negative; nothing was changed.`);
       const result = {ok: true, costId, journalId: cost.reversalJournalId, amount: cost.amount};
       WIP_COST_REVERSAL_RUNS.push({key, costId, sourceId, result});
     }, 'wip-cost-reversal');

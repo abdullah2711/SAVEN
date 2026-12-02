@@ -1340,7 +1340,7 @@ This increment addresses the supervisor's second source-inspection list:
 - Completion register now records the remaining form/register, print, capability-transition,
   commission-browser and specialist-register gaps explicitly.
 
-Asset, batch and return registers now also page at 50 rows. Verification: **136 design tests**,
+Asset, batch and return registers now also page at 50 rows. Verification: **139 design tests**,
 **41/41 browser journeys**, **219 business routes / 1,314 checks** at 1440/768/390 light/dark,
 **72 portal routes**, plan validation and capability check pass.
 
@@ -1364,6 +1364,23 @@ every commission/WIP permutation. No supervisor or owner acceptance is claimed.
   relationships and support linked reversals that release the allocation.
 - Cost object dimensions are no longer copied into project dimensions unless the object is an
   actual project.
-- Verification: **136 design tests**, **41/41 browser journeys**, **219 business routes / 1,314
+- Verification: **139 design tests**, **41/41 browser journeys**, **219 business routes / 1,314
   checks** at 1440/768/390 light/dark, **72 portal routes**, plan validation and capability check
   pass.
+
+### Draft scope, recovery allocation, WIP reversal guard and unified FIFO — 2 December 2026
+
+- Fixed the draft-save `commissionSnapshot` scope regression. Sales drafts with commission and
+  purchase drafts without commission now create, reopen, edit, resave and submit without ledger
+  or commission effect. The `draft` browser journey covers the complete lifecycle.
+- Return commission recovery allocates the return base proportionally across the original
+  eligible invoice and collection records. Multiple receipts, multiple invoices in one receipt,
+  partial returns, repeated returns and payment cancellation are capped at the earned amount.
+- WIP cost reversal checks the released balance first. If removing the cost would make the
+  cost-object WIP negative, the reversal is refused with linked release dependencies and the
+  source allocation is not released. Valid reversals release capacity only after the correction.
+- Original FIFO and correction now share one chronological layer engine. Quantity-zero
+  revaluations participate in layers; batch-issue FIFO values derive from the same layers.
+- Three complete acceptance cycles passed after the final correction: 139 design tests, 41/41
+  browser journeys and 219 business routes/1,314 visual checks at 1440/768/390 light/dark in each
+  cycle, plus 72 portal routes, plan validation and capability check.

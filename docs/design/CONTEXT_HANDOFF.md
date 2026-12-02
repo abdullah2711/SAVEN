@@ -1,4 +1,29 @@
 
+## Current continuation checkpoint — draft lifecycle, recovery allocation and WIP reversal — 2 December 2026
+
+Latest pushed commit before this increment: `26820d1`; this increment is in the working tree
+until committed. Read the completion register, lifecycle contract and BUILD_STATE.
+
+Completed in this increment:
+
+- Fixed the draft-save commission-snapshot scope regression and verified sales/purchase draft
+  creation, reopen, edit, resave and submission with and without commission.
+- Allocated return commission recovery proportionally across original eligible invoice and
+  collection records, preventing repeated full-base recovery; verified multiple receipts,
+  multiple invoices per receipt, partial/repeated returns and cancellation.
+- Added a released-balance dependency guard to WIP cost reversal; unsupported reversals are
+  refused and source capacity is released only after a valid correction.
+- Unified original and correction FIFO layer reconstruction, including quantity-zero
+  revaluations, and made batch-issue FIFO valuation use the same chronological layers.
+- Ran three complete independent acceptance cycles: 139 design tests, 41/41 browser journeys and
+  219 business routes/1,314 visual checks at 1440/768/390 light/dark each cycle, plus 72 portal
+  routes, plan validation and capability check.
+
+Exact next action: commit and push this increment, then complete the remaining external
+connectors, PostgreSQL evidence, specialist column choosers/paging and print/browser coverage
+recorded in the completion register.
+
+
 ## Current continuation checkpoint — assignment, costing pools and WIP source relationships — 2 December 2026
 
 Latest pushed commit: `a7709c5`. Read the completion register, lifecycle contract and BUILD_STATE.
@@ -16,7 +41,7 @@ Completed in this increment:
   reversals that release the source allocation.
 - Independent cost objects no longer receive fictitious project dimensions.
 
-Verification: 136 design tests; 41/41 browser journeys; 219 business routes / 1,314 checks at
+Verification: 139 design tests; 41/41 browser journeys; 219 business routes / 1,314 checks at
 1440/768/390 light/dark; 72 portal routes; plan validation and capability check pass.
 
 Exact next action: commit and push this increment, then continue with the remaining external
@@ -48,7 +73,7 @@ Completed in this increment:
   legitimate correction.
 - Completion register now lists all remaining gaps explicitly.
 
-Asset, batch and return registers now also page at 50 rows. Verification: 136 design tests;
+Asset, batch and return registers now also page at 50 rows. Verification: 139 design tests;
 41/41 browser journeys; 219 business routes / 1,314 checks at 1440/768/390 light/dark; 72 portal
 routes; plan validation and capability check pass.
 

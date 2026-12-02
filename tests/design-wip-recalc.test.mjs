@@ -188,3 +188,31 @@ test('WIP source lines support partial allocations across objects and reversals 
     OPERATIONAL_DOCUMENTS.splice(OPERATIONAL_DOCUMENTS.indexOf(doc), 1);
   }
 });
+
+test('WIP cost reversal is refused when released costs would become unsupported and allowed only when remaining costs cover them', () => {
+  reset();
+  const doc = {id: 'BILL-WIP-GUARD', kind: 'purchase', docType: 'purchase-bill', state: 'posted', date: '2026-11-10', party: 'Willow Supplies', lines: [{account: '502001', description: 'Guard source', qty: '1', price: '1000'}]};
+  OPERATIONAL_DOCUMENTS.push(doc);
+  try {
+    const key = 'BILL-WIP-GUARD|1';
+    PROJECT_COSTS.push({id: 'WIP-GUARD-A', costObject: 'WIP-GUARD-OBJ', date: '2026-11-10', amount: 600, classification: 'capitalise', sourceKey: key, sourceAccount: '502001', sourceId: doc.id, sourceLine: '1'});
+    PROJECT_WIP_RELEASES.push({id: 'WIP-GUARD-R', costObject: 'WIP-GUARD-OBJ', date: '2026-11-15', amount: 400, destinationAccount: '501001'});
+    assert.equal(wipBalance('WIP-GUARD-OBJ'), 200);
+    const blocked = reverseWipCost({costId: 'WIP-GUARD-A', date: '2026-11-30', sourceId: 'WIP-GUARD-REV-A'});
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.reason, /negative/);
+    assert.equal(blocked.dependencies[0].id, 'WIP-GUARD-R');
+    assert.equal(PROJECT_COSTS.find((c) => c.id === 'WIP-GUARD-A').reversed, undefined);
+    assert.equal(wipSourceAvailable(key), 400);
+    PROJECT_COSTS.push({id: 'WIP-GUARD-B', costObject: 'WIP-GUARD-OBJ', date: '2026-11-11', amount: 400, classification: 'capitalise', sourceKey: key, sourceAccount: '502001', sourceId: doc.id, sourceLine: '1'});
+    assert.equal(wipBalance('WIP-GUARD-OBJ'), 600);
+    assert.equal(wipSourceAvailable(key), 0);
+    const allowed = reverseWipCost({costId: 'WIP-GUARD-A', date: '2026-11-30', sourceId: 'WIP-GUARD-REV-A-2'});
+    assert.equal(allowed.ok, true);
+    assert.equal(PROJECT_COSTS.find((c) => c.id === 'WIP-GUARD-A').reversed, true);
+    assert.equal(wipBalance('WIP-GUARD-OBJ'), 0);
+    assert.equal(wipSourceAvailable(key), 600);
+  } finally {
+    OPERATIONAL_DOCUMENTS.splice(OPERATIONAL_DOCUMENTS.indexOf(doc), 1);
+  }
+});

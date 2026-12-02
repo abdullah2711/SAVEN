@@ -17,11 +17,17 @@ export function costingPolicy(itemCode) {
   return String(item.costingPolicy || setting('inventory', 'costing', 'Weighted average')).toLowerCase();
 }
 function movementLayers(item, warehouse, asOf) {
-  const rows = STOCK_MOVES.filter((m) => m && !m.cancelled && Number(m.qty) !== 0 && m.item === item && m.warehouse === warehouse && (!asOf || m.date <= asOf))
+  const rows = STOCK_MOVES.filter((m) => m && !m.cancelled && (Number(m.qty) !== 0 || Number(m.value) !== 0) && m.item === item && m.warehouse === warehouse && (!asOf || m.date <= asOf))
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (Number(a.sequence || 0) || STOCK_MOVES.indexOf(a) + 1) - (Number(b.sequence || 0) || STOCK_MOVES.indexOf(b) + 1) || String(a.id).localeCompare(String(b.id)));
   const layers = [];
   for (const row of rows) {
     const qty = Number(row.qty) || 0;
+    if (qty === 0) {
+      const delta = Number(row.value) || 0;
+      const totalQty = layers.reduce((n, layer) => n + layer.qty, 0);
+      if (totalQty > 0.000001) layers.forEach((layer) => { layer.unit += delta / totalQty; });
+      continue;
+    }
     if (qty > 0) { layers.push({id: row.id, batch: row.batch || '', qty, unit: (Number(row.value) || 0) / qty}); continue; }
     let left = Math.abs(qty);
     for (const layer of layers) {
@@ -51,9 +57,7 @@ export function issueValuation({item, warehouse, qty, date = BUSINESS_TODAY, bat
     return {unitCost: round(layer.unit), value: round(quantity * layer.unit), method: 'specific', layer: key};
   }
   if (policy.includes('fifo')) {
-    const batches = openBatches(item, warehouse, date).sort((a, b) => String(a.received || '').localeCompare(String(b.received || '')) || String(a.id).localeCompare(String(b.id)));
-    const available = batches.reduce((n, b) => n + Number(b.remaining || 0), 0);
-    const source = available + 0.000001 >= quantity ? batches.map((b) => ({id: b.id, batch: b.id, qty: Number(b.remaining), unit: Number(b.unitCost)})) : movementLayers(item, warehouse, date);
+    const source = movementLayers(item, warehouse, date);
     const total = source.reduce((n, layer) => n + Number(layer.qty || 0), 0);
     if (total + 0.000001 < quantity) throw new Error(`FIFO cost layers have only ${total} available for ${quantity} of ${item} in ${warehouse}.`);
     let left = quantity, value = 0;
@@ -70,10 +74,33 @@ export function issueValuation({item, warehouse, qty, date = BUSINESS_TODAY, bat
 }
 
 
+function fifoPickCosts({item, warehouse, qty, date, picks}) {
+  const layers = movementLayers(item, warehouse, date);
+  let layerIndex = 0, layerLeft = layers[0]?.qty || 0;
+  const out = [];
+  let totalLeft = qty;
+  for (const pick of picks) {
+    let pickLeft = Number(pick.qty);
+    let value = 0;
+    while (pickLeft > 0.000001) {
+      if (layerIndex >= layers.length || layerLeft <= 0.000001) throw new Error(`FIFO cost layers are insufficient for ${qty} of ${item} in ${warehouse}.`);
+      const take = Math.min(pickLeft, layerLeft);
+      value += take * layers[layerIndex].unit;
+      pickLeft = round(pickLeft - take);
+      layerLeft = round(layerLeft - take);
+      totalLeft = round(totalLeft - take);
+      if (layerLeft <= 0.000001) { layerIndex += 1; layerLeft = layers[layerIndex]?.qty || 0; }
+    }
+    out.push({...pick, unitCost: round(value / Number(pick.qty)), value: round(value)});
+  }
+  if (totalLeft > 0.000001) throw new Error(`FIFO cost layers are insufficient for ${qty} of ${item} in ${warehouse}.`);
+  return out;
+}
+
 export function batchIssueCost({item, warehouse, qty, date = BUSINESS_TODAY, picks = []}) {
   const policy = costingPolicy(item);
   if (policy.includes('specific') || policy.includes('identification')) throw new Error(`Specific identification for ${item} requires an explicit batch selection.`);
-  if (policy.includes('fifo')) return picks.map((pick) => ({...pick, unitCost: Number(pick.unitCost), value: round(Number(pick.qty) * Number(pick.unitCost))}));
+  if (policy.includes('fifo')) return fifoPickCosts({item, warehouse, qty, date, picks});
   const unitCost = poolAverageCost(item, warehouse, date);
   return picks.map((pick) => ({...pick, unitCost, value: round(Number(pick.qty) * unitCost)}));
 }

@@ -4401,7 +4401,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const editing = form.querySelector('[name="editingCode"]')?.value || '';
         const existing = editing ? INVOICES.find((x) => x.id === editing) : null;
         if (existing && existing.state === 'posted') { notify('A posted document is read-only. Duplicate it or cancel it before editing.'); return; }
-        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionPlanSnapshot: commissionSnapshot, commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
+        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionPlanSnapshot: draft.commissionPlan ? commissionPlanSnapshot(draft.commissionPlan) : null, commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
         let invId = editing;
         if (existing) Object.assign(existing, values);
         else {

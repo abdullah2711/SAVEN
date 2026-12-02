@@ -315,19 +315,43 @@ async function draftScenario() {
   await nav('module=reports&tab=trial');
   await sleep(350);
   const before = await exec(`return document.querySelector('table.trial-register tfoot')?.innerText || ''`);
-  await nav('module=sales&tab=invoices');
-  await exec(`[...document.querySelectorAll('button')].find((b)=>b.textContent.trim()==='New sales invoice').click(); return true;`);
-  await sleep(300);
-  await exec(`const f=document.querySelector('[data-invoice-form=sales]'); const set=(n,v)=>{const e=f.querySelector('[name="'+n+'"]'); if(e){e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}}; set('party','Atlas Studio'); const tr=document.querySelector('[data-inv-line]'); const sl=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}; sl('item','ITM-PACK'); sl('qty','1'); sl('price','42'); sl('tax','10'); document.querySelector('[data-inv-draft]').click(); return true;`);
+
+  await nav('module=sales&tab=invoices&mode=editor&form=invoice');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-invoice-form=sales]'); f.querySelector('[name=party]').value='Atlas Studio'; const plan=f.querySelector('[name=commissionPlan]'); if(plan){plan.value='CP-SALES'; plan.dispatchEvent(new Event('change',{bubbles:true}));} const tr=document.querySelector('[data-inv-line]'); const set=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));}; set('item','ITM-PACK'); set('qty','1'); set('price','42'); set('tax','10'); document.querySelector('[data-inv-draft]').click(); return true;`);
   await sleep(500);
+  const salesId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  assert(salesId, 'Commission-bearing sales draft was not created');
+  await nav('module=sales&tab=invoices&mode=editor&form=invoice&code=' + salesId);
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-invoice-form=sales]'); const tr=document.querySelector('[data-inv-line]'); tr.querySelector('[data-inv-field="price"]').value='45'; tr.querySelector('[data-inv-field="price"]').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('[data-inv-draft]').click(); return true;`);
+  await sleep(450);
+  await exec(`document.querySelector('[data-inv-menu-submit]')?.click(); return true;`);
+  await sleep(500);
+  const submitted = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText,hash:location.hash}`);
+  assert(/submitted|pending/i.test(submitted.toast + submitted.body), `Sales draft submission failed: ${JSON.stringify(submitted)}`);
   await nav('module=reports&tab=trial');
   await sleep(350);
-  const after = await exec(`return document.querySelector('table.trial-register tfoot')?.innerText || ''`);
-  assert(before === after, 'A draft invoice changed the trial balance');
-  const balance = await exec(`return document.body.innerText.includes('Full ledger reconciles')`);
-  assert(balance, 'Draft invoice left the ledger unbalanced');
-}
+  const afterSales = await exec(`return document.querySelector('table.trial-register tfoot')?.innerText || ''`);
+  assert(before === afterSales, 'Draft or submitted sales invoice changed the trial balance');
 
+  await nav('module=purchases&tab=bills&mode=editor&form=invoice');
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-invoice-form=purchase]'); f.querySelector('[name=party]').value='Willow Supplies'; const tr=document.querySelector('[data-inv-line]'); const set=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));}; set('item','ITM-PACK'); set('qty','1'); set('price','25'); set('tax','10'); document.querySelector('[data-inv-draft]').click(); return true;`);
+  await sleep(500);
+  const purchaseId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  assert(purchaseId, 'Purchase draft was not created');
+  await nav('module=purchases&tab=bills&mode=editor&form=invoice&code=' + purchaseId);
+  await sleep(350);
+  await exec(`const f=document.querySelector('[data-invoice-form=purchase]'); const tr=document.querySelector('[data-inv-line]'); tr.querySelector('[data-inv-field="qty"]').value='2'; tr.querySelector('[data-inv-field="qty"]').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('[data-inv-draft]').click(); return true;`);
+  await sleep(450);
+  await nav('module=reports&tab=trial');
+  await sleep(350);
+  const afterPurchase = await exec(`return document.querySelector('table.trial-register tfoot')?.innerText || ''`);
+  assert(before === afterPurchase, 'Purchase draft changed the trial balance');
+  const balance = await exec(`return document.body.innerText.includes('Full ledger reconciles')`);
+  assert(balance, 'Draft lifecycle left the ledger unbalanced');
+}
 
 async function eventDateScenario() {
   await nav('module=sales&tab=invoices');

@@ -45,7 +45,9 @@ test('batch issues respect weighted-average policy while FIFO retains batch laye
   add('CB-A2', '2026-11-01', 10, 3000, {item: 'COST-AVG', warehouse: 'WH-A'});
   const picks = [{batch: 'B1', qty: 10, unitCost: 300}, {batch: 'B2', qty: 10, unitCost: 500}];
   const fifo = batchIssueCost({item: 'COST-FIFO', warehouse: 'WH-C', qty: 20, date: '2026-11-02', picks});
-  assert.equal(fifo.reduce((n, p) => n + p.value, 0), 8000);
+  assert.equal(fifo[0].value, 1000);
+  assert.equal(fifo[1].value, 3000);
+  assert.equal(fifo.reduce((n, p) => n + p.value, 0), 4000);
   const weighted = batchIssueCost({item: 'COST-AVG', warehouse: 'WH-A', qty: 20, date: '2026-11-02', picks});
   assert.equal(weighted[0].unitCost, 200);
   assert.equal(weighted[1].unitCost, 200);
@@ -92,4 +94,18 @@ test('original issue valuation produces no correction when the same stream is re
   const specificPreview = previewValuationRecalculation({item: 'COST-SPEC', warehouse: 'WH-S'});
   assert.equal(specificPreview.ok, true);
   assert.equal(specificPreview.changes.length, 0);
+});
+
+
+test('quantity-zero revaluations participate in original FIFO layers and correction consistently', () => {
+  reset();
+  add('QZ-F1', '2026-11-01', 10, 1000);
+  add('QZ-F2', '2026-11-01', 10, 3000);
+  add('QZ-REV', '2026-11-02', 0, 100, {item: 'COST-FIFO', warehouse: 'WH-C', source: 'Revaluation', sourceType: 'stock-revaluation'});
+  const valuation = issueValuation({item: 'COST-FIFO', warehouse: 'WH-C', qty: 10, date: '2026-11-03'});
+  assert.equal(valuation.value, 1050);
+  add('QZ-ISSUE', '2026-11-03', -10, -valuation.value, {item: 'COST-FIFO', warehouse: 'WH-C', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  const preview = previewValuationRecalculation({item: 'COST-FIFO', warehouse: 'WH-C'});
+  assert.equal(preview.ok, true);
+  assert.equal(preview.changes.length, 0);
 });
