@@ -1188,3 +1188,16 @@ invoice editing; 172 discovery routes and 219 business routes/1,314 checks at 14
 light/dark with 0 failures; 72 portal routes. Full downstream inventory-valuation
 recalculation, multi-stage costing propagation, commissions, cross-period and external
 correction scenarios remain explicit gaps for the PostgreSQL backend and further fixtures.
+
+
+## Shared inventory recalculation engine — 2 December 2026
+
+- Added `ui/recalc-engine.js` for chronological weighted-average recalculation.
+- Cancelling or correcting an earlier receipt now identifies impossible downstream stock,
+  blocks unsafe correction, and recalculates affected issue values/COGS under the configured
+  policy.
+- Invoice cancellation uses the engine before previewing/committing; successful cancellation
+  retains settlements and corrects downstream issue valuation.
+- Retained tests: `tests/design-recalc.test.mjs`.
+- Design tests now 86; affected browser journeys pass. Full COGS journal, manufacturing/asset/
+  depreciation/commission propagation, closed-period and external correction remain outstanding.

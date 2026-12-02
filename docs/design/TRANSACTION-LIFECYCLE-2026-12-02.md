@@ -123,7 +123,12 @@ Minimum retained scenarios:
 13. Failed downstream recalculation: no partial correction.
 14. External correction: internal and external states distinguished.
 
-Current browser evidence covers invoice cancellation/deletion at the document level, journal
-cancel/delete/reverse, WIP release effects and reconciliation. Full downstream inventory
-valuation recalculation, multi-stage costing propagation, commission and cross-period scenarios
-remain explicit implementation gaps for the PostgreSQL backend and further frontend fixtures.
+The frontend now includes a shared weighted-average inventory recalculation engine
+(`ui/recalc-engine.js`). It detects the earliest impossible stock position, recalculates
+downstream issue values after receipt cancellation/price correction, and is used by invoice
+cancellation to refuse unsafe reversals or correct downstream issue valuations. Retained unit
+tests cover refusal, successful cancellation and downstream value correction.
+
+Still outstanding: journal-level COGS/asset/depreciation/commission propagation, manufacturing
+multi-stage cost roll-up, closed-period correction and external correction workflows. These are
+not claimed complete.

@@ -1,5 +1,5 @@
 {
-  "version": 21,
+  "version": 22,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2604,6 +2604,19 @@
     "evidence": [
       "docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md",
       "lifecycle browser journey"
-    ]
+    ],
+    "inventoryRecalculation": {
+      "policy": "weighted average in fixture; FIFO/specific identification backend policies required",
+      "flow": [
+        "identify affected item/warehouse and earliest date",
+        "simulate chronological quantity/value pool",
+        "detect impossible negative position",
+        "recalculate downstream issue values/COGS",
+        "apply atomically with correction",
+        "retain before/after evidence"
+      ],
+      "frontend": "previewInventoryCancellation/applyInventoryCancellation/recalculateItemWarehouse with retained tests",
+      "remaining": "journal-level COGS adjustment, manufacturing multi-stage propagation, asset/depreciation, commission, closed periods and external correction"
+    }
   }
 }
