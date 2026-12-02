@@ -166,12 +166,12 @@ versus baseline arithmetic, dimensions and source-line retention, combined batch
 operations, canonical idempotency/atomicity/period rules, multi-stage manufacturing, transfer
 pairs, asset cost/depreciation and commission clawback.
 
-The WIP release register now exposes a correction editor. The inventory, invoice and POS
-transaction registers page 50 rows at a time with an explicit range, total and page count; the
-inventory ledger also exposes optional columns. A single topbar print action uses the retained
-print layout for the current view.
+The WIP release register now exposes a correction editor. The inventory, invoice, POS
+transaction and journal registers page 50 rows at a time with an explicit range, total and page
+count; the inventory ledger also exposes optional columns. A single topbar print action uses the
+retained print layout for the current view.
 
 Still outstanding: FIFO/specific-identification cost layers (the fixture uses weighted
 average), live external/statutory connectors, complete form/register customisation beyond the
-implemented column controls, pagination for the remaining long registers (notably journals) and
-broader server-side bounded processing. These are not claimed complete.
+implemented column controls, pagination for the remaining specialist registers and broader
+server-side bounded processing. These are not claimed complete.

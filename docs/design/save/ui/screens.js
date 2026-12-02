@@ -1434,7 +1434,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   const J = {
     parties: [], projects: [], locations: [], centres: [], subtypes: [], q: '', from: '2026-11-01', to: '2026-11-30',
-    sort: {key: 'date', dir: 'desc'}, record: '', session: [], removed: new Set(), cf: {}, openFilter: '',
+    sort: {key: 'date', dir: 'desc'}, record: '', page: 1, session: [], removed: new Set(), cf: {}, openFilter: '',
     extras: new Set(['party']),
   };
   registerObject(J, 'journal-state');
@@ -1502,6 +1502,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const cf = J.cf || {};
     const rows = journalRows().filter((r) => r.date >= J.from && r.date <= J.to && Object.entries(cf).every(([k, v]) => !v || !v.length || v.includes(String(journalColValue(r, k)))));
     const sortedRows = sortRowsJ(rows, J.sort);
+    const pageCount = Math.max(1, Math.ceil(sortedRows.length / 50));
+    const page = Math.min(Math.max(1, J.page || 1), pageCount);
+    const pageStart = (page - 1) * 50;
+    const pageRows = sortedRows.slice(pageStart, pageStart + 50);
+    const pager = `<div class="table-footer"><span>Showing ${sortedRows.length ? pageStart + 1 : 0}–${Math.min(pageStart + 50, sortedRows.length)} of ${sortedRows.length} entries · page ${page} of ${pageCount}</span><div class="related">${page > 1 ? '<button type="button" class="button" data-jr-page="prev">Previous</button>' : ''}${page < pageCount ? '<button type="button" class="button" data-jr-page="next">Next</button>' : ''}</div></div>`;
     const customCols = CUSTOM_FIELDS.filter((f) => f.form === 'Journal entry').map((f) => [`custom:${f.name}`, f.name, (r) => e(r.doc['custom_' + f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')] || '—')]);
     const cols = [
       ['date', 'Date', (r) => e(r.date)],
@@ -1554,13 +1559,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
                   <div class="gl-applyrow"><button type="button" class="button primary" data-jrapply="${key}">Apply filter</button></div>
                 </div></th>`;
             }).join('')}</tr></thead>
-            <tbody id="jr-rows">${sortedRows.map((r) => `<tr data-jr-row="${e(r.id)}">
+            <tbody id="jr-rows">${pageRows.map((r) => `<tr data-jr-row="${e(r.id)}">
                 ${cols.map(([key, , cell, cls]) => `<td class="col col-${key} ${cls || ''}">${cell(r)}</td>`).join('')}
               </tr>`).join('') || `<tr><td colspan="${cols.length}"><div class="empty"><div class="empty-mark">?</div><h2>No journals</h2><p>No entry matches these filters.</p></div></td></tr>`}</tbody>
             <tfoot><tr><td colspan="${cols.findIndex(([k]) => k === 'debit')}">Total</td><td class="numeric">${money(sortedRows.reduce((n, r) => n + r.debit, 0))}</td><td class="numeric">${money(sortedRows.reduce((n, r) => n + r.credit, 0))}</td><td colspan="${Math.max(0, cols.length - cols.findIndex(([k]) => k === 'debit') - 2)}"></td></tr></tfoot>
           </table>
         </div>
-        <div class="table-footer">${rows.length} entries. Click a voucher to open the complete record.</div>
+        <div class="table-footer">${rows.length} entries. Click a voucher to open the complete record.</div>${pager}
       </section>`;
   }
 
@@ -1647,6 +1652,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function syncJ(form) {
+    J.page = 1;
     const pick = (n) => [...form.querySelectorAll(`input[name="${n}"]:checked`)].map((x) => x.value);
     J.parties = pick('party'); J.subtypes = pick('subtype'); J.projects = pick('project');
     J.locations = pick('location'); J.centres = pick('centre');
@@ -1655,6 +1661,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   function bindJournal(rerender, notify, navigate) {
     bindMS();
+    document.querySelectorAll('[data-jr-page]').forEach((b) => b.addEventListener('click', () => { J.page = Math.max(1, (J.page || 1) + (b.dataset.jrPage === 'next' ? 1 : -1)); rerender(); }));
     const form = document.querySelector('#jr-filter');
     if (form) form.addEventListener('submit', (ev) => { ev.preventDefault(); syncJ(form); rerender(); });
     document.querySelectorAll('[data-jr-col]').forEach((box) => box.addEventListener('change', () => {
@@ -1664,15 +1671,16 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelectorAll('[data-jr-sort]').forEach((btn) => btn.addEventListener('click', () => {
       const k = btn.dataset.jrSort;
       J.sort = {key: k, dir: J.sort.key === k && J.sort.dir === 'asc' ? 'desc' : 'asc'};
+      J.page = 1;
       rerender();
     }));
     const jrForm = document.querySelector('#jr-filter');
-    jrForm?.querySelector('[name="from"]')?.addEventListener('change', (ev) => { J.from = ev.target.value; rerender(); });
-    jrForm?.querySelector('[name="to"]')?.addEventListener('change', (ev) => { J.to = ev.target.value; rerender(); });
+    jrForm?.querySelector('[name="from"]')?.addEventListener('change', (ev) => { J.from = ev.target.value; J.page = 1; rerender(); });
+    jrForm?.querySelector('[name="to"]')?.addEventListener('change', (ev) => { J.to = ev.target.value; J.page = 1; rerender(); });
     let jrSearchTimer = 0;
     jrForm?.querySelector('[name="q"]')?.addEventListener('input', (ev) => {
       const pos = ev.target.selectionStart;
-      J.q = ev.target.value;
+      J.q = ev.target.value; J.page = 1;
       clearTimeout(jrSearchTimer);
       jrSearchTimer = setTimeout(() => {
         rerender();
@@ -1729,6 +1737,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const key = b.dataset.jrapply;
       const panel = document.querySelector(`[data-jrp="${key}"]`);
       J.cf = {...(J.cf || {}), [key]: [...panel.querySelectorAll('input[type=checkbox]:checked')].map((x) => x.value)};
+      J.page = 1;
       closeJrMenus(); jrOpen = '';
       rerender();
     }));

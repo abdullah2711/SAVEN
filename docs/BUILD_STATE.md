@@ -1251,13 +1251,11 @@ business routes / 1,314 checks at 1440/768/390 light/dark with 0 failures; 72 po
 
 WIP release correction is implemented in `ui/wip-recalc.js` and the release register, retaining
 inventory batches, asset cost and depreciation links. Inventory capitalisation corrections also
-update the asset register and post dependent depreciation in the same transaction. The inventory,
-invoice and POS transaction registers now page 50 rows at a time with an explicit range, total
-and page count, and the inventory ledger exposes an optional-column chooser instead of silently
-truncating at 120. A single topbar print action uses the retained print layout for the current
+update the asset register and post dependent depreciation in the same transaction. The inventory, invoice, POS transaction and journal registers now page 50 rows at a time with
+an explicit range, total and page count, and the inventory ledger exposes an optional-column
+chooser instead of silently truncating at 120. A single topbar print action uses the retained print layout for the current
 view.
 
 Remaining explicit gaps: FIFO/specific-identification cost layers; live external/statutory
 connectors; form/register customisation beyond the implemented ledger/invoice column controls;
-pagination for the remaining long registers (notably journals); and broader server-side bounded
-processing. No supervisor or owner acceptance is claimed.
+pagination for the remaining specialist registers and broader server-side bounded processing. No supervisor or owner acceptance is claimed.

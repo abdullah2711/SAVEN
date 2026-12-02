@@ -20,7 +20,7 @@ Completed in this increment:
   and explicit external-reference handling.
 - Added linked cost propagation through simple production, work-order output, transfer pairs,
   asset cost/depreciation, commission reversal and WIP release correction.
-- Added explicit 50-row paging with range, total and page count to the inventory, invoice and POS registers, plus inventory optional columns and a global print action.
+- Added explicit 50-row paging with range, total and page count to the inventory, invoice, POS transaction and journal registers, plus inventory optional columns and a global print action.
 - Inventory capitalisation corrections now update asset cost and dependent depreciation atomically.
 - Expanded retained tests to 101 design tests, including exact trial-balance/control-account
   reconciliation before and after correction.
@@ -32,7 +32,7 @@ light/dark with 0 failures; 72 portal routes; `npm run check` passed. Evidence i
 
 Exact next action: commit and push this correction, then continue with the remaining explicit
 gaps (FIFO/specific-identification, live external connectors, complete form/register
-customisation and journal/remaining-register pagination) and re-run the three system-wide audit
+customisation and remaining specialist-register pagination) and re-run the three system-wide audit
 cycles after the last interface correction.
 
 

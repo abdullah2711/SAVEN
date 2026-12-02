@@ -161,6 +161,10 @@ async function ledgerColumnsScenario() {
   const table = await exec(`const t=document.querySelector('.gl-table'); return {hide:t?.dataset.hide||'',widths:[...t.querySelectorAll('thead th')].map((h)=>Math.round(h.getBoundingClientRect().width)),scroll:t?.parentElement.scrollWidth,client:t?.parentElement.clientWidth,headings:[...t.querySelectorAll('thead th')].map((h)=>h.innerText.trim())}`);
   assert(table.widths.length >= 13 && table.widths.every((w)=>w >= 60), `Selected ledger columns collapsed: ${JSON.stringify(table)}`);
   assert(table.scroll > table.client, 'All selected ledger columns did not increase horizontal table width');
+  await nav('module=accounting&tab=journals');
+  await sleep(350);
+  const journalPager = await exec(`return [...document.querySelectorAll('.table-footer')].map((x)=>x.innerText).find((t)=>/Showing/.test(t))||''`);
+  assert(/Showing \d+–\d+ of \d+ entries · page \d+ of \d+/.test(journalPager), `Journal register paging is missing: ${journalPager}`);
 }
 
 async function ageingScenario() {
