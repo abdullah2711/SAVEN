@@ -824,9 +824,16 @@ async function wipReleaseScenario() {
   await sleep(450);
   const correctionPage = await exec(`return {hash:location.hash, form:!!document.querySelector('[data-wip-correction-form]'), heading:document.querySelector('.panel-head h2')?.textContent||''};`);
   assert(correctionPage.form, `WIP correction editor did not open: ${JSON.stringify({opened, correctionPage})}`);
+  const firstCorrectionId = await exec(`return document.querySelector('[data-wip-correction-form] [name=correctionId]')?.value||''`);
   await exec(`const f=document.querySelector('[data-wip-correction-form]'); f.elements.amount.value='500'; f.elements.reason.value='Release value corrected after supporting evidence review'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(550);
   assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('corrected'), 'WIP release correction did not complete');
+  await nav('module=wip&tab=release');
+  await sleep(350);
+  await exec(`document.querySelector('[data-wip-correct="WIP-R-001"]')?.click(); return true;`);
+  await sleep(350);
+  const secondCorrectionId = await exec(`return document.querySelector('[data-wip-correction-form] [name=correctionId]')?.value||''`);
+  assert(firstCorrectionId && secondCorrectionId && firstCorrectionId !== secondCorrectionId, `WIP correction identity was reused: ${firstCorrectionId} / ${secondCorrectionId}`);
   await nav('module=wip&tab=costs&mode=editor&form=cost');
   await sleep(350);
   await exec(`const f=document.querySelector('[data-wip-cost-form]'); f.elements.project.value='WIP-GENERAL'; f.elements.sourceId.value='BILL-GEN-REG-1'; f.elements.description.value='General WIP cost'; f.elements.classification.value='capitalise'; f.elements.sourceAccount.value='502001'; f.elements.amount.value='200'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
