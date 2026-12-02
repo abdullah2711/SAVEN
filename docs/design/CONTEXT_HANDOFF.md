@@ -1,8 +1,7 @@
 
 ## Current continuation checkpoint — draft lifecycle, recovery allocation and WIP reversal — 2 December 2026
 
-Latest pushed commit before this increment: `26820d1`; this increment is in the working tree
-until committed. Read the completion register, lifecycle contract and BUILD_STATE.
+Latest pushed commit: `810a231`. Read the completion register, lifecycle contract and BUILD_STATE.
 
 Completed in this increment:
 
