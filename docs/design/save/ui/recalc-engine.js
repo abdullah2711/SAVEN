@@ -482,7 +482,7 @@ export function recalculateInventory({item = '', warehouse = '', date = BUSINESS
   }
   const lock = postingProblem(postingDate);
   if (lock) return {ok: false, reason: lock};
-  const key = `${sourceId}|${item}|${warehouse}|${date}`;
+  const key = sourceId ? `${sourceId}|${item}|${warehouse}` : `${date}|${item}|${warehouse}`;
   const replay = RECALCULATION_RUNS.find((run) => run.key === key);
   if (replay) return {...replay.result, replayed: true};
   const preview = previewValuationRecalculation({item, warehouse});

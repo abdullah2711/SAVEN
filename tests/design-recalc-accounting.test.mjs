@@ -183,6 +183,9 @@ test('canonical recalculation is period-validated, idempotent and atomic on conf
   const replay = recalculateInventory({item: 'ITM-TEST', warehouse: 'WH-TEST', date: '2026-11-30', sourceId: 'CANONICAL'});
   assert.equal(replay.replayed, true);
   assert.equal(SESSION_JOURNALS.filter((j) => j.id === first.journalId).length, 1);
+  const replayDifferentDate = recalculateInventory({item: 'ITM-TEST', warehouse: 'WH-TEST', date: '2026-11-29', sourceId: 'CANONICAL'});
+  assert.equal(replayDifferentDate.replayed, true);
+  assert.equal(SESSION_JOURNALS.filter((j) => j.id === first.journalId).length, 1);
 
   const closed = recalculateInventory({item: 'ITM-TEST', warehouse: 'WH-TEST', date: '2026-10-31', sourceId: 'CLOSED'});
   assert.equal(closed.ok, false);
