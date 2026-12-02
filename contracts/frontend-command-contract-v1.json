@@ -1,5 +1,5 @@
 {
-  "version": 20,
+  "version": 21,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2542,6 +2542,68 @@
     "evidence": [
       "tools/design-regression.mjs search/access journeys",
       "operator portal routes"
+    ]
+  },
+  "transactionLifecycle": {
+    "states": [
+      "draft",
+      "submitted/pending",
+      "posted",
+      "cancelled",
+      "deleted (logical)",
+      "reversed (linked)"
+    ],
+    "cancellation": [
+      "impact preview",
+      "preserve genuine settlements as unallocated funds",
+      "block unresolved returns",
+      "reverse linked stock with availability checks",
+      "release advances",
+      "retain original as Cancelled",
+      "no effective balances/quantities/valuations/commissions/tax"
+    ],
+    "deletion": [
+      "logical marker after cancellation or eligible draft",
+      "hidden from ordinary registers/search/selectors/reports",
+      "original row/identity/audit retained",
+      "document number never reused",
+      "no additional financial effect"
+    ],
+    "reversal": [
+      "eligible accounting corrections only",
+      "linked opposing journal",
+      "original remains posted and immutable",
+      "reason/date/actor/source retained"
+    ],
+    "dependencyEngine": [
+      "document and line identities",
+      "accounting",
+      "receivables/payables",
+      "settlements/allocations",
+      "inventory quantity and valuation",
+      "manufacturing/WIP",
+      "assets",
+      "commissions/payroll",
+      "tax/statutory",
+      "external integrations"
+    ],
+    "recalculation": [
+      "identify earliest affected date",
+      "recalculate downstream quantities/valuations/COGS/WIP/assets/commissions under policy",
+      "respect period locks and historical versions",
+      "atomic all-or-nothing correction",
+      "bounded/progress-tracked processing",
+      "retain before/after evidence and reconciliation"
+    ],
+    "backend": {
+      "authority": "PostgreSQL exact-decimal, versioned, idempotent correction command",
+      "concurrency": "row/version locking and conflict detection for affected dependency range",
+      "failure": "preserve previously valid state; no partial correction",
+      "scope": "recalculate only affected dependency range, practical for millions of lines"
+    },
+    "evidence": [
+      "docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md",
+      "lifecycle browser journey"
     ]
   }
 }

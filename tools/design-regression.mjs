@@ -1194,6 +1194,31 @@ async function failureScenario() {
 }
 
 
+async function lifecycleScenario() {
+  await nav('module=sales&tab=invoices&mode=editor&form=invoice');
+  await sleep(400);
+  await exec(`window.confirm=()=>true; const f=document.querySelector('[data-invoice-form=sales]'); f.querySelector('[name=party]').value='Atlas Studio'; const tr=document.querySelector('[data-inv-line]'); const set=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));}; set('item','ITM-PACK'); set('qty','1'); set('price','25'); set('tax','10'); document.querySelector('[data-inv-save]').click(); return true;`);
+  await sleep(650);
+  const id = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  assert(id, 'Lifecycle invoice was not created');
+  await exec(`document.querySelector('[data-inv-menu-cancel]')?.click(); return true;`);
+  await sleep(550);
+  const cancelled = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(cancelled.toast.includes('cancelled') && /Cancelled/i.test(cancelled.body), `Invoice cancellation did not retain a cancelled state: ${cancelled.toast}`);
+  await exec(`document.querySelector('[data-inv-row-delete="'+arguments[0]+'"]')?.click(); return true;`, [id]);
+  await sleep(500);
+  const deleted = await exec(`return document.querySelector('#toast')?.textContent||''`);
+  assert(deleted.includes('removed from ordinary registers'), `Logical deletion did not complete: ${deleted}`);
+  await nav('module=sales&tab=invoices');
+  await sleep(400);
+  assert(!(await exec(`return [...document.querySelectorAll('[data-inv-row]')].some((r)=>r.innerText.includes(arguments[0]))`, [id])), 'Deleted invoice remained visible in the ordinary register');
+  await exec(`document.querySelector('[data-action=search]').click(); return true;`);
+  await sleep(200);
+  await exec(`const i=document.querySelector('#global-search'); i.value=arguments[0]; i.dispatchEvent(new Event('input',{bubbles:true})); return true;`, [id]);
+  await sleep(350);
+  assert(!(await exec(`return [...document.querySelectorAll('.search-result')].some((r)=>r.innerText.includes(arguments[0]))`, [id])), 'Deleted invoice remained discoverable in global search');
+}
+
 async function historicalScenario() {
   await nav('module=sales&tab=invoices');
   await exec(`[...document.querySelectorAll('button')].find((b)=>b.textContent.trim()==='New sales invoice').click(); return true;`);
@@ -1212,7 +1237,7 @@ async function historicalScenario() {
 }
 
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['lifecycle', lifecycleScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

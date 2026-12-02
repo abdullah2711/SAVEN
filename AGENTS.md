@@ -284,3 +284,34 @@ a successful page load is not visual evidence.
   labelled and never fabricated.
 - Mobile layouts must preserve the primary task, keep active transactions reachable
   and avoid hiding navigation, tabs or actions in horizontal overflow.
+
+## Permanent transaction lifecycle and dependent recalculation mandate - 2 December 2026
+
+Read `docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md` before changing cancellation, deletion,
+reversal, amendment, settlement, inventory valuation, WIP, assets, commissions, payroll or
+imported/external transactions.
+
+- A transaction is not complete until cancellation, logical deletion, eligible reversal,
+  dependent recalculation and historical preservation are implemented and verified.
+- Cancellation retains the original in its register as Cancelled and removes all effective
+  accounting, quantity, valuation, allocation, tax, commission and reporting effects.
+- Genuine payments, receipts and returns are not deleted with a cancelled invoice. Payments are
+  unallocated and retained; returns are subsequent economic events requiring resolution.
+- Deletion is logical, permitted only after cancellation or under the draft policy, excludes
+  the record from ordinary surfaces, retains the original row/audit/identity, and never reuses
+  the number.
+- Reversal is a linked opposing transaction for eligible accounting corrections, distinct from
+  cancellation and not added indiscriminately.
+- A shared dependency engine must identify direct and indirect document/line dependencies and
+  recalculate affected derived values from the earliest affected date. Balanced journals or
+  status changes alone are not sufficient.
+- Inventory corrections must recalculate quantities/valuation and downstream COGS, WIP,
+  manufacturing, asset and expense effects under the configured valuation policy. Impossible
+  historical stock positions must stop safely with the exact affected evidence.
+- Present an impact preview before material corrections. Execute the correction and required
+  downstream effects atomically; on failure preserve the previously valid state.
+- Respect period locks, statutory records and historical versions. Do not silently rewrite
+  closed periods or fabricate official external/statutory acceptance.
+- Record PostgreSQL transaction, concurrency, idempotency, bounded-processing and evidence
+  contracts. Simulated frontend behaviour does not replace backend enforcement.
+- Retain regression coverage for the mandatory scenarios in the lifecycle document.

@@ -1614,6 +1614,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     J.session[i] = {...J.session[i], ...patch};
     return true;
   }
+  function journalDependencies(id) {
+    const deps = [];
+    PROJECT_COSTS.filter((c) => c.journalId === id).forEach((c) => deps.push(`WIP cost ${c.id}`));
+    PROJECT_WIP_RELEASES.filter((r) => r.journalId === id).forEach((r) => deps.push(`WIP release ${r.id} (${r.destination || r.destinationAccount || 'destination'})`));
+    ASSET_MOVEMENTS.filter((m) => m.reference === id).forEach((m) => deps.push(`asset movement ${m.id} · ${m.asset}`));
+    return deps;
+  }
   function cancelJournalDoc(id) { CANCELLED.add(id); }
   function deleteJournalDoc(id) {
     CANCELLED.add(id);
@@ -1757,13 +1764,18 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
     document.querySelector('[data-jr-cancel]')?.addEventListener('click', () => {
       if (!J.record) return;
-      CANCELLED.add(J.record);
-      notify('Entry cancelled: removed from the ledger, kept in the register. Its number is not reused.');
+      const deps = journalDependencies(J.record);
+      if (deps.length) { notify(`This journal has downstream dependencies: ${deps.slice(0, 3).join('; ')}${deps.length > 3 ? '…' : ''}. Correct or release those relationships before cancellation.`); return; }
+      if (!window.confirm(`Cancel ${J.record}? The ledger effect will be removed, the entry stays in the register as Cancelled, and the voucher number is not reused.`)) return;
+      cancelJournalDoc(J.record);
+      notify('Entry cancelled: removed from the ledger, retained in the register. Its number is not reused.');
       rerender();
     });
     document.querySelector('[data-jr-reverse]')?.addEventListener('click', () => {
       if (!J.record) return;
-      notify('Reversal drafted. Reversal is optional: cancel already removes the ledger effect.');
+      if (!window.confirm(`Create a linked opposing journal for ${J.record}? The original remains posted; the reversal is a separate draft.`)) return;
+      const id = reverseJournalDoc(J.record);
+      if (id) { notify(`Reversal ${id} created as a linked draft. Review and submit it separately.`); J.record = id; rerender(); }
     });
     document.querySelector('[data-jr-delete]')?.addEventListener('click', () => {
       const src = journalDocs().find((x) => x.id === J.record);
@@ -3437,7 +3449,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
         return {id: d.id, docType: d.docType, kind, sourceOrder: '', date: d.date, party: d.party, due: d.due || due, net, tax, gross, project: projects.join(', ') || d.project || '', projects, locations, returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), session: false, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
       });
-    const session = INVOICES.filter((x) => x.kind === kind).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', session: true, custom: x.custom || {}, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
+    const session = INVOICES.filter((x) => x.kind === kind && !x.deleted).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', session: true, custom: x.custom || {}, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
     const operational = OPERATIONAL_DOCUMENTS.filter((d) => d.kind === kind).map((d) => {
       const projects = [...new Set((d.lines || []).map((l) => l.project).filter(Boolean))];
       const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
@@ -3983,30 +3995,45 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (!target) return;
       if (target.state === 'cancelled') { notify('This document is already cancelled.'); return; }
       const links = invoiceLinks(target.id, kind);
-      if (links.total) {
-        const parts = [];
-        if (links.payments.length) parts.push(`${links.payments.length} payment/receipt: ${links.payments.map((x) => x.id).join(', ')}`);
-        if (links.stock.length) parts.push(`${links.stock.length} inventory movement: ${links.stock.map((x) => x.id).join(', ')}`);
-        if (links.returns.length) parts.push(`${links.returns.length} return: ${links.returns.map((x) => x.id).join(', ')}`);
-        if (links.advances.length) parts.push(`${links.advances.length} advance application: ${links.advances.map((x) => x.id).join(', ')}`);
-        if (!window.confirm(`${target.id} has linked documents:\n\n${parts.join('\n')}\n\nDelete these linked documents and cancel ${target.id}?`)) return;
-        const error = clearInvoiceLinks(target.id, kind);
-        if (error) { notify(error); return; }
-      }
-      target.state = 'cancelled';
-      auditDoc('cancel', target.id, 'Cancelled; linked documents handled', kind);
-      notify(`${target.id} cancelled. ${links.total ? 'Linked documents were removed. ' : ''}The document stays in the register; delete after cancellation.`);
+      if (links.returns.length) { notify(`Cancellation is blocked while ${links.returns.length} return/credit note remains linked. Resolve the returns first; a genuine return is a subsequent economic event, not a cancellation.`); return; }
+      const paid = links.payments.reduce((n, p) => n + Number(((p.allocations || []).find((a) => a.id === target.id) || {}).amount || 0), 0);
+      const stockValue = round2(links.stock.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0));
+      const advanceApplied = round2(links.advances.reduce((n, a) => n + Number(a.amount || 0), 0));
+      const preview = [`${target.id} cancellation impact`, '', `Receivable/payable effect: ${money(target.netDue ?? target.gross)}`, `Settlements to unallocate (payments are retained): ${money(paid)}`, `Stock movements to reverse: ${links.stock.length} · value ${money(stockValue)}`, `Advance applications to release: ${money(advanceApplied)}`, `Returns: ${links.returns.length} (must be resolved first)`, '', 'Confirm cancellation? The document stays in the register as Cancelled; genuine settlements are preserved as unallocated party funds.'].join('\n');
+      if (!window.confirm(preview)) return;
+      try {
+        runTransaction(() => {
+          links.payments.forEach((payment) => {
+            const allocation = (payment.allocations || []).find((a) => a.id === target.id);
+            payment.allocations = (payment.allocations || []).filter((a) => a.id !== target.id);
+            payment.unallocated = round2((Number(payment.unallocated) || 0) + Number(allocation?.amount || 0));
+            payment.history = [...(payment.history || []), {at: '2026-11-30', action: 'unallocated', detail: `Allocation removed because ${target.id} was cancelled; funds retained.`}];
+          });
+          links.advances.forEach((a) => {
+            const advance = ADVANCES.find((x) => x.id === a.advanceId);
+            if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0)));
+            const i = ADVANCE_APPLIED.indexOf(a); if (i >= 0) ADVANCE_APPLIED.splice(i, 1);
+          });
+          links.stock.forEach((movement) => {
+            reverseBatchMovement(movement);
+            movement.cancelled = true; movement.cancelledBy = target.id; movement.originalQty = movement.qty; movement.originalValue = movement.value;
+            movement.qty = 0; movement.value = 0;
+          });
+          target.state = 'cancelled'; target.cancelledAt = '2026-11-30'; target.cancellationReason = 'Erroneous transaction cancelled';
+          auditDoc('cancel', target.id, `Cancelled; ${links.payments.length} settlements retained/unallocated, ${links.stock.length} stock movements reversed`, kind);
+        }, 'invoice-cancel');
+      } catch (error) { notify(`Cancellation failed; nothing was changed: ${error.message}`); return; }
+      notify(`${target.id} cancelled. Settlements were retained as unallocated funds; stock and advances were corrected atomically. The document remains in the register.`);
       goBack();
     };
     const deleteInvoice = (target) => {
       if (!target) return;
       if (target.state !== 'cancelled') { notify('Cancel the document before deleting it.'); return; }
       const links = invoiceLinks(target.id, kind);
-      if (links.total) { notify('Linked documents remain. Remove them before deleting the document.'); return; }
-      const i = INVOICES.findIndex((x) => x.id === target.id);
-      if (i >= 0) INVOICES.splice(i, 1);
-      auditDoc('delete', target.id, 'Deleted from register; audit retained', kind);
-      notify(`${target.id} deleted from the register and ledger. The audit log keeps the record.`);
+      if (links.payments.length || links.stock.length || links.returns.length || links.advances.length) { notify('Linked documents or settlements remain. Resolve them before deleting; genuine cash movements cannot be deleted with the invoice.'); return; }
+      target.deleted = true; target.deletedAt = '2026-11-30';
+      auditDoc('delete', target.id, 'Logically deleted from ordinary registers; original and audit retained', kind);
+      notify(`${target.id} removed from ordinary registers and search. Its identity, history and audit remain retained and the number is not reused.`);
       goBack();
     };
     document.querySelectorAll('[data-inv-tab]').forEach((b) => b.addEventListener('click', () => {

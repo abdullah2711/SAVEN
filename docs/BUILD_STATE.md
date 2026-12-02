@@ -1163,3 +1163,26 @@ business routes/1,314 checks at 1440/768/390 light/dark with 0 failures; 72 port
 refreshed evidence. Known remaining gaps are listed in
 `docs/design/ARCHITECTURE-RECONSTRUCTION-2026-12-01.md`. No live AI/R2, PostgreSQL migration,
 deployment, merge, supervisor or owner acceptance is claimed.
+
+## Transaction lifecycle and dependent recalculation — 2 December 2026
+
+The lifecycle mandate is now a permanent governing requirement (`AGENTS.md`, engineering
+standards, lifecycle architecture and contract version 21).
+
+- Invoice cancellation presents an impact preview, preserves genuine payments as unallocated
+  party funds, releases advances, reverses linked stock, blocks unresolved returns and retains
+  the document as Cancelled. It no longer deletes settlements or returns.
+- Deletion is logical after cancellation; deleted invoices are excluded from ordinary registers
+  and global search while originals, identities and audit remain. Numbers are not reused.
+- Journals support dependency checks against WIP costs, WIP releases and asset movements.
+  Reversal now creates an actual linked opposing draft; cancel retains the original in the
+  register and removes its ledger effect.
+- WIP releases create real stock/batch or asset/acquisition effects atomically and reconcile to
+  posted 103004.
+- The backend contract specifies dependency scope, exact arithmetic, atomic recovery,
+  concurrency, idempotency and bounded recalculation.
+
+Verification: 83 design tests; targeted lifecycle/invoice/POS/WIP/manufacturing journeys pass.
+Full suite/audit evidence follows the current run. Full downstream inventory-valuation
+recalculation, multi-stage costing propagation, commissions, cross-period and external
+correction scenarios remain explicit gaps for the PostgreSQL backend and further fixtures.

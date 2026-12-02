@@ -313,3 +313,20 @@ controls and usability must satisfy the intended business purpose. A technically
 functional but visually inferior, inconsistent or operationally frustrating
 application must not be presented for owner acceptance. Independent
 project-supervisor visual/usability review is mandatory before release.
+
+
+## Transaction lifecycle and dependent recalculation — 2 December 2026
+
+Every transaction implementation includes its applicable cancellation, logical deletion,
+reversal, amendment, settlement and dependent recalculation behaviour. Read
+`docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md`.
+
+- Cancellation removes effective effects while retaining the original as Cancelled.
+- Genuine settlements and returns are preserved and resolved separately.
+- Deletion is logical, post-cancellation (or eligible draft), hidden from ordinary surfaces,
+  and never reuses the document identity.
+- Reversal is a linked opposing transaction, distinct from cancellation.
+- A dependency engine identifies downstream operational and accounting effects and recalculation
+  runs atomically from the earliest affected date under period/policy controls.
+- Financial corrections require exact arithmetic, reconciliation, impact preview and retained
+  before/after evidence. Status-only changes are not completion.
