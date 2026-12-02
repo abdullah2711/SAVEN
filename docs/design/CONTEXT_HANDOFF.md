@@ -1,9 +1,8 @@
 
 ## Current continuation checkpoint — one commission entitlement ledger and frontend completion — 3 December 2026
 
-Latest pushed commit before this increment: `954d2b0`; the increment is in the working tree
-until the checkpoint commit. Read the completion register, lifecycle contract version 30 and
-BUILD_STATE.
+Latest pushed commit: `b306922`. Read the completion register, lifecycle contract version 30
+and BUILD_STATE.
 
 Completed in this increment:
 
