@@ -4,14 +4,14 @@
 import {escape as e} from './model.js';
 import {PROJECTS, chart, fixture, ITEMS} from './accounting-model.js';
 import {SESSION_JOURNALS} from './ledger-store.js';
-import {WAREHOUSES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, STOCK_MOVES, addBatch, registerStockMovement} from './ops-model.js';
+import {WAREHOUSES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, STOCK_MOVES, OPERATIONAL_DOCUMENTS, addBatch, registerStockMovement} from './ops-model.js';
 import {setting, accountSetting} from './settings-store.js';
-import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './screens.js';
+import {PROJECT_COSTS, PROJECT_WIP_RELEASES, INVOICES} from './screens.js';
 import {postJournal} from './ledger-store.js';
 import {runTransaction} from './transaction.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {currentUser, can as accessCan} from './access-store.js';
-import {recalculateWipRelease} from './wip-recalc.js';
+import {recalculateWipRelease, reverseWipCost} from './wip-recalc.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -26,7 +26,7 @@ const DESTINATIONS = [
 ];
 const objectName = (code) => code === GENERAL_OBJECT ? 'General WIP — no project' : ((PROJECTS.find((p) => p.code === code) || {}).name || code || 'Unassigned WIP');
 const costObjectOf = (record) => record.costObject || record.project || GENERAL_OBJECT;
-export const wipBalance = (object) => round2(PROJECT_COSTS.filter((c) => (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => !object || costObjectOf(r) === object).reduce((n, r) => n + r.amount, 0));
+export const wipBalance = (object) => round2(PROJECT_COSTS.filter((c) => !c.reversed && (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => !r.reversed && (!object || costObjectOf(r) === object)).reduce((n, r) => n + r.amount, 0));
 export const wipTotal = () => wipBalance('');
 function controlWip(company = 'Northstar Trading', asOf = '2026-11-30') {
   return round2(fixture(company).concat(SESSION_JOURNALS)
@@ -38,7 +38,7 @@ function objectRows() {
   const objects = [...new Set(PROJECT_COSTS.map(costObjectOf))];
   if (!objects.includes(GENERAL_OBJECT) && PROJECT_COSTS.length === 0) objects.push(GENERAL_OBJECT);
   return objects.map((code) => {
-    const costs = PROJECT_COSTS.filter((c) => costObjectOf(c) === code);
+    const costs = PROJECT_COSTS.filter((c) => !c.reversed && costObjectOf(c) === code);
     const releases = PROJECT_WIP_RELEASES.filter((r) => costObjectOf(r) === code);
     return {code, name: objectName(code), capitalised: round2(costs.filter((c) => c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0)), expensed: round2(costs.filter((c) => c.classification !== 'capitalise').reduce((n, c) => n + c.amount, 0)), released: round2(releases.reduce((n, r) => n + r.amount, 0)), balance: wipBalance(code), status: wipBalance(code) > 0.005 ? 'Accumulating' : 'Released'};
   });
@@ -61,7 +61,7 @@ function registerView() {
 
 function costsView(code) {
   const rows = PROJECT_COSTS.filter((c) => !code || costObjectOf(c) === code).slice().sort((a, b) => b.date.localeCompare(a.date));
-  return `<section class="panel"><div class="panel-head"><h2>WIP cost accumulation</h2><div class="related">${badge(rows.length + ' entries')}<button type="button" class="button primary" data-wip-new="cost">New cost entry</button></div></div><div class="table-scroll"><table><thead><tr><th>Entry</th><th>Date</th><th>Cost object</th><th>Description</th><th>Class</th><th class="numeric">Amount</th><th>Source</th><th>Journal</th></tr></thead><tbody>${rows.map((c) => `<tr><td class="mono">${e(c.id)}</td><td>${e(c.date)}</td><td class="mono">${e(costObjectOf(c))}</td><td>${e(c.description)}</td><td>${badge(c.classification)}</td><td class="numeric">${money(c.amount)}</td><td class="mono">${e(c.sourceId || c.sourceRef || '—')}</td><td class="mono">${e(c.journalId || 'linked WIP')}</td></tr>`).join('') || '<tr><td colspan="8">No cost accumulation.</td></tr>'}</tbody></table></div><div class="table-footer">Costs are classified as capitalise to WIP, expense in period, or already in WIP (link only). A source document/line identity and remaining eligible amount control duplicate capitalisation.</div></section>
+  return `<section class="panel"><div class="panel-head"><h2>WIP cost accumulation</h2><div class="related">${badge(rows.length + ' entries')}<button type="button" class="button primary" data-wip-new="cost">New cost entry</button></div></div><div class="table-scroll"><table><thead><tr><th>Entry</th><th>Date</th><th>Cost object</th><th>Description</th><th>Class</th><th class="numeric">Amount</th><th>Source</th><th>Journal</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr><td class="mono">${e(c.id)}</td><td>${e(c.date)}</td><td class="mono">${e(costObjectOf(c))}</td><td>${e(c.description)}</td><td>${c.reversed ? badge('Reversed', 'warn') : badge(c.classification)}</td><td class="numeric">${money(c.amount)}</td><td class="mono">${e(c.sourceId || c.sourceRef || '—')}</td><td class="mono">${e(c.journalId || 'linked WIP')}</td><td>${c.reversed ? '' : `<button type="button" class="text-button" data-wip-reverse="${e(c.id)}">Reverse</button>`}</td></tr>`).join('') || '<tr><td colspan="9">No cost accumulation.</td></tr>'}</tbody></table></div><div class="table-footer">Costs are classified as capitalise to WIP, expense in period, or already in WIP (link only). A source document/line identity and remaining eligible amount control duplicate capitalisation.</div></section>
   ${code ? `<section class="panel"><div class="panel-head"><h2>${e(objectName(code))}</h2><span class="badge">WIP ${money(wipBalance(code))}</span></div><div class="panel-body"><div class="related"><button class="button" data-wip-new="release">Release WIP</button><button class="button" data-wip-new="cost">Accumulate cost</button></div></div></section>` : ''}`;
 }
 
@@ -81,23 +81,52 @@ function openingView() {
   return `<section class="panel"><div class="panel-head"><h2>Opening WIP</h2><span class="badge">Migration</span></div><div class="panel-body"><p>Opening WIP is imported through the Import module with cost-object identity, source evidence, original dates and classification. Opening WIP is a separate batch from ordinary cost accumulation.</p><div class="related"><button class="button" data-module="import" data-tab="opening">Open opening migration</button></div></div></section>`;
 }
 
+function sourceLineAmount(line) {
+  const qty = Number(line.qty) || 0;
+  const price = Number(line.price) || 0;
+  const discount = Number(line.discountValue) || 0;
+  const factor = line.discountType === 'percent' ? (1 - discount / 100) : 1;
+  return round2(Math.max(0, qty * price * factor - (line.discountType === 'amount' ? discount : 0)));
+}
+export function wipSources() {
+  const sources = [];
+  for (const doc of OPERATIONAL_DOCUMENTS.filter((d) => d.kind === 'purchase' && d.state === 'posted')) {
+    (doc.lines || []).forEach((line, index) => {
+      const amount = sourceLineAmount(line);
+      if (!(amount > 0.005)) return;
+      sources.push({key: `${doc.id}|${index + 1}`, docId: doc.id, lineNo: index + 1, date: doc.date, party: doc.party, description: line.description || line.item || 'Purchase line', account: line.account, amount, type: doc.docType || 'purchase-bill'});
+    });
+  }
+  for (const doc of INVOICES.filter((d) => d.kind === 'purchase' && (d.state || 'posted') === 'posted' && !d.deleted)) {
+    (doc.lines || []).forEach((line, index) => {
+      const amount = sourceLineAmount(line);
+      if (!(amount > 0.005)) return;
+      sources.push({key: `${doc.id}|${index + 1}`, docId: doc.id, lineNo: index + 1, date: doc.date, party: doc.party, description: line.description || line.item || 'Purchase line', account: line.account, amount, type: 'purchase-bill'});
+    });
+  }
+  return sources;
+}
+function sourceKey(cost) { return cost.sourceKey || cost.sourceRef || `${cost.sourceId || ''}|${cost.sourceLine || ''}`; }
+function sourceAllocated(key) { return round2(PROJECT_COSTS.filter((c) => !c.reversed && sourceKey(c) === key).reduce((n, c) => n + Number(c.amount || 0), 0)); }
+export function wipSourceAvailable(key) { const source = wipSources().find((s) => s.key === key); return source ? round2(Math.max(0, source.amount - sourceAllocated(key))) : 0; }
+
 function costEditor() {
   const objectCodes = [...new Set([GENERAL_OBJECT, ...PROJECTS.filter((p) => p.status !== 'closed').map((p) => p.code), ...PROJECT_COSTS.map(costObjectOf)])];
   const objectOptions = objectCodes.map((code) => `<option value="${e(code)}">${e(code)} · ${e(objectName(code))}</option>`).join('');
-  const accountOptions = ['201001', '101002', '502001'].map((code) => `<option value="${code}">${code} · ${(chart.find((a) => a.code === code) || {}).name || code}</option>`).join('');
+  const sources = wipSources().map((source) => ({...source, available: wipSourceAvailable(source.key)})).filter((source) => source.available > 0.005);
+  const sourceOptions = sources.map((source) => `<option value="${e(source.key)}" data-description="${e(source.description)}" data-account="${e(source.account)}" data-party="${e(source.party)}" data-available="${source.available}" data-type="${e(source.type)}" data-doc="${e(source.docId)}" data-line="${source.lineNo}">${e(source.docId)} · L${source.lineNo} · ${e(source.description)} · available ${money(source.available)}</option>`).join('');
   return `<section class="panel"><div class="panel-head"><h2>Accumulate WIP cost</h2><span class="badge">Dedicated entry</span></div><form data-wip-cost-form class="panel-body form-grid">
     <label>Cost object<input name="project" list="wip-object-list" value="${GENERAL_OBJECT}" required><datalist id="wip-object-list">${objectOptions}</datalist></label>
     <label>Date<input name="date" type="date" value="2026-11-30" required></label>
-    <label>Source type<select name="sourceType"><option>Purchase invoice</option><option>Expense</option><option>Payment</option><option>Journal</option><option>WIP transfer</option></select></label>
-    <label>Source document ID<input name="sourceId" maxlength="60" required placeholder="INV-2026-0041 or PAY-2026-0012"></label>
-    <label>Source line ID<input name="sourceLine" maxlength="30" placeholder="Line 2 / allocation reference"></label>
+    <label class="wide">Eligible source document line<select name="sourceRef" data-wip-source-select required><option value="">Choose a purchase or expense line</option>${sourceOptions}</select></label>
     <label>Description<input name="description" maxlength="120" required></label>
     <label>Classification<select name="classification"><option value="capitalise">Capitalise to WIP</option><option value="expense">Expense in period</option><option value="wip">Already in WIP — link only</option></select></label>
-    <label>Source account<select name="sourceAccount">${accountOptions}</select></label>
-    <label>Source party<input name="sourceParty" maxlength="60"></label>
+    <label>Source account<input name="sourceAccount" readonly></label>
+    <label>Source party<input name="sourceParty" readonly></label>
+    <label>Available amount<input name="available" readonly value="0.00"></label>
     <label>Eligible amount<input name="amount" inputmode="decimal" required placeholder="0.00"></label>
     <div class="related"><button class="button primary">Save cost entry</button><button type="button" class="button" data-wip-cancel>Cancel</button></div>
-    <p class="form-note wide">A source document/line identity can be capitalised only once. “Already in WIP” links an existing balance without posting the cost a second time. Available remaining amount is rechecked against the source before saving.</p>
+    <p class="form-note wide">The source line is a recorded purchase relationship, not a free-text reference. Partial allocations are allowed across multiple cost objects until the eligible amount is exhausted. Reversed entries release their remaining amount.</p>
   </form></section>`;
 }
 
@@ -150,27 +179,39 @@ export function bind(render, notify, navigate) {
   document.querySelectorAll('[data-wip-new]').forEach((b) => b.addEventListener('click', () => navigate({module: 'wip', tab: b.dataset.wipNew === 'release' ? 'release' : 'costs', mode: 'editor', form: b.dataset.wipNew === 'release' ? 'release' : 'cost'})));
   document.querySelectorAll('[data-wip-object]').forEach((tr) => { tr.tabIndex = 0; tr.addEventListener('click', () => navigate({module: 'wip', tab: 'costs', code: tr.dataset.wipObject})); });
   document.querySelectorAll('[data-wip-correct]').forEach((b) => b.addEventListener('click', () => navigate({module: 'wip', tab: 'release', mode: 'editor', form: 'release-correction', code: b.dataset.wipCorrect})));
+  document.querySelectorAll('[data-wip-reverse]').forEach((b) => b.addEventListener('click', () => { if (!confirm('Reverse this WIP cost and release its remaining source allocation?')) return; const result = reverseWipCost({costId: b.dataset.wipReverse, sourceId: 'WIP-COST-REV-' + b.dataset.wipReverse, reason: 'Reversed from WIP register'}); if (!result.ok) { notify(result.reason); return; } notify('WIP cost reversed; the source allocation is available again.'); render(); }));
   document.querySelectorAll('[data-wip-cancel]').forEach((b) => b.addEventListener('click', () => navigate({module: 'wip', tab: 'register'})));
+  const wipSource = document.querySelector('[data-wip-source-select]');
+  wipSource?.addEventListener('change', () => {
+    const form = wipSource.closest('form'); const option = wipSource.selectedOptions[0]; if (!form || !option) return;
+    form.elements.description.value = option.dataset.description || '';
+    form.elements.sourceAccount.value = option.dataset.account || '';
+    form.elements.sourceParty.value = option.dataset.party || '';
+    form.elements.available.value = option.dataset.available || '0.00';
+    form.elements.amount.value = option.dataset.available || '';
+  });
   document.querySelector('[data-wip-cost-form]')?.addEventListener('submit', (ev) => {
     ev.preventDefault(); if (!accessCan('wip', 'costs', 'create')) { notify('The current user is not permitted to accumulate WIP cost.'); return; } const form = ev.target; if (!form.reportValidity()) return;
     const v = Object.fromEntries(new FormData(form)); const amount = round2(v.amount);
     if (!(amount > 0)) { notify('Enter a cost amount greater than zero.'); return; }
     if (!['capitalise', 'expense', 'wip'].includes(v.classification)) { notify('Choose a valid WIP classification.'); return; }
-    if (['201001', '101002'].includes(v.sourceAccount) && !String(v.sourceParty || '').trim()) { notify('A source party is required for a control account.'); return; }
+    const source = wipSources().find((entry) => entry.key === v.sourceRef);
+    if (!source) { notify('Choose an eligible recorded source document line.'); return; }
+    const available = wipSourceAvailable(source.key);
+    if (amount > available + 0.005) { notify(`The amount exceeds the ${money(available)} remaining eligible amount on ${source.docId} line ${source.lineNo}.`); return; }
     const lock = postingProblem(v.date); if (lock) { notify(lock); return; }
-    const sourceKey = `${v.sourceType}|${v.sourceId}|${v.sourceLine || ''}`;
-    if (v.classification !== 'expense' && PROJECT_COSTS.some((c) => c.classification !== 'expense' && `${c.sourceType || 'legacy'}|${c.sourceId || c.sourceRef}|${c.sourceLine || ''}` === sourceKey)) { notify('That source document and line is already accumulated in WIP.'); return; }
     const id = 'WIP-C-' + String(PROJECT_COSTS.length + 1).padStart(4, '0');
     try {
       runTransaction(() => {
         let journalId = '';
+        const costObject = String(v.project || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
+        const projectDimension = PROJECTS.some((p) => p.code === costObject) ? costObject : '';
         if (v.classification !== 'wip') {
           journalId = 'GL-' + id;
           const debit = v.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
-          postJournal({id: journalId, date: v.date, narrative: `WIP cost ${v.project || 'unassigned'} · ${v.description}`, party: v.sourceParty || '', source: 'WIP', subtype: v.classification === 'capitalise' ? 'Cost accumulation' : 'Expense', lines: [{account: debit, project: v.project === GENERAL_OBJECT ? '' : (v.project || ''), debit: amount, credit: 0}, {account: v.sourceAccount, party: v.sourceParty || '', project: v.project === GENERAL_OBJECT ? '' : (v.project || ''), debit: 0, credit: amount}], reference: v.sourceId});
+          postJournal({id: journalId, date: v.date, narrative: `WIP cost ${costObject} · ${v.description || source.description}`, party: source.party || '', source: 'WIP', subtype: v.classification === 'capitalise' ? 'Cost accumulation' : 'Expense', lines: [{account: debit, project: projectDimension, debit: amount, credit: 0}, {account: source.account, party: source.party || '', project: projectDimension, debit: 0, credit: amount}], reference: source.docId});
         }
-        const costObject = String(v.project || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
-        PROJECT_COSTS.push({id, costObject, project: costObject === GENERAL_OBJECT ? '' : costObject, date: v.date, description: v.description, amount, classification: v.classification, sourceType: v.sourceType, sourceId: v.sourceId, sourceLine: v.sourceLine || '', sourceAccount: v.sourceAccount, sourceParty: v.sourceParty || '', sourceRef: `${v.sourceId}${v.sourceLine ? ':' + v.sourceLine : ''}`, journalId});
+        PROJECT_COSTS.push({id, costObject, project: projectDimension, date: v.date, description: v.description || source.description, amount, classification: v.classification, sourceType: source.type, sourceId: source.docId, sourceLine: String(source.lineNo), sourceKey: source.key, sourceAmount: source.amount, sourceDate: source.date, sourceAccount: source.account, sourceParty: source.party || '', sourceRef: `${source.docId}:L${source.lineNo}`, journalId});
       }, 'wip-cost');
     } catch (error) { notify(`WIP cost was not saved: ${error.message}`); return; }
     globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: id, action: 'WIP cost accumulated', category: 'Accounting', reason: v.classification});
@@ -201,7 +242,7 @@ export function bind(render, notify, navigate) {
       runTransaction(() => {
         const journalId = 'GL-' + id;
         const costObject = String(v.project || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
-        const project = costObject === GENERAL_OBJECT ? '' : costObject;
+        const project = PROJECTS.some((p) => p.code === costObject) ? costObject : '';
         const assetCategory = v.destination === 'asset:category' ? ASSET_CATEGORIES.find((c) => c.code === v.assetCategory) : null;
         const destinationAccount = v.destination === 'asset:category' ? assetCategory.assetAccount : v.destination;
         postJournal({id: journalId, date: v.date, narrative: `WIP release ${v.project} · ${v.reason}`, source: 'WIP', subtype: 'Release', reference: v.reference, links: {wipRelease: id}, lines: [{account: destinationAccount, project, debit: amount, credit: 0}, {account: WIP_ACCOUNT, project, debit: 0, credit: amount}]});

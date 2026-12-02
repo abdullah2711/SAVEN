@@ -1340,7 +1340,7 @@ This increment addresses the supervisor's second source-inspection list:
 - Completion register now records the remaining form/register, print, capability-transition,
   commission-browser and specialist-register gaps explicitly.
 
-Asset, batch and return registers now also page at 50 rows. Verification: **131 design tests**,
+Asset, batch and return registers now also page at 50 rows. Verification: **136 design tests**,
 **41/41 browser journeys**, **219 business routes / 1,314 checks** at 1440/768/390 light/dark,
 **72 portal routes**, plan validation and capability check pass.
 
@@ -1348,3 +1348,22 @@ Remaining explicit gaps: live FBR/PRA/R2/AI credentials and connectors; PostgreS
 bounded processing and migration/cutover evidence; asset/batch/return/party column choosers and
 party/other specialist-register paging; dedicated browser evidence for every print format and
 every commission/WIP permutation. No supervisor or owner acceptance is claimed.
+
+### Commission assignment, costing pools and WIP source relationships — 2 December 2026
+
+- Commission eligibility is bound to the invoice's explicit plan/representative assignment and
+  customer/transaction scope. Collection plans defer invoice accrual; collections earn from
+  actual receipt allocations. Unrelated active plans and default employees never earn.
+- Recipient payment uses the historical recipient account snapshot and a separate
+  payable/cash journal; customer collection remains distinct.
+- Original issue valuation now uses item/warehouse/as-of-date pools with FIFO, weighted average
+  or specific identification, and stores the policy on the movement. Ordinary issues and
+  correction use the same pool basis and precision; quantity-zero revaluations participate.
+- WIP costs select actual purchase/expense source lines, allow partial allocations across
+  multiple independent cost objects, recheck remaining eligible amounts, retain source
+  relationships and support linked reversals that release the allocation.
+- Cost object dimensions are no longer copied into project dimensions unless the object is an
+  actual project.
+- Verification: **136 design tests**, **41/41 browser journeys**, **219 business routes / 1,314
+  checks** at 1440/768/390 light/dark, **72 portal routes**, plan validation and capability check
+  pass.

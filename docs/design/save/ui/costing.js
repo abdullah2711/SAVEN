@@ -6,13 +6,19 @@ import {setting} from './settings-store.js';
 import {BUSINESS_TODAY} from './periods.js';
 
 const round = (n) => Math.round((Number(n) || 0) * 1000000) / 1000000;
+export function poolAverageCost(item, warehouse, asOf = BUSINESS_TODAY) {
+  const rows = STOCK_MOVES.filter((m) => m && !m.cancelled && m.item === item && m.warehouse === warehouse && m.date <= asOf);
+  const qty = rows.reduce((n, m) => n + Number(m.qty || 0), 0);
+  const value = rows.reduce((n, m) => n + Number(m.value || 0), 0);
+  return qty > 0.000001 ? Math.abs(value / qty) : averageCost(item);
+}
 export function costingPolicy(itemCode) {
   const item = ITEMS.find((i) => i.code === itemCode) || {};
   return String(item.costingPolicy || setting('inventory', 'costing', 'Weighted average')).toLowerCase();
 }
 function movementLayers(item, warehouse, asOf) {
   const rows = STOCK_MOVES.filter((m) => m && !m.cancelled && Number(m.qty) !== 0 && m.item === item && m.warehouse === warehouse && (!asOf || m.date <= asOf))
-    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || Number(a.sequence || 0) - Number(b.sequence || 0) || String(a.id).localeCompare(String(b.id)));
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (Number(a.sequence || 0) || STOCK_MOVES.indexOf(a) + 1) - (Number(b.sequence || 0) || STOCK_MOVES.indexOf(b) + 1) || String(a.id).localeCompare(String(b.id)));
   const layers = [];
   for (const row of rows) {
     const qty = Number(row.qty) || 0;
@@ -59,7 +65,7 @@ export function issueValuation({item, warehouse, qty, date = BUSINESS_TODAY, bat
     }
     return {unitCost: round(value / quantity), value: round(value), method: 'fifo'};
   }
-  const unitCost = averageCost(item);
+  const unitCost = poolAverageCost(item, warehouse, date);
   return {unitCost, value: round(quantity * unitCost), method: 'weighted-average'};
 }
 
@@ -68,6 +74,6 @@ export function batchIssueCost({item, warehouse, qty, date = BUSINESS_TODAY, pic
   const policy = costingPolicy(item);
   if (policy.includes('specific') || policy.includes('identification')) throw new Error(`Specific identification for ${item} requires an explicit batch selection.`);
   if (policy.includes('fifo')) return picks.map((pick) => ({...pick, unitCost: Number(pick.unitCost), value: round(Number(pick.qty) * Number(pick.unitCost))}));
-  const unitCost = averageCost(item);
+  const unitCost = poolAverageCost(item, warehouse, date);
   return picks.map((pick) => ({...pick, unitCost, value: round(Number(pick.qty) * unitCost)}));
 }

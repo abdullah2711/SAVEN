@@ -2,11 +2,11 @@
 // post the difference through 103004, and keep inventory and depreciation linked.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STOCK_MOVES, BATCHES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, assetCost, assetAccumulated} from '../docs/design/save/ui/ops-model.js';
+import {STOCK_MOVES, BATCHES, OPERATIONAL_DOCUMENTS, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, assetCost, assetAccumulated} from '../docs/design/save/ui/ops-model.js';
 import {SESSION_JOURNALS, postJournal} from '../docs/design/save/ui/ledger-store.js';
 import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from '../docs/design/save/ui/screens.js';
-import {wipBalance} from '../docs/design/save/ui/wip.js';
-import {WIP_RECALCULATION_RUNS, recalculateWipRelease} from '../docs/design/save/ui/wip-recalc.js';
+import {wipBalance, wipSources, wipSourceAvailable} from '../docs/design/save/ui/wip.js';
+import {WIP_RECALCULATION_RUNS, WIP_COST_REVERSAL_RUNS, recalculateWipRelease, reverseWipCost} from '../docs/design/save/ui/wip-recalc.js';
 import {OPEN_PERIODS} from '../docs/design/save/ui/periods.js';
 
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -155,5 +155,36 @@ test('asset WIP correction recalculates all historical depreciation periods, not
     assert.equal(wipBalance('WIP-MULTI'), 200);
   } finally {
     OPEN_PERIODS.splice(0, OPEN_PERIODS.length, ...originalPeriods);
+  }
+});
+
+
+test('WIP source lines support partial allocations across objects and reversals release the remainder', () => {
+  reset();
+  const doc = {id: 'BILL-WIP-SRC', kind: 'purchase', docType: 'purchase-bill', state: 'posted', date: '2026-11-10', party: 'Willow Supplies', lines: [{account: '502001', description: 'Eligible service', qty: '1', price: '1000'}]};
+  OPERATIONAL_DOCUMENTS.push(doc);
+  try {
+    const source = wipSources().find((s) => s.key === 'BILL-WIP-SRC|1');
+    assert.ok(source);
+    assert.equal(source.amount, 1000);
+    assert.equal(wipSourceAvailable(source.key), 1000);
+    PROJECT_COSTS.push({id: 'WIP-SRC-A', costObject: 'WIP-OBJ-A', date: '2026-11-10', amount: 400, classification: 'capitalise', sourceKey: source.key, sourceAccount: '502001', sourceId: doc.id, sourceLine: '1'});
+    assert.equal(wipSourceAvailable(source.key), 600);
+    PROJECT_COSTS.push({id: 'WIP-SRC-B', costObject: 'WIP-OBJ-B', date: '2026-11-10', amount: 600, classification: 'capitalise', sourceKey: source.key, sourceAccount: '502001', sourceId: doc.id, sourceLine: '1'});
+    assert.equal(wipSourceAvailable(source.key), 0);
+    assert.equal(wipBalance('WIP-OBJ-A'), 400);
+    assert.equal(wipBalance('WIP-OBJ-B'), 600);
+    postJournal({id: 'ORIG-WIP-SRC-A', date: '2026-11-10', narrative: 'WIP source A', lines: [{account: '103004', debit: 400, credit: 0}, {account: '502001', debit: 0, credit: 400}]});
+    const reversed = reverseWipCost({costId: 'WIP-SRC-A', date: '2026-11-30', sourceId: 'WIP-SRC-REV-A'});
+    assert.equal(reversed.ok, true);
+    assert.equal(PROJECT_COSTS.find((c) => c.id === 'WIP-SRC-A').amount, 400);
+    assert.equal(PROJECT_COSTS.find((c) => c.id === 'WIP-SRC-A').reversed, true);
+    assert.equal(wipBalance('WIP-OBJ-A'), 0);
+    assert.equal(wipSourceAvailable(source.key), 400);
+    const replay = reverseWipCost({costId: 'WIP-SRC-A', date: '2026-11-30', sourceId: 'WIP-SRC-REV-A'});
+    assert.equal(replay.replayed, true);
+    assert.equal(WIP_COST_REVERSAL_RUNS.filter((r) => r.costId === 'WIP-SRC-A').length, 1);
+  } finally {
+    OPERATIONAL_DOCUMENTS.splice(OPERATIONAL_DOCUMENTS.indexOf(doc), 1);
   }
 });

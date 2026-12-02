@@ -90,7 +90,7 @@ test('invoice accrual, customer collection and recipient payment are separate me
 test('collection commission is earned from each actual receipt allocation, including partial and multiple receipts', () => {
   reset();
   COMMISSION_PLANS.push({code: 'CP-COLLECT-TEST', name: 'Collection test', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true, employees: ['EMP-003']});
-  const first = applyCommissionForPayment({paymentId: 'PAY-COL-1', allocations: [{invoiceId: 'SI-COL-1', amount: 30000}, {invoiceId: 'SI-COL-2', amount: 10000}], date: '2026-11-30', sourceId: 'PAY-COL-1', planCodes: ['CP-COLLECT-TEST']});
+  const first = applyCommissionForPayment({paymentId: 'PAY-COL-1', allocations: [{invoiceId: 'SI-COL-1', amount: 30000}, {invoiceId: 'SI-COL-2', amount: 10000}], assignments: [{invoiceId: 'SI-COL-1', planCode: 'CP-COLLECT-TEST', employee: 'EMP-003'}, {invoiceId: 'SI-COL-2', planCode: 'CP-COLLECT-TEST', employee: 'EMP-003'}], date: '2026-11-30', sourceId: 'PAY-COL-1', planCodes: ['CP-COLLECT-TEST']});
   assert.equal(first.ok, true);
   assert.equal(first.collectionIds.length, 1);
   const firstCommission = COMMISSIONS.find((c) => c.id === first.collectionIds[0]);
@@ -98,7 +98,7 @@ test('collection commission is earned from each actual receipt allocation, inclu
   assert.equal(firstCommission.amount, 800);
   assert.equal(firstCommission.recognition, 'earned');
   assert.equal(firstCommission.settlementStatus, 'earned');
-  const second = applyCommissionForPayment({paymentId: 'PAY-COL-2', allocations: [{invoiceId: 'SI-COL-2', amount: 60000}], date: '2026-11-30', sourceId: 'PAY-COL-2', planCodes: ['CP-COLLECT-TEST']});
+  const second = applyCommissionForPayment({paymentId: 'PAY-COL-2', allocations: [{invoiceId: 'SI-COL-2', amount: 60000}], assignments: [{invoiceId: 'SI-COL-2', planCode: 'CP-COLLECT-TEST', employee: 'EMP-003'}], date: '2026-11-30', sourceId: 'PAY-COL-2', planCodes: ['CP-COLLECT-TEST']});
   assert.equal(second.ok, true);
   const secondCommission = COMMISSIONS.find((c) => c.id === second.collectionIds[0]);
   assert.equal(secondCommission.base, 60000);
@@ -165,7 +165,7 @@ test('external agents accrue commissions without entering employee payroll', () 
 test('payment cancellation recovery is capped by a prior return recovery on collection commission', () => {
   reset();
   COMMISSION_PLANS.push({code: 'CP-CAP-TEST', name: 'Cap test', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true, employees: ['EMP-003']});
-  const collected = applyCommissionForPayment({paymentId: 'PAY-CAP-1', allocations: [{invoiceId: 'SI-CAP-1', amount: 100000}], date: '2026-11-30', sourceId: 'PAY-CAP-1', planCodes: ['CP-CAP-TEST']});
+  const collected = applyCommissionForPayment({paymentId: 'PAY-CAP-1', allocations: [{invoiceId: 'SI-CAP-1', amount: 100000}], assignments: [{invoiceId: 'SI-CAP-1', planCode: 'CP-CAP-TEST', employee: 'EMP-003'}], date: '2026-11-30', sourceId: 'PAY-CAP-1', planCodes: ['CP-CAP-TEST']});
   assert.equal(collected.ok, true);
   const commission = COMMISSIONS.find((c) => c.id === collected.collectionIds[0]);
   assert.equal(commission.amount, 2000);
@@ -178,4 +178,44 @@ test('payment cancellation recovery is capped by a prior return recovery on coll
   assert.equal(paymentRecovery.amount, -1200);
   const total = COMMISSIONS.filter((c) => c.recoveryOf === commission.id).reduce((n, c) => n + Math.abs(Number(c.amount) || 0), 0);
   assert.equal(money(total), 2000);
+});
+
+test('collection plans defer invoice accrual and unrelated plans or default employees never earn', () => {
+  reset();
+  COMMISSION_PLANS.push({code: 'CP-COLLECT-ONLY', name: 'Collection only', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true});
+  COMMISSION_PLANS.push({code: 'CP-OTHER-ACTIVE', name: 'Unrelated active', metric: 'sales', basis: 'percent', rate: 5, source: 'Invoices', active: true});
+  const before = COMMISSIONS.length;
+  const deferred = accrueCommissionForInvoice({invoiceId: 'SI-DEFER-1', base: 100000, date: '2026-11-30', employee: 'EMP-003', planCode: 'CP-COLLECT-ONLY', sourceId: 'DEFER-1'});
+  assert.equal(deferred.ok, true);
+  assert.equal(deferred.deferred, true);
+  assert.equal(COMMISSIONS.length, before);
+
+  const noAssignment = applyCommissionForPayment({paymentId: 'PAY-NO-ASSIGN', allocations: [{invoiceId: 'SI-DEFER-1', amount: 50000}], date: '2026-11-30', sourceId: 'PAY-NO-ASSIGN'});
+  assert.equal(noAssignment.ok, true);
+  assert.equal(noAssignment.collectionIds.length, 0);
+  assert.equal(COMMISSIONS.length, before);
+
+  const noRecipient = applyCommissionForPayment({paymentId: 'PAY-NO-RECIP', allocations: [{invoiceId: 'SI-DEFER-1', amount: 50000}], assignments: [{invoiceId: 'SI-DEFER-1', planCode: 'CP-COLLECT-ONLY', employee: '', externalAgent: ''}], date: '2026-11-30', sourceId: 'PAY-NO-RECIP'});
+  assert.equal(noRecipient.collectionIds.length, 0);
+  assert.equal(COMMISSIONS.length, before);
+
+  const assigned = applyCommissionForPayment({paymentId: 'PAY-ASSIGNED', allocations: [{invoiceId: 'SI-DEFER-1', amount: 50000}], assignments: [{invoiceId: 'SI-DEFER-1', planCode: 'CP-COLLECT-ONLY', employee: 'EMP-003'}], date: '2026-11-30', sourceId: 'PAY-ASSIGNED'});
+  assert.equal(assigned.collectionIds.length, 1);
+  const collection = COMMISSIONS.find((c) => c.id === assigned.collectionIds[0]);
+  assert.equal(collection.amount, 1000);
+  assert.equal(collection.employee, 'EMP-003');
+  assert.equal(collection.plan, 'CP-COLLECT-ONLY');
+  assert.equal(COMMISSIONS.filter((c) => c.plan === 'CP-OTHER-ACTIVE').length, 0);
+});
+
+test('collection commission respects the assigned customer and transaction scope', () => {
+  reset();
+  COMMISSION_PLANS.push({code: 'CP-CUSTOMER', name: 'Customer scope', metric: 'collections', basis: 'percent', rate: 2, source: 'Receipts', active: true, customerCodes: ['Atlas Studio']});
+  const wrong = applyCommissionForPayment({paymentId: 'PAY-CUST-WRONG', allocations: [{invoiceId: 'SI-CUST-1', amount: 10000}], assignments: [{invoiceId: 'SI-CUST-1', planCode: 'CP-CUSTOMER', employee: 'EMP-003', party: 'Other Customer'}], date: '2026-11-30', sourceId: 'PAY-CUST-WRONG'});
+  assert.equal(wrong.ok, true);
+  assert.equal(wrong.collectionIds.length, 0);
+  const right = applyCommissionForPayment({paymentId: 'PAY-CUST-RIGHT', allocations: [{invoiceId: 'SI-CUST-2', amount: 10000}], assignments: [{invoiceId: 'SI-CUST-2', planCode: 'CP-CUSTOMER', employee: 'EMP-003', party: 'Atlas Studio'}], date: '2026-11-30', sourceId: 'PAY-CUST-RIGHT'});
+  assert.equal(right.ok, true);
+  assert.equal(right.collectionIds.length, 1);
+  assert.equal(COMMISSIONS.find((c) => c.id === right.collectionIds[0]).amount, 200);
 });

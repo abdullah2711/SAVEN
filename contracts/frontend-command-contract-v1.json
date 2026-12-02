@@ -1,5 +1,5 @@
 {
-  "version": 26,
+  "version": 27,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2649,26 +2649,34 @@
       "sign": "negative or two-sided journal lines are rejected before posting"
     },
     "commissionLifecycle": {
-      "accrual": "invoice posting with a configured plan records an accrued entitlement linked to the invoice and plan version snapshot",
-      "collection": "actual eligible receipt allocations update collected amount/settlement status; partial and multiple receipts are incremental; customer collection is not payment to the recipient",
-      "recipient": "commission payable is a separate recipient control account; recipient payment debits payable and credits cash/bank and never posts through customer collection",
+      "accrual": "only invoice/sales-source plans accrue at invoice posting; collection plans accrue only from collection events",
+      "collection": "actual eligible receipt allocation per invoice; partial and multiple receipts are incremental; customer collection is not payment to the recipient",
+      "recipient": "recipient payment uses the historical recipient account snapshot and a separate payable/cash journal",
       "payroll": "employee commission earning/recovery is reclassified from commission payable to net-pay clearing; external agents remain outside employee payroll",
       "recovery": "return, unallocation, invoice cancellation and payment cancellation create capped linked recoverable records",
-      "preservation": "plan version/snapshot, recipient, source document, allocation/settlement links, original amount and all recovery links are retained"
+      "preservation": "plan version/snapshot, recipient, source document, allocation/settlement links, original amount and all recovery links are retained",
+      "eligibility": "explicit invoice assignment of plan and representative; customer/transaction scope; collection plans defer invoice accrual; unrelated active plans and default recipients never earn"
     },
     "wipCostObjects": {
       "identity": "durable costObject is independent of the optional project relationship",
       "general": "unassigned/general WIP uses WIP-GENERAL consistently for costs and releases",
       "multiple": "multiple independent cost objects reconcile individually to the same WIP control",
       "correction": "each correction event has a unique identity, stable only for retries; WIP asset corrections run multi-period depreciation ranges",
-      "authority": "cost accumulation, release and correction enforce access authority"
+      "authority": "cost accumulation, release and correction enforce access authority",
+      "source": "eligible purchase/expense document line selected from recorded sources; free-text references are not accepted as financial relationships",
+      "allocation": "partial allocations across multiple cost objects, remaining available balance rechecked, source line retained",
+      "reversal": "reversing a WIP cost retains the original, posts linked reversal where applicable and releases the source allocation"
     },
     "costingPolicies": {
       "weighted-average": "ordinary issues and corrections use the moving weighted-average pool",
       "fifo": "ordinary issues and corrections consume dated cost layers in order",
       "specific-identification": "ordinary issues require an explicit batch or cost layer; missing layers are refused",
       "batch": "batch issues apply the configured policy rather than unconditionally using batch cost",
-      "configuration": "the item master records policy and historical transactions retain their original calculation"
+      "configuration": "the item master records policy and historical transactions retain their original calculation",
+      "pool": "original and correction valuation use the same item/warehouse/as-of-date pool",
+      "policy_snapshot": "the movement stores the policy used at original processing and correction honours it",
+      "zero_qty": "quantity-zero revaluations affect the pool and both original and correction valuation",
+      "consistency": "an ordinary issue valued by the original path produces no change when the same stream is recalculated"
     }
   }
 }

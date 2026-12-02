@@ -480,11 +480,11 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
               const costs = batchIssueCost({item: x.line.item, warehouse, qty: x.qty, date: v.date, picks});
               for (const pick of costs) {
                 batches.push(pick.batch);
-                registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: pick.batch, order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
+                registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), costingPolicy: costingPolicy(x.line.item), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: pick.batch, order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
               }
             } else {
               const valuation = issueValuation({item: x.line.item, warehouse, qty: x.qty, date: v.date});
-              registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -x.qty, unitCost: valuation.unitCost, value: round2(-valuation.value), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: '', order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
+              registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -x.qty, unitCost: valuation.unitCost, value: round2(-valuation.value), costingPolicy: valuation.method, source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: '', order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
             }
           } else {
             ensureOpeningBatches(x.line.item);

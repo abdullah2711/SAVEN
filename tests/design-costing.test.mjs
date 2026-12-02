@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {STOCK_MOVES, BATCHES, SERIALS} from '../docs/design/save/ui/ops-model.js';
 import {ITEMS} from '../docs/design/save/ui/accounting-model.js';
 import {issueValuation, batchIssueCost, costingPolicy} from '../docs/design/save/ui/costing.js';
+import {previewValuationRecalculation} from '../docs/design/save/ui/recalc-engine.js';
 
 function reset() {
   STOCK_MOVES.splice(0, STOCK_MOVES.length);
@@ -49,4 +50,46 @@ test('batch issues respect weighted-average policy while FIFO retains batch laye
   assert.equal(weighted[0].unitCost, 200);
   assert.equal(weighted[1].unitCost, 200);
   assert.equal(weighted.reduce((n, p) => n + p.value, 0), 4000);
+});
+
+
+test('original weighted-average valuation is scoped to item, warehouse and transaction date', () => {
+  reset();
+  add('POOL-A1', '2026-11-01', 10, 1000, {item: 'COST-AVG', warehouse: 'WH-POOL'});
+  add('POOL-A2', '2026-11-10', 10, 3000, {item: 'COST-AVG', warehouse: 'WH-POOL'});
+  add('POOL-B1', '2026-11-01', 10, 10000, {item: 'COST-AVG', warehouse: 'WH-OTHER'});
+  const early = issueValuation({item: 'COST-AVG', warehouse: 'WH-POOL', qty: 5, date: '2026-11-05'});
+  assert.equal(early.unitCost, 100);
+  assert.equal(early.value, 500);
+  const late = issueValuation({item: 'COST-AVG', warehouse: 'WH-POOL', qty: 5, date: '2026-11-15'});
+  assert.equal(late.unitCost, 200);
+  assert.equal(late.value, 1000);
+});
+
+
+test('original issue valuation produces no correction when the same stream is recalculated', () => {
+  reset();
+  add('CONS-F1', '2026-11-01', 10, 1000);
+  add('CONS-F2', '2026-11-01', 10, 3000);
+  const fifo = issueValuation({item: 'COST-FIFO', warehouse: 'WH-C', qty: 10, date: '2026-11-02'});
+  add('CONS-FI', '2026-11-02', -10, -fifo.value, {item: 'COST-FIFO', warehouse: 'WH-C', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  const fifoPreview = previewValuationRecalculation({item: 'COST-FIFO', warehouse: 'WH-C'});
+  assert.equal(fifoPreview.ok, true);
+  assert.equal(fifoPreview.changes.length, 0);
+
+  add('CONS-A1', '2026-11-01', 10, 1000, {item: 'COST-AVG', warehouse: 'WH-A'});
+  add('CONS-A2', '2026-11-01', 10, 3000, {item: 'COST-AVG', warehouse: 'WH-A'});
+  const weighted = issueValuation({item: 'COST-AVG', warehouse: 'WH-A', qty: 10, date: '2026-11-02'});
+  add('CONS-AI', '2026-11-02', -10, -weighted.value, {item: 'COST-AVG', warehouse: 'WH-A', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  const weightedPreview = previewValuationRecalculation({item: 'COST-AVG', warehouse: 'WH-A'});
+  assert.equal(weightedPreview.ok, true);
+  assert.equal(weightedPreview.changes.length, 0);
+
+  BATCHES.push({id: 'CONS-SB', item: 'COST-SPEC', warehouse: 'WH-S', qty: 10, remaining: 5, unitCost: 100, received: '2026-11-01', status: 'open'});
+  add('CONS-SR', '2026-11-01', 10, 1000, {item: 'COST-SPEC', warehouse: 'WH-S', batch: 'CONS-SB'});
+  const specific = issueValuation({item: 'COST-SPEC', warehouse: 'WH-S', qty: 5, date: '2026-11-02', batch: 'CONS-SB'});
+  add('CONS-SI', '2026-11-02', -5, -specific.value, {item: 'COST-SPEC', warehouse: 'WH-S', batch: 'CONS-SB', source: 'Sales invoice', cogsAccount: '501001', inventoryAccount: '103001'});
+  const specificPreview = previewValuationRecalculation({item: 'COST-SPEC', warehouse: 'WH-S'});
+  assert.equal(specificPreview.ok, true);
+  assert.equal(specificPreview.changes.length, 0);
 });

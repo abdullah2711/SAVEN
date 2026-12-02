@@ -62,19 +62,19 @@ function pushIssue({date, item, warehouse, qty, cost, source, reference, project
   if (!usesBatches(item) || allowNegative) {
     const valuation = allowNegative ? {unitCost: cost, value: round2(cost * qty)} : issueValuation({item, warehouse, qty, date});
     const sourceType = loss ? 'stock-adjustment-out' : source === 'Transfer' ? 'transfer-out' : source === 'Scrap' ? 'scrap' : 'delivery-note';
-    const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -qty, unitCost: valuation.unitCost, value: round2(-valuation.value), source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch: '', cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
+    const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -qty, unitCost: valuation.unitCost, value: round2(-valuation.value), costingPolicy: valuation.method, source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch: '', cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
     post(movement); return [];
   }
   if (costingPolicy(item).includes('specific') || costingPolicy(item).includes('identification')) throw new Error(`Specific identification for ${item} requires an explicit batch or cost layer; use the item's batch issue workflow.`);
   const picks = allocateBatches(item, warehouse, qty);
   const costs = batchIssueCost({item, warehouse, qty, date, picks});
-  costs.forEach((pick) => { const sourceType = loss ? 'stock-adjustment-out' : source === 'Transfer' ? 'transfer-out' : 'delivery-note'; const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch: pick.batch, cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))}); post(movement); });
+  costs.forEach((pick) => { const sourceType = loss ? 'stock-adjustment-out' : source === 'Transfer' ? 'transfer-out' : 'delivery-note'; const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), costingPolicy: costingPolicy(item), source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch: pick.batch, cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))}); post(movement); });
   return picks;
 }
-function transferPair({date, item, from, to, qty, unitCost, value, reference, project = '', batch = ''}) {
-  const out = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'transfer', item, warehouse: from, qty: -qty, unitCost, value: round2(-value), source: 'Transfer', sourceType: 'transfer-out', sourceDocument: reference, reference, project, location: from, reason: '', batch, inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
+function transferPair({date, item, from, to, qty, unitCost, value, reference, project = '', batch = '', policy = ''}) {
+  const out = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'transfer', item, warehouse: from, qty: -qty, unitCost, value: round2(-value), costingPolicy: policy, source: 'Transfer', sourceType: 'transfer-out', sourceDocument: reference, reference, project, location: from, reason: '', batch, inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
   const inboundBase = round2(value);
-  const inbound = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'transfer', item, warehouse: to, qty, unitCost, value: inboundBase, source: 'Transfer', sourceType: 'transfer-in', sourceDocument: reference, reference, project, location: to, reason: '', batch,
+  const inbound = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'transfer', item, warehouse: to, qty, unitCost, value: inboundBase, costingPolicy: policy, source: 'Transfer', sourceType: 'transfer-in', sourceDocument: reference, reference, project, location: to, reason: '', batch,
     inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item)),
     costLinks: [{movementId: out.id, factor: -1, baseValue: Number(out.value) || 0}],
     costBasis: {baseValue: inboundBase, links: [{movementId: out.id, baseValue: Number(out.value) || 0, factor: -1}]},
@@ -84,7 +84,7 @@ function transferPair({date, item, from, to, qty, unitCost, value, reference, pr
 function pushTransfer({date, item, from, to, qty, cost, reference, project = ''}) {
   if (!usesBatches(item)) {
     const valuation = issueValuation({item, warehouse: from, qty, date});
-    transferPair({date, item, from, to, qty, unitCost: valuation.unitCost, value: valuation.value, reference, project});
+    transferPair({date, item, from, to, qty, unitCost: valuation.unitCost, value: valuation.value, reference, project, policy: valuation.method});
     return;
   }
   if (costingPolicy(item).includes('specific') || costingPolicy(item).includes('identification')) throw new Error(`Specific identification for ${item} requires an explicit transfer batch.`);
@@ -92,7 +92,7 @@ function pushTransfer({date, item, from, to, qty, cost, reference, project = ''}
   const costs = batchIssueCost({item, warehouse: from, qty, date, picks});
   for (const pick of costs) {
     const dest = addBatch({item, warehouse: to, qty: pick.qty, unitCost: pick.unitCost, source: 'Transfer', reference, received: date, expiry: pick.expiry});
-    transferPair({date, item, from, to, qty: pick.qty, unitCost: pick.unitCost, value: pick.value, reference, project, batch: pick.batch});
+    transferPair({date, item, from, to, qty: pick.qty, unitCost: pick.unitCost, value: pick.value, reference, project, batch: pick.batch, policy: costingPolicy(item)});
     const inbound = STOCK_MOVES.at(-1);
     if (inbound && inbound.type === 'transfer' && inbound.qty > 0) inbound.batch = dest.id;
   }

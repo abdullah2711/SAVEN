@@ -5,7 +5,7 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 // derived from accounting-model.js so the screens cannot contradict it.
 import {escape as e} from './model.js';
 import {previewInventoryCancellationCollection, applyInventoryCancellationCollection} from './recalc-engine.js';
-import {reverseCommissionForSource, reverseCommissionsForPayment, applyCommissionForPayment, accrueCommissionForInvoice, recoverCommissionForReturn} from './commission-recalc.js';
+import {reverseCommissionForSource, reverseCommissionsForPayment, applyCommissionForPayment, accrueCommissionForInvoice, recoverCommissionForReturn, commissionPlanSnapshot} from './commission-recalc.js';
 import {COMMISSION_PLANS, EMPLOYEES, COMMISSIONS} from './hrm.js';
 import {issueValuation} from './costing.js';
 import {cancelPaymentRecord, deletePaymentRecord, paymentIsEffective, visiblePayments} from './payment-lifecycle.js';
@@ -416,7 +416,7 @@ let ITEM_IMAGE_CONTEXT = '';
 let ITEM_IMAGE_META = null;
 let PAY_FORM = {direction: 'receive', party: '', date: '2026-11-30', notes: '', lines: [{doc: '', method: 'bank', account: '', amount: ''}]};
 const PAYMENTS = [];
-const INVOICES = [];
+export const INVOICES = [];
 const approvalUser = () => currentUser().name;
 const APPROVAL_USER = 'A. Rehman';
 let APPROVAL_SEQ = 5;
@@ -889,7 +889,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       }
       try {
         runTransaction(() => {
-          if (action === 'approve') { if ((r.stage || 1) < (r.maxStage || 1)) { r.stage = (r.stage || 1) + 1; r.assignedTo = r.secondApprover || 'A. Rehman'; r.status = 'pending'; r.operationalStatus = `Awaiting stage ${r.stage} approval`; approvalHistory(r, 'stage approved', remark || `Approved at stage ${r.stage - 1}; next approver ${r.assignedTo}.`); } else { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; approvalHistory(r, 'approved', remark || 'Approved.'); approvalSyncInvoice(r, 'approved'); approvalSyncExternal(r, 'approved'); { const inv = approvalInvoice(r.docId); if (inv) { freezeInvoicePosting(inv, inv.kind); if (inv.kind === 'sales' && inv.commissionPlan) { const commission = accrueCommissionForInvoice({invoiceId: inv.id, base: inv.net, date: inv.date, employee: inv.commissionEmployee || 'EMP-003', planCode: inv.commissionPlan, sourceId: 'INV-' + inv.id, notes: `Approved sales invoice ${inv.id}`}); if (!commission.ok) throw new Error(commission.reason); } } } } }
+          if (action === 'approve') { if ((r.stage || 1) < (r.maxStage || 1)) { r.stage = (r.stage || 1) + 1; r.assignedTo = r.secondApprover || 'A. Rehman'; r.status = 'pending'; r.operationalStatus = `Awaiting stage ${r.stage} approval`; approvalHistory(r, 'stage approved', remark || `Approved at stage ${r.stage - 1}; next approver ${r.assignedTo}.`); } else { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; approvalHistory(r, 'approved', remark || 'Approved.'); approvalSyncInvoice(r, 'approved'); approvalSyncExternal(r, 'approved'); { const inv = approvalInvoice(r.docId); if (inv) { freezeInvoicePosting(inv, inv.kind); if (inv.kind === 'sales' && inv.commissionPlan) { const commission = accrueCommissionForInvoice({invoiceId: inv.id, base: inv.net, party: inv.party, date: inv.date, employee: inv.commissionEmployee || 'EMP-003', planCode: inv.commissionPlan, sourceId: 'INV-' + inv.id, notes: `Approved sales invoice ${inv.id}`}); if (!commission.ok) throw new Error(commission.reason); } } } } }
           else if (action === 'return') { r.status = 'returned'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'returned', remark); approvalSyncInvoice(r, 'returned'); approvalSyncExternal(r, 'returned'); }
           else if (action === 'reject') { r.status = 'rejected'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'rejected', remark); approvalSyncInvoice(r, 'rejected'); approvalSyncExternal(r, 'rejected'); }
           else if (action === 'resubmit') { r.status = 'pending'; r.assignedTo = 'F. Manager'; r.version += 1; r.submittedAt = approvalStamp(); r.operationalStatus = 'Awaiting review'; approvalHistory(r, 'submitted', remark || `Resubmitted as version ${r.version}`); approvalSyncInvoice(r, 'submitted'); approvalSyncExternal(r, 'submitted'); }
@@ -3117,7 +3117,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             custom: v.custom || {},
             session: true,
           });
-          const settled = applyCommissionForPayment({paymentId: number, allocations: lines.map((l) => ({invoiceId: l.doc, amount: l.amount})), date: v.date, sourceId: 'PAY-' + number});
+          const assignments = [...new Set(lines.map((l) => l.doc))].map((id) => { const inv = INVOICES.find((x) => x.id === id); return inv && inv.commissionPlan ? {invoiceId: id, planCode: inv.commissionPlan, planSnapshot: inv.commissionPlanSnapshot || commissionPlanSnapshot(inv.commissionPlan), employee: inv.commissionEmployee || '', externalAgent: inv.commissionExternalAgent || '', party: inv.party || ''} : null; }).filter(Boolean);
+          const settled = applyCommissionForPayment({paymentId: number, allocations: lines.map((l) => ({invoiceId: l.doc, amount: l.amount})), assignments, date: v.date, sourceId: 'PAY-' + number});
           if (!settled.ok) throw new Error(settled.reason);
         }, 'payment-save');
       } catch (error) { notify(`Payment was not saved; nothing was changed: ${error.message}`); return; }
@@ -4400,7 +4401,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const editing = form.querySelector('[name="editingCode"]')?.value || '';
         const existing = editing ? INVOICES.find((x) => x.id === editing) : null;
         if (existing && existing.state === 'posted') { notify('A posted document is read-only. Duplicate it or cancel it before editing.'); return; }
-        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
+        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionPlanSnapshot: commissionSnapshot, commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
         let invId = editing;
         if (existing) Object.assign(existing, values);
         else {
@@ -4447,6 +4448,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           const open = round2(openItems(partyRecord).reduce((n, x) => n + x.outstanding, 0));
           if (open + netDue > Number(partyRecord.limit) + 0.005) { notify(`This invoice would take ${draft.party} to ${money(open + netDue)}, above the ${money(partyRecord.limit)} credit limit.`); return; }
         }
+        const commissionSnapshot = draft.commissionPlan ? commissionPlanSnapshot(draft.commissionPlan) : null;
         const editing = form.querySelector('[name="editingCode"]')?.value || '';
         if (!isSales && draft.reference && INVOICES.some((x) => x.kind === 'purchase' && x.reference === draft.reference && x.id !== editing)) { notify('That supplier invoice number is already recorded.'); return; }
         let invId = editing;
@@ -4463,12 +4465,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           notify(needsReview ? `${invId} updated and resubmitted for approval.` : 'Document updated for this session.');
         } else {
           invId = nextInvoiceNumber(kind);
-          INVOICES.push({id: invId, kind, state: needsReview ? 'pending' : 'posted', party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, files: INV_FILES[kind].slice(), session: true});
+          INVOICES.push({id: invId, kind, state: needsReview ? 'pending' : 'posted', party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionPlanSnapshot: commissionSnapshot, commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, files: INV_FILES[kind].slice(), session: true});
           auditDoc('create', invId, needsReview ? 'Saved and submitted for review' : 'Document posted', kind);
           notify(needsReview ? `${invId} is above the ${money(reviewThreshold)} review threshold and was submitted for approval.` : `Saved for this session: ${draft.party} · ${kind === 'sales' ? 'net receivable' : 'net payable'} ${netDue.toFixed(2)}.`);
         }
         if (isSales && !needsReview && draft.commissionPlan) {
-          const commission = accrueCommissionForInvoice({invoiceId: invId, base: totals.net, date: draft.date, employee: draft.commissionEmployee || 'EMP-003', planCode: draft.commissionPlan, sourceId: 'INV-' + invId, notes: `Posted sales invoice ${invId}`});
+          const commission = accrueCommissionForInvoice({invoiceId: invId, base: totals.net, party: draft.party, date: draft.date, employee: draft.commissionEmployee || 'EMP-003', planCode: draft.commissionPlan, sourceId: 'INV-' + invId, notes: `Posted sales invoice ${invId}`});
           if (!commission.ok) throw new Error(commission.reason);
         }
         if (needsReview) { const pendingInv = INVOICES.find((x) => x.id === invId); if (pendingInv) approvalRequest(pendingInv, kind); }
@@ -4541,7 +4543,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             const quantity = round2(Number(line.qty) || 0);
             if (!quantity) continue;
             const valuation = kind === 'sales' ? issueValuation({item: line.item, warehouse: v.warehouse, qty: quantity, date: v.date}) : {unitCost: round2(Number(line.price) || item.purchasePrice || 0), value: round2(quantity * (Number(line.price) || item.purchasePrice || 0))};
-            const movement = registerStockMovement({id: 'MV-' + String(11001 + STOCK_MOVES.length), session: true, date: v.date, type: kind === 'sales' ? 'issue' : 'receipt', item: line.item, warehouse: v.warehouse, qty: kind === 'sales' ? -quantity : quantity, unitCost: valuation.unitCost, value: round2(kind === 'sales' ? -valuation.value : valuation.value), source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', sourceType: kind === 'sales' ? 'sales-invoice' : 'goods-receipt', sourceDocument: inv.id, sourceLine: line.id || '', reference: inv.id, invoice: inv.id, project: line.project || '', location: (WAREHOUSES.find((w) => w.code === v.warehouse) || {}).location || '', reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+            const movement = registerStockMovement({id: 'MV-' + String(11001 + STOCK_MOVES.length), session: true, date: v.date, type: kind === 'sales' ? 'issue' : 'receipt', item: line.item, warehouse: v.warehouse, qty: kind === 'sales' ? -quantity : quantity, unitCost: valuation.unitCost, value: round2(kind === 'sales' ? -valuation.value : valuation.value), costingPolicy: kind === 'sales' ? valuation.method : '', source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', sourceType: kind === 'sales' ? 'sales-invoice' : 'goods-receipt', sourceDocument: inv.id, sourceLine: line.id || '', reference: inv.id, invoice: inv.id, project: line.project || '', location: (WAREHOUSES.find((w) => w.code === v.warehouse) || {}).location || '', reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
             const value = Math.abs(Number(movement.value) || 0);
             const cogs = movement.cogsAccount || '501001';
             const inventory = movement.inventoryAccount || '103001';

@@ -41,14 +41,14 @@ function issueComponent({date, item, warehouse, qty, cost, reference, reason = '
     const picks = allocateBatches(item, warehouse, qty);
     const costs = batchIssueCost({item, warehouse, qty, date, picks});
     costs.forEach((pick) => {
-      const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: pick.batch, inventoryAccount: inventoryAccountFor({}, itemRecord)});
+      const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), costingPolicy: costingPolicy(item), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: pick.batch, inventoryAccount: inventoryAccountFor({}, itemRecord)});
       if (collect) collect.push(movement);
     });
     return round2(costs.reduce((n, p2) => n + p2.value, 0));
   }
   const valuation = issueValuation({item, warehouse, qty, date});
   const unit = valuation.unitCost;
-  const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -qty, unitCost: unit, value: round2(-valuation.value), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: '', inventoryAccount: inventoryAccountFor({}, itemRecord)});
+  const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -qty, unitCost: unit, value: round2(-valuation.value), costingPolicy: valuation.method, source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: '', inventoryAccount: inventoryAccountFor({}, itemRecord)});
   if (collect) collect.push(movement);
   return round2(unit * qty);
 }

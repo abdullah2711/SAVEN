@@ -53,11 +53,11 @@ Implemented and self-verified in this increment:
 | Requirement | Status | Evidence |
 |---|---|---|
 | Commission recognition vs collection earning vs recipient payment vs payroll | Implemented with separate records/fields and capped recoveries | `tests/design-payment-commission.test.mjs`; payroll and payment-lifecycle journeys |
-| Collection commission from actual partial/multiple receipt allocations | Implemented | payment-commission tests; `payment-lifecycle` journey |
+| Collection commission from actual partial/multiple receipt allocations and explicit invoice assignment | Implemented with customer/transaction scope; collection plans defer invoice accrual; unrelated plans/default employees do not earn | payment-commission tests; `payment-lifecycle` journey |
 | External-agent commission ownership and recipient payable | Implemented | commission tests; commission register/record |
-| FIFO, weighted-average and specific identification in original issue paths | Implemented in inventory, POS, orders, manufacturing and transfers; item policy exposed | `tests/design-costing.test.mjs`; item editor |
+| FIFO, weighted-average and specific identification in original issue paths | Implemented with item/warehouse/as-of-date pools, policy snapshots and correction consistency | `tests/design-costing.test.mjs`; item editor |
 | Mixed positive/negative production contributions | Implemented per contribution | `tests/design-recalc-accounting.test.mjs` |
-| Independent WIP cost objects including `WIP-GENERAL` | Implemented with `costObject` primary key | `tests/design-wip-recalc.test.mjs`; `wip-release` journey |
+| Independent WIP cost objects including `WIP-GENERAL` and recorded source-line allocations | Implemented with `costObject` primary key, partial source allocations, remaining balances and reversals | `tests/design-wip-recalc.test.mjs`; `wip-release` journey |
 | WIP correction event identity | Stable per event, unique per subsequent correction | WIP editor; WIP tests |
 | Multi-period asset depreciation with historical policy versions | Implemented in range recalculation and WIP asset correction | asset/WIP tests |
 | Scoped correction isolated from unrelated broken streams | Implemented with scope-aware simulation | recalc tests |
@@ -74,8 +74,8 @@ Remaining frontend gaps, not silently omitted:
 - Capability transitions: feature activation/deactivation is tested; cross-capability accounting
   transition browser scenarios remain limited.
 - Commission browser evidence covers invoice accrual, customer receipt and cancellation; the
-  partial/multiple collection calculations are retained in unit tests but not every branch has a
-  dedicated browser journey.
+  assignment/customer-scope and partial/multiple collection calculations are retained in unit
+  tests, but not every branch has a dedicated browser journey.
 - WIP browser evidence now covers a project object, asset release and `WIP-GENERAL`; additional
   custom independent-object UI permutations remain.
 - Live FBR/PRA, R2, Workers AI/OpenRouter and PostgreSQL migration/cutover remain externally

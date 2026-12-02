@@ -1,4 +1,31 @@
 
+## Current continuation checkpoint — assignment, costing pools and WIP source relationships — 2 December 2026
+
+Latest pushed commit before this increment: `f621d4d`; this increment is in the working tree
+until committed. Read the completion register, lifecycle contract and BUILD_STATE.
+
+Completed in this increment:
+
+- Commission eligibility now requires explicit invoice assignment of plan and representative,
+  with customer/transaction scope. Collection plans do not accrue at invoice posting; collection
+  earning uses actual receipt allocations. Unrelated active plans/default employees never earn.
+- Recipient payment uses the historical recipient account snapshot and a separate journal.
+- Original costing and correction share item/warehouse/as-of-date pools, FIFO layers, specific
+  identification, quantity-zero adjustments and policy snapshots.
+- WIP cost accumulation selects recorded purchase/expense source lines, supports partial
+  allocations across independent cost objects and remaining-balance checks, and supports linked
+  reversals that release the source allocation.
+- Independent cost objects no longer receive fictitious project dimensions.
+
+Verification: 136 design tests; 41/41 browser journeys; 219 business routes / 1,314 checks at
+1440/768/390 light/dark; 72 portal routes; plan validation and capability check pass.
+
+Exact next action: commit and push this increment, then continue with the remaining external
+connectors, PostgreSQL evidence, specialist column choosers/paging, print-format evidence and
+any unproven commission/WIP browser branches. Re-run the three system-wide audit cycles after the
+final interface correction.
+
+
 ## Current continuation checkpoint — commission, costing and WIP object correction — 2 December 2026
 
 Latest pushed commit: `5f01d27`. Read `docs/design/COMPLETION-REGISTER-2026-12-01.md`,
@@ -22,7 +49,7 @@ Completed in this increment:
   legitimate correction.
 - Completion register now lists all remaining gaps explicitly.
 
-Asset, batch and return registers now also page at 50 rows. Verification: 131 design tests;
+Asset, batch and return registers now also page at 50 rows. Verification: 136 design tests;
 41/41 browser journeys; 219 business routes / 1,314 checks at 1440/768/390 light/dark; 72 portal
 routes; plan validation and capability check pass.
 

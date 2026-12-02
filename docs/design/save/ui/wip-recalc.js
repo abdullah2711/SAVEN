@@ -16,7 +16,9 @@ const GENERAL_OBJECT = 'WIP-GENERAL';
 const costObjectOf = (record) => record.costObject || record.project || GENERAL_OBJECT;
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const WIP_RECALCULATION_RUNS = [];
+export const WIP_COST_REVERSAL_RUNS = [];
 registerArray(WIP_RECALCULATION_RUNS, 'wip-recalculation-runs');
+registerArray(WIP_COST_REVERSAL_RUNS, 'wip-cost-reversal-runs');
 
 function wipBalanceFor(object) {
   const costs = PROJECT_COSTS.filter((c) => (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + Number(c.amount || 0), 0);
@@ -95,4 +97,36 @@ export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TOD
     }, 'wip-release-recalculation');
   } catch (error) { return {ok: false, reason: error.message}; }
   return {ok: true, releaseId, previous, amount: corrected, difference, journalId: journal, dependentJournal, depreciationJournal};
+}
+
+
+export function reverseWipCost({costId, date = BUSINESS_TODAY, sourceId = '', reason = 'WIP cost reversed'} = {}) {
+  if (!can('wip', 'costs', 'edit')) return {ok: false, reason: 'The current user has no WIP cost correction authority.'};
+  const cost = PROJECT_COSTS.find((entry) => entry.id === costId);
+  if (!cost) return {ok: false, reason: `WIP cost ${costId} was not found.`};
+  const lock = postingProblem(date);
+  if (lock) return {ok: false, reason: lock};
+  const key = `${sourceId}|${costId}`;
+  const replay = WIP_COST_REVERSAL_RUNS.find((run) => run.key === key);
+  if (replay) return {...replay.result, replayed: true};
+  if (cost.reversed) return {ok: false, reason: `WIP cost ${costId} is already reversed; original evidence is retained.`};
+  const journalId = 'WIP-COST-REV-' + (sourceId || costId);
+  try {
+    runTransaction(() => {
+      if (cost.classification === 'capitalise') {
+        postJournal({id: journalId, date, narrative: `WIP cost reversal · ${costId} · ${reason}`, party: cost.sourceParty || '', source: 'WIP', subtype: 'Cost reversal', reference: sourceId || costId, links: {wipCost: costId}, lines: [{account: cost.sourceAccount, party: cost.sourceParty || '', project: cost.project || '', debit: cost.amount, credit: 0}, {account: WIP_ACCOUNT, project: cost.project || '', debit: 0, credit: cost.amount}]});
+      } else if (cost.classification === 'expense') {
+        postJournal({id: journalId, date, narrative: `WIP expense reversal · ${costId} · ${reason}`, party: cost.sourceParty || '', source: 'WIP', subtype: 'Expense reversal', reference: sourceId || costId, links: {wipCost: costId}, lines: [{account: cost.sourceAccount, party: cost.sourceParty || '', project: cost.project || '', debit: cost.amount, credit: 0}, {account: '502001', project: cost.project || '', debit: 0, credit: cost.amount}]});
+      }
+      cost.reversed = true;
+      cost.reversedAt = date;
+      cost.reversedBy = sourceId || 'WIP reversal';
+      cost.reversalReason = reason;
+      cost.reversalJournalId = cost.classification === 'wip' ? '' : journalId;
+      cost.history = [...(cost.history || []), {at: date, action: 'reversed', by: sourceId || 'WIP reversal', before: cost.amount, after: 0, reason}];
+      const result = {ok: true, costId, journalId: cost.reversalJournalId, amount: cost.amount};
+      WIP_COST_REVERSAL_RUNS.push({key, costId, sourceId, result});
+    }, 'wip-cost-reversal');
+  } catch (error) { return {ok: false, reason: error.message}; }
+  return {ok: true, costId, journalId: cost.classification === 'wip' ? '' : journalId, amount: cost.amount};
 }

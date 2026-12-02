@@ -804,7 +804,7 @@ async function logsSupportScenario() {
 async function wipReleaseScenario() {
   await nav('module=wip&tab=costs&mode=editor&form=cost');
   await sleep(350);
-  await exec(`const f=document.querySelector('[data-wip-cost-form]'); f.elements.project.value='PRJ-FALCON'; f.elements.sourceId.value='BILL-REL-REG-1'; f.elements.description.value='Release regression cost'; f.elements.classification.value='capitalise'; f.elements.sourceAccount.value='502001'; f.elements.amount.value='1000'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await exec(`const f=document.querySelector('[data-wip-cost-form]'); f.elements.project.value='PRJ-FALCON'; const s=f.querySelector('[data-wip-source-select]'); s.value=[...s.options].find((o)=>o.value && Number(o.dataset.available)>=1000)?.value||''; s.dispatchEvent(new Event('change',{bubbles:true})); f.elements.description.value='Release regression cost'; f.elements.classification.value='capitalise'; f.elements.amount.value='1000'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(550);
   await nav('module=wip&tab=release&mode=editor&form=release');
   await sleep(350);
@@ -836,7 +836,7 @@ async function wipReleaseScenario() {
   assert(firstCorrectionId && secondCorrectionId && firstCorrectionId !== secondCorrectionId, `WIP correction identity was reused: ${firstCorrectionId} / ${secondCorrectionId}`);
   await nav('module=wip&tab=costs&mode=editor&form=cost');
   await sleep(350);
-  await exec(`const f=document.querySelector('[data-wip-cost-form]'); f.elements.project.value='WIP-GENERAL'; f.elements.sourceId.value='BILL-GEN-REG-1'; f.elements.description.value='General WIP cost'; f.elements.classification.value='capitalise'; f.elements.sourceAccount.value='502001'; f.elements.amount.value='200'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await exec(`const f=document.querySelector('[data-wip-cost-form]'); f.elements.project.value='WIP-GENERAL'; const s=f.querySelector('[data-wip-source-select]'); s.value=[...s.options].find((o)=>o.value && Number(o.dataset.available)>=200)?.value||''; s.dispatchEvent(new Event('change',{bubbles:true})); f.elements.description.value='General WIP cost'; f.elements.classification.value='capitalise'; f.elements.amount.value='200'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(550);
   await nav('module=wip&tab=release&mode=editor&form=release');
   await sleep(350);
@@ -926,20 +926,23 @@ async function projectsScenario() {
   await sleep(450);
   const initial = await exec(`return {h1:document.querySelector('h1')?.textContent||'',forms:document.querySelectorAll('[data-project-cost-form],[data-project-wip-form],[data-project-boq-form]').length,body:document.body.innerText}`);
   assert(initial.h1.includes('Project costs') && initial.forms === 0 && initial.body.includes('Project BOQ and WIP'), 'Project costs is still a register with embedded transaction forms');
-  const addCost = async (sourceId, classification, account, party, amount, description) => {
+  const chosenSources = new Map();
+  const addCost = async (sourceId, classification, amount, description) => {
     await nav('module=wip&tab=costs&mode=editor&form=cost'); await sleep(350);
-    await exec(`const f=document.querySelector('[data-wip-cost-form]'); f.elements.project.value='PRJ-FALCON'; f.elements.date.value='2026-11-30'; f.elements.sourceType.value='Purchase invoice'; f.elements.sourceId.value=arguments[0]; f.elements.description.value=arguments[3]; f.elements.classification.value=arguments[1]; f.elements.sourceAccount.value=arguments[2]; f.elements.sourceParty.value=arguments[4]; f.elements.amount.value=arguments[5]; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [sourceId, classification, account, description, party, amount]);
+    const selected = await exec(`const f=document.querySelector('[data-wip-cost-form]'); const s=f.querySelector('[data-wip-source-select]'); const preferred=arguments[0]; s.value=preferred||[...s.options].find((o)=>o.value && Number(o.dataset.available)>=arguments[2])?.value||''; if(!s.value) throw new Error('no eligible WIP source'); s.dispatchEvent(new Event('change',{bubbles:true})); f.elements.project.value='PRJ-FALCON'; f.elements.date.value='2026-11-30'; f.elements.description.value=arguments[1]; f.elements.classification.value=arguments[3]; f.elements.amount.value=arguments[2]; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return {key:s.value, doc:s.selectedOptions[0]?.dataset.doc||''};`, [chosenSources.get(sourceId) || '', description, amount, classification]);
+    if (!chosenSources.has(sourceId)) chosenSources.set(sourceId, selected.key);
     await sleep(600);
+    return selected;
   };
-  await addCost('BILL-WIP-001', 'capitalise', '201001', 'Willow Supplies', '1000', 'Demolition subcontract');
+  const firstCost = await addCost('BILL-WIP-001', 'capitalise', '1000', 'Demolition subcontract');
   assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('saved'), 'Capitalised WIP cost was not saved');
-  await addCost('BILL-WIP-002', 'expense', '101002', 'Standard Bank — current 0123456789', '200', 'Site consumables');
-  await addCost('BILL-WIP-001', 'capitalise', '201001', 'Willow Supplies', '1000', 'Duplicate source attempt');
-  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('already accumulated'), 'Duplicate WIP source was not blocked');
+  const secondCost = await addCost('BILL-WIP-002', 'expense', '200', 'Site consumables');
+  await addCost('BILL-WIP-001', 'capitalise', '1000', 'Duplicate source attempt');
+  assert(/exceeds|remaining eligible/.test(await exec(`return document.querySelector('#toast')?.textContent||''`)), 'Duplicate WIP source was not blocked');
   await nav('module=wip&tab=costs');
   await sleep(400);
   const costs = await exec(`return document.body.innerText`);
-  assert(costs.includes('WIP-C-') && costs.includes('BILL-WIP-001') && costs.includes('BILL-WIP-002'), 'Dedicated WIP cost entries were not retained in the register');
+  assert(costs.includes('WIP-C-') && costs.includes(firstCost.doc) && costs.includes(secondCost.doc), `Dedicated WIP cost entries were not retained in the register: ${firstCost.doc} / ${secondCost.doc}`);
   await nav('module=wip&tab=release&mode=editor&form=release');
   await sleep(350);
   await exec(`const f=document.querySelector('[data-wip-release-form]'); f.elements.project.value='PRJ-FALCON'; f.elements.amount.value='400'; f.elements.destination.value='502001'; f.elements.reference.value='MILESTONE-1'; f.elements.reason.value='Milestone completed'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
