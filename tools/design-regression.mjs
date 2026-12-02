@@ -65,6 +65,10 @@ async function posScenario() {
   await nav('module=reports&tab=trial');
   await sleep(350);
   assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'POS sale/return left the trial balance unreconciled');
+  await nav('module=pos&tab=transactions');
+  await sleep(350);
+  const posPager = await exec(`return [...document.querySelectorAll('.table-footer')].map((x)=>x.innerText).find((t)=>/Showing/.test(t))||''`);
+  assert(/Showing \d+–\d+ of \d+ transactions · page \d+ of \d+/.test(posPager), `POS transaction paging is missing: ${posPager}`);
   await nav('module=pos&tab=checkout');
   await sleep(350);
   await exec(`document.querySelector('[data-pos-quick="ITM-PACK"]').click(); return true;`);
@@ -108,6 +112,8 @@ async function invoiceScenario() {
   const register = await exec(`const t=document.querySelector('table.inv-register'); const ts=t.closest('.table-scroll'); return {cols:[...t.querySelectorAll('thead th .sortable')].map((x)=>x.textContent.replace(/[▲▼↕]/g,'').trim()), fit:ts.scrollWidth<=ts.clientWidth+2};`);
   assert(register.cols.includes('Status') && register.cols.includes('Payment'), `Invoice register status columns missing: ${register.cols.join(' | ')}`);
   assert(register.fit, 'Invoice register requires horizontal scrolling at desktop width');
+  const invoicePager = await exec(`return [...document.querySelectorAll('.table-footer')].map((x)=>x.innerText).find((t)=>/Showing/.test(t))||''`);
+  assert(/Showing \d+–\d+ of \d+ documents · page \d+ of \d+/.test(invoicePager), `Invoice register paging is missing: ${invoicePager}`);
   await exec(`const box=document.querySelector('[data-inv-col="project"]'); box.checked=true; box.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
   await sleep(350);
   const withProject = await exec(`return [...document.querySelectorAll('table.inv-register thead th .sortable')].map((x)=>x.textContent.replace(/[▲▼↕]/g,'').trim())`);

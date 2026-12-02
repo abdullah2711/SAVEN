@@ -528,6 +528,8 @@ const BUCKETS = ['Current', '1–30', '31–60', '61–90', '90+'];
 const INVOICE_BASE_COLUMNS = ['date', 'id', 'party', 'due', 'net', 'gross', 'returned', 'paid', 'balance', 'state', 'payment'];
 const INVOICE_OPTIONAL_COLUMNS = [['project', 'Project'], ['tax', 'Tax'], ['inventory', 'Inventory status']];
 let INVOICE_VISIBLE = new Set(INVOICE_BASE_COLUMNS);
+let INVOICE_PAGE = 1;
+const INVOICE_PAGE_SIZE = 50;
 
 export function createScreens({getCompany, range, navigate, notify, accounts, trialView}) {
   const rows = () => trial(postedDocs(), range());
@@ -3746,6 +3748,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to)
       && Object.entries(f.cf || {}).every(([k, v]) => !v || !v.length || (k === 'project' ? (r.projects || [r.project]).some((x) => v.includes(x)) : k === 'location' ? (r.locations || [r.location]).some((x) => v.includes(x)) : v.includes(String(invoiceColValue(r, k))))));
     rows = rows.slice().sort((a, b) => { const x = invoiceColValue(a, f.sort.key), y = invoiceColValue(b, f.sort.key); const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, {numeric: true}); return f.sort.dir === 'desc' ? -d : d; });
+    const pages = Math.max(1, Math.ceil(rows.length / INVOICE_PAGE_SIZE));
+    const page = Math.min(Math.max(1, INVOICE_PAGE), pages);
+    const pageStart = (page - 1) * INVOICE_PAGE_SIZE;
+    const pageRows = rows.slice(pageStart, pageStart + INVOICE_PAGE_SIZE);
+    const pager = `<div class="table-footer"><span>Showing ${rows.length ? pageStart + 1 : 0}–${Math.min(pageStart + INVOICE_PAGE_SIZE, rows.length)} of ${rows.length} documents · page ${page} of ${pages}</span><div class="related">${page > 1 ? '<button type="button" class="button" data-invoice-page="prev">Previous</button>' : ''}${page < pages ? '<button type="button" class="button" data-invoice-page="next">Next</button>' : ''}</div></div>`;
     const cells = {
       date: (r) => `<td class="col col-date">${e(r.date)}</td>`,
       id: (r) => `<td class="col col-id mono">${e(r.id)}</td>`,
@@ -3780,10 +3787,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-list">${invoiceColValues(kind, key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(invoiceColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-invapply="main:${key}">Apply filter</button></div></div></th>`;
           }).join('')}<th></th></tr></thead>
-          <tbody>${rows.map((r) => `<tr class="row-link" data-inv-row="${kind}:${e(r.id)}">${cols.map(([key]) => cells[key](r)).join('')}<td><details class="form-menu"><summary class="icon-button" aria-label="Actions">${icon('more')}</summary><div class="menu"><button type="button" data-inv-open="${kind}:${e(r.id)}">Open</button><button type="button" data-inv-return="${kind}:${e(r.id)}">Return</button>${r.session && r.state !== 'cancelled' ? `<button type="button" data-inv-row-cancel="${e(r.id)}">Cancel document</button>` : ''}${r.state === 'cancelled' ? `<button type="button" data-inv-row-delete="${e(r.id)}">Delete document</button>` : ''}</div></details></td></tr>`).join('') || `<tr><td colspan="${cols.length + 1}">No documents match these filters.</td></tr>`}</tbody>
+          <tbody>${pageRows.map((r) => `<tr class="row-link" data-inv-row="${kind}:${e(r.id)}">${cols.map(([key]) => cells[key](r)).join('')}<td><details class="form-menu"><summary class="icon-button" aria-label="Actions">${icon('more')}</summary><div class="menu"><button type="button" data-inv-open="${kind}:${e(r.id)}">Open</button><button type="button" data-inv-return="${kind}:${e(r.id)}">Return</button>${r.session && r.state !== 'cancelled' ? `<button type="button" data-inv-row-cancel="${e(r.id)}">Cancel document</button>` : ''}${r.state === 'cancelled' ? `<button type="button" data-inv-row-delete="${e(r.id)}">Delete document</button>` : ''}</div></details></td></tr>`).join('') || `<tr><td colspan="${cols.length + 1}">No documents match these filters.</td></tr>`}</tbody>
           <tfoot><tr><td colspan="${netIndex}">Total shown · ${rows.length} of ${all.length}</td>${totalCells.map((key) => `<td class="numeric">${money(round2(rows.reduce((n, r) => n + (key === 'paid' ? (r.paid || 0) : Number(r[key] || 0)), 0)))}</td>`).join('')}<td colspan="${trailing}"></td></tr></tfoot>
         </table></div>
-        <div class="table-footer">Returned, Paid and Balance follow every return and receipt, partial or complete. Click a row to open the document; the menu also offers its return.</div>
+        <div class="table-footer">Returned, Paid and Balance follow every return and receipt, partial or complete. Click a row to open the document; the menu also offers its return.</div>${pager}
         ${DOC_AUDIT.filter((a) => a.kind === kind).length ? `<div class="panel-body"><div class="section-title">Document activity</div><div class="table-scroll"><table class="invoice-lines"><thead><tr><th>When</th><th>Action</th><th>Reference</th><th>Detail</th><th>Actor</th></tr></thead><tbody>${DOC_AUDIT.filter((a) => a.kind === kind).slice(-8).reverse().map((a) => `<tr><td>${e(a.at.replace('T', ' ').slice(0, 16))}</td><td>${e(a.action)}</td><td class="mono">${e(a.id)}</td><td>${e(a.detail)}</td><td>${e(a.actor)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
       </section>`;
   }
@@ -3959,6 +3966,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const docModule = kind === 'sales' ? 'sales' : 'purchases';
     const goBack = () => navigate({module: docModule, tab: tabOf});
     document.querySelector('[data-return-back]')?.addEventListener('click', () => { INV_TAB[kind] = 'returns'; goBack(); });
+    document.querySelectorAll('[data-invoice-page]').forEach((b) => b.addEventListener('click', () => { INVOICE_PAGE = Math.max(1, INVOICE_PAGE + (b.dataset.invoicePage === 'next' ? 1 : -1)); rerender(); }));
     document.querySelectorAll('[data-inv-col]').forEach((input) => input.addEventListener('change', () => {
       if (input.checked) INVOICE_VISIBLE.add(input.dataset.invCol); else INVOICE_VISIBLE.delete(input.dataset.invCol);
       rerender();
@@ -7586,7 +7594,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelectorAll('[data-filter]').forEach((form) => {
       const key = form.dataset.filter;
       if (!FILTERS[key]) return;
-      const apply = () => { FILTERS[key] = {...FILTERS[key], ...Object.fromEntries(new FormData(form))}; };
+      const apply = () => { FILTERS[key] = {...FILTERS[key], ...Object.fromEntries(new FormData(form))}; if (key === 'invoices' || key === 'invoiceReturns') INVOICE_PAGE = 1; };
       let searchTimer = 0;
       form.addEventListener('input', (ev) => {
         apply();
