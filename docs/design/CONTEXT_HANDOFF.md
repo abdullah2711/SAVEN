@@ -1,8 +1,7 @@
 
 ## Current continuation checkpoint — effective WIP and allocation-level commission — 2 December 2026
 
-Latest pushed commit before this increment: `e862620`; this increment is in the working tree
-until committed. Read the completion register, lifecycle contract and BUILD_STATE.
+Latest pushed commit: `53612cb`. Read the completion register, lifecycle contract and BUILD_STATE.
 
 Completed in this increment:
 
