@@ -1,5 +1,5 @@
 {
-  "version": 22,
+  "version": 23,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2607,16 +2607,14 @@
     ],
     "inventoryRecalculation": {
       "policy": "weighted average in fixture; FIFO/specific identification backend policies required",
-      "flow": [
-        "identify affected item/warehouse and earliest date",
-        "simulate chronological quantity/value pool",
-        "detect impossible negative position",
-        "recalculate downstream issue values/COGS",
-        "apply atomically with correction",
-        "retain before/after evidence"
-      ],
-      "frontend": "previewInventoryCancellation/applyInventoryCancellation/recalculateItemWarehouse with retained tests",
-      "remaining": "journal-level COGS adjustment, manufacturing multi-stage propagation, asset/depreciation, commission, closed periods and external correction"
+      "ordering": "business date, numeric sequence, stable id; never textual id alone",
+      "scope": "whole affected movement collection and all item/warehouse streams before authorization",
+      "batch": "batch-level remaining quantity checked; consumed batches block cancellation",
+      "destinations": "COGS, manufacturing/WIP, inventory transfer, asset and other expense classified by source, not assumed",
+      "impact": "corrected closing value minus original closing value; separately report removed value, destination deltas and COGS delta",
+      "evidence": "original values, unit costs, correction history, effective values, balanced adjustment journals",
+      "atomicity": "any negative stream/batch or posting failure leaves prior state intact",
+      "remaining": "manufacturing positive-output propagation, asset/depreciation, commission, closed periods, external corrections"
     }
   }
 }

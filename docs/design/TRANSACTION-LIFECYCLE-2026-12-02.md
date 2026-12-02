@@ -124,11 +124,22 @@ Minimum retained scenarios:
 14. External correction: internal and external states distinguished.
 
 The frontend now includes a shared weighted-average inventory recalculation engine
-(`ui/recalc-engine.js`). It detects the earliest impossible stock position, recalculates
-downstream issue values after receipt cancellation/price correction, and is used by invoice
-cancellation to refuse unsafe reversals or correct downstream issue valuations. Retained unit
-tests cover refusal, successful cancellation and downstream value correction.
+(`ui/recalc-engine.js`). Corrections include:
 
-Still outstanding: journal-level COGS/asset/depreciation/commission propagation, manufacturing
-multi-stage cost roll-up, closed-period correction and external correction workflows. These are
-not claimed complete.
+- impact arithmetic using corrected closing value versus original closing value;
+- whole-collection previews across receipts/issues/transfers before authorization;
+- deterministic date + numeric sequence + stable ID ordering;
+- batch-level eligibility (consumed batches block unsafe receipt cancellation);
+- destination-aware issue classification (COGS, WIP, manufacturing, inventory transfer,
+  asset, other expense) rather than treating every issue as COGS;
+- preserved original quantity/value/unit cost plus correction history and effective values;
+- balanced inventory/destination valuation adjustment journals;
+- governed business dates from period state;
+- atomic refusal before effects when any stream or batch would become negative.
+
+Retained tests cover arithmetic, whole-collection interaction, destination classification,
+batch refusal, posting balance, preservation and deterministic same-date ordering.
+
+Still outstanding: manufacturing multi-stage cost roll-up through positive output movements,
+asset/depreciation and commission propagation, FIFO/specific-identification policies,
+closed-period correction and external correction workflows. These are not claimed complete.

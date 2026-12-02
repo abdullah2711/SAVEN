@@ -1201,3 +1201,17 @@ correction scenarios remain explicit gaps for the PostgreSQL backend and further
 - Retained tests: `tests/design-recalc.test.mjs`.
 - Design tests now 86; affected browser journeys pass. Full COGS journal, manufacturing/asset/
   depreciation/commission propagation, closed-period and external correction remain outstanding.
+
+
+## Recalculation engine correction — 2 December 2026
+
+- Corrected closing-value impact arithmetic; stock value delta now compares corrected and
+  original closing inventory.
+- Added whole-collection cancellation preview and atomic execution across all affected streams.
+- Added batch-level eligibility; consumed batches block unsafe cancellation.
+- Added deterministic date + numeric sequence + stable ID ordering and governed business dates.
+- Added destination-aware issue classification and balanced valuation adjustment journals.
+- Preserved original values/unit costs and added correction history/effective values.
+- Retained tests expanded to eight design tests in `tests/design-recalc.test.mjs`.
+- Multi-stage manufacturing output, asset/depreciation and commission propagation remain
+  outstanding.

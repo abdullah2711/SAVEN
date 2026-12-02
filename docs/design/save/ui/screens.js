@@ -4,7 +4,7 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 // no shader, no animation. Every total that duplicates a ledger figure is
 // derived from accounting-model.js so the screens cannot contradict it.
 import {escape as e} from './model.js';
-import {previewInventoryCancellation, applyInventoryCancellation} from './recalc-engine.js';
+import {previewInventoryCancellationCollection, applyInventoryCancellationCollection} from './recalc-engine.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart,ADVANCES_SEED,ADVANCE_APPLIED_SEED} from './accounting-model.js';
 import {icon} from './icons.js';
 import {featureView, bindFeatures} from './features.js';
@@ -3998,14 +3998,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const links = invoiceLinks(target.id, kind);
       if (links.returns.length) { notify(`Cancellation is blocked while ${links.returns.length} return/credit note remains linked. Resolve the returns first; a genuine return is a subsequent economic event, not a cancellation.`); return; }
       const paid = links.payments.reduce((n, p) => n + Number(((p.allocations || []).find((a) => a.id === target.id) || {}).amount || 0), 0);
-      const stockPreviews = links.stock.map((m) => ({movement: m, preview: previewInventoryCancellation(m)}));
-      const stockBlock = stockPreviews.find((x) => !x.preview.ok);
-      if (stockBlock) { notify(`Cancellation blocked: ${stockBlock.preview.reason}`); return; }
-      const stockValue = round2(stockPreviews.reduce((n, x) => n + Number(x.preview.removedValue || 0), 0));
-      const cogsDelta = round2(stockPreviews.reduce((n, x) => n + Number(x.preview.cogsDelta || 0), 0));
-      const affectedIssues = stockPreviews.reduce((n, x) => n + Number(x.preview.affected || 0), 0);
+      const stockPreview = links.stock.length ? previewInventoryCancellationCollection(links.stock) : {ok: true, movements: 0, affected: 0, removedValue: 0, cogsDelta: 0, stockValueDelta: 0, originalClosingValue: 0, correctedClosingValue: 0, destinations: {}};
+      if (!stockPreview.ok) { notify(`Cancellation blocked: ${stockPreview.reason}`); return; }
+      const stockValue = stockPreview.removedValue;
+      const cogsDelta = stockPreview.cogsDelta;
+      const affectedIssues = stockPreview.affected;
       const advanceApplied = round2(links.advances.reduce((n, a) => n + Number(a.amount || 0), 0));
-      const preview = [`${target.id} cancellation impact`, '', `Receivable/payable effect: ${money(target.netDue ?? target.gross)}`, `Settlements to unallocate (payments are retained): ${money(paid)}`, `Stock movements to reverse: ${links.stock.length} · value ${money(stockValue)}`, `Downstream inventory issues recalculated: ${affectedIssues} · COGS difference ${money(cogsDelta)}`, `Advance applications to release: ${money(advanceApplied)}`, `Returns: ${links.returns.length} (must be resolved first)`, '', 'Confirm cancellation? The document stays in the register as Cancelled; genuine settlements are preserved as unallocated party funds.'].join('\n');
+      const preview = [`${target.id} cancellation impact`, '', `Receivable/payable effect: ${money(target.netDue ?? target.gross)}`, `Settlements to unallocate (payments are retained): ${money(paid)}`, `Stock movements to reverse: ${links.stock.length} · value ${money(stockValue)}`, `Downstream inventory issues recalculated: ${affectedIssues} · COGS/destination difference ${money(cogsDelta)}`, `Inventory value change: ${money(stockPreview.stockValueDelta)} · closing ${money(stockPreview.originalClosingValue)} → ${money(stockPreview.correctedClosingValue)}`, `Advance applications to release: ${money(advanceApplied)}`, `Returns: ${links.returns.length} (must be resolved first)`, '', 'Confirm cancellation? The document stays in the register as Cancelled; genuine settlements are preserved as unallocated party funds.'].join('\n');
       if (!window.confirm(preview)) return;
       try {
         runTransaction(() => {
@@ -4020,12 +4019,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0)));
             const i = ADVANCE_APPLIED.indexOf(a); if (i >= 0) ADVANCE_APPLIED.splice(i, 1);
           });
-          links.stock.forEach((movement) => {
-            const result = applyInventoryCancellation(movement);
-            if (!result.ok) throw new Error(result.reason);
-            movement.cancelledBy = target.id;
-          });
-          target.state = 'cancelled'; target.cancelledAt = '2026-11-30'; target.cancellationReason = 'Erroneous transaction cancelled';
+          if (links.stock.length) {
+            const applied = applyInventoryCancellationCollection(links.stock, {date: BUSINESS_TODAY, source: 'Invoice cancellation', sourceId: target.id});
+            if (!applied.ok) throw new Error(applied.reason);
+          }
+          target.state = 'cancelled'; target.cancelledAt = BUSINESS_TODAY; target.cancellationReason = 'Erroneous transaction cancelled';
           auditDoc('cancel', target.id, `Cancelled; ${links.payments.length} settlements retained/unallocated, ${links.stock.length} stock movements reversed`, kind);
         }, 'invoice-cancel');
       } catch (error) { notify(`Cancellation failed; nothing was changed: ${error.message}`); return; }
@@ -4037,7 +4035,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (target.state !== 'cancelled') { notify('Cancel the document before deleting it.'); return; }
       const links = invoiceLinks(target.id, kind);
       if (links.payments.length || links.stock.length || links.returns.length || links.advances.length) { notify('Linked documents or settlements remain. Resolve them before deleting; genuine cash movements cannot be deleted with the invoice.'); return; }
-      target.deleted = true; target.deletedAt = '2026-11-30';
+      target.deleted = true; target.deletedAt = BUSINESS_TODAY;
       auditDoc('delete', target.id, 'Logically deleted from ordinary registers; original and audit retained', kind);
       notify(`${target.id} removed from ordinary registers and search. Its identity, history and audit remain retained and the number is not reused.`);
       goBack();
