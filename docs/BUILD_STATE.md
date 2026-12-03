@@ -1573,7 +1573,7 @@ Studio pricing/application-seat packaging remain owner decisions.
   and owner acceptance. Form/custom-field/register definitions are session-only in the fixture.
   Studio pricing and application-seat packaging remain owner decisions.
 
-### Supervisor corrective completion — canonical commands, immutable releases, Studio AI and expanded forms — commit `236540d`, 3 December 2026
+### Supervisor corrective completion — canonical commands, immutable releases, Studio AI, application authority and expanded forms — commits `236540d`, `d8b8ef0`, 3 December 2026
 
 - Replaced hardcoded Studio command behaviour with a typed canonical command service:
   schema-driven payloads, field/reference/child mappings, defaults, reference resolution, preview,
@@ -1607,7 +1607,7 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Verification after the corrective work: **212 design tests**, **48/48 browser journeys**,
   **220 business routes / 1,320 checks** at 1440/768/390 light/dark, **102 portal routes**,
   `npm run check`, plan validation and capability-catalog check. Three complete cycles were run
-  after the final correction. Implementation commit `236540d`.
+  after the final correction. Implementation commits `236540d` and `d8b8ef0`.
 - Remaining boundaries: production PostgreSQL persistence/enforcement, durable Studio
   definitions/releases/installations/records, object storage, scheduled jobs, migration/rollback/
   concurrency evidence, live FBR/PRA, R2, Workers AI/OpenRouter, commercial activation, independent
