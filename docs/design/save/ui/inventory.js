@@ -10,6 +10,7 @@ import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
 import {postJournal} from './ledger-store.js';
 import {can as accessCan, canField, resourceAllowed, currentUser} from './access-store.js';
+import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell} from './custom-fields.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -179,7 +180,7 @@ function batchesPage() {
     ['value', 'Value', 'numeric', (b) => `<td class="numeric">${money(round2(b.remaining * b.unitCost))}</td>`],
     ['status', 'Status', '', (b) => `<td>${badge(statusOf(b), statusOf(b) === 'open' ? 'good' : statusOf(b) === 'blocked' || statusOf(b) === 'expired' ? 'warn' : '')}</td>`],
   ];
-  const batchCols = allBatchCols.filter(([key]) => BATCH_BASE_COLUMNS.includes(key) || BATCH_VISIBLE.has(key));
+  const batchCols = [...allBatchCols.filter(([key]) => BATCH_BASE_COLUMNS.includes(key) || BATCH_VISIBLE.has(key)), ...customFieldColumns('Batch').map(({key, label, field}) => [key, label, '', (b) => `<td>${customFieldCell(b, field)}</td>`])];
   const batchMenu = `<details class="form-menu"><summary class="button">Columns</summary><div class="menu check-menu">${BATCH_OPTIONAL_COLUMNS.map(([key, label]) => `<label class="menu-check"><input type="checkbox" data-batch-col="${key}" ${BATCH_VISIBLE.has(key) ? 'checked' : ''}> ${label}</label>`).join('')}</div></details>`;
   return `<form class="filterbar" data-batch-filter>
       <label>Search<input type="search" name="q" value="${esc(BF.q)}" placeholder="Batch, item, source or reference"></label>
@@ -194,9 +195,10 @@ function batchesPage() {
 }
 function warehousesPage() {
   const rows = WAREHOUSES.filter((w) => hit(w.code, w.name, w.location, w.custodian));
+  const warehouseCustom = customFieldColumns('Warehouse');
   return filterBar('Code, warehouse, location, custodian') + `<section class="panel"><div class="panel-head"><h2>Warehouses</h2><div class="related"><span class="badge">${rows.length} stores</span>${exportBtn}<button class="button" data-inv-new="warehouse">New warehouse</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Warehouse</th><th>Location</th><th>Address</th><th>Custodian</th><th>Bins</th><th>State</th><th></th></tr></thead>
-    <tbody>${rows.map((w) => `<tr class="row-link" data-inv-edit="warehouse:${esc(w.code)}"><td class="mono">${esc(w.code)}</td><td>${esc(w.name)}</td><td>${esc(w.location)}</td><td>${esc(w.address)}</td><td>${esc(w.custodian)}</td><td>${esc(w.bins)}</td><td>${badge(w.active ? 'Active' : 'Closed', w.active ? 'good' : 'warn')}</td><td class="row-go">›</td></tr>`).join('')}</tbody></table></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Warehouse</th><th>Location</th><th>Address</th><th>Custodian</th><th>Bins</th><th>State</th>${warehouseCustom.map(({label}) => `<th>${esc(label)}</th>`).join('')}<th></th></tr></thead>
+    <tbody>${rows.map((w) => `<tr class="row-link" data-inv-edit="warehouse:${esc(w.code)}"><td class="mono">${esc(w.code)}</td><td>${esc(w.name)}</td><td>${esc(w.location)}</td><td>${esc(w.address)}</td><td>${esc(w.custodian)}</td><td>${esc(w.bins)}</td><td>${badge(w.active ? 'Active' : 'Closed', w.active ? 'good' : 'warn')}</td>${warehouseCustom.map(({field}) => `<td>${customFieldCell(w, field)}</td>`).join('')}<td class="row-go">›</td></tr>`).join('')}</tbody></table></div>
     <div class="table-footer">A warehouse is a physical store attached to an accounting location. Stock never leaves the company.</div></section>`;
 }
 function groupsPage() {
@@ -398,7 +400,7 @@ export function editor(form, code, invoiceRows) {
     const b = BATCHES.find((x) => x.id === code);
     if (!b) return `<section class="panel"><div class="panel-body"><p>Batch not found.</p><div class="related"><button class="button" data-ops-cancel>Back to batches</button></div></div></section>`;
     return `<section class="panel"><div class="panel-head"><h2>${esc(b.id)}</h2><span class="badge ${b.status === 'open' && !(b.expiry && b.expiry < '2026-11-30') ? 'good' : b.status === 'blocked' || (b.expiry && b.expiry < '2026-11-30') ? 'warn' : ''}">${esc(b.status === 'open' && b.expiry && b.expiry < '2026-11-30' ? 'expired' : b.status)}</span></div>
-      <form data-batch-form="${esc(b.id)}" class="panel-body form-grid">
+      <form data-batch-form="${esc(b.id)}" data-form-def="Batch" class="panel-body form-grid">
         <label>Item<input readonly value="${esc(b.item)} · ${esc(itemName(b.item))}"></label>
         <label>Warehouse<input readonly value="${esc(whName(b.warehouse))}"></label>
         <label>Source<input readonly value="${esc(b.source)}"></label>
@@ -410,6 +412,7 @@ export function editor(form, code, invoiceRows) {
         <label>Expiry date<input name="expiry" type="date" value="${esc(b.expiry || '')}"></label>
         <label>Status<select name="status" class="inline-input"><option value="open" ${b.status === 'open' ? 'selected' : ''}>Open</option><option value="blocked" ${b.status === 'blocked' ? 'selected' : ''}>Blocked — do not issue</option></select></label>
         <label class="wide">Notes<textarea name="notes" maxlength="200">${esc(b.notes || '')}</textarea></label>
+        ${customFieldInputs('Batch', b)}
         <div class="related"><button class="button primary">Save batch</button><button type="button" class="button" data-ops-cancel>Back to batches</button></div>
       </form>
       <div class="panel-body"><div class="section-title">Movements from this batch</div><div class="table-scroll"><table><thead><tr><th>Date</th><th>Movement</th><th>Source</th><th>Reference</th><th class="numeric">Quantity</th></tr></thead><tbody>${STOCK_MOVES.filter((m) => m.batch === b.id).map((m) => `<tr><td>${m.date}</td><td class="mono">${esc(m.id)}</td><td>${esc(m.source)}</td><td class="mono">${esc(m.reference || '—')}</td><td class="numeric">${m.qty}</td></tr>`).join('') || '<tr><td colspan="5">No movement has used this batch yet.</td></tr>'}</tbody></table></div></div>
@@ -424,7 +427,7 @@ export function editor(form, code, invoiceRows) {
   if (form === 'warehouse') {
     const w = code ? (WAREHOUSES.find((x) => x.code === code) || {}) : DRAFT.warehouse;
     return `<section class="panel"><div class="panel-head"><h2>${w.code ? esc(w.name) : 'New warehouse'}</h2><span class="badge">${w.code ? 'Editing' : 'Store'}</span></div>
-      <form data-ops-form="warehouse" class="panel-body form-grid">
+      <form data-ops-form="warehouse" data-form-def="Warehouse" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${esc(w.code || '')}">
         <label>Code<input name="code" required pattern="[A-Z0-9-]{2,20}" value="${esc(w.code || '')}" ${w.code ? 'readonly' : ''}></label>
         <label>Name<input name="name" required value="${esc(w.name || '')}"></label>
@@ -433,6 +436,7 @@ export function editor(form, code, invoiceRows) {
         <label>Custodian<input name="custodian" value="${esc(w.custodian || '')}"></label>
         <label>Bins<input name="bins" value="${esc(w.bins || '')}"></label>
         <label>State<select name="active" class="inline-input"><option value="yes" ${w.active !== false ? 'selected' : ''}>Active</option><option value="no" ${w.active === false ? 'selected' : ''}>Closed</option></select></label>
+        ${customFieldInputs('Warehouse', w)}
         <div class="related"><button class="button primary">Save</button><button type="button" class="button" data-ops-cancel>Cancel</button></div>
       </form></section>`;
   }
@@ -589,6 +593,7 @@ export function bind(render, notify, navigate, invoiceRows) {
     if (v.expiry && v.expiry < b.received) { notify('Expiry cannot be before the batch was received.'); return; }
     b.expiry = v.expiry || '';
     b.notes = v.notes || '';
+    b.custom = readCustomFields(form, 'Batch', b.custom || {});
     b.status = v.status === 'blocked' ? 'blocked' : (b.remaining > 0.005 ? 'open' : 'depleted');
     auditStock('batch-update', b.id, `Status ${b.status}; expiry ${b.expiry || 'none'}`);
     notify('Batch updated.');
@@ -643,7 +648,7 @@ export function bind(render, notify, navigate, invoiceRows) {
     if (kind === 'warehouse') {
       const editing = v.editingCode || '';
       if (!editing && WAREHOUSES.some((w) => w.code === v.code)) { notify('That warehouse code already exists.'); return; }
-      const rec = {code: v.code, name: v.name, location: v.location, address: v.address || '', custodian: v.custodian || '', bins: v.bins || '', active: v.active === 'yes'};
+      const rec = {code: v.code, name: v.name, location: v.location, address: v.address || '', custodian: v.custodian || '', bins: v.bins || '', active: v.active === 'yes', custom: readCustomFields(form, 'Warehouse', editing ? (WAREHOUSES.find((w) => w.code === editing)?.custom || {}) : {})};
       if (editing) { Object.assign(WAREHOUSES.find((w) => w.code === editing), rec); notify('Warehouse updated.'); }
       else { WAREHOUSES.push(rec); notify('Warehouse added for this session.'); }
       navigate({module: 'inventory', tab: 'warehouses'}); return;
@@ -716,3 +721,64 @@ export function bind(render, notify, navigate, invoiceRows) {
 
 function routeTab(form) { return {receipt: 'receipts', issue: 'delivery', transfer: 'transfers', adjust: 'adjustments', count: 'counts', warehouse: 'warehouses', batch: 'batches', 'inventory-entry': 'movements', ledger: 'movements'}[form] || 'movements'; }
 function round2(n) { return Math.round(n * 100) / 100; }
+
+/* Canonical command adapters. These are the same stock helpers used by the
+   Inventory workspace; a command never writes a second stock or ledger path. */
+export function commandStockReceipt(payload, source = {}) {
+  const item = ITEMS.find((x) => x.code === payload.item);
+  if (!item) throw new Error(`Unknown item ${payload.item}.`);
+  const warehouse = WAREHOUSES.find((w) => w.code === payload.warehouse);
+  if (!warehouse) throw new Error(`Unknown warehouse ${payload.warehouse}.`);
+  const qty = round2(payload.qty);
+  if (!(qty > 0)) throw new Error('Receipt quantity must be greater than zero.');
+  const cost = round2(payload.unitCost);
+  if (!(cost >= 0)) throw new Error('Unit cost must not be negative.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date || ''))) throw new Error('Receipt date must be an ISO date.');
+  const lock = postingProblem(payload.date); if (lock) throw new Error(lock);
+  if (!resourceAllowed('items', item.code)) throw new Error('The item is outside the current resource scope.');
+  if (!resourceAllowed('warehouses', warehouse.code)) throw new Error('The warehouse is outside the current resource scope.');
+  let batch = '';
+  runTransaction(() => { batch = pushReceipt({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost, source: payload.source || 'Studio receipt', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || '', expiry: payload.expiry || ''}); }, 'command-stock-receipt');
+  const movement = STOCK_MOVES.at(-1);
+  if (movement) movement.sourceAttribution = {...source, command: 'inventory.receipt'};
+  return {ok: true, status: 'posted', documents: [{type: 'stock-receipt', id: movement?.id || '', batch, item: item.code, warehouse: warehouse.code, qty}], totals: {value: round2(qty * cost)}};
+}
+
+export function commandStockIssue(payload, source = {}) {
+  const item = ITEMS.find((x) => x.code === payload.item);
+  if (!item) throw new Error(`Unknown item ${payload.item}.`);
+  const warehouse = WAREHOUSES.find((w) => w.code === payload.warehouse);
+  if (!warehouse) throw new Error(`Unknown warehouse ${payload.warehouse}.`);
+  const qty = round2(payload.qty);
+  if (!(qty > 0)) throw new Error('Issue quantity must be greater than zero.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date || ''))) throw new Error('Issue date must be an ISO date.');
+  const lock = postingProblem(payload.date); if (lock) throw new Error(lock);
+  if (!resourceAllowed('items', item.code)) throw new Error('The item is outside the current resource scope.');
+  if (!resourceAllowed('warehouses', warehouse.code)) throw new Error('The warehouse is outside the current resource scope.');
+  const available = availableAt(item.code, warehouse.code);
+  if (qty > available + 0.005 && setting('inventory', 'negative', 'Not allowed') === 'Not allowed') throw new Error(`Only ${available} is available in ${warehouse.code}.`);
+  const before = STOCK_MOVES.length;
+  runTransaction(() => { pushIssue({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost: averageCost(item.code), source: payload.source || 'Studio issue', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || ''}); }, 'command-stock-issue');
+  const movements = STOCK_MOVES.slice(before);
+  movements.forEach((movement) => { movement.sourceAttribution = {...source, command: 'inventory.issue'}; });
+  return {ok: true, status: 'posted', documents: movements.map((m) => ({type: 'stock-issue', id: m.id, item: m.item, warehouse: m.warehouse, qty: Math.abs(m.qty), value: Math.abs(m.value), batch: m.batch || ''})), totals: {value: round2(movements.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0))}};
+}
+
+export function commandStockTransfer(payload, source = {}) {
+  const item = ITEMS.find((x) => x.code === payload.item);
+  if (!item) throw new Error(`Unknown item ${payload.item}.`);
+  const from = WAREHOUSES.find((w) => w.code === payload.fromWarehouse);
+  const to = WAREHOUSES.find((w) => w.code === payload.toWarehouse);
+  if (!from || !to) throw new Error('Choose valid source and destination warehouses.');
+  if (from.code === to.code) throw new Error('Source and destination warehouses must differ.');
+  const qty = round2(payload.qty);
+  if (!(qty > 0)) throw new Error('Transfer quantity must be greater than zero.');
+  const lock = postingProblem(payload.date || BUSINESS_TODAY); if (lock) throw new Error(lock);
+  const available = availableAt(item.code, from.code);
+  if (qty > available + 0.005 && setting('inventory', 'negative', 'Not allowed') === 'Not allowed') throw new Error(`Only ${available} is available in ${from.code}.`);
+  const before = STOCK_MOVES.length;
+  runTransaction(() => { pushTransfer({date: payload.date || BUSINESS_TODAY, item: item.code, from: from.code, to: to.code, qty, cost: averageCost(item.code), reference: payload.reference || '', project: payload.project || ''}); }, 'command-stock-transfer');
+  const moves = STOCK_MOVES.slice(before);
+  moves.forEach((movement) => { movement.sourceAttribution = {...source, command: 'inventory.transfer'}; });
+  return {ok: true, status: 'posted', documents: moves.map((m) => ({type: 'stock-transfer', id: m.id, item: m.item, warehouse: m.warehouse, qty: m.qty, value: m.value})), totals: {qty, value: round2(moves.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0) / 2)}};
+}

@@ -1,7 +1,17 @@
 {
-  "version": 1,
+  "version": 2,
   "status": "DESIGN_CONTRACT_DETERMINISTIC_ADAPTER",
-  "authority": "Owner expanded MVP mandate, 3 December 2026",
+  "authority": {
+    "inheritsRequesterAuthority": true,
+    "typedArgumentsOnly": true,
+    "scopedRetrieval": true,
+    "previewBeforeWrite": true,
+    "humanConfirmation": true,
+    "auditRunAndProposal": true,
+    "cannotPostOrPublishFromModelResponse": true,
+    "cannotBypassCoreValidation": true,
+    "cannotReadCredentialsOrFullDatabase": true
+  },
   "products": {
     "core": true,
     "studio": true,
@@ -17,49 +27,128 @@
     "opsAssistant": false
   },
   "context": {
-    "core": ["current page", "document", "register", "company", "authorized related records"],
-    "studio": ["current application definition", "entity", "form", "register", "workflow", "authorized catalogue", "business context"],
+    "core": [
+      "current page",
+      "document",
+      "register",
+      "company",
+      "authorized related records"
+    ],
+    "studio": [
+      "current application definition",
+      "entity",
+      "form",
+      "register",
+      "workflow",
+      "authorized catalogue",
+      "business context"
+    ],
     "ops": []
   },
   "coreTools": [
-    {"id": "list_overdue_invoices", "mode": "read"},
-    {"id": "get_invoice_summary", "mode": "read"},
-    {"id": "read_trial_balance", "mode": "read"},
-    {"id": "read_party_balance", "mode": "read"},
-    {"id": "read_stock_balance", "mode": "read"},
-    {"id": "read_asset_register", "mode": "read"},
-    {"id": "read_payroll_status", "mode": "read", "restricted": true},
-    {"id": "read_approvals", "mode": "read"},
-    {"id": "explain_correction", "mode": "read"},
-    {"id": "prepare_accrual_journal", "mode": "prepare"},
-    {"id": "post_journal", "mode": "confirm"},
-    {"id": "propose_payment_reminder", "mode": "prepare"}
+    {
+      "id": "list_overdue_invoices",
+      "mode": "read"
+    },
+    {
+      "id": "get_invoice_summary",
+      "mode": "read"
+    },
+    {
+      "id": "read_trial_balance",
+      "mode": "read"
+    },
+    {
+      "id": "read_party_balance",
+      "mode": "read"
+    },
+    {
+      "id": "read_stock_balance",
+      "mode": "read"
+    },
+    {
+      "id": "read_asset_register",
+      "mode": "read"
+    },
+    {
+      "id": "read_payroll_status",
+      "mode": "read",
+      "restricted": true
+    },
+    {
+      "id": "read_approvals",
+      "mode": "read"
+    },
+    {
+      "id": "explain_correction",
+      "mode": "read"
+    },
+    {
+      "id": "prepare_accrual_journal",
+      "mode": "prepare"
+    },
+    {
+      "id": "post_journal",
+      "mode": "confirm"
+    },
+    {
+      "id": "propose_payment_reminder",
+      "mode": "prepare"
+    },
+    {
+      "id": "review_import_batches",
+      "mode": "read"
+    },
+    {
+      "id": "suggest_onboarding_steps",
+      "mode": "read"
+    },
+    {
+      "id": "identify_exceptions",
+      "mode": "read"
+    }
   ],
   "studioTools": [
-    {"id": "search_catalogue", "mode": "read"},
-    {"id": "propose_application_definition", "mode": "prepare"},
-    {"id": "propose_existing_configuration", "mode": "prepare"},
-    {"id": "validate_application_definition", "mode": "read"},
-    {"id": "generate_test_scenarios", "mode": "prepare"},
-    {"id": "apply_to_private_draft", "mode": "confirm"}
+    {
+      "id": "search_catalogue",
+      "mode": "read"
+    },
+    {
+      "id": "propose_application_definition",
+      "mode": "prepare"
+    },
+    {
+      "id": "propose_existing_configuration",
+      "mode": "prepare"
+    },
+    {
+      "id": "validate_application_definition",
+      "mode": "read"
+    },
+    {
+      "id": "generate_test_scenarios",
+      "mode": "prepare"
+    },
+    {
+      "id": "apply_to_private_draft",
+      "mode": "confirm"
+    }
   ],
-  "authority": {
-    "inheritsRequesterAuthority": true,
-    "typedArgumentsOnly": true,
-    "scopedRetrieval": true,
-    "previewBeforeWrite": true,
-    "humanConfirmation": true,
-    "auditRunAndProposal": true,
-    "cannotPostOrPublishFromModelResponse": true,
-    "cannotBypassCoreValidation": true,
-    "cannotReadCredentialsOrFullDatabase": true
-  },
   "provider": {
     "activeAdapter": "deterministic-local",
     "externalInference": false,
     "openRouter": "blocked: no authorized server-side credential",
     "workersAI": "blocked: no authenticated Worker/model evidence",
-    "productionRequirements": ["server-side secrets", "consent", "data-processing terms", "budget reservation", "usage reconciliation", "retention", "model evaluation", "provider substitution"],
+    "productionRequirements": [
+      "server-side secrets",
+      "consent",
+      "data-processing terms",
+      "budget reservation",
+      "usage reconciliation",
+      "retention",
+      "model evaluation",
+      "provider substitution"
+    ],
     "noPaidFallbackWithoutAuthorization": true
   },
   "studioGeneration": {

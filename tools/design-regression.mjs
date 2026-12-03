@@ -712,6 +712,16 @@ async function assistantScenario() {
   await exec(`const f=document.querySelector('[data-ai-chat-form]'); f.elements.question.value='How do I correct an invoice?'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(500);
   assert((await exec(`return document.body.innerText`)).includes('retained path'), 'Assistant did not explain the correction path');
+  for (const [question, expected] of [
+    ['Review import batches', 'Import is a standalone module'],
+    ['What onboarding steps remain?', 'Configuration review'],
+    ['Identify reconciliation exceptions', 'Exception review'],
+  ]) {
+    await go('module=assistant&tab=chat');
+    await exec(`const f=document.querySelector('[data-ai-chat-form]'); f.elements.question.value=arguments[0]; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [question]);
+    await sleep(500);
+    assert((await exec(`return document.body.innerText`)).includes(expected), `Assistant did not answer: ${question}`);
+  }
   await go('module=assistant&tab=actions');
   await exec(`const f=document.querySelector('[data-ai-accrual-form]'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(500);
@@ -1449,7 +1459,7 @@ async function formsScenario() {
   await nav('module=settings&tab=forms');
   await sleep(450);
   const initial = await exec(`return {forms:document.querySelectorAll('.forms-register tbody tr').length,register:!!document.querySelector('.custom-fields-register'),fieldForm:!!document.querySelector('[data-field-form]')}`);
-  assert(initial.forms === 14 && initial.register && initial.fieldForm, `Forms workspace is incomplete: ${JSON.stringify(initial)}`);
+  assert(initial.forms === 34 && initial.register && initial.fieldForm, `Forms workspace is incomplete: ${JSON.stringify(initial)}`);
   await exec(`const row=[...document.querySelectorAll('[data-layout-row]')].find((r)=>r.dataset.layoutRow==='notes'); row.querySelector('[data-layout-visible]').checked=false; row.querySelector('[data-layout-order]').value='1'; document.querySelector('[data-form-layout-form]').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(550);
   assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('version 2'), 'Standard form layout did not save one versioned change');
@@ -1545,6 +1555,49 @@ async function formsScenario() {
   await sleep(450);
   const customReport = await exec(`return {body:document.body.innerText,headers:[...document.querySelectorAll('thead th')].map((x)=>x.innerText)}`);
   assert(customReport.body.includes('Custom field report') && customReport.headers.includes('Relationship tier') && customReport.body.includes('Gold'), `Custom field report did not show the configured value: ${JSON.stringify(customReport)}`);
+  await nav('module=settings&tab=forms');
+  await sleep(400);
+  await addField('Warehouse', 'Dock note', 'Text', 'no', '', 'Receiving dock instruction');
+  await addField('Tax entry', 'Filing batch', 'Text', 'no', '', 'Internal filing batch');
+  await addField('WIP release', 'Release note', 'Text', 'no', '', 'Reason for the selected destination');
+  await addField('Employment contract', 'Contract note', 'Text', 'no', '', 'Internal contract note');
+  await addField('Account group', 'Group note', 'Text', 'no', '', 'Internal group note');
+  await addField('Tax authority', 'Authority note', 'Text', 'no', '', 'Internal authority note');
+  await addField('Payroll run', 'Run note', 'Text', 'no', '', 'Internal payroll note');
+  await addField('Attendance', 'Attendance note', 'Text', 'no', '', 'Internal attendance note');
+  await addField('Commission', 'Commission note', 'Text', 'no', '', 'Internal commission note');
+  await nav('module=inventory&tab=warehouses&mode=editor&form=warehouse&code=WH-KHI');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[name="custom_dock_note"]'))`), 'Warehouse custom field was not rendered');
+  await exec(`const f=document.querySelector('[data-ops-form=warehouse]'); f.querySelector('[name="custom_dock_note"]').value='Use dock 3'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  await nav('module=inventory&tab=warehouses&mode=editor&form=warehouse&code=WH-KHI');
+  await sleep(400);
+  assert((await exec(`return document.querySelector('[name="custom_dock_note"]')?.value||''`)) === 'Use dock 3', 'Warehouse custom field value was not retained');
+  await nav('module=tax&tab=adjustments&mode=editor&form=entry');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[name="custom_filing_batch"]'))`), 'Tax entry custom field was not rendered');
+  await nav('module=wip&tab=release&mode=editor&form=release');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[name="custom_release_note"]'))`), 'WIP release custom field was not rendered');
+  await nav('module=people&tab=contracts&mode=editor&form=contract');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[name="custom_contract_note"]'))`), 'Employment contract custom field was not rendered');
+  await nav('module=accounting&tab=coa&mode=editor&form=group');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[name="custom_group_note"]'))`), 'Account group custom field was not rendered');
+  await nav('module=tax&tab=authorities&mode=editor&form=authority');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[name="custom_authority_note"]'))`), 'Tax authority custom field was not rendered');
+  await nav('module=people&tab=payroll&mode=editor&form=run');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[name="custom_run_note"]'))`), 'Payroll run custom field was not rendered');
+  await nav('module=people&tab=attendance&mode=editor&form=attendance');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[name="custom_attendance_note"]'))`), 'Attendance custom field was not rendered');
+  await nav('module=people&tab=commissions&mode=editor&form=commission');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[name="custom_commission_note"]'))`), 'Commission custom field was not rendered');
   await nav('module=settings&tab=forms');
   await sleep(400);
   await addField('Sales invoice', 'Customer PO', 'Text', 'no', '', 'Customer purchase order');
@@ -1815,7 +1868,7 @@ async function studioScenario() {
   assert((await exec(`return document.body.innerText`)).includes('Vehicle card'), 'Studio document designer did not retain the format');
   await navStudio(`module=studio&tab=builder&code=${appId}&form=core`);
   await sleep(450);
-  await exec(`const f=document.querySelector('[data-studio-command-form]'); f.querySelector('[name=label]').value='Create invoice'; f.querySelector('[name=command]').value='sales.invoice.create'; f.querySelector('[name=entity]').value=arguments[0]; f.querySelector('[name=mapping]').value='party: name, amount: plate'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [vehicleEntity]);
+  await exec(`const f=document.querySelector('[data-studio-command-form]'); f.querySelector('[name=label]').value='Create invoice'; f.querySelector('[name=command]').value='sales.invoice.create'; f.querySelector('[name=entity]').value=arguments[0]; f.querySelector('[name=mapping]').value='{"party":{"literal":"Atlas Studio"},"date":{"today":true},"due":{"today":true},"lines":[{"item":{"literal":"SRV-CONSULT"},"qty":{"literal":1},"price":{"literal":100},"tax":{"literal":0}}]}'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [vehicleEntity]);
   await sleep(550);
   assert((await exec(`return document.body.innerText`)).includes('sales.invoice.create'), 'Studio Core command designer did not retain the mapping');
   await navStudio(`module=studio&tab=builder&code=${appId}&form=publish`);
@@ -1896,12 +1949,70 @@ async function opsScenario() {
 }
 
 
+async function studioAiAppScenario() {
+  await navStudio('module=studio&tab=ai');
+  await sleep(400);
+  await exec(`const f=document.querySelector('[data-studio-ai-form]'); f.querySelector('[name=prompt]').value='Build a fleet maintenance system for trucks, workshop jobs and inspections'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  const proposal = await exec(`return {body:document.body.innerText,apply:!!document.querySelector('[data-studio-ai-apply]')}`);
+  assert(proposal.apply, 'Studio AI did not produce an apply action');
+  assert(proposal.body.includes('Vehicle') && proposal.body.includes('Maintenance job') && proposal.body.includes('Inspection'), 'Studio AI did not propose the fleet-specific entities');
+  assert(!proposal.body.includes('Request tracking'), 'Studio AI returned the generic request application');
+  await exec(`document.querySelector('[data-studio-ai-apply]').click(); return true;`);
+  await sleep(700);
+  const appId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')||''`);
+  assert(appId, 'Applied Studio AI draft did not open in the builder');
+  await exec(`const f=document.querySelector('[data-studio-field-form]'); if(!f) throw new Error('field form missing'); f.querySelector('[name=label]').value='Insurance expiry'; f.querySelector('[name=key]').value='insuranceExpiry'; f.querySelector('[name=type]').value='date'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  await navStudio(`module=studio&tab=builder&code=${appId}&form=publish`);
+  await sleep(500);
+  await exec(`const f=document.querySelector('[data-studio-publish-form]'); f.querySelector('[name=visibility]').value='official'; f.querySelector('[name=notes]').value='Fleet AI acceptance release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  assert((await exec(`return document.body.innerText`)).includes('Fleet AI acceptance release'), 'AI-built application was not published as an immutable release');
+  await navStudio(`module=studio&tab=catalogue&code=${appId}`);
+  await sleep(500);
+  assert(await exec(`return Boolean(document.querySelector('[data-studio-install-form]'))`), 'Published AI-built application is not installable from the catalogue');
+  await exec(`document.querySelector('[data-studio-install-form]').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(750);
+  const installationId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')||''`);
+  assert(installationId, 'AI-built application did not install');
+  const runtime = await exec(`return {h1:document.querySelector('h1')?.innerText||'',body:document.querySelector('main')?.innerText||''}`);
+  assert(runtime.h1.includes('Fleet maintenance'), `Installed AI application did not open its operational home: ${runtime.h1}`);
+  assert(!/Canonical command|definition version|sales\.invoice\.create/.test(runtime.body), 'Operational application exposed developer terminology');
+  await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-FLEET_MAINTENANCE-VEHICLE&form=new`);
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-record-form]'); const set=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); if(!el) throw new Error('missing '+n); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; set('field_registration','FLT-001'); set('field_make','Volvo'); set('field_model','FH16'); set('field_odometer','120000'); set('field_status','Active'); set('field_insuranceexpiry','2027-06-30'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  const vehicleId = await exec(`const tr=document.querySelector('tbody tr'); const nav=tr?.dataset.studioNav||''; return new URLSearchParams(nav).get('mode')||''`);
+  const vehicleState = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.querySelector('main')?.innerText.slice(0,500)||'',hash:location.hash}`);
+  assert(/^REC-/.test(vehicleId), `Vehicle record was not created: ${vehicleId} ${JSON.stringify(vehicleState)}`);
+  await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-FLEET_MAINTENANCE-VEHICLE&mode=${vehicleId}`);
+  await sleep(450);
+  const recordView = await exec(`return document.querySelector('main')?.innerText||''`);
+  assert(recordView.includes('FLT-001') && !recordView.includes('Calculated from the definition'), 'Operational record still reads like a developer definition');
+  await exec(`document.querySelector('[data-studio-transition]')?.click(); return true;`);
+  await sleep(550);
+  assert((await exec(`return document.querySelector('main')?.innerText||''`)).includes('Scheduled'), 'AI-built application workflow did not advance');
+  await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-FLEET_MAINTENANCE-JOB&form=new`);
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-record-form]'); const set=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); if(!el) throw new Error('missing '+n); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; set('field_vehicle',arguments[0]); set('field_scheduled','2026-12-05'); set('field_serviceType','Preventive'); set('field_technician','Workshop team'); set('field_cost','15000'); set('field_status','Draft'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [vehicleId]);
+  await sleep(700);
+  await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-FLEET_MAINTENANCE-JOB&form=register`);
+  await sleep(400);
+  const jobRegister = await exec(`return document.querySelector('main')?.innerText||''`);
+  assert(jobRegister.includes('FLT-001') || jobRegister.includes('Preventive'), 'Maintenance job did not appear in its application register');
+  assert(jobRegister.includes('Export CSV'), 'Application register has no human-facing export action');
+}
+
 async function studioCoreScenario() {
   await navStudio('module=studio&tab=applications&code=INST-102&screen=ENT-SCHOOL-FEEBILL&mode=FEE-002');
   await sleep(400);
   await exec(`document.querySelector('[data-studio-transition]').click(); return true;`);
   await sleep(500);
   assert((await exec(`return Boolean(document.querySelector('[data-studio-core]'))`)), 'Issued school fee bill has no Core command');
+  await exec(`document.querySelector('[data-studio-core-preview]').click(); return true;`);
+  await sleep(450);
+  assert((await exec(`return document.querySelector('main')?.innerText||''`)).includes('17500'), 'Core command preview did not show the invoice total');
   await exec(`document.querySelector('[data-studio-core]').click(); return true;`);
   await sleep(1100);
   const invoice = await exec(`return {path:location.pathname,hash:location.hash,h1:document.querySelector('h1')?.innerText||'',description:document.querySelector('[name=description]')?.value||''}`);
@@ -1962,7 +2073,7 @@ async function studioCoreScenario() {
 }
 
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['studio-ai-app', studioAiAppScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

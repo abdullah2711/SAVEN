@@ -27,7 +27,7 @@ import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
-import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions, customFieldColumns, customFieldCell, customFieldValue, customFieldByKey, customReportFields} from './custom-fields.js';
+import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions, customFieldColumns, customFieldCell, customFieldValue, customFieldByKey, customReportFields, customFieldSummary} from './custom-fields.js';
 import {FORM_DEFINITIONS, layoutFor, setFormField, resetFormLayout, formDefinitionSummary, orderedStandardFields} from './form-definitions.js';
 
 
@@ -1628,7 +1628,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             <div><small>Total</small>${money(totals)}</div>
             <div><small>State</small>${e(state)}</div>
           </div>
-          <p class="form-note">${e(d.narrative)}</p>
+          <p class="form-note">${e(d.narrative)}</p>${customFieldSummary('Journal entry', d)}
           <div class="table-scroll">
             <table class="gl-table"><thead><tr><th>Account</th><th>Description</th><th>Project</th><th>Location</th><th>Cost centre</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead>
             <tbody>${d.lines.map((l) => `<tr><td><span class="mono">${e(l.account)}</span> ${e((accounts().find((a) => a.code === l.account) || {}).name || '')}</td><td>${e(d.narrative)}</td><td>${e(l.project || '—')}</td><td>${e(l.location || '—')}</td><td>${e(l.costCentre || '—')}</td><td class="numeric">${num(l.debit) ? money(num(l.debit)) : ''}</td><td class="numeric">${num(l.credit) ? money(num(l.credit)) : ''}</td></tr>`).join('')}</tbody>
@@ -2906,7 +2906,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     return `<section class="panel">
       <div class="panel-head"><h2>${e(p.id)}</h2><div class="related">${badge(p.direction === 'receive' ? 'receipt' : 'payment', p.direction === 'receive' ? 'good' : '')}${cancelled ? badge('Cancelled', 'warn') : p.session ? badge('Session', 'plum') : badge('Posted', 'good')}</div></div>
       <div class="panel-body"><div class="record-summary"><div><small>Party</small>${e(p.party)}</div><div><small>Date</small>${e(p.date)}</div><div><small>Amount</small>${money(p.amount)}</div><div><small>Method</small>${e(p.method || '—')}</div></div>
-        ${p.notes ? `<p class="form-note">${e(p.notes)}</p>` : ''}
+        ${p.notes ? `<p class="form-note">${e(p.notes)}</p>` : ''}${customFieldSummary('Receipt / payment', p)}
       </div>
       <div class="table-scroll"><table><thead><tr><th>Document</th><th>Method</th><th>Cash / bank</th><th class="numeric">Amount set off</th></tr></thead><tbody>
         ${(p.allocations || []).map((a) => `<tr><td><button type="button" class="text-button mono" data-pay-doc="${e(a.id)}">${e(a.id)}</button></td><td>${e(methodName(a.method))}</td><td>${e(a.account || '—')}</td><td class="numeric">${money(a.amount)}</td></tr>`).join('') || '<tr><td colspan="4">This sample document does not carry allocation rows.</td></tr>'}
@@ -3678,7 +3678,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         </div></details>` : ''}</div></div>
       ${locked ? `<div class="panel-body"><div class="callout"><strong>${source.state === 'cancelled' ? 'Cancelled document.' : source.state === 'pending' ? 'Pending approval.' : 'Posted document.'}</strong> The complete document is shown read-only. ${source.state === 'cancelled' ? 'It has no ledger effect and stays in the register until deleted; the audit log keeps the record.' : source.state === 'pending' ? 'An approver can post it or return it to draft from the document menu or Approvals.' : 'Create a return to reduce its balance; partial returns are allowed.'}</div>
         <div class="invoice-facts"><div><small>${isSales ? 'Customer' : 'Supplier'}</small><strong>${e(source.party)}</strong></div><div><small>Invoice date</small><span>${e(source.date)}</span></div><div><small>Due date</small><span>${e(source.due)}</span></div><div><small>Location</small><span>${e((LOCATIONS.find((l) => l.code === (source.location || 'HQ')) || {}).name || source.location || 'Head office')}</span></div></div>
-        ${source.description ? `<p class="form-note">${e(source.description)}</p>` : ''}
+        ${source.description ? `<p class="form-note">${e(source.description)}</p>` : ''}${customFieldSummary(isSales ? 'Sales invoice' : 'Purchase bill', source)}
         <div class="record-summary invoice-subsummary"><div><small>Net</small>${money(totals.net)}</div><div><small>Tax</small>${money(totals.tax)}</div><div><small>Gross</small>${money(totals.gross)}</div><div><small>Returned</small>${money(source.returned)}</div><div><small>Balance</small>${money(source.balance)}</div></div>${statutoryPanel(source)}</div>
         <div class="panel-body"><div class="section-title">Items</div>
           <div class="table-scroll"><table class="invoice-lines inv-items"><thead><tr><th>Item</th><th>Account</th><th>Project</th><th class="numeric">Qty</th><th class="numeric">Unit price</th><th>Discount</th><th class="numeric">Total</th><th class="numeric">Tax %</th><th class="numeric">Total after tax</th><th></th></tr></thead>
@@ -3789,7 +3789,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     return [...new Set(flat.map((v) => String(v ?? '')))].filter((v) => v !== '').sort((a, b) => a.localeCompare(b, undefined, {numeric: true})).slice(0, 200);
   }
   function invoiceColLabel(key, v) { return ['net', 'tax', 'gross', 'returned', 'paid', 'balance'].includes(key) ? money(Number(v) || 0) : v; }
-  function returnColValue(r, key) { return r[key] ?? ''; }
+  function returnColValue(r, key) { const custom = key.startsWith('custom_') ? customFieldByKey(key) : null; if (custom) return customFieldValue(r, custom); return r[key] ?? ''; }
   function returnColValues(key) {
     return [...new Set(RETURNS.sales.concat(RETURNS.purchase).map((r) => String(returnColValue(r, key))))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})).slice(0, 200);
   }
@@ -3813,7 +3813,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const returnRows = returns.slice(returnStart, returnStart + RETURN_PAGE_SIZE);
       const returnPager = `<div class="table-footer"><span>Showing ${returns.length ? returnStart + 1 : 0}–${Math.min(returnStart + RETURN_PAGE_SIZE, returns.length)} of ${returns.length} returns · page ${returnPage} of ${returnPages}</span><div class="related">${returnPage > 1 ? '<button type="button" class="button" data-return-page="prev">Previous</button>' : ''}${returnPage < returnPages ? '<button type="button" class="button" data-return-page="next">Next</button>' : ''}</div></div>`;
       const allReturnCols = [['date', 'Date'], ['id', 'Return'], ['invoiceId', 'Original'], ['party', 'Party'], ['net', 'Net', 'numeric'], ['tax', 'Tax', 'numeric'], ['gross', 'Gross', 'numeric'], ['reason', 'Reason']];
-      const cols = allReturnCols.filter(([key]) => RETURN_BASE_COLUMNS.includes(key) || RETURN_VISIBLE.has(key));
+      const returnCustom = customFieldColumns(isSales ? 'Sales return' : 'Purchase return');
+      const cols = [...allReturnCols.filter(([key]) => RETURN_BASE_COLUMNS.includes(key) || RETURN_VISIBLE.has(key)), ...returnCustom.map(({key, label}) => [key, label])];
       const cells = {
         date: (r) => `<td class="col col-date">${e(r.date)}</td>`,
         id: (r) => `<td class="col col-id mono">${e(r.id)}</td>`,
@@ -3824,6 +3825,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         gross: (r) => `<td class="col col-gross numeric">${money(r.gross)}</td>`,
         reason: (r) => `<td class="col col-reason">${e(r.reason)}</td>`,
       };
+      returnCustom.forEach(({key, field}) => { cells[key] = (r) => `<td class="col col-custom">${customFieldCell(r, field)}</td>`; });
       return tabs + `<form class="filterbar" data-filter="invoiceReturns" data-inv-filter="returns">
           ${filterInput('invoiceReturns', f.q, 'Return number, party, invoice')}
           <label>From<input type="date" name="from" value="${e(f.from || '')}"></label>
@@ -3843,8 +3845,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
                 <div class="ms-list">${returnColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(returnColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
                 <div class="gl-applyrow"><button type="button" class="button primary" data-invapply="returns:${key}">Apply filter</button></div></div></th>`;
             }).join('')}</tr></thead>
-            <tbody>${returnRows.map((r) => `<tr class="row-link" data-inv-open-return="${kind}:${e(r.id)}">${cols.map(([key]) => cells[key](r)).join('')}</tr>`).join('') || '<tr><td colspan="8">No returns match these filters.</td></tr>'}</tbody>
-            <tfoot><tr>${['net', 'tax', 'gross'].every((key) => cols.some(([k]) => k === key)) ? `<td colspan="4">Total shown</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.net, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.tax, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.gross, 0)))}</td><td></td>` : `<td colspan="${cols.length}">Total shown · net ${money(round2(returns.reduce((n, r) => n + r.net, 0)))} · tax ${money(round2(returns.reduce((n, r) => n + r.tax, 0)))} · gross ${money(round2(returns.reduce((n, r) => n + r.gross, 0)))}</td>`}</tr></tfoot>
+            <tbody>${returnRows.map((r) => `<tr class="row-link" data-inv-open-return="${kind}:${e(r.id)}">${cols.map(([key]) => cells[key](r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}">No returns match these filters.</td></tr>`}</tbody>
+            <tfoot><tr>${['net', 'tax', 'gross'].every((key) => cols.some(([k]) => k === key)) ? `<td colspan="4">Total shown</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.net, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.tax, 0)))}</td><td class="numeric">${money(round2(returns.reduce((n, r) => n + r.gross, 0)))}</td><td colspan="${returnCustom.length}"></td><td></td>` : `<td colspan="${cols.length}">Total shown · net ${money(round2(returns.reduce((n, r) => n + r.net, 0)))} · tax ${money(round2(returns.reduce((n, r) => n + r.tax, 0)))} · gross ${money(round2(returns.reduce((n, r) => n + r.gross, 0)))}</td>`}</tr></tfoot>
           </table></div>
           ${returnPager}<div class="table-footer">A return reduces the original document's balance. Partial returns are allowed; the original stays posted and keeps its number.</div>
         </section>`;
@@ -4019,12 +4021,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     </tr>`).join('');
     return `<section class="panel">
       <div class="panel-head"><h2>New ${isSales ? 'sales return' : 'purchase return'}</h2><span class="badge">Against the original document</span></div>
-      <form data-return-form="${kind}">
+      <form data-return-form="${kind}" data-form-def="${isSales ? 'Sales return' : 'Purchase return'}">
         <div class="panel-body form-grid">
           <label>Original document<select name="invoice" class="inline-input" required><option value="">Choose a document</option>${open.map((r) => `<option value="${e(r.id)}" ${selected && selected.id === r.id ? 'selected' : ''}>${e(r.id)} · ${e(r.party)} · ${e(r.date)}</option>`).join('')}</select></label>
           <label>Date<input name="date" type="date" value="${e(draft.date)}" required></label>
           <label>Reason<select name="reason" class="inline-input">${['Damaged goods', 'Wrong item', 'Over-delivery', 'Price correction', 'Other'].map((r) => `<option ${draft.reason === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
           <label class="wide">Notes<input name="notes" maxlength="120" value="${e(draft.notes || '')}" placeholder="What is being returned"></label>
+          ${customFieldInputs(isSales ? 'Sales return' : 'Purchase return', {})}
         </div>
         ${selected ? `<div class="panel-body"><div class="record-summary"><div><small>${isSales ? 'Customer' : 'Supplier'}</small>${e(selected.party)}</div><div><small>Invoice</small>${e(selected.id)}</div><div><small>Invoice total</small>${money(selected.gross)}</div><div><small>Already returned</small>${money(selected.returned)}</div></div>
           <p class="form-note">The complete document is loaded below. Change the returned quantity or amount per row. The refund or credit goes to the party's own control account (${isSales ? 'receivable' : 'payable'}); if the document was already paid, the party balance becomes a credit rather than a separate refund account.</p></div>
@@ -4785,7 +4788,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const postingLines = kind === 'sales'
           ? [{account: '404001', party: '', debit: totals.net, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '202001', party: '', debit: totals.tax, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross, project: inv.project || '', location: inv.location || ''}, ...stockPosting]
           : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '104001', party: '', debit: 0, credit: totals.tax, project: inv.project || '', location: inv.location || ''}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet, project: inv.project || '', location: inv.location || ''}] : []), ...(valuationDifference > 0.005 ? [{account: '505001', party: '', debit: 0, credit: valuationDifference, project: inv.project || '', location: inv.location || ''}] : valuationDifference < -0.005 ? [{account: '505001', party: '', debit: round2(-valuationDifference), credit: 0, project: inv.project || '', location: inv.location || ''}] : []), ...stockPosting];
-        RETURNS[kind].push({id: retId, kind, docType: kind === 'sales' ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines});
+        RETURNS[kind].push({id: retId, kind, docType: kind === 'sales' ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', custom: readCustomFields(retForm, kind === 'sales' ? 'Sales return' : 'Purchase return', {}), lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines});
         if (kind === 'sales') { const recovery = recoverCommissionForReturn({invoiceId: inv.id, returnId: retId, base: totals.net, date: v.date, sourceId: 'RET-' + retId, reason: v.reason || 'Sales return'}); if (!recovery.ok) throw new Error(recovery.reason); }
         for (const l of prepared) {
           const item = ITEMS.find((i) => i.code === l.item) || {};
@@ -5269,6 +5272,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function advancesView() {
     const tab = ADV_TAB === 'transactions' ? 'transactions' : 'balances';
+    const advanceCustom = customFieldColumns('Advance');
     const tabs = `<div class="tabs" role="tablist" aria-label="Advance views"><button type="button" role="tab" aria-selected="${tab === 'balances'}" data-adv-tab="balances">Balances <span class="badge">${ADVANCES.length}</span></button><button type="button" role="tab" aria-selected="${tab === 'transactions'}" data-adv-tab="transactions">Transactions <span class="badge">${ADVANCES.length + ADVANCE_APPLIED.length}</span></button></div>`;
     const rows = ADVANCES.slice();
     if (tab === 'transactions') {
@@ -5278,8 +5282,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       ].filter((t) => !ADV_FILTER_PARTY || t.party === ADV_FILTER_PARTY).sort((a, b) => b.date.localeCompare(a.date) || b.ref.localeCompare(a.ref));
       return tabs + `<section class="panel">
         <div class="panel-head"><h2>Advance transactions</h2><div class="related">${ADV_FILTER_PARTY ? `<button type="button" class="text-button" data-adv-clear-party>Party · ${e(ADV_FILTER_PARTY)} ×</button>` : ''}<span class="badge">${tx.length} entries</span><button type="button" class="button" data-adv-apply-new>Apply to invoice</button></div></div>
-        <div class="table-scroll"><table><thead><tr><th>Date</th><th>Reference</th><th>Party</th><th>Type</th><th class="numeric">Amount</th><th>Document</th><th>State</th></tr></thead>
-          <tbody>${tx.map((t) => `<tr class="row-link" data-adv-open="${e(t.ref)}"><td>${e(t.date)}</td><td class="mono">${e(t.ref)}</td><td>${e(t.party)}</td><td>${e(t.type)}</td><td class="numeric">${money(t.amount)}</td><td class="mono">${e(t.doc)}</td><td>${badge(t.state, t.state === 'Applied' ? 'good' : 'warn')}</td></tr>`).join('') || '<tr><td colspan="7">No advance activity yet. Record an advance or apply one to an invoice.</td></tr>'}</tbody></table></div>
+        <div class="table-scroll"><table><thead><tr><th>Date</th><th>Reference</th><th>Party</th><th>Type</th><th class="numeric">Amount</th><th>Document</th><th>State</th>${advanceCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}</tr></thead>
+          <tbody>${tx.map((t) => { const advance = ADVANCES.find((a) => a.id === t.ref); return `<tr class="row-link" data-adv-open="${e(t.ref)}"><td>${e(t.date)}</td><td class="mono">${e(t.ref)}</td><td>${e(t.party)}</td><td>${e(t.type)}</td><td class="numeric">${money(t.amount)}</td><td class="mono">${e(t.doc)}</td><td>${badge(t.state, t.state === 'Applied' ? 'good' : 'warn')}</td>${advanceCustom.map(({field}) => `<td>${advance ? customFieldCell(advance, field) : '—'}</td>`).join('')}</tr>`; }).join('') || `<tr><td colspan="${7 + advanceCustom.length}">No advance activity yet. Record an advance or apply one to an invoice.</td></tr>`}</tbody></table></div>
         <div class="table-footer">Every advance voucher and every application to an invoice appears here. Open means money is still unapplied.</div>
       </section>`;
     }
@@ -5347,7 +5351,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const method0 = 'bank';
     return `<section class="panel">
       <div class="panel-head"><h2>New advance</h2><span class="badge">Separate voucher</span></div>
-      <form data-adv-form class="panel-body form-grid">
+      <form data-adv-form data-form-def="Advance" class="panel-body form-grid">
         <label>Party<select name="party" class="inline-input" required><option value="">Choose a party</option>${parties.map((p) => `<option value="${e(p.name)}">${e(p.name)} · ${e(p.code)}</option>`).join('')}</select></label>
         <label>Direction<select name="direction" class="inline-input"><option value="receive">Received from customer</option><option value="pay">Paid to supplier</option></select></label>
         <label>Date<input name="date" type="date" value="2026-11-30" required></label>
@@ -5355,6 +5359,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <label>Method<select name="method" class="inline-input"><option value="bank">Bank transfer</option><option value="cash">Cash</option></select></label>
         <label>Cash / bank sub-account<select name="account" class="inline-input"><option value="">Choose sub-account</option>${CASH_BANK.map((c) => `<option value="${e(c.name)}">${e(c.name)} · ${c.control} · ${c.kind}</option>`).join('')}</select></label>
         <label class="wide">Notes<input name="notes" maxlength="100" placeholder="What this advance is for"></label>
+        ${customFieldInputs('Advance', {})}
         <div class="related"><button class="button primary">Record advance</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
       </form>
       <div class="panel-body form-grid" data-adv-preview>${ledgerIllustration('Illustrative advance voucher', [], 'Fill the party, amount and account to preview the voucher.')}</div>
@@ -5390,7 +5395,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const advLock = postingProblem(v.date); if (advLock) { notify(advLock); return; }
       const sub = CASH_BANK.find((c) => c.name === v.account);
       if (!sub || (v.method === 'cash' ? sub.kind !== 'cash' : sub.kind !== 'bank')) { notify('Choose a cash or bank sub-account that matches the method.'); return; }
-      ADVANCES.push({id: 'ADV-2026-' + String(ADV_SEQ++).padStart(4, '0'), party: v.party, direction: v.direction, date: v.date, amount, applied: 0, method: v.method === 'cash' ? 'Cash' : 'Bank transfer', account: v.account, accountControl: sub.control, notes: v.notes || ''});
+      ADVANCES.push({id: 'ADV-2026-' + String(ADV_SEQ++).padStart(4, '0'), party: v.party, direction: v.direction, date: v.date, amount, applied: 0, method: v.method === 'cash' ? 'Cash' : 'Bank transfer', account: v.account, accountControl: sub.control, notes: v.notes || '', custom: readCustomFields(form, 'Advance', {})});
       notify('Advance recorded.');
       goBack();
     });
@@ -5928,9 +5933,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       </form>
       <section class="panel"><div class="panel-head"><h2>${e(taxKindLabel(kind))} authorities</h2><div class="related"><span class="badge">Control ${e(control)} · ${e(controlName)}</span><span class="badge">${rows.length} of ${all.length} authorities</span><button class="button" data-export-table>Export CSV</button></div></div>
       <div class="table-scroll"><table class="tax-register">
-        ${taxTableHead('taxauth', f, cols, all)}
-        <tbody>${rows.map((a) => `<tr class="row-link" data-tax-auth-open="${e(a.id)}"><td>${e(a.name)}${a.active === false ? ' · archived' : ''}</td><td class="mono">${e(a.registration)}</td><td>${e(a.frequency)}</td><td class="numeric">${a.count}</td><td class="numeric">${money(a.base)}</td><td class="numeric">${money(a.tax)}</td></tr>`).join('') || '<tr><td colspan="6">No authority for this kind.</td></tr>'}</tbody>
-      <tfoot><tr><td colspan="3">Total</td><td class="numeric">${rows.reduce((n, a) => n + a.count, 0)}</td><td class="numeric">${money(round2(rows.reduce((n, a) => n + a.base, 0)))}</td><td class="numeric">${money(round2(rows.reduce((n, a) => n + a.tax, 0)))}</td></tr></tfoot></table></div>
+        ${taxTableHead('taxauth', f, cols, all).replace('</tr>', customFieldColumns('Tax authority').map(({label}) => `<th>${e(label)}</th>`).join('') + '</tr>')}
+        <tbody>${rows.map((a) => `<tr class="row-link" data-tax-auth-open="${e(a.id)}"><td>${e(a.name)}${a.active === false ? ' · archived' : ''}</td><td class="mono">${e(a.registration)}</td><td>${e(a.frequency)}</td><td class="numeric">${a.count}</td><td class="numeric">${money(a.base)}</td><td class="numeric">${money(a.tax)}</td>${customFieldColumns('Tax authority').map(({field}) => `<td>${customFieldCell(a, field)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${6 + customColumnCount('Tax authority')}">No authority for this kind.</td></tr>`}</tbody>
+      <tfoot><tr><td colspan="3">Total</td><td class="numeric">${rows.reduce((n, a) => n + a.count, 0)}</td><td class="numeric">${money(round2(rows.reduce((n, a) => n + a.base, 0)))}</td><td class="numeric">${money(round2(rows.reduce((n, a) => n + a.tax, 0)))}</td><td colspan="${customColumnCount('Tax authority')}"></td></tr></tfoot></table></div>
       <div class="table-footer">An authority can serve several tax natures; it appears in every tab it is assigned to. Balance is the sum of tax entries up to the chosen date. These authority balances add up to the nature's control account; the Parties tab shows the same entries by party. Click a row to edit the authority.</div></section>`;
   }
   function taxAuthorityEditor(code) {
@@ -5938,13 +5943,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const v = (k, d = '') => (a && a[k] !== undefined ? a[k] : d);
     return `<section class="panel">
       <div class="panel-head"><h2>${a ? e(a.name) : 'New tax authority'}</h2><span class="badge">Global register</span></div>
-      <form data-tax-authority-form class="panel-body form-grid">
+      <form data-tax-authority-form data-form-def="Tax authority" class="panel-body form-grid">
         <input type="hidden" name="editingId" value="${e(a ? a.id : '')}">
         <label>Name<input name="name" required maxlength="70" value="${e(v('name'))}" placeholder="FBR"></label>
         <label>Registration<input name="registration" maxlength="40" value="${e(v('registration'))}" placeholder="STRN / VAT number"></label>
         <label>Filing frequency<select name="frequency" class="inline-input">${['Monthly', 'Quarterly', 'Yearly', 'On demand'].map((x) => `<option ${v('frequency', 'Monthly') === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
         <label>Status<select name="status" class="inline-input"><option ${v('active', true) ? 'selected' : ''}>Active</option><option ${v('active', true) ? '' : 'selected'}>Archived</option></select></label>
         <div class="wide"><span class="ms-label">Applies to tax and settlement natures</span><div class="checkgrid" data-auth-kinds>${TAX_AUTHORITY_KINDS.map(([k, l]) => `<label class="checkgrid-row"><input type="checkbox" value="${k}" ${(v('kinds', []) || []).includes(k) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
+        ${customFieldInputs('Tax authority', a || {})}
         <div class="related"><button class="button primary">${a ? 'Save changes' : 'Add authority'}</button><button type="button" class="button" data-tax-authority-cancel>Cancel</button></div>
       </form>
       <div class="panel-body"><p class="form-note">One authority can cover several tax or settlement natures. Authorities are sub-accounts of the relevant control. The default authority per tax nature is set under Default accounts; closing uses the final sales tax authority selected on the closing.</p></div>
@@ -6095,6 +6101,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to));
     const rows = taxSortRows(taxFilterRows(searched, f), f);
     const cols = [['date', 'Date', '', false], ['id', 'Reference'], ['typeLabel', 'Entry type'], ['statusLabel', 'Status'], ['natureLabel', 'Nature'], ['party', 'Party'], ['authorityLabel', 'Authority'], ['periodLabel', 'Period'], ['amount', 'Amount', 'numeric', false], ['offsetLabel', 'Offset / target'], ['reason', 'Reason']];
+    const taxEntryCustom = customFieldColumns('Tax entry');
     return `<form class="filterbar" data-tax-adj-filter>
         <label>Search<input type="search" name="q" value="${e(f.q)}" placeholder="Reference, type, party, authority, reason"></label>
         <label>From<input type="date" name="from" value="${e(f.from)}"></label>
@@ -6104,8 +6111,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       </form>
       <section class="panel"><div class="panel-head"><h2>Tax entry vouchers</h2><div class="related"><span class="badge">${rows.length} of ${all.length} entries</span><button class="button" data-export-table>Export CSV</button></div></div>
       <div class="table-scroll"><table class="adj-register tax-register">
-        ${taxTableHead('taxadj', f, cols, all)}
-        <tbody>${rows.map((r) => `<tr class="row-link" data-tax-adj-toggle="${e(r.id)}"><td>${r.date}</td><td class="mono">${e(r.id)}</td><td>${e(r.typeLabel)}</td><td>${taxStatusBadge(r.status)}</td><td>${e(r.natureLabel)}</td><td>${e(r.party)}</td><td>${e(r.authorityLabel)}</td><td>${e(r.periodLabel)}</td><td class="numeric">${r.amount < 0 ? '−' : ''}${money(Math.abs(r.amount))}${r.adjustmentAmount ? `<small class="secondary">adj ${r.adjustmentDirection === 'decrease' ? '−' : '+'}${money(r.adjustmentAmount)}</small>` : ''}</td><td>${e(r.offsetLabel)}</td><td>${e(r.reason)}</td></tr>`).join('') || '<tr><td colspan="11">No tax entry vouchers yet. Use New tax entry.</td></tr>'}</tbody></table></div>
+        ${taxTableHead('taxadj', f, cols, all).replace('</tr>', taxEntryCustom.map(({label}) => `<th>${e(label)}</th>`).join('') + '</tr>')}
+        <tbody>${rows.map((r) => `<tr class="row-link" data-tax-adj-toggle="${e(r.id)}"><td>${r.date}</td><td class="mono">${e(r.id)}</td><td>${e(r.typeLabel)}</td><td>${taxStatusBadge(r.status)}</td><td>${e(r.natureLabel)}</td><td>${e(r.party)}</td><td>${e(r.authorityLabel)}</td><td>${e(r.periodLabel)}</td><td class="numeric">${r.amount < 0 ? '−' : ''}${money(Math.abs(r.amount))}${r.adjustmentAmount ? `<small class="secondary">adj ${r.adjustmentDirection === 'decrease' ? '−' : '+'}${money(r.adjustmentAmount)}</small>` : ''}</td><td>${e(r.offsetLabel)}</td><td>${e(r.reason)}</td>${taxEntryCustom.map(({field}) => `<td>${customFieldCell(r, field)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${11 + taxEntryCustom.length}">No tax entry vouchers yet. Use New tax entry.</td></tr>`}</tbody></table></div>
       <div class="table-footer">Adjustments change one tax balance by the amount you choose; the remainder carries forward. Withholding payment pays open withholding to bank/cash. Closing works at the effective date, closes all open balances for the authority, creates negative tax entries per party/period, and moves the net to Final sales tax payable or pays it.</div>
       ${TAX_AUDIT.length ? `<div class="panel-body"><div class="section-title">Audit trail</div><div class="table-scroll"><table class="invoice-lines"><thead><tr><th>When</th><th>Action</th><th>Reference</th><th>Detail</th><th>Actor</th></tr></thead><tbody>${TAX_AUDIT.slice(-8).reverse().map((a) => `<tr><td>${e(a.at.replace('T', ' ').slice(0, 16))}</td><td>${e(a.action)}</td><td class="mono">${e(a.id)}</td><td>${e(a.detail)}</td><td>${e(a.actor)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}</section>`;
   }
@@ -6165,7 +6172,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             : '';
     return `<section class="panel">
       <div class="panel-head"><div><div class="eyebrow">Tax entry · ${statusLabel}</div><h2>${edit ? 'Tax entry ' + e(code) : 'New tax entry'}</h2></div><div class="related"><span class="badge ${statusClass}">${status === 'posted' ? 'Posted · read-only' : statusLabel}</span><button type="button" class="icon-button" data-tax-entry-print aria-label="Print" title="Print">${icon('printer')}</button><details class="form-menu"><summary class="icon-button" aria-label="More actions" title="More actions">${icon('more')}</summary><div class="menu">${menu}</div></details></div></div>
-      <form class="panel-body form-grid" data-tax-entry-form data-entry-status="${status}">
+      <form class="panel-body form-grid" data-tax-entry-form data-entry-status="${status}" data-form-def="Tax entry">
         <input type="hidden" name="editingId" value="${e(code || '')}">
         ${callout}
         <label>Entry type<select name="entryType" class="inline-input" ${editable ? '' : 'disabled'}>
@@ -6216,6 +6223,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         </div>
 
         <div class="wide" data-tax-entry-preview></div>
+        ${customFieldInputs('Tax entry', adj || cl || opening || {})}
         <div class="related"><button type="button" class="button" data-form-cancel>Back to register</button></div>
       </form>
       <div class="panel-body"><p class="form-note">Adjustment works for any of the six tax natures: choose the nature, then the authority and offset follow it. It changes one tax balance by the amount you choose and leaves the rest to carry forward. Withholding payment pays open withholding to bank/cash. Closing works at the period-end date: it closes all open balances for that authority up to that date, creates negative tax entries per party/period, and moves the net to the final sales tax payable control or pays it.</p></div>
@@ -6289,10 +6297,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const editing = v.editingId || '';
       if (editing) {
         const target = TAX_AUTHORITIES.find((a) => a.id === editing);
-        if (target) Object.assign(target, {name: v.name, registration: v.registration || '', frequency: v.frequency, kinds, active: v.status === 'Active'});
+        if (target) Object.assign(target, {name: v.name, registration: v.registration || '', frequency: v.frequency, kinds, active: v.status === 'Active', custom: readCustomFields(authorityForm, 'Tax authority', target.custom || {})});
         notify('Tax authority updated for this session.');
       } else {
-        TAX_AUTHORITIES.push({id: 'AUTH-' + String(TAX_AUTH_SEQ++), name: v.name, registration: v.registration || '', frequency: v.frequency, kinds, active: v.status === 'Active'});
+        TAX_AUTHORITIES.push({id: 'AUTH-' + String(TAX_AUTH_SEQ++), name: v.name, registration: v.registration || '', frequency: v.frequency, kinds, active: v.status === 'Active', custom: readCustomFields(authorityForm, 'Tax authority', {})});
         notify('Tax authority added for this session.');
       }
       navigate({module: 'tax', tab: 'authorities'});
@@ -6573,15 +6581,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         if (!entryForm.reportValidity()) return;
         const id = v.editingId || (type === 'adjustment' ? nextAdjustmentId() : nextClosingId());
         if (type === 'adjustment') {
-          const record = {id, status: 'draft', date: v.date, period: v.date.slice(0, 7), kind: v.adjKind, authority: v.adjAuthority, party: partyOf(v.adjParty), direction: v.adjDirection, amount: round2(Number(v.adjAmount) || 0), offsetAccount: v.adjOffset, offsetSub: v.adjOffsetSub || '', reason: v.reason, ...(currentRecord()?.reversalOf ? {reversalOf: currentRecord().reversalOf} : {})};
+          const record = {id, status: 'draft', date: v.date, period: v.date.slice(0, 7), kind: v.adjKind, authority: v.adjAuthority, party: partyOf(v.adjParty), direction: v.adjDirection, amount: round2(Number(v.adjAmount) || 0), offsetAccount: v.adjOffset, offsetSub: v.adjOffsetSub || '', reason: v.reason, custom: readCustomFields(entryForm, 'Tax entry', currentRecord()?.custom || {}), ...(currentRecord()?.reversalOf ? {reversalOf: currentRecord().reversalOf} : {})};
           const index = TAX_ADJUSTMENTS.findIndex((r) => r.id === id);
           if (index >= 0) TAX_ADJUSTMENTS[index] = record; else TAX_ADJUSTMENTS.push(record);
         } else if (type === 'withholding') {
-          const record = {id, status: 'draft', kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: v.whtAmount === '' ? '' : round2(Number(v.whtAmount) || 0), bankAccount: v.whtBank, reason: v.reason, ...(currentRecord()?.reversalOf ? {reversalOf: currentRecord().reversalOf} : {})};
+          const record = {id, status: 'draft', kind: 'withholding', nature: v.whtKind, authority: v.whtAuthority, effectiveDate: v.date, filedOn: v.date, amount: v.whtAmount === '' ? '' : round2(Number(v.whtAmount) || 0), bankAccount: v.whtBank, reason: v.reason, custom: readCustomFields(entryForm, 'Tax entry', currentRecord()?.custom || {}), ...(currentRecord()?.reversalOf ? {reversalOf: currentRecord().reversalOf} : {})};
           const index = TAX_CLOSINGS.findIndex((r) => r.id === id);
           if (index >= 0) TAX_CLOSINGS[index] = record; else TAX_CLOSINGS.push(record);
         } else {
-          const record = draftClosing(v, id);
+          const record = {...draftClosing(v, id), custom: readCustomFields(entryForm, 'Tax entry', currentRecord()?.custom || {})};
           const index = TAX_CLOSINGS.findIndex((r) => r.id === id);
           if (index >= 0) TAX_CLOSINGS[index] = record; else TAX_CLOSINGS.push(record);
         }
@@ -7125,11 +7133,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   function accountGroupsView() {
     const groups = ACCOUNT_GROUPS.slice().sort((a, b) => a.class.localeCompare(b.class) || a.code.localeCompare(b.code));
+    const groupCustom = customFieldColumns('Account group');
     const classLabel = (c) => (ACCOUNT_CLASSES.find(([k]) => k === c) || [c, c])[1];
     return `<section class="panel">
       <div class="panel-head"><h2>Accounting groups</h2><div class="related"><span class="badge">${groups.length} groups</span><button class="button" data-ac="new-group-page">New group</button></div></div>
-      <div class="table-scroll"><table><thead><tr><th>Class</th><th>Group no</th><th>Name</th><th>Description</th><th class="numeric">Accounts</th><th>Status</th><th></th></tr></thead>
-      <tbody>${groups.map((g) => `<tr class="row-link" data-ac="open-group" data-value="${e(g.id)}"><td>${e(classLabel(g.class))}</td><td class="mono">${e(g.code)}</td><td>${e(g.name)}</td><td>${e(g.description || '')}</td><td class="numeric">${accounts().filter((a) => accountGroupFor(a) === g.name).length}</td><td>${badge(g.active ? 'Active' : 'Archived', g.active ? 'good' : 'warn')}</td><td class="row-go">›</td></tr>`).join('')}</tbody></table></div>
+      <div class="table-scroll"><table><thead><tr><th>Class</th><th>Group no</th><th>Name</th><th>Description</th><th class="numeric">Accounts</th><th>Status</th>${groupCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}<th></th></tr></thead>
+      <tbody>${groups.map((g) => `<tr class="row-link" data-ac="open-group" data-value="${e(g.id)}"><td>${e(classLabel(g.class))}</td><td class="mono">${e(g.code)}</td><td>${e(g.name)}</td><td>${e(g.description || '')}</td><td class="numeric">${accounts().filter((a) => accountGroupFor(a) === g.name).length}</td><td>${badge(g.active ? 'Active' : 'Archived', g.active ? 'good' : 'warn')}</td>${groupCustom.map(({field}) => `<td>${customFieldCell(g, field)}</td>`).join('')}<td class="row-go">›</td></tr>`).join('')}</tbody></table></div>
       <div class="table-footer">Accounting heads are only Assets, Liabilities, Equity, Income and Expenses. Every account belongs to one group inside its class; the group number becomes the middle segment of the six-digit account code.</div>
     </section>`;
   }
@@ -7139,13 +7148,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const v = (k, d = '') => (g && g[k] !== undefined ? g[k] : d);
     return `<section class="panel">
       <div class="panel-head"><h2>${g ? e(g.name) : 'New accounting group'}</h2><span class="badge">${g ? 'Editing ' + e(g.class) + ' ' + e(g.code) : 'Next number by class'}</span></div>
-      <form data-group-form class="panel-body form-grid">
+      <form data-group-form data-form-def="Account group" class="panel-body form-grid">
         <input type="hidden" name="editingId" value="${e(g ? g.id : '')}">
         <label>Accounting head<select name="class" class="inline-input">${ACCOUNT_CLASSES.map(([k, l]) => `<option value="${k}" ${k === cls ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label>Group no<input name="code" readonly value="${e(g ? g.code : nextGroupCode('asset'))}"></label>
         <label>Name<input name="name" required maxlength="60" value="${e(v('name'))}" placeholder="Fixed assets"></label>
         <label>Status<select name="status" class="inline-input"><option ${v('active', true) ? 'selected' : ''}>Active</option><option ${v('active', true) ? '' : 'selected'}>Archived</option></select></label>
         <label class="wide">Description<input name="description" maxlength="120" value="${e(v('description'))}"></label>
+        ${customFieldInputs('Account group', g || {})}
         <div class="related"><button class="button primary">${g ? 'Save changes' : 'Add group'}</button><button type="button" class="button" data-group-cancel>Cancel</button></div>
       </form>
       <div class="panel-body"><p class="form-note">The group number is assigned in sequence inside the accounting head and is never reused. The six-digit account code will be head + group number + account number.</p></div>
@@ -7164,11 +7174,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const editing = v.editingId || '';
       if (editing) {
         const target = ACCOUNT_GROUPS.find((g) => g.id === editing);
-        if (target) Object.assign(target, {name: v.name, description: v.description || '', active: v.status === 'Active'});
+        if (target) Object.assign(target, {name: v.name, description: v.description || '', active: v.status === 'Active', custom: readCustomFields(form, 'Account group', target.custom || {})});
         notify('Accounting group updated for this session.');
       } else {
         const code = nextGroupCode(v.class);
-        ACCOUNT_GROUPS.push({id: v.class + '-' + code, class: v.class, code, name: v.name, description: v.description || '', active: v.status === 'Active'});
+        ACCOUNT_GROUPS.push({id: v.class + '-' + code, class: v.class, code, name: v.name, description: v.description || '', active: v.status === 'Active', custom: readCustomFields(form, 'Account group', {})});
         notify('Accounting group added for this session.');
       }
       navigate({module: 'accounting', tab: 'coa'});
@@ -7179,7 +7189,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const v = (k, d = '') => (a[k] !== undefined ? a[k] : d);
     return `<section class="panel">
       <div class="panel-head"><h2>${a.code ? e(a.name) : 'New account'}</h2><span class="badge">${a.code ? `Editing ${e(a.code)}` : 'Adds to the chart'}</span></div>
-      <form data-chart-form class="panel-body form-grid">
+      <form data-chart-form data-form-def="Chart account" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(a.code || '')}">
         <label>Code<input name="code" required pattern="[0-9]{6}" maxlength="6" minlength="6" value="${e(v('code'))}" ${a.code ? 'readonly' : ''} placeholder="501001"></label>
         <label>Name<input name="name" required maxlength="80" value="${e(v('name'))}" placeholder="Marketing expense"></label>
@@ -7189,6 +7199,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <label>Subtype<select name="subtype" class="inline-input"><option value="" ${v('subtype') === '' ? 'selected' : ''}>Ordinary</option><option value="tax" ${v('subtype') === 'tax' ? 'selected' : ''}>Tax account</option><option value="control" ${v('subtype') === 'control' ? 'selected' : ''}>Control account</option><option value="bank" ${v('subtype') === 'bank' ? 'selected' : ''}>Bank account</option><option value="cash" ${v('subtype') === 'cash' ? 'selected' : ''}>Cash account</option><option value="advance" ${v('subtype') === 'advance' ? 'selected' : ''}>Advance account</option></select></label>
         <label class="wide">Description<input name="description" maxlength="100" value="${e(v('description'))}" placeholder="What this account is used for"></label>
         <label>State<select name="status" class="inline-input"><option ${v('active', true) ? 'selected' : ''}>Active</option><option ${v('active', true) ? '' : 'selected'}>Archived</option></select></label>
+        ${customFieldInputs('Chart account', a)}
         <div class="related"><button class="button primary">${a.code ? 'Save changes' : 'Add account'}</button><button type="button" class="button" data-chart-cancel>Cancel</button></div>
       </form>
       <div class="panel-body"><p class="form-note">The class decides the trial balance section; the control flag decides whether every line needs a party or sub-account. A new account is available in the journal picker immediately.</p></div>
@@ -7208,7 +7219,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const chosenGroup = ACCOUNT_GROUPS.find((g) => g.name === v.group);
       if (chosenGroup && chosenGroup.class !== v.type) { notify('Choose an accounting group inside the selected accounting head.'); return; }
       const group = v.group || {asset: 'Other assets', liability: 'Loans and other', equity: 'Capital and reserves', income: 'Other income', expense: 'Operating expenses'}[v.type];
-      const record = {code: v.code, name: v.name, type: v.type, group, control: v.control || '', subtype: v.subtype || '', description: v.description || '', currency: 'PKR', active: v.status === 'Active'};
+      const record = {code: v.code, name: v.name, type: v.type, group, control: v.control || '', subtype: v.subtype || '', description: v.description || '', currency: 'PKR', active: v.status === 'Active', custom: readCustomFields(form, 'Chart account', editing ? (accounts().find((a) => a.code === editing)?.custom || {}) : {})};
       if (editing) { const target = accounts().find((a) => a.code === editing); if (target) Object.assign(target, record); notify('Account updated for this session.'); }
       else { accounts().push(record); notify('Account added for this session.'); }
       back();
@@ -8286,6 +8297,428 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   const overview = dashboard;
-  return {addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  /* ------------------------------------------------ canonical Core commands */
+  let COMMAND_SEQ = 0;
+  function commandProblem(message) { const error = new Error(message); error.command = true; throw error; }
+  function resolveParty(value, type) {
+    const party = PARTIES.find((p) => p.code === value || p.name === value);
+    if (!party) commandProblem(`Unknown ${type} ${value}.`);
+    if (party.type !== type) commandProblem(`${party.name} is a ${party.type}, not a ${type}.`);
+    if ((party.status || 'Active') === 'Hold') commandProblem(`${party.name} is on credit hold.`);
+    if (!resourceAllowed(type === 'customer' ? 'customers' : 'suppliers', party.code)) commandProblem(`${party.name} is outside the current resource scope.`);
+    return party;
+  }
+  function resolveItem(value) {
+    const item = ITEMS.find((i) => i.code === value || i.name === value);
+    if (!item || (item.status || 'Active') === 'Archived') commandProblem(`Unknown or archived item ${value}.`);
+    if (!resourceAllowed('items', item.code)) commandProblem(`${item.name} is outside the current item scope.`);
+    return item;
+  }
+  function resolveAccount(value, label = 'account') {
+    const account = accounts().find((a) => a.code === value && a.active !== false);
+    if (!account) commandProblem(`Unknown or inactive ${label} ${value}.`);
+    return account;
+  }
+  function resolveTax(kind, item, explicit) {
+    if (explicit !== undefined && explicit !== '') { const n = Number(explicit); if (!(n >= 0 && n <= 100)) commandProblem('Tax rate must be from 0 to 100.'); return n; }
+    const code = kind === 'sales' ? (item.salesTax || item.tax) : (item.purchaseTax || item.tax);
+    const rule = TAX_RULES.find((r) => r.code === code && r.kind === (kind === 'sales' ? 'output' : 'input') && (r.status || 'Active') !== 'Archived');
+    return rule ? Number(rule.rate) || 0 : 0;
+  }
+  function commandInvoice(kind, payload, source = {}) {
+    const isSales = kind === 'sales';
+    const party = resolveParty(payload.party, isSales ? 'customer' : 'supplier');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date || ''))) commandProblem('Document date must be an ISO date.');
+    const due = payload.due || payload.date;
+    if (due < payload.date) commandProblem('Due date cannot be before the document date.');
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    const lines = (payload.lines || []).map((line) => {
+      const item = resolveItem(line.item);
+      const account = line.account || (isSales ? item.income : (item.tracked ? '204001' : item.expense));
+      resolveAccount(account, 'account');
+      const qty = Number(line.qty); const price = Number(line.price);
+      if (!(qty > 0)) commandProblem(`Quantity for ${item.code} must be greater than zero.`);
+      if (!(price >= 0)) commandProblem(`Price for ${item.code} must not be negative.`);
+      return {item: item.code, account, project: line.project || '', qty: String(qty), price: String(price), discountType: line.discountType || '', discountValue: String(line.discountValue || ''), tax: String(resolveTax(kind, item, line.tax)), description: line.description || item.name};
+    });
+    if (!lines.length) commandProblem('At least one line is required.');
+    const totals = invoiceTotals(kind, lines);
+    if (!(totals.net > 0)) commandProblem('Document net total must be greater than zero.');
+    if (source.recordId) {
+      const linked = INVOICES.find((x) => x.kind === kind && !x.deleted && x.sourceAttribution?.recordId === source.recordId && x.sourceAttribution?.command === (isSales ? 'sales.invoice.create' : 'purchasing.bill.create'));
+      if (linked) return {ok: true, status: 'reconciled', documents: [{type: isSales ? 'sales-invoice' : 'purchase-bill', id: linked.id, state: linked.state}], totals: {net: linked.net, tax: linked.tax, gross: linked.gross}, reconciled: true, message: `${linked.id} is already linked to this application record.`};
+    }
+    if (!isSales && payload.reference) {
+      const duplicate = INVOICES.find((x) => x.kind === 'purchase' && !x.deleted && x.reference && x.reference === payload.reference);
+      if (duplicate) commandProblem(`Supplier invoice ${payload.reference} is already recorded as ${duplicate.id}.`);
+    }
+    if (isSales && Number(party.limit) > 0) {
+      const open = round2(openItems(party).reduce((n, x) => n + x.outstanding, 0));
+      if (open + round2(totals.net + totals.tax) > Number(party.limit) + 0.005) commandProblem(`This document would take ${party.name} above the ${money(party.limit)} credit limit.`);
+    }
+    const id = nextInvoiceNumber(kind);
+    const invoice = {id, kind, state: 'draft', party: party.name, date: payload.date, due, terms: String(SETTINGS_STATE.sales.defaultTerms ?? 30), reference: payload.reference || '', location: payload.location || 'HQ', description: [source.applicationName, payload.description || source.recordId || ''].filter(Boolean).join(' · '), lines, withholding: [], advances: [], taxAuthority: payload.taxAuthority || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: round2(totals.net + totals.tax), session: true, sourceOrder: payload.order || '', files: [], custom: {}, sourceAttribution: {...source, command: isSales ? 'sales.invoice.create' : 'purchasing.bill.create'}};
+    INVOICES.push(invoice);
+    auditDoc('command-create', id, `Created by canonical ${isSales ? 'sales.invoice.create' : 'purchasing.bill.create'} from ${source.type || 'command'}`, kind);
+    return {ok: true, status: 'draft', documents: [{type: isSales ? 'sales-invoice' : 'purchase-bill', id, state: 'draft'}], totals: {net: totals.net, tax: totals.tax, gross: totals.gross, discount: totals.discount}, message: `Draft ${isSales ? 'sales invoice' : 'purchase bill'} ${id} created. Core review and posting remain separate.`};
+  }
+  function commandJournal(payload, source = {}) {
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    const lines = (payload.lines || []).map((line) => {
+      resolveAccount(line.account, 'journal account');
+      const debit = round2(Number(line.debit) || 0), credit = round2(Number(line.credit) || 0);
+      if (debit < 0 || credit < 0) commandProblem('Journal debit and credit cannot be negative.');
+      if (debit && credit) commandProblem('A journal line cannot carry both debit and credit.');
+      if (!debit && !credit) commandProblem('A journal line needs a debit or credit.');
+      if (line.party && !PARTIES.some((p) => p.name === line.party || p.code === line.party)) commandProblem(`Unknown journal party ${line.party}.`);
+      if (line.project && !PROJECTS.some((p) => p.code === line.project)) commandProblem(`Unknown project ${line.project}.`);
+      return {account: line.account, debit: debit.toFixed(2), credit: credit.toFixed(2), party: line.party || '', project: line.project || '', location: line.location || payload.location || 'HQ', costCentre: line.costCentre || ''};
+    });
+    if (lines.length < 2) commandProblem('A journal needs at least two lines.');
+    const debit = round2(lines.reduce((n, l) => n + Number(l.debit), 0)), credit = round2(lines.reduce((n, l) => n + Number(l.credit), 0));
+    if (Math.abs(debit - credit) > 0.005) commandProblem(`Journal is not balanced: debit ${debit}, credit ${credit}.`);
+    if (!(debit > 0)) commandProblem('Journal total must be greater than zero.');
+    if (source.recordId) {
+      const linked = J.session.find((d) => d.sourceAttribution?.recordId === source.recordId && d.sourceAttribution?.command === 'accounting.journal.prepare' && !d.deleted);
+      if (linked) return {ok: true, status: 'reconciled', documents: [{type: 'journal', id: linked.id, state: linked.state || 'draft'}], totals: {debit, credit}, reconciled: true, message: `${linked.id} is already linked to this application record.`};
+    }
+    const id = `GL-STU-${String(Date.now()).slice(-6)}-${String(++COMMAND_SEQ).padStart(3, '0')}`;
+    const journal = {id, date: payload.date, narrative: [source.applicationName, payload.narrative].filter(Boolean).join(' · '), party: '', source: payload.source || 'Canonical command', subtype: payload.subtype || 'Studio proposal', reference: payload.reference || '', location: payload.location || 'HQ', state: 'draft', lines, sourceAttribution: {...source, command: 'accounting.journal.prepare'}};
+    J.session.push(journal);
+    auditDoc('command-journal', id, `Prepared by accounting.journal.prepare from ${source.type || 'command'}`, 'journal');
+    return {ok: true, status: 'draft', documents: [{type: 'journal', id, state: 'draft'}], totals: {debit, credit}, message: `Draft journal ${id} prepared with no ledger effect.`};
+  }
+  function commandPayment(direction, payload, source = {}) {
+    const isReceipt = direction === 'receive';
+    const party = resolveParty(payload.party, isReceipt ? 'customer' : 'supplier');
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    const cash = CASH_BANK.find((c) => c.code === payload.cashAccount || c.name === payload.cashAccount);
+    if (!cash || !['cash', 'bank'].includes(cash.kind)) commandProblem('Choose an existing cash or bank sub-account.');
+    if (!resourceAllowed('cashBank', cash.code)) commandProblem('The cash account is outside the current resource scope.');
+    const kind = isReceipt ? 'sales' : 'purchase';
+    const allocations = (payload.allocations || []).map((allocation) => {
+      const invoice = invoiceRows(kind).find((r) => r.id === allocation.document);
+      if (!invoice) commandProblem(`Unknown ${isReceipt ? 'sales invoice' : 'purchase bill'} ${allocation.document}.`);
+      if (invoice.party !== party.name) commandProblem(`${allocation.document} belongs to ${invoice.party}, not ${party.name}.`);
+      if ((invoice.state || 'posted') === 'cancelled') commandProblem(`${allocation.document} is cancelled.`);
+      if (['draft', 'pending'].includes(invoice.state)) commandProblem(`${allocation.document} is ${invoice.state}; post it before allocating a settlement.`);
+      const amount = round2(allocation.amount);
+      if (!(amount > 0)) commandProblem('Allocation amount must be greater than zero.');
+      if (amount > invoice.balance + 0.005) commandProblem(`Allocation ${amount} exceeds the ${invoice.balance} balance on ${invoice.id}.`);
+      return {doc: invoice.id, amount, method: cash.kind, account: cash.name};
+    });
+    if (!allocations.length) commandProblem('At least one allocation is required.');
+    const total = round2(allocations.reduce((n, a) => n + a.amount, 0));
+    const number = nextDocNumber(isReceipt ? 'receipt' : 'payment', payload.date);
+    const entryLines = paymentEntryLines(direction, party.name, allocations);
+    runTransaction(() => {
+      PAYMENTS.push({id: number, date: payload.date, party: party.name, account: cash.name, amount: total, withheld: 0, net: total, direction, method: cash.kind === 'cash' ? 'Cash' : 'Bank transfer', reference: payload.reference || '', notes: payload.notes || '', against: allocations.map((a) => a.doc).join(', '), allocations, advance: 0, tenders: allocations.map((a) => ({method: cash.kind, account: cash.name, accountControl: cash.control, reference: '', amount: a.amount})), files: [], session: true, sourceAttribution: {...source, command: isReceipt ? 'payments.receipt.allocate' : 'payments.payment.allocate'}});
+      postJournal({id: 'GL-' + number, date: payload.date, narrative: `${isReceipt ? 'Receipt' : 'Payment'} ${number} · ${party.name}`, party: party.name, source: isReceipt ? 'Customer receipt' : 'Supplier payment', subtype: 'Settlement', reference: payload.reference || number, documentId: number, lines: entryLines});
+      const assignments = [...new Set(allocations.map((a) => a.doc))].map((id) => { const invoice = INVOICES.find((x) => x.id === id); return invoice && invoice.commissionPlan ? {invoiceId: id, planCode: invoice.commissionPlan, planSnapshot: invoice.commissionPlanSnapshot || commissionPlanSnapshot(invoice.commissionPlan), employee: invoice.commissionEmployee || '', externalAgent: invoice.commissionExternalAgent || '', party: invoice.party || ''} : null; }).filter(Boolean);
+      const settled = applyCommissionForPayment({paymentId: number, allocations: allocations.map((a) => ({invoiceId: a.doc, amount: a.amount})), assignments, date: payload.date, sourceId: 'CMD-' + number});
+      if (!settled.ok) throw new Error(settled.reason);
+    }, 'command-payment');
+    auditDoc('command-payment', number, `${isReceipt ? 'Receipt' : 'Payment'} allocated via canonical command`, isReceipt ? 'sales' : 'purchase');
+    return {ok: true, status: 'posted', documents: [{type: isReceipt ? 'receipt' : 'payment', id: number, allocationCount: allocations.length}], totals: {amount: total}, message: `${isReceipt ? 'Receipt' : 'Payment'} ${number} recorded and allocated.`};
+  }
+  function commandPartyUpsert(payload) {
+    const name = String(payload.name || '').trim();
+    if (!name) commandProblem('Party name is required.');
+    if (!['customer', 'supplier'].includes(payload.type)) commandProblem('Party type must be customer or supplier.');
+    const existing = payload.code ? PARTIES.find((p) => p.code === payload.code) : PARTIES.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (existing && existing.type !== payload.type) commandProblem(`${existing.name} is already a ${existing.type}.`);
+    if (!existing && !accessCan('accounting', 'parties', 'create')) commandProblem('The current user is not permitted to create parties.');
+    const record = {code: existing?.code || payload.code || nextPartyCode(), name, type: payload.type, group: payload.group || 'General', control: existing?.control || partyControl(payload.type), terms: Number(payload.terms ?? 30), limit: round2(Number(payload.limit) || 0), opening: existing?.opening || 0, status: payload.status || 'Active', taxId: payload.taxId || '', contact: payload.contact || '', phone: payload.phone || '', email: payload.email || '', address: existing?.address || '', bankName: existing?.bankName || '', bankAccount: existing?.bankAccount || '', currency: CURRENCIES.primary, notes: existing?.notes || '', projects: existing?.projects || [], locations: existing?.locations || [], custom: existing?.custom || {}};
+    runTransaction(() => { if (existing) Object.assign(existing, record); else PARTIES.push(record); }, 'command-party-upsert');
+    auditDoc('command-master', record.code, `${existing ? 'Updated' : 'Created'} party via canonical command`, 'master');
+    return {ok: true, status: existing ? 'updated' : 'created', documents: [{type: 'party', id: record.code}], totals: null, message: `Party ${record.code} · ${record.name} ${existing ? 'updated' : 'created'}.`};
+  }
+  function commandItemUpsert(payload) {
+    const name = String(payload.name || '').trim();
+    if (!name) commandProblem('Item name is required.');
+    const existing = payload.code ? ITEMS.find((i) => i.code === payload.code) : ITEMS.find((i) => i.name.toLowerCase() === name.toLowerCase());
+    if (!existing && !accessCan('inventory', 'items', 'create')) commandProblem('The current user is not permitted to create items.');
+    const code = existing?.code || payload.code || ('ITM-' + String(ITEMS.length + 1).padStart(3, '0'));
+    const income = resolveAccount(payload.income || existing?.income || '402001', 'income account').code;
+    const expense = resolveAccount(payload.expense || existing?.expense || '502001', 'expense account').code;
+    const record = {code, name, barcode: existing?.barcode || '', group: payload.group || 'General', unit: payload.unit || 'piece', description: existing?.description || '', income, expense, tax: payload.salesTax || existing?.tax || '', salesTax: payload.salesTax || existing?.salesTax || '', purchaseTax: payload.purchaseTax || existing?.purchaseTax || '', tracked: Boolean(payload.tracked ?? existing?.tracked), salePrice: round2(Number(payload.salePrice ?? existing?.salePrice) || 0), purchasePrice: round2(Number(payload.purchasePrice ?? existing?.purchasePrice) || 0), reorder: existing?.reorder || 0, leadTime: existing?.leadTime || 0, batchPolicy: existing?.batchPolicy || 'none', batchMethod: existing?.batchMethod || 'fifo', costingPolicy: existing?.costingPolicy || 'weighted-average', status: payload.status || existing?.status || 'Active', custom: existing?.custom || {}};
+    runTransaction(() => { if (existing) Object.assign(existing, record); else ITEMS.push(record); }, 'command-item-upsert');
+    auditDoc('command-master', code, `${existing ? 'Updated' : 'Created'} item via canonical command`, 'master');
+    return {ok: true, status: existing ? 'updated' : 'created', documents: [{type: 'item', id: code}], totals: null, message: `Item ${code} · ${name} ${existing ? 'updated' : 'created'}.`};
+  }
+  function commandReport(payload) {
+    const token = String(payload.report || '');
+    if (token === 'trial-balance') return {ok: true, status: 'read', documents: [], totals: {rows: rows().length, debit: round2(rows().reduce((n, r) => n + Number(r.closingDebit || 0), 0)), credit: round2(rows().reduce((n, r) => n + Number(r.closingCredit || 0), 0))}, data: rows().slice(0, payload.limit || 200)};
+    if (token === 'invoices') return {ok: true, status: 'read', documents: [], totals: {rows: invoiceRows('sales').length}, data: invoiceRows('sales').slice(0, payload.limit || 200).map((r) => ({id: r.id, party: r.party, balance: r.balance, state: r.state}))};
+    if (token === 'payments') return {ok: true, status: 'read', documents: [], totals: {rows: PAYMENTS.length}, data: PAYMENTS.slice(0, payload.limit || 200)};
+    if (token === 'stock-balances') return {ok: true, status: 'read', documents: [], totals: {rows: STOCK_MOVES.length}, data: STOCK_MOVES.filter((m) => !m.cancelled).slice(-(payload.limit || 200))};
+    return {ok: false, status: 'rejected', reason: `Report ${token} is not exposed by this command version.`, documents: []};
+  }
+  function commandSearch(payload) {
+    const q = String(payload.query || '').toLowerCase().trim();
+    if (!q) commandProblem('Search query is required.');
+    const limit = Math.min(Math.max(Number(payload.limit) || 50, 1), 200);
+    const types = Array.isArray(payload.types) && payload.types.length ? payload.types : ['party', 'item', 'invoice', 'bill', 'journal', 'payment'];
+    const out = [];
+    const push = (type, id, label, extra = {}) => { if (out.length < limit) out.push({type, id, label, ...extra}); };
+    if (types.includes('party')) PARTIES.filter((p) => resourceAllowed(p.type === 'customer' ? 'customers' : 'suppliers', p.code) && `${p.code} ${p.name}`.toLowerCase().includes(q)).forEach((p) => push('party', p.code, `${p.code} · ${p.name}`));
+    if (types.includes('item')) ITEMS.filter((i) => `${i.code} ${i.name}`.toLowerCase().includes(q)).forEach((i) => push('item', i.code, `${i.code} · ${i.name}`));
+    if (types.includes('invoice')) invoiceRows('sales').filter((r) => `${r.id} ${r.party}`.toLowerCase().includes(q)).forEach((r) => push('invoice', r.id, `${r.id} · ${r.party}`, {balance: r.balance, state: r.state}));
+    if (types.includes('bill')) invoiceRows('purchase').filter((r) => `${r.id} ${r.party}`.toLowerCase().includes(q)).forEach((r) => push('bill', r.id, `${r.id} · ${r.party}`, {balance: r.balance, state: r.state}));
+    if (types.includes('journal')) journalDocs().filter((d) => `${d.id} ${d.narrative || ''} ${d.party || ''}`.toLowerCase().includes(q)).forEach((d) => push('journal', d.id, `${d.id} · ${d.narrative || 'Journal'}`));
+    if (types.includes('payment')) PAYMENTS.filter((p) => `${p.id} ${p.party}`.toLowerCase().includes(q)).forEach((p) => push('payment', p.id, `${p.id} · ${p.party}`));
+    return {ok: true, status: 'read', documents: out.map((x) => ({type: x.type, id: x.id})), totals: {matches: out.length}, data: out};
+  }
+
+  function commandReturn(kind, payload, source = {}) {
+    const isSales = kind === 'sales';
+    const inv = invoiceRows(kind).find((r) => r.id === payload.invoice);
+    if (!inv) commandProblem(`Unknown ${isSales ? 'sales invoice' : 'purchase bill'} ${payload.invoice}.`);
+    if ((inv.state || 'posted') !== 'posted') commandProblem('Only a posted document can be returned.');
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    const returnedByItem = {};
+    RETURNS[kind].filter((r) => r.invoiceId === inv.id).forEach((r) => (r.lines || []).forEach((l) => { returnedByItem[l.item] = round2((returnedByItem[l.item] || 0) + (Number(l.returnQty) || 0)); }));
+    const lines = (payload.lines || []).map((line) => {
+      const index = Number(line.sourceLine) - 1;
+      const original = (inv.lines || [])[index];
+      if (!original) commandProblem(`Original line ${line.sourceLine} does not exist on ${inv.id}.`);
+      const qty = Number(line.qty);
+      if (!(qty > 0)) commandProblem(`Return quantity for line ${line.sourceLine} must be greater than zero.`);
+      const remaining = round2(Number(original.qty) - (returnedByItem[original.item] || 0));
+      if (qty > remaining + 0.005) commandProblem(`Return quantity ${qty} exceeds the ${remaining} remaining on ${original.item}.`);
+      return {item: original.item, account: original.account, qty: original.qty, returnQty: String(qty), price: original.price, tax: original.tax, condition: line.condition || 'sellable'};
+    });
+    if (!lines.length) commandProblem('At least one return line is required.');
+    const totals = lines.reduce((n, l) => { const c = retLineCalc(l); return {net: round2(n.net + c.net), tax: round2(n.tax + c.tax), gross: round2(n.gross + c.gross)}; }, {net: 0, tax: 0, gross: 0});
+    if (!(totals.gross > 0)) commandProblem('Return total must be greater than zero.');
+    if (totals.gross > inv.gross - inv.returned + 0.005) commandProblem('The return is more than the document still carries.');
+    const retId = (isSales ? 'SR-2026-' : 'PR-2026-') + String(RET_SEQ[kind]++);
+    const warehouse = ((WAREHOUSES.find((w) => w.location === inv.location) || {}).code) || 'WH-KHI';
+    const trackedBack = lines.filter((l) => { const item = ITEMS.find((i) => i.code === l.item) || {}; if (!item.tracked || Number(l.returnQty) <= 0) return false; if (isSales && l.condition === 'damaged') return false; return STOCK_MOVES.some((m) => m.invoice === inv.id && m.item === l.item && (isSales ? Number(m.qty) < 0 : Number(m.qty) > 0)); });
+    const prepared = trackedBack.map((l) => { const qty = Number(l.returnQty) || 0; const unitCost = isSales ? soldUnitCost(inv.id, l.item) : round2(retLineCalc(l).net / qty); return {...l, qty, unitCost, cost: round2(unitCost * qty), picks: null}; });
+    runTransaction(() => {
+      for (const l of prepared) {
+        if (!isSales && batchPolicyOf(l.item) !== 'none') {
+          const picks = purchaseReturnPicks(inv, l.item, warehouse, l.qty);
+          l.picks = picks;
+          l.cost = round2(picks.reduce((n, pick) => n + Number(pick.qty) * Number(pick.unitCost), 0));
+          l.unitCost = l.qty ? round2(l.cost / l.qty) : 0;
+        }
+      }
+      const stockByAccount = new Map();
+      for (const l of prepared) {
+        const item = ITEMS.find((i) => i.code === l.item) || {};
+        const cost = l.cost !== undefined ? round2(l.cost) : round2((Number(l.qty) || 0) * (Number(l.unitCost) || 0));
+        if (!cost) continue;
+        const key = `${itemAccountFor('inventory', item) || '103001'}|${itemAccountFor('cogs', item) || '501001'}`;
+        stockByAccount.set(key, round2((stockByAccount.get(key) || 0) + cost));
+      }
+      const trackedCost = round2([...stockByAccount.values()].reduce((n, v) => n + v, 0));
+      const trackedInvoiceNet = round2(prepared.reduce((n, l) => n + retLineCalc(l).net, 0));
+      const nonTrackedNet = round2(totals.net - trackedInvoiceNet);
+      const stockPosting = [];
+      for (const [key, cost] of stockByAccount) {
+        const [inventory, cogs] = key.split('|');
+        if (isSales) stockPosting.push({account: inventory, party: '', debit: cost, credit: 0, project: inv.project || '', location: warehouse}, {account: cogs, party: '', debit: 0, credit: cost, project: inv.project || '', location: warehouse});
+        else stockPosting.push({account: inventory, party: '', debit: 0, credit: cost, project: inv.project || '', location: warehouse});
+      }
+      const valuationDifference = round2(trackedInvoiceNet - trackedCost);
+      const postingLines = isSales
+        ? [{account: '404001', party: '', debit: totals.net, credit: 0}, {account: '202001', party: '', debit: totals.tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross}, ...stockPosting]
+        : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: totals.tax}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet}] : []), ...(Math.abs(valuationDifference) > 0.005 ? [{account: '505001', party: '', debit: valuationDifference < 0 ? round2(-valuationDifference) : 0, credit: valuationDifference > 0 ? valuationDifference : 0}] : []), ...stockPosting];
+      RETURNS[kind].push({id: retId, kind, docType: isSales ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: payload.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: payload.reason, notes: payload.notes || '', custom: payload.custom || {}, lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[isSales ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines, sourceAttribution: {...source, command: isSales ? 'sales.return.create' : 'purchasing.return.create'}});
+      if (isSales) { const recovery = recoverCommissionForReturn({invoiceId: inv.id, returnId: retId, base: totals.net, date: payload.date, sourceId: 'RET-' + retId, reason: payload.reason || 'Sales return'}); if (!recovery.ok) throw new Error(recovery.reason); }
+      for (const l of prepared) {
+        const item = ITEMS.find((i) => i.code === l.item) || {};
+        if (isSales) {
+          let batch = '';
+          if (batchPolicyOf(l.item) !== 'none') { ensureOpeningBatches(l.item); batch = addBatch({item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, source: 'Sales return', reference: retId, received: payload.date}).id; }
+          registerStockMovement({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: payload.date, type: 'receipt', item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, value: round2(l.unitCost * l.qty), source: 'Return', sourceType: 'sales-return', sourceDocument: retId, reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: payload.reason || '', batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+        } else {
+          const picks = l.picks || [{batch: '', qty: l.qty, unitCost: l.unitCost}];
+          for (const pick of picks) registerStockMovement({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: payload.date, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Return', sourceType: 'purchase-return', sourceDocument: retId, reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: payload.reason || '', batch: pick.batch || '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
+        }
+      }
+    }, 'command-return');
+    auditDoc('command-return', retId, `Return against ${inv.id} via canonical command`, kind);
+    return {ok: true, status: 'posted', documents: [{type: isSales ? 'sales-return' : 'purchase-return', id: retId, invoice: inv.id}], totals: {net: totals.net, tax: totals.tax, gross: totals.gross}, message: `Return ${retId} posted against ${inv.id}.`};
+  }
+
+  function commandCancel(payload, source = {}) {
+    const kind = payload.kind;
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    if (!payload.reason) commandProblem('A cancellation reason is required.');
+    if (kind === 'journal') {
+      const doc = J.session.find((d) => d.id === payload.document);
+      if (!doc) commandProblem('Journal not found.');
+      if (CANCELLED.has(doc.id)) return {ok: true, status: 'reconciled', documents: [{type: 'journal', id: doc.id, state: 'cancelled'}], message: `${doc.id} was already cancelled.`, reconciled: true};
+      const deps = journalDependencies(doc.id);
+      if (deps.length) commandProblem(`Journal is linked to ${deps.length} dependent record(s) and cannot be cancelled.`);
+      CANCELLED.add(doc.id);
+      doc.cancelledAt = payload.date; doc.cancellationReason = payload.reason;
+      auditDoc('command-cancel', doc.id, payload.reason, 'journal');
+      return {ok: true, status: 'cancelled', documents: [{type: 'journal', id: doc.id, state: 'cancelled'}], totals: null, message: `${doc.id} cancelled; history retained.`};
+    }
+    if (kind === 'payment') {
+      const payment = PAYMENTS.find((p) => p.id === payload.document);
+      if (!payment) commandProblem('Payment not found.');
+      if (payment.state === 'cancelled') return {ok: true, status: 'reconciled', documents: [{type: 'payment', id: payment.id, state: 'cancelled'}], message: `${payment.id} was already cancelled.`, reconciled: true};
+      const cancelled = cancelPaymentRecord(payment, {date: payload.date, sourceId: 'CMD-CANCEL-' + payment.id, reason: payload.reason});
+      if (!cancelled.ok) commandProblem(cancelled.reason);
+      const commissions = reverseCommissionsForPayment({paymentId: payment.id, date: payload.date, sourceId: 'CMD-CANCEL-' + payment.id, reason: payload.reason});
+      if (!commissions.ok) commandProblem(commissions.reason);
+      auditDoc('command-cancel', payment.id, payload.reason, 'payment');
+      return {ok: true, status: 'cancelled', documents: [{type: 'payment', id: payment.id, state: 'cancelled'}], totals: null, message: `${payment.id} cancelled; unallocated funds and history retained.`};
+    }
+    if (kind === 'stock') {
+      const movement = STOCK_MOVES.find((m) => m.id === payload.document && !m.cancelled);
+      if (!movement) commandProblem('Stock movement not found or already cancelled.');
+      const applied = applyInventoryCancellationCollection([movement], {date: payload.date, source: 'Command cancellation', sourceId: 'CMD-CANCEL-' + movement.id});
+      if (!applied.ok) commandProblem(applied.reason);
+      movement.cancelled = true; movement.cancelledAt = payload.date; movement.cancellationReason = payload.reason;
+      auditDoc('command-cancel', movement.id, payload.reason, 'stock');
+      return {ok: true, status: 'cancelled', documents: [{type: 'stock-movement', id: movement.id, state: 'cancelled'}], totals: {stockValueDelta: applied.stockValueDelta, cogsDelta: applied.cogsDelta}, message: `Stock movement ${movement.id} cancelled with dependent valuation recalculation.`};
+    }
+    if (kind === 'sales' || kind === 'purchase') {
+      const target = INVOICES.find((x) => x.id === payload.document);
+      if (!target) commandProblem('Only a session document created in this run can be cancelled through this adapter.');
+      if (target.state === 'cancelled') return {ok: true, status: 'reconciled', documents: [{type: kind === 'sales' ? 'sales-invoice' : 'purchase-bill', id: target.id, state: 'cancelled'}], message: `${target.id} was already cancelled.`, reconciled: true};
+      const links = invoiceLinks(target.id, kind);
+      if (links.returns.length) commandProblem(`Cancellation is blocked while ${links.returns.length} return(s) remain linked.`);
+      const paid = links.payments.reduce((n, p) => n + Number(((p.allocations || []).find((a) => a.id === target.id) || {}).amount || 0), 0);
+      const stockPreview = links.stock.length ? previewInventoryCancellationCollection(links.stock) : {ok: true, movements: 0, affected: 0, removedValue: 0, cogsDelta: 0, stockValueDelta: 0, originalClosingValue: 0, correctedClosingValue: 0, destinations: {}};
+      if (!stockPreview.ok) commandProblem(`Cancellation blocked: ${stockPreview.reason}`);
+      runTransaction(() => {
+        links.payments.forEach((payment) => {
+          const allocation = (payment.allocations || []).find((a) => a.id === target.id);
+          payment.allocations = (payment.allocations || []).filter((a) => a.id !== target.id);
+          payment.unallocated = round2((Number(payment.unallocated) || 0) + Number(allocation?.amount || 0));
+          payment.history = [...(payment.history || []), {at: payload.date, action: 'unallocated', detail: `Allocation removed because ${target.id} was cancelled; funds retained.`}];
+        });
+        links.advances.forEach((a) => { const advance = ADVANCES.find((x) => x.id === a.advanceId); if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0))); a.releasedAt = payload.date; a.releasedBy = target.id; a.releaseReason = 'Invoice cancelled'; });
+        if (links.stock.length) { const applied = applyInventoryCancellationCollection(links.stock, {date: payload.date, source: 'Command cancellation', sourceId: target.id}); if (!applied.ok) throw new Error(applied.reason); }
+        const commissions = reverseCommissionForSource({sourceDocId: target.id, date: payload.date, sourceId: 'CANCEL-' + target.id, reason: payload.reason});
+        if (!commissions.ok) throw new Error(commissions.reason);
+        target.state = 'cancelled'; target.cancelledAt = payload.date; target.cancellationReason = payload.reason;
+      }, 'command-cancel-invoice');
+      auditDoc('command-cancel', target.id, payload.reason, kind);
+      return {ok: true, status: 'cancelled', documents: [{type: kind === 'sales' ? 'sales-invoice' : 'purchase-bill', id: target.id, state: 'cancelled'}], totals: {settlementsUnallocated: paid, stockMovementsReversed: links.stock.length}, message: `${target.id} cancelled; genuine settlements retained and dependent stock/commission effects reversed.`};
+    }
+    commandProblem(`Cancellation for ${kind} is not connected in this command version.`);
+  }
+
+  function commandReverse(payload, source = {}) {
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    if (!payload.reason) commandProblem('A reversal reason is required.');
+    const original = journalDocs().find((d) => d.id === payload.journal) || J.session.find((d) => d.id === payload.journal);
+    if (!original) commandProblem('Journal not found.');
+    if (CANCELLED.has(original.id)) commandProblem('The original journal is cancelled; no reversal is required.');
+    const id = 'JE-2026-R' + String(900 + J.session.length + 1);
+    const reversal = {id, date: payload.date, narrative: `Reversal of ${original.id} · ${payload.reason}`, party: original.party || '', source: 'Reversal', subtype: 'Reversal', reference: original.reference || original.id, location: original.location || 'HQ', state: 'draft', reversalOf: original.id, lines: (original.lines || []).map((l) => ({account: l.account, debit: l.credit, credit: l.debit, party: l.party || '', project: l.project || '', location: l.location || 'HQ', costCentre: l.costCentre || ''})), sourceAttribution: {...source, command: 'document.reverse'}};
+    J.session.push(reversal);
+    auditDoc('command-reverse', id, `Reversal of ${original.id}: ${payload.reason}`, 'journal');
+    return {ok: true, status: 'draft', documents: [{type: 'journal', id, reversalOf: original.id}], totals: {debit: original.lines.reduce((n, l) => n + Number(l.credit || 0), 0), credit: original.lines.reduce((n, l) => n + Number(l.debit || 0), 0)}, message: `Draft reversal ${id} linked to ${original.id}. Post it in Core to complete the correction.`};
+  }
+
+  function commandApproval(payload, source = {}) {
+    const request = approvalRequestById(payload.request);
+    if (!request) commandProblem('Approval request not found.');
+    if (!['approve', 'return', 'reject'].includes(payload.decision)) commandProblem('Decision must be approve, return or reject.');
+    if (!accessCan('approvals', 'pending', 'approve')) commandProblem('The current user has no approval authority.');
+    if (request.assignedTo && !currentUser().roleIds.includes('owner') && request.assignedTo !== approvalUser()) commandProblem(`The request is assigned to ${request.assignedTo}.`);
+    if (payload.decision === 'approve' && !withinLimit('approve', request.amount)) commandProblem(`Approval limit is ${money(limitFor('approve'))}; ${money(request.amount)} exceeds it.`);
+    if (payload.decision === 'approve' && request.submittedBy === approvalUser()) {
+      const threshold = Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0;
+      if (APPROVAL_POLICY.selfApproval === 'Not permitted') commandProblem('Self-approval is not permitted by policy.');
+      if (APPROVAL_POLICY.selfApproval === 'Allowed below the threshold' && request.amount > threshold + 0.005) commandProblem('Self-approval is only allowed below the configured threshold.');
+      if (APPROVAL_POLICY.selfApproval === 'Allowed with reason' && !payload.remarks) commandProblem('Enter a reason for self-approval.');
+    }
+    if (['return', 'reject'].includes(payload.decision) && !payload.remarks) commandProblem('Remarks are required to return or reject.');
+    if (request.status === 'approved' && payload.decision === 'approve') return {ok: true, status: 'reconciled', documents: [{type: 'approval', id: request.id, state: 'approved'}], message: `${request.id} is already approved.`, reconciled: true};
+    runTransaction(() => {
+      if (payload.decision === 'approve') {
+        if ((request.stage || 1) < (request.maxStage || 1)) { request.stage = (request.stage || 1) + 1; request.assignedTo = request.secondApprover || 'A. Rehman'; request.status = 'pending'; request.operationalStatus = `Awaiting stage ${request.stage} approval`; approvalHistory(request, 'stage approved', payload.remarks || `Approved at stage ${request.stage - 1}.`); }
+        else { request.status = 'approved'; request.postingStatus = 'posted'; request.operationalStatus = 'Posted'; approvalHistory(request, 'approved', payload.remarks || 'Approved.'); approvalSyncInvoice(request, 'approved'); approvalSyncExternal(request, 'approved'); const inv = approvalInvoice(request.docId); if (inv) { freezeInvoicePosting(inv, inv.kind); if (inv.kind === 'sales' && inv.commissionPlan) { const commission = accrueCommissionForInvoice({invoiceId: inv.id, base: inv.net, party: inv.party, date: inv.date, employee: inv.commissionEmployee || 'EMP-003', planCode: inv.commissionPlan, sourceId: 'INV-' + inv.id, notes: `Approved sales invoice ${inv.id}`}); if (!commission.ok) throw new Error(commission.reason); } } }
+      } else if (payload.decision === 'return') { request.status = 'returned'; request.postingStatus = 'unposted'; request.operationalStatus = 'Draft'; approvalHistory(request, 'returned', payload.remarks); approvalSyncInvoice(request, 'returned'); approvalSyncExternal(request, 'returned'); }
+      else { request.status = 'rejected'; request.postingStatus = 'unposted'; request.operationalStatus = 'Draft'; approvalHistory(request, 'rejected', payload.remarks); approvalSyncInvoice(request, 'rejected'); approvalSyncExternal(request, 'rejected'); }
+    }, 'command-approval');
+    auditDoc('command-approval', request.id, `${payload.decision} · ${payload.remarks || ''}`, 'approval');
+    return {ok: true, status: request.status, documents: [{type: 'approval', id: request.id, state: request.status}], totals: {amount: request.amount}, message: `${request.id} ${request.status}.`};
+  }
+
+  function commandAdvanceCreate(payload) {
+    const direction = payload.direction === 'pay' ? 'pay' : 'receive';
+    const party = resolveParty(payload.party, direction === 'receive' ? 'customer' : 'supplier');
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    const amount = round2(payload.amount); if (!(amount > 0)) commandProblem('Advance amount must be greater than zero.');
+    const cash = CASH_BANK.find((c) => c.code === payload.cashAccount || c.name === payload.cashAccount);
+    if (!cash) commandProblem('Choose an existing cash or bank sub-account.');
+    const id = 'ADV-2026-' + String(ADV_SEQ++).padStart(4, '0');
+    const control = direction === 'receive' ? '203001' : '102005';
+    runTransaction(() => {
+      ADVANCES.push({id, party: party.name, direction, date: payload.date, amount, applied: 0, method: payload.method || (cash.kind === 'cash' ? 'Cash' : 'Bank transfer'), account: cash.name, accountControl: cash.control, notes: payload.notes || ''});
+      postJournal({id: 'GL-' + id, date: payload.date, narrative: `${direction === 'receive' ? 'Customer' : 'Supplier'} advance · ${party.name}`, party: party.name, source: 'Advance', subtype: direction === 'receive' ? 'Customer advance' : 'Supplier advance', reference: id, documentId: id, lines: direction === 'receive' ? [{account: cash.control, party: cash.name, debit: amount, credit: 0}, {account: '203001', party: party.name, debit: 0, credit: amount}] : [{account: '102005', party: party.name, debit: amount, credit: 0}, {account: cash.control, party: cash.name, debit: 0, credit: amount}]});
+    }, 'command-advance-create');
+    auditDoc('command-advance', id, `${direction} advance recorded via canonical command`, 'advance');
+    return {ok: true, status: 'posted', documents: [{type: 'advance', id, direction}], totals: {amount}, message: `Advance ${id} recorded for ${party.name}.`};
+  }
+  function commandAdvanceApply(payload) {
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    const advance = ADVANCES.find((a) => a.id === payload.advance);
+    if (!advance) commandProblem('Advance not found.');
+    const amount = round2(payload.amount); if (!(amount > 0)) commandProblem('Applied amount must be greater than zero.');
+    const remaining = round2(Number(advance.amount) - Number(advance.applied || 0));
+    if (amount > remaining + 0.005) commandProblem(`Only ${remaining} remains on ${advance.id}.`);
+    const kind = advance.direction === 'receive' ? 'sales' : 'purchase';
+    const invoice = invoiceRows(kind).find((r) => r.id === payload.document);
+    if (!invoice) commandProblem('Document not found.');
+    if (invoice.party !== advance.party) commandProblem(`${invoice.id} belongs to ${invoice.party}, not ${advance.party}.`);
+    if (!['posted'].includes(invoice.state)) commandProblem('Only a posted document can receive an advance.');
+    if (amount > invoice.balance + 0.005) commandProblem(`Amount exceeds the ${invoice.balance} balance on ${invoice.id}.`);
+    const applicationId = nextAdvanceAppId();
+    runTransaction(() => {
+      advance.applied = round2(Number(advance.applied || 0) + amount);
+      ADVANCE_APPLIED.push({id: applicationId, advanceId: advance.id, docId: invoice.id, party: advance.party, amount, date: payload.date});
+      postJournal({id: 'GL-' + applicationId, date: payload.date, narrative: `Apply advance ${advance.id} · ${invoice.id}`, party: advance.party, source: 'Advance', subtype: 'Advance application', reference: invoice.id, documentId: applicationId, lines: kind === 'sales' ? [{account: '203001', party: advance.party, debit: amount, credit: 0}, {account: '102001', party: advance.party, debit: 0, credit: amount}] : [{account: '201001', party: advance.party, debit: amount, credit: 0}, {account: '102005', party: advance.party, debit: 0, credit: amount}]});
+    }, 'command-advance-apply');
+    auditDoc('command-advance', applicationId, `Advance ${advance.id} applied to ${invoice.id}`, kind);
+    return {ok: true, status: 'posted', documents: [{type: 'advance-application', id: applicationId, advance: advance.id, document: invoice.id}], totals: {amount}, message: `Advance ${advance.id} applied to ${invoice.id}.`};
+  }
+
+  function commandTaxEntry(payload, source = {}) {
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    const amount = round2(payload.amount); if (!(amount > 0)) commandProblem('Tax adjustment amount must be greater than zero.');
+    if (!['increase', 'decrease'].includes(payload.direction)) commandProblem('Direction must be increase or decrease.');
+    const authority = TAX_AUTHORITIES.find((a) => a.id === payload.authority || a.name === payload.authority);
+    if (!authority) commandProblem('Choose a valid tax authority.');
+    const account = resolveAccount(payload.offsetAccount, 'offset account');
+    const party = payload.party ? (PARTIES.find((p) => p.code === payload.party || p.name === payload.party) || null) : null;
+    const id = 'ADJ-2026-' + String(TAX_ADJUSTMENT_SEQ++).padStart(4, '0');
+    const record = {id, status: 'draft', date: payload.date, period: payload.date.slice(0, 7), kind: payload.kind, authority: authority.id, party: party?.name || '', direction: payload.direction, amount, offsetAccount: account.code, offsetSub: '', reason: payload.reason, sourceAttribution: {...source, command: 'tax.entry.prepare'}};
+    TAX_ADJUSTMENTS.push(record);
+    taxAudit('command draft', id, 'Draft prepared by canonical command; no tax effect');
+    return {ok: true, status: 'draft', documents: [{type: 'tax-entry', id, state: 'draft'}], totals: {amount}, message: `Draft tax entry ${id} prepared with no tax effect until submitted and posted in Core.`};
+  }
+  const commandApi = {
+    'sales.invoice.create': (payload, source) => commandInvoice('sales', payload, source),
+    'purchasing.bill.create': (payload, source) => commandInvoice('purchase', payload, source),
+    'accounting.journal.prepare': commandJournal,
+    'payments.receipt.allocate': (payload, source) => commandPayment('receive', payload, source),
+    'payments.payment.allocate': (payload, source) => commandPayment('pay', payload, source),
+    'master.party.upsert': commandPartyUpsert,
+    'master.item.upsert': commandItemUpsert,
+    'report.read': commandReport,
+    'search.read': commandSearch,
+    'sales.return.create': (payload, source) => commandReturn('sales', payload, source),
+    'purchasing.return.create': (payload, source) => commandReturn('purchase', payload, source),
+    'document.cancel': commandCancel,
+    'document.reverse': commandReverse,
+    'approval.decide': commandApproval,
+    'payments.advance.create': commandAdvanceCreate,
+    'payments.advance.apply': commandAdvanceApply,
+    'tax.entry.prepare': commandTaxEntry,
+  };
+
+  return {commands: commandApi, addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }

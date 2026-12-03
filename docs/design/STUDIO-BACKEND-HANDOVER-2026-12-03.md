@@ -46,23 +46,27 @@ Authority rules:
 |---|---|
 | `studio_application` | Stable application identity, owner type/business, current version, status, visibility |
 | `studio_application_version` | Immutable versioned definition body, schema version, validation result, publisher |
-| `studio_release` | Published release version, distribution class, checks, notes, status |
+| `studio_release` | Published release version, immutable definition snapshot, checksum, schema version, distribution class, checks, notes and status |
 | `studio_grant` | Business/application/version grant type, authority, expiry and status |
-| `studio_installation` | Business-specific installation, app version, status, config, installed/updated evidence |
+| `studio_installation` | Business-specific installation, release id, installed app version, release checksum, status, config, installed/updated evidence |
 | `studio_installation_history` | Install, upgrade, disable, re-enable, uninstall, rollback and migration evidence |
 | `studio_application_job` | Scheduled/upgrade/migration job identity, idempotency, state, attempts, cancellation and result |
 
 Rules:
 
-- Definition, release, installation, customer configuration and records are distinct.
+- Definition, development draft, release, installation, customer configuration and records are
+  distinct.
+- A published release is an immutable deep-frozen definition snapshot with a checksum. The
+  development definition is mutable; installed customers execute their release snapshot.
 - A release contains no customer records, credentials, attachments, private mappings or
   confidential commercial information.
 - Each installation receives an isolated record and permission namespace.
-- Upgrades require compatibility preview, version lock, migration validation, retained configuration
-  and explicit authority. A failed upgrade preserves the prior valid state.
+- Upgrades require compatibility preview, release selection, version lock, default-field migration,
+  retained configuration and explicit authority. A failed upgrade preserves the prior valid state.
 - Disable/uninstall stops access and jobs but never deletes required records, posted Core evidence or
   audit history.
-- Rollback requires a compatible retained release and migration evidence.
+- Rollback requires a compatible retained release and migration evidence; it retains operational
+  records and does not destructively revert the schema.
 
 ## 3. Application data model
 
@@ -112,11 +116,16 @@ workarounds.
 
 ## 5. Canonical command registry
 
-The full command contract is `contracts/canonical-business-commands-v1.json`. It defines invoice, bill,
-journal, receipt, payment, inventory issue/receipt, WIP cost/release and asset acquisition commands,
-including payload, authority, effects and idempotency. The frontend fixture currently connects
-`sales.invoice.create` and `accounting.journal.prepare`; other commands are specified but fail closed
-until Core adapters exist. A Studio application may expose only a connected command.
+The full command contract is `contracts/canonical-business-commands-v1.json` v4. It defines 30
+connected commands covering invoices, bills, journals, receipts, payments, advances, inventory
+issue/receipt/transfer, WIP cost/release, asset acquisition/depreciation, manufacturing planning,
+payroll drafts, tax-entry preparation, master data, quotations, orders, returns, cancellation,
+reversal, approvals, communications and authorized reads. Each command has a typed payload schema,
+required/default fields, authority, preview, idempotency, source attribution, effects and result
+reconciliation. The browser fixture connects every command to a Core adapter; production must
+recompute the same identity, membership, entitlement, permission, resource/field scope, period,
+approval and lifecycle state on the server. A Studio application may expose only a connected
+command whose mapping validates.
 
 ## 6. Core form-definition and customization
 
@@ -130,6 +139,10 @@ until Core adapters exist. A Studio application may expose only a connected comm
 | `custom_value` | Record identity + field id + schema version + typed value; never label-only |
 | `custom_field_permission` | Field/role/action permission |
 
+The implementation covers 34 Core forms: journal, sales invoice, purchase bill, receipt/payment,
+party, item, cash/bank, asset, project, employee, tax rule, POS profile, payment method, discount
+rule, sales/purchase return, sales/purchase order, warehouse, batch, WIP cost/release, employment
+contract, leave request, chart account, advance, tax entry, bill of material and work order.
 Mandatory accounting, authorization and system-derived fields cannot be hidden or made optional.
 Conditional visibility and permissions must be rechecked server-side. Formal accounting dimensions
 are distinct from ordinary informational custom fields. Historical values remain readable after
@@ -150,6 +163,8 @@ must be regenerated from the active definition, not from a cached label.
 - Studio AI searches the authorized catalogue first, proposes reuse or a new definition, validates
   it and applies only to a private draft after confirmation.
 - Ops has no AI interface.
+- Installed application runtime separates development/administration from daily operation; ordinary
+  users do not see builder controls, definition versions or canonical command identifiers.
 - Provider routing must support substitution, usage reconciliation, retention, evaluation and
   data-processing terms. Live providers remain blocked without authorized server-side credentials.
 

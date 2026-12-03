@@ -232,3 +232,22 @@ export function consentEditor() {
   const parties = [...new Set(PARTIES.filter((p) => p.type === 'customer').map((p) => p.name))];
   return `<section class="panel"><div class="panel-head"><h2>Record consent decision</h2><div class="related"><button type="button" class="button" data-module="settings" data-tab="communications">Back to communications</button></div></div><form class="panel-body form-grid" data-comm-consent-form><label>Party<select name="party">${parties.map((name) => `<option value="${e(name)}">${e(name)}</option>`).join('')}</select></label><label>Channel<select name="channel" class="inline-input"><option>Email</option><option>WhatsApp</option></select></label><label>Status<select name="status" class="inline-input"><option>Granted</option><option>Withdrawn</option><option>Not recorded</option></select></label><label>Basis<input name="basis" required maxlength="80" value="Customer request"></label><label class="wide">Source/evidence<input name="source" required maxlength="80"></label><div class="related"><button class="button primary">Record decision</button><button type="button" class="button" data-module="settings" data-tab="communications">Cancel</button></div><p class="form-note wide">Withdrawal affects subsequent messages and never erases the prior record.</p></form></section>`;
 }
+
+/* Canonical command adapter. Delivery remains simulated; consent, channel
+   configuration, template and recipient are checked before logging. */
+export function commandCommunication(payload) {
+  const channelName = payload.channel === 'whatsapp' ? 'WhatsApp' : payload.channel === 'sms' ? 'SMS' : 'Email';
+  const channel = channelName === 'WhatsApp' ? COMM_CHANNELS.whatsapp : COMM_CHANNELS.email;
+  const template = payload.template ? COMM_TEMPLATES.find((t) => t.id === payload.template || t.name === payload.template) : null;
+  if (template && template.channel !== channelName) throw new Error(`Template ${template.name} is for ${template.channel}, not ${channelName}.`);
+  const party = payload.party ? PARTIES.find((p) => p.code === payload.party || p.name === payload.party) : null;
+  const consent = party ? consentOf(party.name, channelName) : 'Not recorded';
+  const recipient = String(payload.to || '').trim();
+  const base = {id: nextId(), at: '2026-12-03 12:00', channel: channelName, template: template?.name || 'Ad hoc message', recipient: recipient || '—', party: party?.name || payload.party || '—', document: payload.document || '', consent, attempts: 0, correlation: 'CORR-' + Math.random().toString(36).slice(2, 8).toUpperCase()};
+  if (!recipient) { COMM_LOG.push({...base, status: 'failed', detail: 'No recipient address; nothing was queued.'}); return {ok: false, status: 'failed', reason: 'A recipient is required.', documents: [{type: 'message', id: base.id, state: 'failed'}]}; }
+  if (!channel.enabled) { COMM_LOG.push({...base, status: 'blocked', detail: `${channelName} is disabled; nothing was queued.`}); return {ok: true, status: 'blocked', documents: [{type: 'message', id: base.id, state: 'blocked'}], totals: null, message: `${channelName} is disabled; the blocked attempt was retained.`}; }
+  if (template?.consent === 'Required' && consent !== 'Granted' && payload.consent !== 'granted') { COMM_LOG.push({...base, status: 'blocked', detail: `Consent is ${consent.toLowerCase()}; the message was not queued.`}); return {ok: true, status: 'blocked', documents: [{type: 'message', id: base.id, state: 'blocked'}], totals: null, message: `Consent is not granted; the blocked attempt was retained.`}; }
+  if (payload.consent === 'granted' && party) COMM_CONSENT.push({party: party.name, channel: channelName, status: 'Granted', basis: 'Recorded by canonical command', source: payload.document || 'Command', at: '2026-12-03'});
+  COMM_LOG.push({...base, status: 'delivered', attempts: 1, detail: 'Simulated adapter acceptance. No external message was sent.'});
+  return {ok: true, status: 'delivered', documents: [{type: 'message', id: base.id, state: 'delivered', channel: channelName}], totals: null, message: `Simulated ${channelName} message ${base.id} accepted into the local delivery log; no external provider was contacted.`};
+}

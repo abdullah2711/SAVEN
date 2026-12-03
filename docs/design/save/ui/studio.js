@@ -10,12 +10,14 @@ import {
 import {
   STUDIO_APPS, STUDIO_INSTALLATIONS, STUDIO_RELEASES, STUDIO_GRANTS, STUDIO_AUDIT,
   STUDIO_AI_PROPOSALS, STUDIO_AI_RUNS, STUDIO_TEMPLATES, FIELD_TYPES,
-  appById, installationById, appsForBusiness, catalogueApps, entityById, fieldByKey,
+  appById, installationById, appsForBusiness, catalogueApps, entityById, fieldByKey, installedDefinition, latestRelease, releaseForVersion,
   registerForEntity, formForEntity, workflowForEntity, recordsFor, auditStudio,
   validateValues, createRecord, updateRecord, transitionRecord, deleteRecord, validateApp,
   newApp, addEntity, addField, addRelationship, addFormSection, updateRegister, addDocument, addCoreCommand, addPermissionGrant, addValidationRule, publishApp, shareApp, installFromCatalogue, upgradePreview,
   upgradeInstallation, setInstallationStatus, appUsage, studioSummary, evaluateFormula,
 } from './studio-model.js';
+import {COMMAND_BY_ID, COMMAND_DEFINITIONS, buildPayloadFromMapping} from './business-commands.js';
+import {commandEnvelope} from './core-command-service.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -42,7 +44,8 @@ const canBuild = () => studioCan('studio.build').allowed;
 const canPublish = () => studioCan('studio.publish').allowed;
 const canUseAI = () => aiSeatAvailable().allowed;
 const currentInstallation = (code) => installationById(code) || null;
-const appForInstallation = (installation) => installation ? appById(installation.appId) : null;
+const appForInstallation = (installation) => installedDefinition(installation);
+const draftForInstallation = (installation) => installation ? appById(installation.appId) : null;
 const ownedApps = () => STUDIO_APPS.filter((a) => a.ownerBusinessId === currentBusiness().id || (currentEnt().publisher && a.ownerType === 'publisher'));
 const newId = (prefix, list) => prefix + '-' + String(list.length + 1).padStart(4, '0');
 
@@ -99,7 +102,7 @@ function applicationsView(route, ctx) {
   }
   const installed = appsForBusiness();
   return studioHeading('Applications', 'Operate published applications with isolated records, forms, registers, workflows and authorized Core actions.')+`<div class="filterbar"><label>Search<input type="search" data-studio-q value="${e(UI.q)}" placeholder="Application, entity or record"></label><span class="badge">${installed.length} installed</span>${routeButton({tab: 'catalogue'}, 'Catalogue', '', 'button primary')}</div>
-  <div class="grid">${installed.map(({installation, app}) => `<button type="button" class="workflow-card" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id}))}"><h3>${e(app.name)}</h3><p>${e(app.description)}</p><small>${e(installation.businessName)} · v${installation.appVersion} · ${e(installation.status)} · ${Object.values(installation.data || {}).reduce((n, rows) => n + rows.filter((r) => !r.deleted).length, 0)} records</small></button>`).join('') || '<p class="form-note">No applications installed for this business.</p>'}</div>
+  <div class="grid">${installed.map(({installation, app}) => `<button type="button" class="workflow-card" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id}))}"><h3>${e(app.name)}</h3><p>${e(app.description)}</p><small>${e(installation.businessName)} · ${e(installation.status)} · ${Object.values(installation.data || {}).reduce((n, rows) => n + rows.filter((r) => !r.deleted).length, 0)} records</small></button>`).join('') || '<p class="form-note">No applications installed for this business.</p>'}</div>
   ${panel('What this workspace is', '<div class="panel-body"><p>Application operation is separate from application development. Staff using a published recruitment or school application see its registers, forms and workflows here; builder controls appear only in the Builder tab.</p></div>')}`;
 }
 
@@ -112,10 +115,11 @@ function runtimeView(installation, route, ctx) {
   const entityId = route.screen || '';
   if (route.form === 'reports') return appReports(installation, app);
   if (!entityId) {
-    return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)} · v${installation.appVersion}</div><h1>${e(app.name)}</h1><p>${e(app.description)}</p></div><div class="related">${badge(installation.status, statusKind(installation.status))}${canBuild() ? routeButton({tab: 'builder', code: app.id}, 'Open builder') : ''}${routeButton({tab: 'applications'}, 'All applications')}${routeButton({tab: 'applications', code: installation.id, form: 'reports'}, 'Reports & documents')}${canBuild() ? `<button class="button" data-studio-install-status="Disabled" data-studio-install="${e(installation.id)}">Disable</button><button class="button" data-studio-install-status="Uninstalled" data-studio-install="${e(installation.id)}">Uninstall</button>` : ''}</div></div>
-    <div class="stats">${app.entities.map((entity) => stat(entity.plural, String(recordsFor(installation, entity.id).filter((r) => !r.deleted).length), `${entity.fields.length} fields`)).join('')}</div>
-    <div class="grid">${app.entities.map((entity) => `<button type="button" class="workflow-card" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}))}"><h3>${e(entity.plural)}</h3><p>${e(entity.fields.slice(0, 4).map((f) => f.label).join(' · '))}</p><small>Open register →</small></button>`).join('')}</div>
-    ${app.coreCommands?.length ? `<section class="panel"><div class="panel-head"><h2>Core commands</h2>${badge(currentEnt().core ? 'Core available' : 'Core not entitled', currentEnt().core ? 'good' : 'warn')}</div><div class="table-scroll"><table><thead><tr><th>Command</th><th>Entity</th><th>Canonical operation</th><th>Status</th></tr></thead><tbody>${app.coreCommands.map((cmd) => `<tr><td>${e(cmd.label)}</td><td>${e(entityName(app, cmd.entityId))}</td><td class="mono">${e(cmd.command)}</td><td>${badge(currentEnt().core ? 'Available with Core' : 'Unavailable without Core', currentEnt().core ? 'good' : 'warn')}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Studio never maintains a second accounting engine. A Core command receives the same permission, period, approval, valuation and reconciliation checks as a native form.</div></section>` : ''}`;
+    return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)}</div><h1>${e(app.name)}</h1><p>${e(app.description)}</p></div><div class="related">${badge(installation.status, statusKind(installation.status))}${routeButton({tab: 'applications'}, 'All applications')}${routeButton({tab: 'applications', code: installation.id, form: 'reports'}, 'Reports & documents')}</div></div>
+    <div class="stats">${app.entities.map((entity) => { const records = recordsFor(installation, entity.id).filter((r) => !r.deleted); return stat(entity.plural, String(records.length), records.length ? 'Active records' : 'No records yet'); }).join('')}</div>
+    <div class="grid">${app.entities.map((entity) => { const records = recordsFor(installation, entity.id).filter((r) => !r.deleted); return `<button type="button" class="workflow-card" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}))}"><h3>${e(entity.plural)}</h3><p>${records.length ? `${records.length} active record${records.length === 1 ? '' : 's'}` : 'No records yet'}</p><small>Open ${e(entity.plural.toLowerCase())} →</small></button>`; }).join('')}</div>
+    ${app.coreCommands?.length ? `<section class="panel"><div class="panel-head"><h2>Core actions</h2>${badge(currentEnt().core ? 'Core available' : 'Core not entitled', currentEnt().core ? 'good' : 'warn')}</div><div class="table-scroll"><table><thead><tr><th>Action</th><th>Applies to</th><th>Effect</th><th>Status</th></tr></thead><tbody>${app.coreCommands.map((cmd) => `<tr><td>${e(cmd.label)}</td><td>${e(entityName(app, cmd.entityId))}</td><td class="secondary">${e(coreEffect(cmd))}</td><td>${badge(currentEnt().core ? 'Available' : 'Core not entitled', currentEnt().core ? 'good' : 'warn')}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Core actions create or update authorized Core documents. Accounting, approval, posting, tax, valuation and reconciliation remain Core responsibilities.</div></section>` : ''}
+    ${canBuild() ? `<section class="panel"><div class="panel-head"><h2>Application administration</h2>${badge('Administrator only')}</div><div class="panel-body"><p class="form-note">Disabling or uninstalling stops ordinary access and scheduled jobs. Records, configuration and history remain retained. This is an administrative action, separate from daily application work.</p><div class="related"><button class="button" data-studio-install-status="Disabled" data-studio-install="${e(installation.id)}">Disable application</button><button class="button" data-studio-install-status="Uninstalled" data-studio-install="${e(installation.id)}">Uninstall application</button></div></div></section>` : ''}`;
   }
   const entity = entityById(app, entityId);
   if (!entity) return emptyPanel('Entity not found', 'Choose another register.', routeButton({tab: 'applications', code: installation.id}, 'Back to application'));
@@ -130,11 +134,11 @@ function appReports(installation, app) {
     const states = [...new Set(records.map((r) => r.state))].map((state) => `${state}: ${records.filter((r) => r.state === state).length}`).join(' · ');
     return {entity, records, amounts, states};
   });
-  return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)} · ${e(app.name)}</div><h2>Reports and documents</h2><p>Application-owned operational reporting. These figures are not Core accounting balances.</p></div><div class="related">${badge(installation.status, statusKind(installation.status))}<button class="button" data-studio-print>Print report</button>${routeButton({tab: 'applications', code: installation.id}, 'Application home')}</div></div>
+  return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)} · ${e(app.name)}</div><h2>Reports and documents</h2><p>Operational totals from this application's own records.</p></div><div class="related">${badge(installation.status, statusKind(installation.status))}<button class="button" data-studio-print>Print report</button>${routeButton({tab: 'applications', code: installation.id}, 'Application home')}</div></div>
   <div class="stats">${rows.map(({entity, records}) => stat(entity.plural, String(records.length), 'Active records')).join('')}</div>
   <section class="panel"><div class="panel-head"><h2>Entity summaries</h2><span class="badge">${rows.length} entities</span></div><div class="table-scroll"><table><thead><tr><th>Entity</th><th>States</th><th>Numeric totals</th></tr></thead><tbody>${rows.map(({entity, states, amounts}) => `<tr><td>${e(entity.name)}</td><td class="secondary">${e(states || 'No records')}</td><td>${amounts.map(({field, total}) => `${e(field.label)} ${money(total)}`).join('<br>') || '—'}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Filtered registers, aggregations and related-record views read application-owned records. Core financial drill-through is available only through authorized canonical commands and links.</div></section>
   ${panel('Documents', `<div class="table-scroll"><table><thead><tr><th>Document</th><th>Entity</th><th>Format</th><th>Fields</th><th></th></tr></thead><tbody>${(app.documents || []).map((doc) => `<tr><td>${e(doc.name)}</td><td>${e(entityName(app, doc.entityId))}</td><td>${e(doc.format)}</td><td class="secondary">${e((doc.fields || []).join(', '))}</td><td><button class="button" data-studio-print>Preview / print</button></td></tr>`).join('') || '<tr><td colspan="5">No document defined.</td></tr>'}</tbody></table></div><div class="table-footer">Print output uses the shared SAVEN document shell. Official statutory references appear only after a real authority acknowledgement.</div>`)}
-  ${panel('Scheduled work', `<div class="table-body"><p class="form-note" style="padding:18px">No scheduled job is configured for this application in the design fixture. A production runtime must retain job identity, scope, idempotency, retry, cancellation and completion evidence. Disabling or uninstalling the installation stops active jobs without deleting records or audit history.</p></div>`)}`;
+`;
 }
 
 function registerView(installation, app, entity, route, ctx) {
@@ -149,11 +153,11 @@ function registerView(installation, app, entity, route, ctx) {
   const page = Math.min(Math.max(1, UI.page), pages);
   const slice = rows.slice((page - 1) * pageSize, page * pageSize);
   const cols = (reg?.columns || entity.fields.slice(0, 6).map((f) => f.key)).map((key) => fieldByKey(entity, key)).filter(Boolean);
-  return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)} · ${e(app.name)}</div><h2>${e(entity.plural)}</h2></div><div class="related">${badge(rows.length + ' records')}${canBuild() ? routeButton({tab: 'builder', code: app.id, screen: entity.id, form: 'forms'}, 'Form builder') : ''}${routeButton({tab: 'applications', code: installation.id}, 'Application home')}${badge(installation.status, statusKind(installation.status))}</div></div>
+  return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)} · ${e(app.name)}</div><h2>${e(entity.plural)}</h2></div><div class="related">${badge(rows.length + ' records')}${routeButton({tab: 'applications', code: installation.id}, 'Application home')}${badge(installation.status, statusKind(installation.status))}</div></div>
   <form class="filterbar" data-studio-filter><label>Search<input type="search" name="q" value="${e(UI.q)}" placeholder="Search ${e(entity.plural.toLowerCase())}"></label>${(reg?.filters || []).slice(0, 2).map((key) => { const field = fieldByKey(entity, key); return field ? `<label>${e(field.label)}<select name="${e(key)}"><option value="">All</option>${(field.options || []).map((o) => `<option>${e(o)}</option>`).join('')}</select></label>` : ''; }).join('')}<button class="button" type="button" data-studio-reset>Reset</button><button class="button primary" type="button" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity.id, form: 'new'}))}">New ${e(entity.name.toLowerCase())}</button></form>
-  <section class="panel"><div class="panel-head"><h2>${e(reg?.name || entity.plural)}</h2><div class="related"><span class="badge">${rows.length} rows</span><button class="button" data-studio-export>Export CSV</button></div></div><div class="table-scroll"><table class="studio-register"><thead><tr><th>Record</th>${cols.map((f) => `<th class="${['integer', 'decimal', 'currency'].includes(f.type) ? 'numeric' : ''}">${e(f.label)}</th>`).join('')}<th>State</th><th></th></tr></thead><tbody>${slice.map((record) => `<tr class="row-link" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity.id, mode: record.id}))}"><td class="mono">${e(record.id)}</td>${cols.map((f) => `<td class="${['integer', 'decimal', 'currency'].includes(f.type) ? 'numeric' : ''}">${cellValue(record, f)}</td>`).join('')}<td>${badge(record.state, statusKind(record.state))}</td><td class="row-go">›</td></tr>`).join('') || `<tr><td colspan="${cols.length + 3}">No ${e(entity.plural.toLowerCase())} match these filters.</td></tr>`}</tbody></table></div>
+  <section class="panel"><div class="panel-head"><h2>${e(reg?.name || entity.plural)}</h2><div class="related"><span class="badge">${rows.length} rows</span><button class="button" data-studio-export>Export CSV</button></div></div><div class="table-scroll"><table class="studio-register"><thead><tr><th>${e(entity.labelField ? (fieldByKey(entity, entity.labelField)?.label || 'Record') : 'Record')}</th>${cols.filter((f) => f.key !== entity.labelField).map((f) => `<th class="${['integer', 'decimal', 'currency'].includes(f.type) ? 'numeric' : ''}">${e(f.label)}</th>`).join('')}<th>State</th><th></th></tr></thead><tbody>${slice.map((record) => `<tr class="row-link" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity.id, mode: record.id}))}"><td>${cellValue(record, fieldByKey(entity, entity.labelField))}<small class="secondary mono">${e(record.id)}</small></td>${cols.filter((f) => f.key !== entity.labelField).map((f) => `<td class="${['integer', 'decimal', 'currency'].includes(f.type) ? 'numeric' : ''}">${cellValue(record, f)}</td>`).join('')}<td>${badge(record.state, statusKind(record.state))}</td><td class="row-go">›</td></tr>`).join('') || `<tr><td colspan="${cols.length + 2}">No ${e(entity.plural.toLowerCase())} match these filters.</td></tr>`}</tbody></table></div>
   <div class="table-footer"><span>Showing ${rows.length ? (page - 1) * pageSize + 1 : 0}–${Math.min(page * pageSize, rows.length)} of ${rows.length} ${e(entity.plural.toLowerCase())} · page ${page} of ${pages}</span><div class="related">${page > 1 ? `<button class="button" type="button" data-studio-page="prev">Previous</button>` : ''}${page < pages ? `<button class="button" type="button" data-studio-page="next">Next</button>` : ''}</div></div>
-  <div class="panel-body"><p class="form-note">Studio registers inherit the shared SAVEN table, form, status, keyboard and responsive standards. Search, column selection, export and record navigation are part of the application definition.</p></div></section>`;
+  <div class="panel-body"><p class="form-note">Search, filter, sort, page, export and open the records you are authorized to see.</p></div></section>`;
 }
 
 function cellValue(record, field) {
@@ -176,16 +180,16 @@ function recordFormView(installation, app, entity, route, ctx) {
   const transitions = wf && editing ? wf.transitions.filter((t) => t.from === editing.state) : [];
   const coreCommands = (app.coreCommands || []).filter((cmd) => cmd.entityId === entity.id);
   return `<div class="panel-head"><div><div class="eyebrow">${e(app.name)} · ${e(entity.name)}</div><h2>${editing ? e(recordLabel(app, entity, editing)) : `New ${e(entity.name.toLowerCase())}${parent ? ' · ' + e(recordLabel(app, entityById(app, childRelation.fromEntityId), parent)) : ''}`}</h2></div><div class="related">${editing ? badge(editing.state, statusKind(editing.state)) : badge('New', '')}${routeButton({tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}, 'Back to register')}</div></div>
-  <section class="panel"><div class="panel-head"><h2>${editing ? e(editing.id) : 'Record details'}</h2><div class="related">${editing ? badge('Updated ' + editing.updatedAt, '') : badge('Draft')}${editing ? `<button class="button" data-studio-print>Print</button>` : ''}</div></div>
+  <section class="panel"><div class="panel-head"><h2>${editing ? 'Record details' : 'New record'}</h2><div class="related">${editing ? badge('Updated ' + editing.updatedAt, '') : badge('Draft')}${editing ? `<button class="button" data-studio-print>Print</button>` : ''}</div></div>
   <form data-studio-record-form="${e(entity.id)}" data-studio-install="${e(installation.id)}" data-studio-record="${e(editing?.id || '')}" class="panel-body form-grid">
     ${[...new Set(fields.map((x) => x.section.label))].map((sectionLabel) => `<div class="wide"><div class="section-title">${e(sectionLabel)}</div><div class="form-grid">${fields.filter((x) => x.section.label === sectionLabel).map(({field}) => fieldInput(app, installation, field, editing, childRelation && field.key === childRelation.field ? parent?.id : '')).join('')}</div></div>`).join('')}
     <div class="related wide"><button class="button primary" type="submit">${editing ? 'Save record' : 'Create record'}</button><button class="button" type="button" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}))}">Cancel</button></div>
   </form></section>
   ${editing ? relatedRecordsView(installation, app, entity, editing) : ''}
-  ${editing ? `<div class="two-column"><section class="panel"><div class="panel-head"><h2>Workflow</h2><span class="badge">${e(editing.state)}</span></div><div class="panel-body">${transitions.length ? `<div class="related">${transitions.map((t) => `<button type="button" class="button primary" data-studio-transition="${e(t.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}">${e(t.label)}</button>`).join('')}</div><p class="form-note">Transitions recheck the configured permission, current state and required fields. Notifications are recorded as retained events; no external message is sent by this fixture.</p>` : `<p class="form-note">No transition is available from ${e(editing.state)}. ${wf ? 'A later step or an authorized correction is required.' : 'This entity has no workflow.'}</p>`}</div></section>
+  ${editing ? `<div class="two-column"><section class="panel"><div class="panel-head"><h2>Workflow</h2><span class="badge">${e(editing.state)}</span></div><div class="panel-body">${transitions.length ? `<div class="related">${transitions.map((t) => `<button type="button" class="button primary" data-studio-transition="${e(t.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}">${e(t.label)}</button>`).join('')}</div><p class="form-note">State changes are recorded with the actor and time. Required fields and your permission are rechecked before each transition.</p>` : `<p class="form-note">No transition is available from ${e(editing.state)}. ${wf ? 'A later step or an authorized correction is required.' : 'This entity has no workflow.'}</p>`}</div></section>
   <section class="panel"><div class="panel-head"><h2>History</h2></div><div class="table-scroll"><table><thead><tr><th>At</th><th>Action</th><th>By</th><th>State</th></tr></thead><tbody>${(editing.history || []).slice().reverse().map((h) => `<tr><td>${e(h.at)}</td><td>${e(h.action)}</td><td>${e(h.by)}</td><td>${e(h.state || '')}</td></tr>`).join('')}</tbody></table></div></section></div>` : ''}
-  ${coreCommands.length ? `<section class="panel"><div class="panel-head"><h2>Core actions</h2>${badge(currentEnt().core ? 'Core available' : 'Core not entitled', currentEnt().core ? 'good' : 'warn')}</div><div class="table-scroll"><table><thead><tr><th>Action</th><th>Canonical command</th><th>Expected effect</th><th></th></tr></thead><tbody>${coreCommands.map((cmd) => `<tr><td>${e(cmd.label)}</td><td class="mono">${e(cmd.command)}</td><td class="secondary">${e(coreEffect(cmd))}</td><td>${editing ? `<button type="button" class="button ${currentEnt().core ? 'primary' : ''}" data-studio-core="${e(cmd.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}" ${currentEnt().core ? '' : 'disabled'}>${currentEnt().core ? 'Run command' : 'Core not entitled'}</button>` : 'Save the record first'}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">A Studio command does not implement accounting locally. It submits a canonical Core request; Core rechecks authority, period, approval, limits, valuation and reconciliation.</div></section>` : ''}
-  ${editing && canBuild() ? `<div class="panel-body"><button type="button" class="text-button" data-studio-delete="${e(editing.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}">Logically delete this record</button><p class="form-note">Deletion requires build authority, hides the record from ordinary registers and retains its identity and history.</p></div>` : ''}`;
+  ${coreCommands.length ? `<section class="panel"><div class="panel-head"><h2>Core actions</h2>${badge(currentEnt().core ? 'Core available' : 'Core not entitled', currentEnt().core ? 'good' : 'warn')}</div><div class="table-scroll"><table><thead><tr><th>Action</th><th>Effect</th><th></th></tr></thead><tbody>${coreCommands.map((cmd) => { const preview = UI.corePreview && UI.corePreview.commandId === cmd.id && UI.corePreview.recordId === editing?.id ? UI.corePreview : null; return `<tr><td>${e(cmd.label)}</td><td class="secondary">${e(coreEffect(cmd))}</td><td>${editing ? `<button type="button" class="button" data-studio-core-preview="${e(cmd.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}" ${currentEnt().core ? '' : 'disabled'}>Preview</button> <button type="button" class="button ${currentEnt().core ? 'primary' : ''}" data-studio-core="${e(cmd.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}" ${currentEnt().core ? '' : 'disabled'}>${currentEnt().core ? 'Run command' : 'Core not entitled'}</button>` : 'Save the record first'}</td></tr>${preview ? `<tr><td colspan="3"><div class="callout"><strong>${e(cmd.label)} preview</strong><div class="record-summary">${Object.entries(preview.totals || {}).map(([key, value]) => { const shown = typeof value === 'number' && !Number.isInteger(value) ? money(value) : String(value); return `<div><small>${e(key)}</small>${e(shown)}</div>`; }).join('') || '<div><small>Effect</small>No monetary total</div>'}</div>${preview.blockers?.length ? `<p role="alert">${e(preview.blockers.join(' '))}</p>` : '<p class="form-note">No blocking issue found. Running the command rechecks authority and period and stores the result against this record.</p>'}</div></td></tr>` : ''}`; }).join('')}</tbody></table></div><div class="table-footer">Core rechecks authority, period, approval, limits, valuation and reconciliation before the action completes.</div></section>` : ''}
+  ${editing && canBuild() ? `<div class="panel-body"><button type="button" class="text-button" data-studio-delete="${e(editing.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}">Remove record</button><p class="form-note">The record leaves ordinary registers but its identity and history are retained.</p></div>` : ''}`;
 }
 
 function relatedRecordsView(installation, app, entity, record) {
@@ -216,13 +220,11 @@ function fieldInput(app, installation, field, record, preselect = '') {
   if (field.type === 'boolean') return `<label>${e(field.label)}<select name="${name}"><option value="yes" ${value === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${value !== 'yes' ? 'selected' : ''}>No</option></select></label>`;
   if (field.type === 'reference') return `<label>${e(field.label)}${field.required ? ' *' : ''}<select name="${name}" ${required}><option value="">Choose ${e(entityById(app, field.reference?.entityId)?.name || 'record')}</option>${referenceOptions(app, installation, field, value)}</select></label>`;
   if (field.type === 'attachment') return `<label>${e(field.label)}<input name="${name}" value="${e(value)}" placeholder="Attachment reference"></label>`;
-  return `<label>${e(field.label)}${field.required ? ' *' : ''}<input name="${name}" type="${field.type === 'date' ? 'date' : field.type === 'datetime' ? 'datetime-local' : ['integer', 'decimal', 'currency'].includes(field.type) ? 'number' : 'text'}" step="${field.type === 'integer' ? '1' : '0.01'}" value="${e(value)}" ${required} ${readOnly}>${field.type === 'calculated' ? '<small class="secondary">Calculated from the definition</small>' : field.help ? `<small class="secondary">${e(field.help)}</small>` : ''}</label>`;
+  return `<label>${e(field.label)}${field.required ? ' *' : ''}<input name="${name}" type="${field.type === 'date' ? 'date' : field.type === 'datetime' ? 'datetime-local' : ['integer', 'decimal', 'currency'].includes(field.type) ? 'number' : 'text'}" step="${field.type === 'integer' ? '1' : '0.01'}" value="${e(value)}" ${required} ${readOnly}>${field.type === 'calculated' ? '<small class="secondary">Calculated automatically</small>' : field.help ? `<small class="secondary">${e(field.help)}</small>` : ''}</label>`;
 }
 
 function coreEffect(cmd) {
-  if (cmd.command === 'sales.invoice.create') return 'Creates a draft Core sales invoice; posting and approval remain Core actions.';
-  if (cmd.command === 'accounting.journal.prepare') return 'Prepares a draft Core journal linked to this application record.';
-  return 'Canonical Core command.';
+  return COMMAND_BY_ID[cmd.command]?.summary || 'Canonical Core command.';
 }
 
 /* ----------------------------------------------------------------- builder */
@@ -298,8 +300,43 @@ function builderDocuments(app, route) {
   return panel('Application documents', `<div class="table-scroll"><table><thead><tr><th>Document</th><th>Entity</th><th>Format</th><th>Visible fields</th></tr></thead><tbody>${(app.documents || []).map((doc) => `<tr><td>${e(doc.name)}</td><td>${e(entityName(app, doc.entityId))}</td><td>${e(doc.format)}</td><td class="secondary">${e((doc.fields || []).join(', ') || '—')}</td></tr>`).join('') || '<tr><td colspan="4">No document format.</td></tr>'}</tbody></table></div><form class="panel-body form-grid" data-studio-document-form="${e(app.id)}"><label>Entity<select name="entity">${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label>Document name<input name="name" required maxlength="60" placeholder="Fee bill"></label><label>Format<select name="format"><option>A4</option><option>A5</option><option>80 mm</option></select></label><label>Visible fields<input name="fields" placeholder="name, total, dueDate"></label><div class="related"><button class="button primary">Add document</button></div><p class="form-note wide">Documents use the shared SAVEN print shell. Official statutory references and QR codes appear only after a real authority acknowledgement.</p></form>`, `<span class="badge">${(app.documents || []).length} formats</span>`);
 }
 
+function mappingSummary(mapping = {}) {
+  const keys = Object.keys(mapping || {});
+  return keys.length ? `${keys.length} mapped field${keys.length === 1 ? '' : 's'}: ${keys.join(', ')}` : 'No mapping';
+}
+
+function commandSchemaHtml(commandId) {
+  const definition = COMMAND_BY_ID[commandId];
+  if (!definition) return '<p class="form-note">Choose a canonical command.</p>';
+  return `<div class="table-scroll"><table><thead><tr><th>Payload field</th><th>Type</th><th>Required</th><th>Default</th></tr></thead><tbody>${Object.entries(definition.payload).map(([key, spec]) => `<tr><td class="mono">${e(key)}</td><td>${e(spec.type)}</td><td>${spec.required ? 'Yes' : 'Optional'}</td><td>${spec.default !== undefined ? e(String(spec.default)) : '—'}</td></tr>`).join('')}</tbody></table></div><p class="form-note">${e(definition.summary)}</p>`;
+}
+
+function commandMappingTemplate(commandId, entity) {
+  const definition = COMMAND_BY_ID[commandId];
+  if (!definition || !entity) return {};
+  const template = {};
+  for (const [key, spec] of Object.entries(definition.payload)) {
+    if (key === 'lines' || key === 'allocations') {
+      const relationship = (entity.relationships || []).find((r) => r.type === 'one-to-many');
+      template[key] = relationship ? {child: {relationship: relationship.id, fields: {item: 'item', qty: 'qty', price: 'price', tax: 'tax'}}} : [{item: {field: ''}, qty: {literal: 1}, price: {field: ''}, tax: {literal: 0}}];
+      continue;
+    }
+    if (key === 'date') { template[key] = {today: true}; continue; }
+    if (entity.fields.some((f) => f.key === key)) { template[key] = {field: key}; continue; }
+    if (spec.type === 'party' || spec.type === 'customer' || spec.type === 'supplier') {
+      const reference = entity.fields.find((f) => f.type === 'reference');
+      template[key] = reference ? {reference: reference.key, property: 'name'} : {field: ''};
+      continue;
+    }
+    if (spec.default !== undefined) { template[key] = {literal: spec.default}; continue; }
+    template[key] = {field: ''};
+  }
+  return template;
+}
+
 function builderCore(app) {
-  return `${panel('Canonical Core commands', `<div class="table-scroll"><table><thead><tr><th>Action</th><th>Command</th><th>Entity</th><th>Mapping</th><th>Core required</th></tr></thead><tbody>${(app.coreCommands || []).map((cmd) => `<tr><td>${e(cmd.label)}</td><td class="mono">${e(cmd.command)}</td><td>${e(entityName(app, cmd.entityId))}</td><td class="secondary">${e(Object.entries(cmd.mapping || {}).map(([k, v]) => `${k} ← ${v}`).join(' · '))}</td><td>${cmd.requiresCore ? badge('Yes', 'warn') : badge('No')}</td></tr>`).join('') || '<tr><td colspan="5">No Core command. The application remains standalone.</td></tr>'}</tbody></table></div><form class="panel-body form-grid" data-studio-command-form="${e(app.id)}"><label>Action label<input name="label" required maxlength="60" placeholder="Create sales invoice"></label><label>Canonical command<select name="command"><option value="sales.invoice.create">sales.invoice.create</option><option value="accounting.journal.prepare">accounting.journal.prepare</option></select></label><label>Source entity<select name="entity">${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label class="wide">Mapping<input name="mapping" placeholder="party: customer, amount: total, description: period"><small class="secondary">Comma-separated target: source field pairs.</small></label><div class="related"><button class="button primary">Add Core command</button></div></form><div class="panel-body"><p class="form-note">Studio applications submit typed canonical commands. They never post journals, alter balances or calculate authoritative accounting values themselves. A Core command is unavailable when the business has no enabled Core entitlement.</p></div>`, `<span class="badge">${(app.coreCommands || []).length} mappings</span>`)}
+  const first = COMMAND_DEFINITIONS[0]?.id || '';
+  return `${panel('Canonical Core commands', `<div class="table-scroll"><table><thead><tr><th>Action</th><th>Command</th><th>Entity</th><th>Mapping</th><th>Result field</th></tr></thead><tbody>${(app.coreCommands || []).map((cmd) => `<tr><td>${e(cmd.label)}</td><td class="mono">${e(cmd.command)}</td><td>${e(entityName(app, cmd.entityId))}</td><td class="secondary">${e(mappingSummary(cmd.mapping))}</td><td class="mono">${e(cmd.outputField || '—')}</td></tr>`).join('') || '<tr><td colspan="5">No Core command. The application remains standalone.</td></tr>'}</tbody></table></div><form class="panel-body form-grid" data-studio-command-form="${e(app.id)}"><label>Action label<input name="label" required maxlength="60" placeholder="Create sales invoice"></label><label>Canonical command<select name="command">${COMMAND_DEFINITIONS.map((definition) => `<option value="${e(definition.id)}">${e(definition.id)}</option>`).join('')}</select></label><label>Source entity<select name="entity">${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label>Result field<input name="outputField" maxlength="40" placeholder="coreInvoice"></label><label class="wide">Typed mapping (JSON)<textarea name="mapping" rows="7" placeholder='{"party":{"reference":"client","property":"name"}}'></textarea><small class="secondary">Each payload field maps from an entity field, a literal, today's business date, a referenced record property or a child-record relationship. The payload schema below is authoritative.</small></label><div class="wide" data-command-schema>${commandSchemaHtml(first)}</div><div class="related"><button type="button" class="button" data-command-template>Generate mapping template</button><button class="button primary">Add Core command</button></div></form><div class="panel-body"><p class="form-note">A Studio command submits a typed payload to the canonical Core service. It never posts journals, alters balances or calculates authoritative accounting values itself. The Core service rechecks entitlement, permission, period, limits, references, approval, valuation and idempotency.</p></div>`, `<span class="badge">${(app.coreCommands || []).length} mappings</span>`)}
   ${panel('Standalone operation', '<div class="panel-body"><p>Applications without Core commands operate entirely on application-owned records. Activating Core later adds authorized references and commands without deleting application data or requiring a manually configured external connector.</p></div>')}`;
 }
 
@@ -308,7 +345,7 @@ function builderPublish(app, validation) {
   const grants = STUDIO_GRANTS.filter((g) => g.appId === app.id);
   return `<div class="two-column"><section class="panel"><div class="panel-head"><h2>Release readiness</h2>${badge(validation.ok ? 'Valid' : 'Errors', validation.ok ? 'good' : 'warn')}</div><div class="panel-body"><ul class="task-list"><li><span>Definition identities and references</span>${badge(validation.ok ? 'Pass' : 'Blocked', validation.ok ? 'good' : 'warn')}</li><li><span>Form, register and workflow configuration</span>${badge(app.forms.length && app.registers.length ? 'Pass' : 'Incomplete', app.forms.length && app.registers.length ? 'good' : 'warn')}</li><li><span>No customer records in the definition</span>${badge('Confirmed', 'good')}</li><li><span>Runtime preview inspected</span>${badge('Required before publication', '')}</li></ul>${validation.errors.length ? `<div class="callout"><strong>Resolve before release</strong><ul>${validation.errors.map((x) => `<li>${e(x)}</li>`).join('')}</ul></div>` : ''}</div></section>
   <section class="panel"><div class="panel-head"><h2>Publish</h2><span class="badge">${canPublish() ? 'Publisher authority' : 'Read-only'}</span></div><form class="panel-body form-grid" data-studio-publish-form="${e(app.id)}"><label>Visibility<select name="visibility"><option value="official">Official catalogue</option><option value="private">Private publisher library</option><option value="customer">Customer-owned / selected sharing</option></select></label><label class="wide">Release notes<input name="notes" maxlength="120" value="Release ${app.version + 1}"></label><div class="related"><button class="button primary" ${canPublish() && validation.ok ? '' : 'disabled'}>Publish new version</button></div><p class="form-note wide">Publishing increments the definition version. Installed customers remain on their current version until an authorized upgrade; customer records and configuration are never overwritten.</p></form></section></div>
-  ${panel('Distribution', `<div class="table-scroll"><table><thead><tr><th>Release</th><th>Version</th><th>At</th><th>Publisher</th><th>Checks</th><th>Notes</th></tr></thead><tbody>${releases.map((r) => `<tr><td class="mono">${e(r.id)}</td><td class="numeric">v${r.version}</td><td>${e(r.at)}</td><td>${e(r.publisher)}</td><td class="secondary">${e(r.checks.join(' · '))}</td><td>${e(r.notes)}</td></tr>`).join('') || '<tr><td colspan="6">No release.</td></tr>'}</tbody></table></div>`)}
+  ${panel('Distribution', `<div class="table-scroll"><table><thead><tr><th>Release</th><th>Version</th><th>At</th><th>Publisher</th><th>Checksum</th><th>Notes</th></tr></thead><tbody>${releases.map((r) => `<tr><td class="mono">${e(r.id)}</td><td class="numeric">v${r.version}</td><td>${e(r.at)}</td><td>${e(r.publisher)}</td><td class="mono">${e(r.checksum || '—')}</td><td>${e(r.notes)}</td></tr>`).join('') || '<tr><td colspan="6">No release.</td></tr>'}</tbody></table></div><div class="panel-body"><p class="form-note">Published releases are immutable definition snapshots. A new development edit does not change an installed customer until an authorized upgrade selects a retained release.</p></div>`)}
   ${panel('Grants and installations', `<div class="table-scroll"><table><thead><tr><th>Business</th><th>Type</th><th>Version</th><th>Granted</th><th>Installation</th></tr></thead><tbody>${grants.map((g) => { const inst = installFor(app.id, g.businessId); return `<tr><td>${e(businessByIdName(g.businessId))}</td><td>${e(g.type)}</td><td class="numeric">v${g.version}</td><td>${e(g.grantedAt)}</td><td>${inst ? badge(`Installed v${inst.appVersion}`, 'good') : badge('Not installed')}</td></tr>`; }).join('') || '<tr><td colspan="5">No grant.</td></tr>'}</tbody></table></div>${canPublish() ? `<form class="panel-body form-grid" data-studio-grant-form="${e(app.id)}"><label>Business<select name="business">${PLATFORM_BUSINESSES.filter((b) => b.id !== currentBusiness().id && entitlementFor(b.id).studio).map((b) => `<option value="${e(b.id)}">${e(b.name)} · ${e(entitlementFor(b.id).core ? 'Core + Studio' : 'Studio only')}</option>`).join('')}</select></label><label>Type<select name="type"><option value="private">Private grant</option><option value="customer">Customer-owned share</option></select></label><div class="related"><button class="button primary">Grant access</button></div></form>` : ''}`)}`;
 }
 
@@ -324,7 +361,7 @@ function catalogueView(route, ctx) {
     <div class="stats">${stat('Publisher', detail.publisherName || 'Customer', detail.ownerType)}${stat('Entities', String(detail.entities.length), 'Operational records')}${stat('Workflows', String(detail.workflows.length), 'Governed states')}${stat('Core commands', String((detail.coreCommands || []).length), detail.coreCommands?.length ? 'Requires Core when run' : 'Standalone')}</div>
     <div class="two-column"><section class="panel"><div class="panel-head"><h2>What is included</h2></div><div class="panel-body"><ul class="task-list">${detail.entities.map((x) => `<li><span>${e(x.name)} · ${x.fields.length} fields</span>${badge(x.plural)}</li>`).join('')}</ul><p class="form-note">The release includes definitions, forms, registers, workflows and supported commands. It does not include another customer's records, attachments, credentials or private configuration.</p></div></section>
     <section class="panel"><div class="panel-head"><h2>Installation</h2><span class="badge">${installedIds.has(detail.id) ? 'Installed' : canInstall ? 'Available' : 'Private grant required'}</span></div><div class="panel-body">${installedIds.has(detail.id) ? `<p>This application is already installed for ${e(currentBusiness().name)}.</p><div class="related">${routeButton({tab: 'applications', code: installFor(detail.id).id}, 'Open application', '', 'button primary')}</div>` : canInstall ? `<form data-studio-install-form="${e(detail.id)}"><p>Installing creates an isolated copy of the definition for ${e(currentBusiness().name)}. Existing customer data is not copied.</p><div class="related"><button class="button primary">Install application</button></div></form>` : `<p>This application is private. Ask the publisher to grant ${e(currentBusiness().name)} access, or install an official catalogue release.</p>`}</div></section></div>
-    ${panel('Release history', `<div class="table-scroll"><table><thead><tr><th>Version</th><th>At</th><th>Status</th><th>Summary</th></tr></thead><tbody>${(detail.versions || []).slice().reverse().map((v) => `<tr><td class="numeric">v${v.version}</td><td>${e(v.at)}</td><td>${badge(v.status, statusKind(v.status))}</td><td>${e(v.summary)}</td></tr>`).join('')}</tbody></table></div>`)}`;
+    ${panel('Release history', `<div class="table-scroll"><table><thead><tr><th>Version</th><th>At</th><th>Status</th><th>Checksum</th><th>Summary</th></tr></thead><tbody>${STUDIO_RELEASES.filter((r) => r.appId === detail.id).slice().reverse().map((r) => `<tr><td class="numeric">v${r.version}</td><td>${e(r.at)}</td><td>${badge(r.status, statusKind(r.status))}</td><td class="mono">${e(r.checksum || '—')}</td><td>${e(r.notes)}</td></tr>`).join('') || '<tr><td colspan="5">No published release.</td></tr>'}</tbody></table></div>`)}`;
   }
   return studioHeading('Application catalogue', 'Official releases and privately granted applications. Installation creates a business-specific definition and empty record set.', routeButton({tab: 'builder'}, 'Builder'))+`<div class="filterbar"><label>Search<input type="search" data-studio-q value="${e(UI.q)}" placeholder="Application or capability"></label><span class="badge">${apps.length} available</span></div>
   <div class="grid">${apps.filter((a) => !UI.q || `${a.name} ${a.description} ${a.entities.map((x) => x.name).join(' ')}`.toLowerCase().includes(UI.q.toLowerCase())).map((a) => { const inst = installFor(a.id); return `<button type="button" class="workflow-card" data-studio-nav="${e(nav({module: 'studio', tab: 'catalogue', code: a.id}))}"><h3>${e(a.name)}</h3><p>${e(a.description)}</p><small>${e(a.publisherName || 'Customer')} · v${a.version} · ${a.visibility}${inst ? ' · Installed' : ''}</small></button>`; }).join('') || '<p class="form-note">No application matches this search.</p>'}</div>`;
@@ -363,10 +400,11 @@ function aiProposalView(proposal) {
   return `<section class="panel"><div class="panel-head"><h2>${e(proposal.id)} · ${proposal.mode === 'reuse' ? 'Catalogue reuse proposal' : 'New application proposal'}</h2><div class="related">${badge(proposal.status, statusKind(proposal.status))}${badge(proposal.mode === 'reuse' ? 'Reuse existing' : 'Draft generation')}</div></div><div class="panel-body">
     <div class="record-summary"><div><small>Request</small>${e(proposal.prompt)}</div><div><small>Catalogue match</small>${e(app ? app.name + ' v' + app.version : 'No exact match')}</div><div><small>Core mapping</small>${e(proposal.definition?.coreCommands?.length ? 'Optional Core commands' : 'Standalone')}</div></div>
     ${app ? `<div class="callout"><strong>Reuse before regeneration.</strong> ${e(app.name)} already covers ${e(app.entities.map((x) => x.name).join(', '))}. Configure or extend this definition rather than creating an overlapping application.</div>` : ''}
+    ${proposal.extensions?.length ? `<div class="section-title">Proposed changes</div><div class="table-scroll"><table><thead><tr><th>Entity</th><th>Field</th><th>Type</th><th>Options</th></tr></thead><tbody>${proposal.extensions.map((x) => `<tr><td>${e(x.entityKey)}</td><td>${e(x.label)}</td><td>${e(x.type)}</td><td class="secondary">${e((x.options || []).join(', ') || '—')}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${proposal.definition ? `<div class="stats">${stat('Entities', String(proposal.definition.entities.length), 'Proposed records')}${stat('Fields', String(proposal.definition.entities.reduce((n, e) => n + e.fields.length, 0)), 'Typed fields')}${stat('Workflows', String(proposal.definition.workflows.length), 'Governed states')}${stat('Valid', proposal.validation?.ok ? 'Yes' : 'Review', 'Schema validation')}</div><div class="section-title">Proposed entities</div><div class="table-scroll"><table><thead><tr><th>Entity</th><th>Fields</th><th>Relationship</th></tr></thead><tbody>${proposal.definition.entities.map((entity) => `<tr><td>${e(entity.name)}</td><td>${e(entity.fields.map((f) => f.label).join(', '))}</td><td>${e(entity.relationships.map((r) => r.type).join(', ') || '—')}</td></tr>`).join('')}</tbody></table></div>` : ''}
     <div class="section-title" style="margin-top:20px">Test scenarios</div><ul class="task-list">${(proposal.tests || []).map((t) => `<li><span>${e(t)}</span>${badge('Retained', 'good')}</li>`).join('')}</ul>
-    <div class="related"><button type="button" class="button primary" data-studio-ai-apply="${e(proposal.id)}" ${proposal.status === 'applied' || (proposal.mode === 'new' && !proposal.definition) ? 'disabled' : ''}>${proposal.status === 'applied' ? 'Applied' : 'Create editable draft'}</button>${app ? routeButton({tab: 'builder', code: app.id}, 'Open existing builder', '', 'button') : ''}<button type="button" class="button" data-studio-nav="${e(nav({module: 'studio', tab: 'ai'}))}">New request</button></div>
-    <p class="form-note">${proposal.mode === 'reuse' ? 'Applying the reuse proposal opens the existing definition for configuration; it does not clone customer records.' : 'Applying creates a new private draft owned by this business. Nothing is published or installed automatically.'}</p>
+    <div class="related"><button type="button" class="button primary" data-studio-ai-apply="${e(proposal.id)}" ${proposal.status === 'applied' || (proposal.mode === 'new' && !proposal.definition) ? 'disabled' : ''}>${proposal.status === 'applied' ? 'Applied' : proposal.mode === 'extend' ? 'Apply changes to draft' : 'Create editable draft'}</button>${app ? routeButton({tab: 'builder', code: app.id}, 'Open existing builder', '', 'button') : ''}<button type="button" class="button" data-studio-nav="${e(nav({module: 'studio', tab: 'ai'}))}">New request</button></div>
+    <p class="form-note">${proposal.mode === 'reuse' ? 'Applying the reuse proposal opens the existing definition for configuration; it does not clone customer records.' : proposal.mode === 'extend' ? 'Applying adds the proposed fields and workflow changes to the existing draft. Nothing is published or installed automatically.' : 'Applying creates a new private draft owned by this business. Nothing is published or installed automatically.'}</p>
   </div></section>`;
 }
 
@@ -380,7 +418,7 @@ function settingsView(route, ctx) {
   <div class="two-column"><section class="panel"><div class="panel-head"><h2>Business context</h2><span class="badge">Shared identity</span></div><form class="panel-body form-grid" data-studio-business-form><label>Business<select name="business">${PLATFORM_BUSINESSES.filter((b) => entitlementFor(b.id).studio && membershipFor(currentPlatformIdentity().id, b.id)).map((b) => `<option value="${e(b.id)}" ${b.id === business.id ? 'selected' : ''}>${e(b.name)} · ${e(entitlementFor(b.id).core ? 'Core + Studio' : 'Studio only')}</option>`).join('')}</select></label><label>Identity<select name="identity">${PLATFORM_IDENTITIES.filter((u) => membershipFor(u.id, business.id)).map((u) => `<option value="${e(u.id)}" ${u.id === currentPlatformIdentity().id ? 'selected' : ''}>${e(u.name)} · ${e(studioRoles(business.id, u.id).join(', '))}</option>`).join('')}</select></label><div class="related"><button class="button primary">Switch context</button></div><p class="form-note wide">One SAVEN identity may belong to several businesses. Product access, role grants and AI seats are evaluated per membership.</p></form></section>
   <section class="panel"><div class="panel-head"><h2>Product boundary</h2></div><div class="panel-body"><div class="account-properties"><div><dt>Core</dt><dd>${ent.core ? 'Accounting, documents, financial controls and reports' : 'Not entitled. Studio applications operate without a chart of accounts.'}</dd></div><div><dt>Studio</dt><dd>Application definitions, runtime, catalogue and publisher</dd></div><div><dt>Publisher</dt><dd>${ent.publisher ? 'Economic Systems publications and private grants' : 'Customer-owned private/shared applications only'}</dd></div><div><dt>AI</dt><dd>${ent.aiSeats ? `${ent.aiSeats} named Studio seat(s); no Integrations purchase required` : 'No AI seat. Manual builder remains available.'}</dd></div></div></div></section></div>
   ${panel('Application usage', `<div class="table-scroll"><table><thead><tr><th>Installation</th><th>Application</th><th>Business</th><th>Version</th><th>Status</th><th class="numeric">Records</th><th>Actions</th></tr></thead><tbody>${appUsage().filter((x) => x.installation.businessId === business.id).map((x) => `<tr><td class="mono">${e(x.installation.id)}</td><td>${e(x.app?.name || x.installation.appId)}</td><td>${e(x.installation.businessName)}</td><td class="numeric">v${x.installation.appVersion}</td><td>${badge(x.installation.status, statusKind(x.installation.status))}</td><td class="numeric">${x.records}</td><td>${routeButton({tab: 'applications', code: x.installation.id}, 'Open')}</td></tr>`).join('') || '<tr><td colspan="7">No installation.</td></tr>'}</tbody></table></div>`)}
-  ${panel('Upgrade and retention', `<div class="table-scroll"><table><thead><tr><th>Application</th><th>Installed</th><th>Available</th><th>Preview</th><th></th></tr></thead><tbody>${appsForBusiness().map(({installation, app}) => `<tr><td>${e(app.name)}</td><td class="numeric">v${installation.appVersion}</td><td class="numeric">v${app.version}</td><td>${badge(installation.appVersion === app.version ? 'Current' : 'Upgrade available', installation.appVersion === app.version ? 'good' : 'warn')}</td><td>${canBuild() && installation.appVersion !== app.version ? `<button class="button" data-studio-upgrade="${e(installation.id)}">Upgrade</button>` : ''}</td></tr>`).join('')}</tbody></table></div><div class="panel-body"><p class="form-note">Upgrades retain records and business configuration. Disable or uninstall stops active access and jobs but does not delete posted Core records or required audit evidence.</p></div>`)}`;
+  ${panel('Upgrade and retention', `<div class="table-scroll"><table><thead><tr><th>Application</th><th>Installed</th><th>Available</th><th>Preview</th><th></th></tr></thead><tbody>${appsForBusiness().map(({installation, app}) => { const available = latestRelease(app.id); const availableVersion = available?.version || installation.appVersion; return `<tr><td>${e(app.name)}</td><td class="numeric">v${installation.appVersion}</td><td class="numeric">v${availableVersion}</td><td>${badge(installation.appVersion === availableVersion ? 'Current release' : 'Upgrade available', installation.appVersion === availableVersion ? 'good' : 'warn')}</td><td>${canBuild() && installation.appVersion !== availableVersion ? `<button class="button" data-studio-upgrade="${e(installation.id)}">Preview upgrade</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div><div class="panel-body"><p class="form-note">Upgrades retain records and business configuration. Disable or uninstall stops active access and jobs but does not delete posted Core records or required audit evidence.</p></div>`)}`;
 }
 
 /* -------------------------------------------------------------------- bind */
@@ -485,15 +523,27 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     notify('Application document added.');
     render();
   });
-  document.querySelector('[data-studio-command-form]')?.addEventListener('submit', (ev) => {
+  const commandForm = document.querySelector('[data-studio-command-form]');
+  commandForm?.querySelector('[name="command"]')?.addEventListener('change', (ev) => {
+    const schema = commandForm.querySelector('[data-command-schema]');
+    if (schema) schema.innerHTML = commandSchemaHtml(ev.target.value);
+  });
+  commandForm?.querySelector('[data-command-template]')?.addEventListener('click', () => {
+    const app = appById(commandForm.dataset.studioCommandForm);
+    const entity = entityById(app, commandForm.querySelector('[name="entity"]').value);
+    const template = commandMappingTemplate(commandForm.querySelector('[name="command"]').value, entity);
+    commandForm.querySelector('[name="mapping"]').value = JSON.stringify(template, null, 2);
+  });
+  commandForm?.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const form = ev.target;
     const app = appById(form.dataset.studioCommandForm);
     const v = Object.fromEntries(new FormData(form));
-    const mapping = Object.fromEntries(String(v.mapping || '').split(',').map((part) => part.split(':').map((x) => x.trim())).filter((x) => x[0] && x[1]));
-    const result = addCoreCommand(app, {label: v.label, command: v.command, entityId: v.entity, mapping});
+    let mapping;
+    try { mapping = JSON.parse(String(v.mapping || '{}')); } catch (error) { notify(`Mapping is not valid JSON: ${error.message}`); return; }
+    const result = addCoreCommand(app, {label: v.label, command: v.command, entityId: v.entity, mapping, outputField: v.outputField || ''});
     if (!result.ok) { notify(result.reason); return; }
-    notify('Core command mapped to the application entity.');
+    notify('Core command mapped with validated payload fields.');
     render();
   });
   document.querySelector('[data-studio-workflow-form]')?.addEventListener('submit', (ev) => {
@@ -609,6 +659,18 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     notify('Record logically deleted; history retained.');
     go({tab: 'applications', code: installation.id, screen: b.dataset.studioEntity, form: 'register'});
   }));
+  document.querySelectorAll('[data-studio-core-preview]').forEach((b) => b.addEventListener('click', () => {
+    const installation = currentInstallation(b.dataset.studioInstall);
+    const app = appForInstallation(installation);
+    const entity = entityById(app, b.dataset.studioEntity);
+    const record = recordsFor(installation, entity.id).find((r) => r.id === b.dataset.studioRecord);
+    const command = (app.coreCommands || []).find((c) => c.id === b.dataset.studioCorePreview);
+    if (!record || !command) return;
+    const preview = previewCoreCommand(command, record, app, installation, ctx);
+    if (!preview.ok) { notify(preview.reason || 'Preview blocked.'); }
+    UI.corePreview = {commandId: command.id, recordId: record.id, totals: preview.totals || {}, blockers: preview.blockers || [], version: preview.previewVersion || ''};
+    render();
+  }));
   document.querySelectorAll('[data-studio-core]').forEach((b) => b.addEventListener('click', () => {
     const installation = currentInstallation(b.dataset.studioInstall);
     const app = appForInstallation(installation);
@@ -675,7 +737,7 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     const result = applyStudioProposal(proposal);
     if (!result.ok) { notify(result.reason); return; }
     proposal.status = 'applied';
-    notify(`${result.app.name} created as an editable private draft.`);
+    notify(result.extended ? `${result.app.name} draft updated with the proposed changes.` : `${result.app.name} created as an editable private draft.`);
     go({tab: 'builder', code: result.app.id, form: 'data'});
   }));
   document.querySelector('[data-studio-filter]')?.addEventListener('input', (ev) => {
@@ -685,94 +747,239 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
 
 function businessByIdName(id) { return PLATFORM_BUSINESSES.find((b) => b.id === id)?.name || id; }
 
-function runCoreCommand(command, record, app, installation, ctx) {
-  if (!ctx || !ctx.core) return {ok: false, reason: 'Core command adapter is unavailable.'};
-  const entity = entityById(app, command.entityId);
-  const values = {...record.values};
-  if (entity) for (const field of entity.fields.filter((f) => f.type === 'calculated')) values[field.key] = evaluateFormula(field.formula, values);
-  if (command.command === 'sales.invoice.create') {
-    const amount = Number(values.net || values.netClaim || values.totalAmount || values.amount || 0);
-    if (!(amount > 0)) return {ok: false, reason: 'The application record has no positive amount to invoice.'};
-    const party = record.values.client || record.values.guardian || 'Atlas Studio';
-    const description = `${app.name} · ${record.id} · ${record.values.period || record.values.name || ''}`;
-    const id = ctx.core.addInvoice({kind: 'sales', party: 'Atlas Studio', date: nowDate, due: '2027-01-02', reference: record.id, description, lines: [{item: 'SRV-CONSULT', qty: 1, price: amount, tax: 10}], order: record.id});
-    record.values.coreInvoice = id;
-    record.history = [...(record.history || []), {at: nowDate, action: 'Core sales invoice created', by: currentPlatformIdentity().name, state: record.state, detail: id}];
-    auditStudio('Canonical Core invoice created', `${app.name} · ${record.id} → ${id}`);
-    return {ok: true, message: `Draft Core invoice ${id} created. Review, approve and post it in Core.`, route: {module: 'sales', tab: 'invoices', mode: 'editor', form: 'invoice', code: id}};
-  }
-  if (command.command === 'accounting.journal.prepare') {
-    const amount = Number(values.amount || values.totalAmount || 0);
-    if (!(amount > 0)) return {ok: false, reason: 'The application record has no positive amount.'};
-    const id = 'GL-STU-' + String(Date.now()).slice(-6);
-    const journal = {id, date: nowDate, narrative: `${app.name} · ${record.id} · ${values.type || values.period || ''}`, party: '', source: 'Studio application', subtype: 'Studio proposal', reference: record.id, state: 'draft', lines: [{account: '503002', debit: amount, credit: 0}, {account: '201001', debit: 0, credit: amount}]};
-    ctx.core.addJournal(journal);
-    record.values.journalRef = id;
-    record.history = [...(record.history || []), {at: nowDate, action: 'Core journal prepared', by: currentPlatformIdentity().name, state: record.state, detail: id}];
-    auditStudio('Canonical Core journal prepared', `${app.name} · ${record.id} → ${id}`);
-    return {ok: true, message: `Draft Core journal ${id} prepared. It has no ledger effect until reviewed and posted in Core.`, route: {module: 'accounting', tab: 'journals', mode: 'editor', code: id}};
-  }
-  return {ok: false, reason: `Unsupported canonical command ${command.command}.`};
+function commandRoute(commandId, result) {
+  const document = result.documents?.[0] || {};
+  if (commandId === 'sales.invoice.create') return {module: 'sales', tab: 'invoices', mode: 'editor', form: 'invoice', code: document.id};
+  if (commandId === 'purchasing.bill.create') return {module: 'purchases', tab: 'bills', mode: 'editor', form: 'invoice', code: document.id};
+  if (commandId === 'accounting.journal.prepare') return {module: 'accounting', tab: 'journals', mode: 'editor', code: document.id};
+  if (commandId.startsWith('payments.')) return {module: 'accounting', tab: 'payments'};
+  if (commandId.startsWith('inventory.')) return {module: 'inventory', tab: 'movements'};
+  if (commandId.startsWith('wip.')) return {module: 'wip', tab: commandId === 'wip.release' ? 'release' : 'costs'};
+  if (commandId === 'assets.acquire') return {module: 'assets', tab: 'register'};
+  if (commandId === 'assets.depreciation.run') return {module: 'assets', tab: 'depreciation'};
+  return null;
 }
 
-function generateStudioProposal(prompt, templateId) {
+const OUTPUT_FIELD = {
+  'sales.invoice.create': 'coreInvoice',
+  'purchasing.bill.create': 'coreBill',
+  'accounting.journal.prepare': 'journalRef',
+  'payments.receipt.allocate': 'coreReceipt',
+  'payments.payment.allocate': 'corePayment',
+  'inventory.issue': 'coreStockIssue',
+  'inventory.receipt': 'coreStockReceipt',
+  'inventory.transfer': 'coreStockTransfer',
+  'wip.cost.accumulate': 'coreWipCost',
+  'wip.release': 'coreWipRelease',
+  'assets.acquire': 'coreAsset',
+  'assets.depreciation.run': 'coreDepreciationRun',
+};
+
+function coreEnvelope(command, record, app, installation, ctx) {
+  const definition = COMMAND_BY_ID[command.command];
+  if (!definition) return {ok: false, reason: `Unsupported canonical command ${command.command}.`};
+  const payload = {...(command.payload || {}), ...buildPayloadFromMapping(definition, command.mapping || {}, record, app, installation)};
+  const envelope = commandEnvelope({
+    command: command.command,
+    payload,
+    source: {type: 'studio', applicationId: app.id, applicationName: app.name, installationId: installation.id, releaseId: installation.releaseId || '', recordId: record.id, commandId: command.id},
+    identityId: ctx.core.identityId,
+    businessId: ctx.core.businessId,
+    membershipId: ctx.core.membershipId,
+    idempotencyKey: `${installation.id}:${record.id}:${command.id}`,
+  });
+  return {ok: true, envelope, definition, payload};
+}
+
+function previewCoreCommand(command, record, app, installation, ctx) {
+  if (!ctx?.core?.enabled) return {ok: false, reason: 'Core is not entitled for this business. The application remains standalone.'};
+  const service = ctx.core.commands;
+  if (!service) return {ok: false, reason: 'The canonical Core command service is unavailable.'};
+  const built = coreEnvelope(command, record, app, installation, ctx);
+  if (!built.ok) return built;
+  return {...service.previewEnvelope(built.envelope), envelope: built.envelope, command: built.definition};
+}
+
+function runCoreCommand(command, record, app, installation, ctx) {
+  if (!ctx?.core?.enabled) return {ok: false, reason: 'Core is not entitled for this business. The application remains standalone.'};
+  const service = ctx.core.commands;
+  if (!service) return {ok: false, reason: 'The canonical Core command service is unavailable.'};
+  const built = coreEnvelope(command, record, app, installation, ctx);
+  if (!built.ok) return built;
+  const envelope = built.envelope;
+  const preview = service.previewEnvelope(envelope);
+  if (!preview.ok) {
+    const blockers = preview.blockers?.length ? preview.blockers : [preview.reason || 'The command preview is blocked.'];
+    return {ok: false, reason: blockers.filter(Boolean).join(' '), preview};
+  }
+  const result = service.executeEnvelope({...envelope, expectedPreview: preview.previewVersion});
+  if (!result.ok) return {ok: false, reason: result.reason || 'The Core command failed.', preview, result};
+  const outputField = command.outputField || OUTPUT_FIELD[command.command] || '';
+  const link = result.documents?.[0]?.id || '';
+  if (outputField && link) record.values[outputField] = link;
+  record.history = [...(record.history || []), {at: nowStampValue(), action: `${command.command} ${result.replayed ? 'replayed' : 'executed'}`, by: currentPlatformIdentity().name, state: record.state, detail: `${link || result.status} · ${envelope.correlationId}`, idempotencyKey: envelope.idempotencyKey, correlationId: envelope.correlationId, releaseId: installation.releaseId || ''}];
+  auditStudio('Canonical Core command', `${app.name} · ${record.id} → ${command.command} · ${link || result.status} · ${envelope.correlationId}`);
+  return {
+    ok: true,
+    message: `${result.message || 'Core command completed.'}${result.replayed ? ' Original result retained for this idempotency key.' : ''}`,
+    route: commandRoute(command.command, result),
+    result,
+    preview,
+  };
+}
+
+function nowStampValue() {
+  return '2026-12-03 ' + new Date().toISOString().slice(11, 19);
+}
+
+
+function aiField(key, label, type = 'text', extra = {}) {
+  return {key, label, type, required: Boolean(extra.required), unique: Boolean(extra.unique), readOnly: Boolean(extra.readOnly), options: extra.options || [], reference: extra.reference || null, formula: extra.formula || '', defaultValue: extra.defaultValue || '', help: extra.help || '', section: extra.section || 'Details', order: Number(extra.order || 0), permission: '', register: extra.register !== false, report: extra.report !== false, scope: 'header', dimension: extra.dimension || ''};
+}
+function aiEntity(appKey, key, name, plural, fields) {
+  return {id: `ENT-${appKey}-${key}`.toUpperCase(), key, name, plural, labelField: fields[0]?.key || 'name', fields: fields.map((field, index) => ({...field, id: `FLD-${appKey}-${key}-${field.key}`.toUpperCase(), order: field.order ?? index})), relationships: []};
+}
+function aiForm(appKey, entity) {
+  const fields = entity.fields.map((f) => f.key);
+  return {id: `FRM-${appKey}-${entity.key}`.toUpperCase(), entityId: entity.id, name: entity.name, sections: [{id: `SEC-${appKey}-${entity.key}`.toUpperCase(), label: entity.name, fields: fields.slice(0, 6)}], actions: ['save', 'submit']};
+}
+function aiRegister(appKey, entity) {
+  const columns = entity.fields.filter((f) => f.register).slice(0, 6).map((f) => f.key);
+  return {id: `REG-${appKey}-${entity.key}`.toUpperCase(), entityId: entity.id, name: entity.plural, columns, filters: entity.fields.filter((f) => ['choice', 'date', 'boolean'].includes(f.type)).slice(0, 2).map((f) => f.key), sort: {key: columns[0] || 'name', dir: 'asc'}, pageSize: 20, searchFields: columns.slice(0, 3)};
+}
+function aiWorkflow(appKey, entity, states, transitions) {
+  return {id: `WF-${appKey}-${entity.key}`.toUpperCase(), entityId: entity.id, name: `${entity.name} workflow`, initial: states[0], states, transitions: transitions.map((t, index) => ({id: `TR-${appKey}-${entity.key}-${index + 1}`.toUpperCase(), from: t[0], to: t[1], label: t[2], permission: t[3] || 'submit', requires: [], set: {}, notification: ''}))};
+}
+function aiDefinition(key, name, description, entitySpecs, {workflow, permissions, validations = [], documents = [], coreCommands = []} = {}) {
+  const entities = entitySpecs.map((spec) => aiEntity(key, spec.key, spec.name, spec.plural, spec.fields));
+  const primary = entities[0];
+  return {
+    id: 'APP-AI', key, name, description, ownerType: 'customer', ownerBusinessId: currentBusiness().id, publisherName: currentBusiness().name,
+    visibility: 'private', status: 'draft', version: 1, template: '', entities,
+    forms: entities.map((entity) => aiForm(key, entity)), registers: entities.map((entity) => aiRegister(key, entity)),
+    workflows: workflow ? [aiWorkflow(key, primary, workflow.states, workflow.transitions)] : [],
+    permissions: permissions || entities.map((entity, index) => ({role: index === 0 ? 'Operator' : 'Reviewer', actions: index === 0 ? ['view', 'create', 'edit', 'submit', 'export'] : ['view', 'approve', 'export'], entities: [entity.id]})),
+    validations, documents, coreCommands,
+    versions: [{version: 1, at: '2026-12-03', status: 'Draft', summary: 'Studio AI draft'}], createdAt: '2026-12-03', updatedAt: '2026-12-03',
+  };
+}
+function aiBlueprint(text) {
+  if (/fleet|vehicle|lorry|truck|maintenance|workshop|mechanic/.test(text)) {
+    return aiDefinition('fleet_maintenance', 'Fleet maintenance', 'Vehicles, maintenance jobs, inspections and workshop costs.', [
+      {key: 'vehicle', name: 'Vehicle', plural: 'Vehicles', fields: [aiField('registration', 'Registration', 'text', {required: true, unique: true, section: 'Vehicle'}), aiField('make', 'Make', 'text', {section: 'Vehicle'}), aiField('model', 'Model', 'text', {section: 'Vehicle'}), aiField('odometer', 'Odometer km', 'integer', {section: 'Usage'}), aiField('status', 'Status', 'choice', {options: ['Active', 'Workshop', 'Retired'], section: 'Usage'}), aiField('nextService', 'Next service', 'date', {section: 'Usage'})]},
+      {key: 'job', name: 'Maintenance job', plural: 'Maintenance jobs', fields: [aiField('vehicle', 'Vehicle', 'reference', {required: true, reference: {entityId: 'ENT-FLEET_MAINTENANCE-VEHICLE', labelField: 'registration'}, section: 'Job'}), aiField('scheduled', 'Scheduled', 'date', {required: true, section: 'Job'}), aiField('serviceType', 'Service type', 'choice', {options: ['Preventive', 'Repair', 'Inspection', 'Tyres'], section: 'Job'}), aiField('technician', 'Technician', 'text', {section: 'Job'}), aiField('cost', 'Cost', 'currency', {section: 'Commercial'}), aiField('status', 'Status', 'choice', {options: ['Draft', 'Scheduled', 'In progress', 'Completed'], section: 'Job'}), aiField('notes', 'Notes', 'text', {section: 'Job'})]},
+      {key: 'inspection', name: 'Inspection', plural: 'Inspections', fields: [aiField('job', 'Maintenance job', 'reference', {required: true, reference: {entityId: 'ENT-FLEET_MAINTENANCE-JOB', labelField: 'scheduled'}, section: 'Inspection'}), aiField('inspectedOn', 'Inspected on', 'date', {required: true, section: 'Inspection'}), aiField('result', 'Result', 'choice', {options: ['Pass', 'Advisory', 'Fail'], section: 'Inspection'}), aiField('detail', 'Detail', 'text', {section: 'Inspection'})]},
+    ], {workflow: {states: ['Draft', 'Scheduled', 'In progress', 'Completed'], transitions: [['Draft', 'Scheduled', 'Schedule job', 'submit'], ['Scheduled', 'In progress', 'Start work', 'submit'], ['In progress', 'Completed', 'Complete job', 'approve']]}});
+  }
+  if (/clinic|patient|doctor|medical|appointment|health/.test(text)) {
+    return aiDefinition('clinic_appointments', 'Clinic appointments', 'Patients, appointments, clinical notes and follow-up.', [
+      {key: 'patient', name: 'Patient', plural: 'Patients', fields: [aiField('name', 'Patient name', 'text', {required: true, section: 'Patient'}), aiField('dateOfBirth', 'Date of birth', 'date', {section: 'Patient'}), aiField('phone', 'Phone', 'text', {section: 'Contact'}), aiField('email', 'Email', 'text', {section: 'Contact'}), aiField('status', 'Status', 'choice', {options: ['Active', 'Inactive'], section: 'Patient'})]},
+      {key: 'appointment', name: 'Appointment', plural: 'Appointments', fields: [aiField('patient', 'Patient', 'reference', {required: true, reference: {entityId: 'ENT-CLINIC_APPOINTMENTS-PATIENT', labelField: 'name'}, section: 'Appointment'}), aiField('practitioner', 'Practitioner', 'text', {required: true, section: 'Appointment'}), aiField('startsAt', 'Starts at', 'datetime', {required: true, section: 'Appointment'}), aiField('reason', 'Reason', 'text', {section: 'Appointment'}), aiField('status', 'Status', 'choice', {options: ['Scheduled', 'Completed', 'Cancelled'], section: 'Appointment'})]},
+      {key: 'note', name: 'Clinical note', plural: 'Clinical notes', fields: [aiField('appointment', 'Appointment', 'reference', {required: true, reference: {entityId: 'ENT-CLINIC_APPOINTMENTS-APPOINTMENT', labelField: 'startsAt'}, section: 'Note'}), aiField('recordedAt', 'Recorded at', 'datetime', {required: true, section: 'Note'}), aiField('note', 'Note', 'text', {section: 'Note'}), aiField('followUp', 'Follow-up', 'date', {section: 'Note'})]},
+    ], {workflow: {states: ['Scheduled', 'Completed', 'Cancelled'], transitions: [['Scheduled', 'Completed', 'Complete appointment', 'submit'], ['Scheduled', 'Cancelled', 'Cancel appointment', 'approve']]}});
+  }
+  if (/field service|technician|repair visit|site visit|maintenance visit|engineer/.test(text)) {
+    return aiDefinition('field_service', 'Field service', 'Sites, work orders, technician visits and follow-up.', [
+      {key: 'site', name: 'Site', plural: 'Sites', fields: [aiField('customer', 'Customer', 'text', {required: true, section: 'Site'}), aiField('address', 'Address', 'text', {section: 'Site'}), aiField('contact', 'Contact', 'text', {section: 'Site'}), aiField('status', 'Status', 'choice', {options: ['Active', 'Inactive'], section: 'Site'})]},
+      {key: 'workorder', name: 'Work order', plural: 'Work orders', fields: [aiField('site', 'Site', 'reference', {required: true, reference: {entityId: 'ENT-FIELD_SERVICE-SITE', labelField: 'customer'}, section: 'Work order'}), aiField('title', 'Title', 'text', {required: true, section: 'Work order'}), aiField('priority', 'Priority', 'choice', {options: ['Low', 'Normal', 'High', 'Urgent'], section: 'Work order'}), aiField('scheduled', 'Scheduled', 'date', {section: 'Work order'}), aiField('technician', 'Technician', 'text', {section: 'Work order'}), aiField('status', 'Status', 'choice', {options: ['Draft', 'Scheduled', 'In progress', 'Completed'], section: 'Work order'}), aiField('charge', 'Charge', 'currency', {section: 'Commercial'})]},
+      {key: 'visit', name: 'Visit', plural: 'Visits', fields: [aiField('workOrder', 'Work order', 'reference', {required: true, reference: {entityId: 'ENT-FIELD_SERVICE-WORKORDER', labelField: 'title'}, section: 'Visit'}), aiField('arrivedAt', 'Arrived at', 'datetime', {section: 'Visit'}), aiField('workDone', 'Work done', 'text', {section: 'Visit'}), aiField('followUp', 'Follow-up', 'date', {section: 'Visit'})]},
+    ], {workflow: {states: ['Draft', 'Scheduled', 'In progress', 'Completed'], transitions: [['Draft', 'Scheduled', 'Schedule work order', 'submit'], ['Scheduled', 'In progress', 'Start visit', 'submit'], ['In progress', 'Completed', 'Complete visit', 'approve']]}});
+  }
+  if (/member|membership|association|club|subscription/.test(text)) {
+    return aiDefinition('membership_management', 'Membership management', 'Members, plans, subscriptions and renewals.', [
+      {key: 'member', name: 'Member', plural: 'Members', fields: [aiField('name', 'Member name', 'text', {required: true, section: 'Member'}), aiField('email', 'Email', 'text', {section: 'Contact'}), aiField('phone', 'Phone', 'text', {section: 'Contact'}), aiField('joinedOn', 'Joined on', 'date', {section: 'Member'}), aiField('status', 'Status', 'choice', {options: ['Active', 'Lapsed', 'Inactive'], section: 'Member'})]},
+      {key: 'plan', name: 'Plan', plural: 'Plans', fields: [aiField('name', 'Plan name', 'text', {required: true, unique: true, section: 'Plan'}), aiField('fee', 'Fee', 'currency', {required: true, section: 'Plan'}), aiField('period', 'Period', 'choice', {options: ['Monthly', 'Quarterly', 'Annual'], section: 'Plan'})]},
+      {key: 'subscription', name: 'Subscription', plural: 'Subscriptions', fields: [aiField('member', 'Member', 'reference', {required: true, reference: {entityId: 'ENT-MEMBERSHIP_MANAGEMENT-MEMBER', labelField: 'name'}, section: 'Subscription'}), aiField('plan', 'Plan', 'reference', {required: true, reference: {entityId: 'ENT-MEMBERSHIP_MANAGEMENT-PLAN', labelField: 'name'}, section: 'Subscription'}), aiField('startsOn', 'Starts on', 'date', {required: true, section: 'Subscription'}), aiField('endsOn', 'Ends on', 'date', {section: 'Subscription'}), aiField('status', 'Status', 'choice', {options: ['Active', 'Lapsed', 'Cancelled'], section: 'Subscription'})]},
+    ], {workflow: {states: ['Active', 'Lapsed', 'Cancelled'], transitions: [['Active', 'Lapsed', 'Mark lapsed', 'approve'], ['Lapsed', 'Active', 'Renew membership', 'submit'], ['Active', 'Cancelled', 'Cancel membership', 'approve']]}});
+  }
+  if (/volunteer|roster|shift|assignment/.test(text)) {
+    return aiDefinition('volunteer_roster', 'Volunteer roster', 'Volunteers, shifts, assignments and attendance.', [
+      {key: 'volunteer', name: 'Volunteer', plural: 'Volunteers', fields: [aiField('name', 'Volunteer name', 'text', {required: true, section: 'Volunteer'}), aiField('email', 'Email', 'text', {section: 'Contact'}), aiField('phone', 'Phone', 'text', {section: 'Contact'}), aiField('skills', 'Skills', 'text', {section: 'Volunteer'}), aiField('status', 'Status', 'choice', {options: ['Active', 'Inactive'], section: 'Volunteer'})]},
+      {key: 'shift', name: 'Shift', plural: 'Shifts', fields: [aiField('title', 'Shift title', 'text', {required: true, section: 'Shift'}), aiField('startsAt', 'Starts at', 'datetime', {required: true, section: 'Shift'}), aiField('endsAt', 'Ends at', 'datetime', {required: true, section: 'Shift'}), aiField('location', 'Location', 'text', {section: 'Shift'}), aiField('places', 'Places', 'integer', {section: 'Shift'})]},
+      {key: 'assignment', name: 'Assignment', plural: 'Assignments', fields: [aiField('volunteer', 'Volunteer', 'reference', {required: true, reference: {entityId: 'ENT-VOLUNTEER_ROSTER-VOLUNTEER', labelField: 'name'}, section: 'Assignment'}), aiField('shift', 'Shift', 'reference', {required: true, reference: {entityId: 'ENT-VOLUNTEER_ROSTER-SHIFT', labelField: 'title'}, section: 'Assignment'}), aiField('assignedOn', 'Assigned on', 'date', {required: true, section: 'Assignment'}), aiField('attendance', 'Attendance', 'choice', {options: ['Expected', 'Attended', 'No show'], section: 'Assignment'})]},
+    ], {workflow: {states: ['Expected', 'Attended', 'No show'], transitions: [['Expected', 'Attended', 'Record attendance', 'submit'], ['Expected', 'No show', 'Mark no show', 'approve']]}});
+  }
+  return null;
+}
+export function generateStudioProposal(prompt, templateId) {
   const text = String(prompt || '').toLowerCase();
   const explicit = templateId ? appById(templateId) : null;
-  const stop = new Set(['application', 'applications', 'build', 'create', 'with', 'from', 'that', 'this', 'small', 'system', 'management', 'approvals', 'approval', 'workflow', 'records', 'record', 'custom', 'business', 'need', 'needs', 'want', 'make']);
+  const stop = new Set(['application', 'applications', 'build', 'create', 'with', 'from', 'that', 'this', 'small', 'system', 'management', 'approvals', 'approval', 'workflow', 'records', 'record', 'custom', 'business', 'need', 'needs', 'want', 'make', 'please', 'also', 'into', 'have']);
   const words = text.split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !stop.has(w));
   const scored = explicit ? [{app: explicit, score: 99}] : STUDIO_APPS.map((a) => {
     const hay = `${a.key} ${a.name} ${a.description} ${a.entities.map((x) => `${x.name} ${x.key}`).join(' ')}`.toLowerCase();
-    return {app: a, score: words.filter((w) => hay.includes(w)).length};
+    const direct = text.includes(a.name.toLowerCase()) || text.includes(a.key.toLowerCase()) || text.includes(a.id.toLowerCase()) ? 10 : 0;
+    return {app: a, score: direct + words.filter((w) => hay.includes(w)).length};
   }).filter((x) => x.score >= 2).sort((a, b) => b.score - a.score);
   const matches = scored.map((x) => x.app);
+  const extensionIntent = /\b(add|extend|modify|change|include|new field|another field)\b/.test(text);
+  const proposalId = 'SAP-' + String(STUDIO_AI_PROPOSALS.length + 1).padStart(4, '0');
+  const stamp = '2026-12-03 ' + new Date().toISOString().slice(11, 19);
+  if (matches.length && extensionIntent && !explicit) {
+    const app = matches[0];
+    const primary = app.entities[0];
+    const label = /inspection/.test(text) ? 'Inspection date' : /payment|fee|collect/.test(text) ? 'Payment status' : /approval|review/.test(text) ? 'Approval notes' : /date|schedule/.test(text) ? 'Scheduled date' : 'Additional notes';
+    const type = /date|schedule/.test(text) ? 'date' : /payment|status/.test(text) ? 'choice' : /approval/.test(text) ? 'text' : 'text';
+    const options = type === 'choice' ? ['Pending', 'Paid', 'Overdue'] : [];
+    const proposal = {
+      id: proposalId, at: stamp, prompt, mode: 'extend', appId: app.id,
+      definition: null, validation: {ok: true, errors: [], warnings: []}, status: 'preview',
+      extensions: [{entityKey: primary.key, fieldKey: label.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label, type, options}],
+      tests: [`Open ${app.name}`, `Add ${label} to ${primary.name}`, 'Save a record and confirm the new field appears in the register', 'Publish a new release only after reviewing the change'],
+    };
+    STUDIO_AI_PROPOSALS.push(proposal);
+    STUDIO_AI_RUNS.push({id: 'SAR-' + String(STUDIO_AI_RUNS.length + 1).padStart(4, '0'), at: proposal.at, seat: 'Named Studio AI seat', prompt, mode: 'extend', status: 'answered', units: Math.max(1, Math.ceil(prompt.length / 40))});
+    platformAudit('Studio AI proposal', `${proposal.id} · extend ${app.id}`);
+    return proposal;
+  }
   if (matches.length) {
     const app = matches[0];
     const proposal = {
-      id: 'SAP-' + String(STUDIO_AI_PROPOSALS.length + 1).padStart(4, '0'),
-      at: '2026-12-03 ' + new Date().toISOString().slice(11, 19), prompt, mode: 'reuse', appId: app.id,
+      id: proposalId, at: stamp, prompt, mode: 'reuse', appId: app.id,
       definition: null, validation: {ok: true, errors: [], warnings: []}, status: 'preview',
-      tests: ['Open the existing definition', 'Configure the requested fields or workflow', 'Preview a register and one record', 'Publish a new version only after validation'],
+      tests: [`Open ${app.name}`, 'Inspect the matching entities and fields', 'Add any missing fields or workflow steps in the builder', 'Preview a register and one record', 'Publish a new version only after validation'],
     };
     STUDIO_AI_PROPOSALS.push(proposal);
     STUDIO_AI_RUNS.push({id: 'SAR-' + String(STUDIO_AI_RUNS.length + 1).padStart(4, '0'), at: proposal.at, seat: 'Named Studio AI seat', prompt, mode: 'reuse', status: 'answered', units: Math.max(1, Math.ceil(prompt.length / 40))});
     platformAudit('Studio AI proposal', `${proposal.id} · reuse ${app.id}`);
     return proposal;
   }
-  const cleaned = String(prompt || '').replace(/^(build|create|make|design)\s+(a|an|the)?\s*/i, '').split(/[.!?]/)[0].trim();
-  const label = (cleaned.split(/\s+/).slice(0, 4).join(' ') || 'Custom application').replace(/^\w/, (c) => c.toUpperCase());
-  const key = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 24) || 'custom';
-  const app = {
-    id: 'APP-' + String(STUDIO_APPS.length + 1).padStart(6, '0'), key, name: label, description: prompt,
-    ownerType: 'customer', ownerBusinessId: currentBusiness().id, publisherName: currentBusiness().name,
-    visibility: 'private', status: 'draft', version: 1, template: '',
-    entities: [
-      {id: `ENT-${key}-REQUEST`.toUpperCase(), key: 'request', name: 'Request', plural: 'Requests', labelField: 'title', relationships: [], fields: [
-        {id: `FLD-${key}-REQUEST-TITLE`.toUpperCase(), key: 'title', label: 'Title', type: 'text', required: true, unique: false, readOnly: false, options: [], reference: null, formula: '', defaultValue: '', help: '', section: 'Request', order: 0, permission: '', register: true, report: true, scope: 'header', dimension: ''},
-        {id: `FLD-${key}-REQUEST-OWNER`.toUpperCase(), key: 'owner', label: 'Owner', type: 'text', required: true, unique: false, readOnly: false, options: [], reference: null, formula: '', defaultValue: '', help: '', section: 'Request', order: 1, permission: '', register: true, report: true, scope: 'header', dimension: ''},
-        {id: `FLD-${key}-REQUEST-DUEDATE`.toUpperCase(), key: 'dueDate', label: 'Due date', type: 'date', required: false, unique: false, readOnly: false, options: [], reference: null, formula: '', defaultValue: '', help: '', section: 'Request', order: 2, permission: '', register: true, report: true, scope: 'header', dimension: ''},
-        {id: `FLD-${key}-REQUEST-AMOUNT`.toUpperCase(), key: 'amount', label: 'Amount', type: 'currency', required: false, unique: false, readOnly: false, options: [], reference: null, formula: '', defaultValue: '', help: '', section: 'Request', order: 3, permission: '', register: true, report: true, scope: 'header', dimension: ''},
-        {id: `FLD-${key}-REQUEST-NOTES`.toUpperCase(), key: 'notes', label: 'Notes', type: 'text', required: false, unique: false, readOnly: false, options: [], reference: null, formula: '', defaultValue: '', help: '', section: 'Request', order: 4, permission: '', register: true, report: false, scope: 'header', dimension: ''},
-      ]},
-    ],
-    forms: [{id: `FRM-${key}-REQUEST`.toUpperCase(), entityId: `ENT-${key}-REQUEST`.toUpperCase(), name: 'Request', sections: [{id: `SEC-${key}-REQUEST`.toUpperCase(), label: 'Request', fields: ['title', 'owner', 'dueDate', 'amount', 'notes']}], actions: ['save', 'submit']}],
-    registers: [{id: `REG-${key}-REQUEST`.toUpperCase(), entityId: `ENT-${key}-REQUEST`.toUpperCase(), name: 'Requests', columns: ['title', 'owner', 'dueDate', 'amount'], filters: ['dueDate'], sort: {key: 'title', dir: 'asc'}, pageSize: 20, searchFields: ['title', 'owner']}],
-    workflows: [{id: `WF-${key}-REQUEST`.toUpperCase(), entityId: `ENT-${key}-REQUEST`.toUpperCase(), name: 'Request workflow', initial: 'Draft', states: ['Draft', 'Submitted', 'Approved', 'Closed'], transitions: [{id: 'TR-1', from: 'Draft', to: 'Submitted', label: 'Submit request', permission: 'submit', requires: ['title', 'owner'], set: {}, notification: 'Owner notified'}, {id: 'TR-2', from: 'Submitted', to: 'Approved', label: 'Approve request', permission: 'approve', requires: [], set: {}, notification: ''}, {id: 'TR-3', from: 'Approved', to: 'Closed', label: 'Close request', permission: 'submit', requires: [], set: {}, notification: ''}]}],
-    permissions: [{role: 'Requester', actions: ['view', 'create', 'edit', 'submit'], entities: [`ENT-${key}-REQUEST`.toUpperCase()]}, {role: 'Approver', actions: ['view', 'approve', 'export'], entities: [`ENT-${key}-REQUEST`.toUpperCase()]}],
-    validations: [], documents: [], coreCommands: [],
-    versions: [{version: 1, at: '2026-12-03', status: 'Draft', summary: 'Studio AI draft'}], createdAt: '2026-12-03', updatedAt: '2026-12-03',
-  };
+  const blueprint = aiBlueprint(text) || (() => {
+    const nouns = words.slice(0, 1).map((w) => w.replace(/^\w/, (c) => c.toUpperCase()));
+    const primary = nouns[0] || 'Case';
+    const key = primary.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'case_tracking';
+    return aiDefinition(key, `${primary} tracking`, `Operational ${primary.toLowerCase()} records with activities and follow-up.`, [
+      {key: 'primary', name: primary, plural: primary + 's', fields: [aiField('name', `${primary} name`, 'text', {required: true, section: primary}), aiField('reference', 'Reference', 'text', {section: primary}), aiField('startedOn', 'Started on', 'date', {section: primary}), aiField('status', 'Status', 'choice', {options: ['Open', 'In progress', 'Closed'], section: primary}), aiField('notes', 'Notes', 'text', {section: primary})]},
+      {key: 'activity', name: 'Activity', plural: 'Activities', fields: [aiField('primary', primary, 'reference', {required: true, reference: {entityId: `ENT-${key.toUpperCase()}-PRIMARY`, labelField: 'name'}, section: 'Activity'}), aiField('activityDate', 'Activity date', 'date', {required: true, section: 'Activity'}), aiField('detail', 'Detail', 'text', {section: 'Activity'}), aiField('outcome', 'Outcome', 'choice', {options: ['Pending', 'Done', 'Blocked'], section: 'Activity'})]},
+    ], {workflow: {states: ['Open', 'In progress', 'Closed'], transitions: [['Open', 'In progress', 'Start work', 'submit'], ['In progress', 'Closed', 'Close record', 'approve']]}});
+  })();
+  const app = blueprint;
+  app.id = 'APP-' + String(STUDIO_APPS.length + 1).padStart(6, '0');
   const validation = validateApp(app);
-  const proposal = {id: 'SAP-' + String(STUDIO_AI_PROPOSALS.length + 1).padStart(4, '0'), at: '2026-12-03 ' + new Date().toISOString().slice(11, 19), prompt, mode: 'new', appId: '', definition: app, validation, status: 'preview', tests: ['Create a request record', 'Submit it for approval', 'Approve it with the configured role', 'Confirm the register and mobile layout']};
+  const proposal = {id: proposalId, at: stamp, prompt, mode: 'new', appId: '', definition: app, validation, status: 'preview', tests: [`Create a ${app.entities[0].name.toLowerCase()} record`, `Add a linked ${app.entities[1].name.toLowerCase()}`, 'Use the workflow to move the record through its states', 'Open the register, filter and export it', 'Publish a private draft when the definition is ready']};
   STUDIO_AI_PROPOSALS.push(proposal);
   STUDIO_AI_RUNS.push({id: 'SAR-' + String(STUDIO_AI_RUNS.length + 1).padStart(4, '0'), at: proposal.at, seat: 'Named Studio AI seat', prompt, mode: 'new', status: 'answered', units: Math.max(1, Math.ceil(prompt.length / 30))});
-  platformAudit('Studio AI proposal', `${proposal.id} · new draft`);
+  platformAudit('Studio AI proposal', `${proposal.id} · new ${app.key} draft`);
   return proposal;
 }
 
-function applyStudioProposal(proposal) {
+export function applyStudioProposal(proposal) {
   if (proposal.mode === 'reuse') {
     const app = appById(proposal.appId);
     return app ? {ok: true, app, reused: true} : {ok: false, reason: 'Existing application not found.'};
+  }
+  if (proposal.mode === 'extend') {
+    const app = appById(proposal.appId);
+    if (!app) return {ok: false, reason: 'Existing application not found.'};
+    for (const extension of proposal.extensions || []) {
+      const entity = app.entities.find((x) => x.key === extension.entityKey);
+      if (!entity) return {ok: false, reason: `Entity ${extension.entityKey} not found.`};
+      const result = addField(app, entity.id, {key: extension.fieldKey, label: extension.label, type: extension.type, options: extension.options || []});
+      if (!result.ok) return result;
+    }
+    app.draftDirty = true;
+    auditStudio('Studio AI draft extended', `${app.id} · ${proposal.id}`);
+    return {ok: true, app, extended: true};
   }
   const definition = proposal.definition;
   if (!definition) return {ok: false, reason: 'The proposal has no definition.'};

@@ -6,7 +6,7 @@ import {registerArray} from './transaction.js';
 
 registerArray(CUSTOM_FIELDS, 'custom-fields');
 
-export const CUSTOM_FIELD_FORMS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt / payment', 'Party', 'Item', 'Cash / bank sub-account', 'Asset', 'Project', 'Employee', 'Tax rule', 'POS profile', 'Payment method', 'Discount rule'];
+export const CUSTOM_FIELD_FORMS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt / payment', 'Party', 'Item', 'Cash / bank sub-account', 'Asset', 'Project', 'Employee', 'Tax rule', 'POS profile', 'Payment method', 'Discount rule', 'Sales return', 'Purchase return', 'Sales order', 'Purchase order', 'Warehouse', 'Batch', 'WIP cost', 'WIP release', 'Employment contract', 'Leave request', 'Chart account', 'Advance', 'Tax entry', 'Bill of material', 'Work order', 'Tax authority', 'Account group', 'Payroll run', 'Attendance', 'Commission'];
 const TYPES = ['Text', 'Number', 'Date', 'Yes / no', 'Choice', 'Reference'];
 
 const escape = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -243,4 +243,10 @@ export function customFieldUsage(form) {
     archived: fields.filter((field) => field.active === false).length,
     lastChange: fields.flatMap((field) => [field.updatedAt, field.createdAt, field.archivedAt, field.restoredAt, ...(field.history || []).map((entry) => entry.at)]).filter(Boolean).sort().at(-1) || '—',
   };
+}
+
+export function customFieldSummary(form, record = {}, {label = 'Additional information'} = {}) {
+  const fields = activeFields(form, 'header');
+  if (!fields.length) return '';
+  return `<div class="section-title">${escape(label)}</div><div class="record-summary">${fields.map((field) => `<div><small>${escape(field.name)}</small>${customFieldCell(record, field)}</div>`).join('')}</div>`;
 }

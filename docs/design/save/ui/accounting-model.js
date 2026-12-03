@@ -141,7 +141,7 @@ export const ITEMS = [
   {code: 'ITM-INK', name: 'Printing ink', group: 'Printing', unit: 'litre', description: 'Offset printing ink', income: '402001', expense: '502001', tax: 'TAX-0002', salesTax: 'TAX-0001', purchaseTax: 'TAX-0002', tracked: true, salePrice: 620, purchasePrice: 460, reorder: 20, leadTime: 10, status: 'Active', batchPolicy: 'optional', batchMethod: 'fifo'},
 ];
 
-export const CUSTOMER_NAMES = ['Atlas Studio','Linden Design','Harbor Workshop','Crescent Textiles','Meridian Pharma','Orion Logistics','Sapphire Retail','Indus Packaging','Kestrel Engineering','Marina Hospitality','Zenith Electrical','Falcon Chemicals'];
+export const CUSTOMER_NAMES = ['Atlas Studio','Linden Design','Harbor Workshop','Crescent Textiles','Meridian Pharma','Orion Logistics','Sapphire Retail','Indus Packaging','Kestrel Engineering','Marina Hospitality','Zenith Electrical','Falcon Chemicals','Imran Yousuf','Farah Siddiqui'];
 export const SUPPLIER_NAMES = ['Willow Supplies','Maple Packaging','Cedar Services','Pak Print House','Al-Noor Freight','Metro Office Supply','Secure Line','Digital Systems'];
 const TERMS = [30, 15, 45, 0];
 const LIMITS = [500000, 250000, 1000000, 0];
@@ -149,7 +149,7 @@ export const PARTIES = [
   ...CUSTOMER_NAMES.map((name, i) => ({
     code: 'CUS-' + String(101 + i), name, type: 'customer',
     group: i % 3 === 0 ? 'Retail' : 'Wholesale',
-    terms: TERMS[i % 4], limit: LIMITS[i % 4],
+    terms: TERMS[i % 4], limit: name === 'Atlas Studio' ? 5000000 : LIMITS[i % 4],
     status: name === 'Marina Hospitality' ? 'Hold' : 'Active',
     taxId: 'NTN-' + String(4100000 + i * 37),
     projects: name === 'Atlas Studio' ? ['PRJ-MERIDIAN'] : name === 'Meridian Pharma' ? ['PRJ-MERIDIAN'] : [],

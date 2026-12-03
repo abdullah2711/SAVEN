@@ -4,15 +4,18 @@
 // browser journeys separately verify the interactive path.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createScreens} from '../docs/design/save/ui/screens.js';
+import {createScreens, PROJECT_COSTS, PROJECT_WIP_RELEASES} from '../docs/design/save/ui/screens.js';
 import {addCustomField} from '../docs/design/save/ui/custom-fields.js';
 import {PARTIES, ITEMS, CASH_BANK, TAX_RULES, PROJECTS} from '../docs/design/save/ui/accounting-model.js';
-import {ASSETS} from '../docs/design/save/ui/ops-model.js';
-import {EMPLOYEES} from '../docs/design/save/ui/hrm.js';
+import {ASSETS, WAREHOUSES, BATCHES} from '../docs/design/save/ui/ops-model.js';
+import {EMPLOYEES, CONTRACTS, LEAVE_REQUESTS, ATTENDANCE, PAYROLL_RUNS, COMMISSIONS} from '../docs/design/save/ui/hrm.js';
 import {POS_PROFILES, POS_METHODS, POS_DISCOUNTS} from '../docs/design/save/ui/pos.js';
 import * as assets from '../docs/design/save/ui/assets.js';
 import * as hrm from '../docs/design/save/ui/hrm.js';
+import * as inventory from '../docs/design/save/ui/inventory.js';
 import * as pos from '../docs/design/save/ui/pos.js';
+import * as orders from '../docs/design/save/ui/orders.js';
+import * as wip from '../docs/design/save/ui/wip.js';
 
 const screens = createScreens({
   getCompany: () => 'Northstar Trading',
@@ -55,6 +58,18 @@ test('every Core form register exposes its configured register field and retaine
     payment: add('Receipt / payment', 'Register deposit slip'),
     journal: add('Journal entry', 'Register journal note'),
     journalLine: add('Journal entry', 'Register line note', 'line'),
+    warehouse: add('Warehouse', 'Register dock'),
+    batch: add('Batch', 'Register certificate'),
+    wipCost: add('WIP cost', 'Register cost note'),
+    wipRelease: add('WIP release', 'Register release note'),
+    contract: add('Employment contract', 'Register contract note'),
+    leave: add('Leave request', 'Register leave note'),
+    salesOrder: add('Sales order', 'Register order note'),
+    payroll: add('Payroll run', 'Register payroll note'),
+    attendance: add('Attendance', 'Register attendance note'),
+    commission: add('Commission', 'Register commission note'),
+    group: add('Account group', 'Register group note'),
+    authority: add('Tax authority', 'Register authority note'),
   };
   setValue(PARTIES[0], fields.party, 'Tier A');
   setValue(ITEMS[0], fields.item, 'Aisle 9');
@@ -66,6 +81,16 @@ test('every Core form register exposes its configured register field and retaine
   setValue(POS_PROFILES[0], fields.profile, 'FR-09');
   setValue(POS_METHODS[0], fields.method, 'TERM-09');
   setValue(POS_DISCOUNTS[0], fields.discount, 'CAMPAIGN-09');
+  setValue(WAREHOUSES[0], fields.warehouse, 'DOCK-09');
+  if (BATCHES[0]) setValue(BATCHES[0], fields.batch, 'CERT-09');
+  PROJECT_COSTS.push({id: 'WIP-C-TEST', costObject: 'WIP-GENERAL', date: '2026-11-30', description: 'Register test', amount: 10, classification: 'capitalise', custom: {[fields.wipCost.id]: 'COST-09', [fields.wipCost.name]: 'COST-09'}});
+  PROJECT_WIP_RELEASES.push({id: 'WIP-R-TEST', costObject: 'WIP-GENERAL', date: '2026-11-30', amount: 5, reference: 'TEST', reason: 'Test', destination: 'Expense', custom: {[fields.wipRelease.id]: 'REL-09', [fields.wipRelease.name]: 'REL-09'}});
+  CONTRACTS[0].custom = {[fields.contract.id]: 'CON-09', [fields.contract.name]: 'CON-09'};
+  LEAVE_REQUESTS[0].custom = {[fields.leave.id]: 'LEV-09', [fields.leave.name]: 'LEV-09'};
+  orders.ORDERS[0].custom = {[fields.salesOrder.id]: 'ORD-09', [fields.salesOrder.name]: 'ORD-09'};
+  if (PAYROLL_RUNS[0]) PAYROLL_RUNS[0].custom = {[fields.payroll.id]: 'PAY-09', [fields.payroll.name]: 'PAY-09'};
+  for (const record of ATTENDANCE) record.custom = {[fields.attendance.id]: 'ATT-09', [fields.attendance.name]: 'ATT-09'};
+  if (COMMISSIONS[0]) COMMISSIONS[0].custom = {[fields.commission.id]: 'COM-09', [fields.commission.name]: 'COM-09'};
 
   const checks = [
     ['party', screens.parties(), 'Register relationship', 'Tier A'],
@@ -81,6 +106,17 @@ test('every Core form register exposes its configured register field and retaine
     ['sales', screens.invoices('sales'), 'Register customer PO', null],
     ['purchase', screens.invoices('purchase'), 'Register supplier GRN', null],
     ['payment', screens.payments(), 'Register deposit slip', null],
+    ['warehouse', inventory.view('warehouses'), 'Register dock', 'DOCK-09'],
+    ['wip-cost', wip.view('costs'), 'Register cost note', 'COST-09'],
+    ['wip-release', wip.view('release'), 'Register release note', 'REL-09'],
+    ['contract', hrm.view('contracts'), 'Register contract note', 'CON-09'],
+    ['leave', hrm.view('leave'), 'Register leave note', 'LEV-09'],
+    ['sales-order', orders.view('sales', 'orders', () => []), 'Register order note', 'ORD-09'],
+    ['payroll', hrm.view('payroll'), 'Register payroll note', PAYROLL_RUNS[0] ? 'PAY-09' : null],
+    ['attendance', hrm.view('attendance'), 'Register attendance note', ATTENDANCE[0] ? 'ATT-09' : null],
+    ['commission', hrm.view('commissions'), 'Register commission note', COMMISSIONS[0] ? 'COM-09' : null],
+    ['account-group', screens.accountGroups(), 'Register group note', null],
+    ['tax-authority', screens.taxPage('authorities'), 'Register authority note', null],
   ];
   for (const [name, html, label, value] of checks) {
     assert.ok(html.includes(`<th>${label}</th>`) || html.includes(label), `${name} register did not expose ${label}`);

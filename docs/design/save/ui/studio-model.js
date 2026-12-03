@@ -3,6 +3,7 @@
 // isolated business installations; no Core accounting table is mutated here.
 import {registerArray, runTransaction} from './transaction.js';
 import {businessById, entitlementFor, platformAudit, currentPlatformBusiness, currentPlatformIdentity, studioCan} from './platform-store.js';
+import {COMMAND_BY_ID} from './business-commands.js';
 
 const round = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const nowStamp = () => '2026-12-03 ' + new Date().toISOString().slice(11, 19);
@@ -28,6 +29,17 @@ let APP_SEQ = 100;
 let INSTALL_SEQ = 100;
 let GRANT_SEQ = 20;
 let RELEASE_SEQ = 20;
+const deepClone = (value) => JSON.parse(JSON.stringify(value));
+const deepFreeze = (value) => { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.freeze(value); for (const key of Object.keys(value)) deepFreeze(value[key]); } return value; };
+const checksum = (value) => { let h = 2166136261; const text = JSON.stringify(value); for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return ('00000000' + (h >>> 0).toString(16)).slice(-8); };
+export function releaseForVersion(appId, version) { return STUDIO_RELEASES.find((r) => r.appId === appId && Number(r.version) === Number(version) && r.status === 'Published') || null; }
+export function latestRelease(appId) { return STUDIO_RELEASES.filter((r) => r.appId === appId && r.status === 'Published').sort((a, b) => Number(b.version) - Number(a.version))[0] || null; }
+export function installedDefinition(installation) {
+  if (!installation) return null;
+  const release = installation.releaseId ? STUDIO_RELEASES.find((r) => r.id === installation.releaseId) : releaseForVersion(installation.appId, installation.appVersion);
+  return release?.definition || null;
+}
+
 
 const fld = (appKey, entityKey, key, label, type = 'text', extra = {}) => ({
   id: `FLD-${appKey}-${entityKey}-${key}`.toUpperCase(),
@@ -187,6 +199,8 @@ const schoolEntities = [
   ]),
   entity('school', 'feebill', 'Fee bill', 'Fee bills', [
     fld('school', 'feebill', 'student', 'Student', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-STUDENT', labelField: 'name'}, section: 'Bill'}),
+    fld('school', 'feebill', 'guardian', 'Guardian', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-GUARDIAN', labelField: 'name'}, section: 'Bill'}),
+    fld('school', 'feebill', 'revenueItem', 'Revenue item', 'text', {defaultValue: 'SRV-CONSULT', section: 'Bill'}),
     fld('school', 'feebill', 'plan', 'Fee plan', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-FEEPLAN', labelField: 'name'}, section: 'Bill'}),
     fld('school', 'feebill', 'period', 'Period', 'text', {required: true, section: 'Bill'}),
     fld('school', 'feebill', 'amount', 'Amount', 'currency', {required: true, section: 'Bill'}),
@@ -221,7 +235,7 @@ const schoolApp = {
     {id: 'VAL-SCHOOL-2', entityId: 'ENT-SCHOOL-STUDENT', field: 'admissionNo', type: 'unique', message: 'Admission number must be unique.'},
   ],
   documents: [{id: 'DOC-SCHOOL-BILL', entityId: 'ENT-SCHOOL-FEEBILL', name: 'Fee bill', format: 'A4', fields: ['student', 'period', 'amount', 'concession', 'net', 'dueDate']}],
-  coreCommands: [{id: 'CMD-SCHOOL-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-SCHOOL-FEEBILL', mapping: {party: 'guardian.name', description: 'period', amount: 'net', due: 'dueDate', referenceField: 'id'}, requiresCore: true}],
+  coreCommands: [{id: 'CMD-SCHOOL-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-SCHOOL-FEEBILL', outputField: 'coreInvoice', mapping: {party: {reference: 'guardian', property: 'name'}, date: {today: true}, due: {field: 'dueDate'}, description: {field: 'period'}, reference: {source: 'record'}, lines: [{item: {field: 'revenueItem'}, qty: {literal: 1}, price: {field: 'net'}, tax: {literal: 0}}]}, requiresCore: true}],
   versions: [{version: 1, at: '2026-11-12', status: 'Published', summary: 'Initial fee billing and collections'}],
   createdAt: '2026-11-12', updatedAt: '2026-11-12',
 };
@@ -278,7 +292,7 @@ const constructionApp = {
   ],
   validations: [{id: 'VAL-BUILD-1', entityId: 'ENT-BUILD-CLAIM', field: 'measuredValue', type: 'min', value: 1, message: 'Measured work must be greater than zero.'}],
   documents: [{id: 'DOC-BUILD-CERT', entityId: 'ENT-BUILD-CERTIFICATION', name: 'Certification', format: 'A4', fields: ['claim', 'certifiedBy', 'certifiedAmount']}],
-  coreCommands: [{id: 'CMD-BUILD-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-BUILD-CLAIM', mapping: {party: 'contract.client', description: 'period', amount: 'netClaim', referenceField: 'id'}, requiresCore: true}],
+  coreCommands: [{id: 'CMD-BUILD-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-BUILD-CLAIM', outputField: 'coreInvoice', mapping: {party: {reference: 'contract', property: 'client'}, date: {today: true}, due: {today: true}, description: {field: 'period'}, reference: {source: 'record'}, lines: [{item: {literal: 'SRV-CONSULT'}, qty: {literal: 1}, price: {field: 'netClaim'}, tax: {literal: 0}}]}, requiresCore: true}],
   versions: [{version: 1, at: '2026-11-18', status: 'Published', summary: 'Initial progress certification'}],
   createdAt: '2026-11-18', updatedAt: '2026-11-18',
 };
@@ -309,6 +323,8 @@ const leaseEntities = [
     fld('lease', 'proposal', 'period', 'Period', 'text', {required: true, section: 'Proposal'}),
     fld('lease', 'proposal', 'type', 'Type', 'choice', {required: true, options: ['Interest', 'Depreciation', 'Payment'], section: 'Proposal'}),
     fld('lease', 'proposal', 'amount', 'Amount', 'currency', {required: true, section: 'Proposal'}),
+    fld('lease', 'proposal', 'debitAccount', 'Debit account', 'text', {defaultValue: '503002', section: 'Accounting'}),
+    fld('lease', 'proposal', 'creditAccount', 'Credit account', 'text', {defaultValue: '201001', section: 'Accounting'}),
     fld('lease', 'proposal', 'journalRef', 'Core journal', 'text', {readOnly: true, section: 'Accounting'}),
   ]),
 ];
@@ -322,7 +338,7 @@ const leaseApp = {
   permissions: [{role: 'Lease accountant', actions: ['view', 'create', 'edit', 'submit', 'approve', 'export'], entities: ['ENT-LEASE-LEASE', 'ENT-LEASE-SCHEDULE', 'ENT-LEASE-PROPOSAL']}],
   validations: [{id: 'VAL-LEASE-1', entityId: 'ENT-LEASE-SCHEDULE', field: 'payment', type: 'min', value: 1, message: 'Scheduled payment must be positive.'}],
   documents: [{id: 'DOC-LEASE-SCHEDULE', entityId: 'ENT-LEASE-SCHEDULE', name: 'Lease schedule', format: 'A4', fields: ['lease', 'dueDate', 'payment', 'interest', 'principal']}],
-  coreCommands: [{id: 'CMD-LEASE-JOURNAL', label: 'Prepare Core journal', command: 'accounting.journal.prepare', entityId: 'ENT-LEASE-PROPOSAL', mapping: {description: 'type', amount: 'amount', referenceField: 'id'}, requiresCore: true}],
+  coreCommands: [{id: 'CMD-LEASE-JOURNAL', label: 'Prepare Core journal', command: 'accounting.journal.prepare', entityId: 'ENT-LEASE-PROPOSAL', outputField: 'journalRef', mapping: {date: {today: true}, narrative: {field: 'period'}, reference: {source: 'record'}, source: {literal: 'Lease accounting support'}, subtype: {literal: 'Accounting proposal'}, lines: [{account: {field: 'debitAccount'}, debit: {field: 'amount'}, credit: {literal: 0}}, {account: {field: 'creditAccount'}, debit: {literal: 0}, credit: {field: 'amount'}}]}, requiresCore: true}],
   versions: [{version: 1, at: '2026-11-22', status: 'Published', summary: 'Initial lease schedule and proposal support'}],
   createdAt: '2026-11-22', updatedAt: '2026-11-22',
 };
@@ -356,6 +372,8 @@ const shareEntities = [
     fld('share', 'dividend', 'totalAmount', 'Total amount', 'calculated', {formula: 'ratePerShare * shares', section: 'Dividend'}),
     fld('share', 'dividend', 'shares', 'Eligible shares', 'integer', {required: true, section: 'Dividend'}),
     fld('share', 'dividend', 'paymentDate', 'Payment date', 'date', {section: 'Dividend'}),
+    fld('share', 'dividend', 'debitAccount', 'Debit account', 'text', {defaultValue: '302001', section: 'Accounting'}),
+    fld('share', 'dividend', 'creditAccount', 'Credit account', 'text', {defaultValue: '201001', section: 'Accounting'}),
     fld('share', 'dividend', 'journalRef', 'Core journal', 'text', {readOnly: true, section: 'Accounting'}),
   ]),
 ];
@@ -369,7 +387,7 @@ const shareholderApp = {
   permissions: [{role: 'Company secretary', actions: ['view', 'create', 'edit', 'submit', 'approve', 'export'], entities: ['ENT-SHARE-CLASS', 'ENT-SHARE-HOLDER', 'ENT-SHARE-HOLDING', 'ENT-SHARE-DIVIDEND']}],
   validations: [{id: 'VAL-SHARE-1', entityId: 'ENT-SHARE-DIVIDEND', field: 'ratePerShare', type: 'min', value: 0.01, message: 'Dividend rate must be positive.'}],
   documents: [{id: 'DOC-SHARE-DIV', entityId: 'ENT-SHARE-DIVIDEND', name: 'Dividend resolution', format: 'A4', fields: ['period', 'class', 'ratePerShare', 'totalAmount']}],
-  coreCommands: [{id: 'CMD-SHARE-PAYMENT', label: 'Prepare Core dividend payable', command: 'accounting.journal.prepare', entityId: 'ENT-SHARE-DIVIDEND', mapping: {description: 'period', amount: 'totalAmount', referenceField: 'id'}, requiresCore: true}],
+  coreCommands: [{id: 'CMD-SHARE-PAYMENT', label: 'Prepare Core dividend payable', command: 'accounting.journal.prepare', entityId: 'ENT-SHARE-DIVIDEND', outputField: 'journalRef', mapping: {date: {today: true}, narrative: {field: 'period'}, reference: {source: 'record'}, source: {literal: 'Shareholder and dividend management'}, subtype: {literal: 'Dividend proposal'}, lines: [{account: {field: 'debitAccount'}, debit: {field: 'totalAmount'}, credit: {literal: 0}}, {account: {field: 'creditAccount'}, debit: {literal: 0}, credit: {field: 'totalAmount'}}]}, requiresCore: true}],
   versions: [{version: 1, at: '2026-11-25', status: 'Published', summary: 'Initial holdings and dividend proposals'}],
   createdAt: '2026-11-25', updatedAt: '2026-11-25',
 };
@@ -426,8 +444,8 @@ function seedNorthstar() {
       rec('SCHOOL-FEEPLAN', 'FPL-002', {name: 'Grade 2 · Term 2', className: 'Grade 2', term: 'Term 2', tuition: 15000, transport: 2500, dueDay: 10}, 'Active'),
     ],
     'ENT-SCHOOL-FEEBILL': [
-      rec('SCHOOL-FEEBILL', 'FEE-001', {student: 'STU-001', plan: 'FPL-001', period: 'Term 2 2026', amount: 21000, concession: 2100, net: 18900, dueDate: '2026-12-10', coreInvoice: 'SI-2026-301'}, 'Issued'),
-      rec('SCHOOL-FEEBILL', 'FEE-002', {student: 'STU-002', plan: 'FPL-002', period: 'Term 2 2026', amount: 17500, concession: 0, net: 17500, dueDate: '2026-12-10', coreInvoice: ''}, 'Draft'),
+      rec('SCHOOL-FEEBILL', 'FEE-001', {student: 'STU-001', guardian: 'GRD-002', revenueItem: 'SRV-CONSULT', plan: 'FPL-001', period: 'Term 2 2026', amount: 21000, concession: 2100, net: 18900, dueDate: '2026-12-10', coreInvoice: 'SI-2026-301'}, 'Issued'),
+      rec('SCHOOL-FEEBILL', 'FEE-002', {student: 'STU-002', guardian: 'GRD-001', revenueItem: 'SRV-CONSULT', plan: 'FPL-002', period: 'Term 2 2026', amount: 17500, concession: 0, net: 17500, dueDate: '2026-12-10', coreInvoice: ''}, 'Draft'),
     ],
     'ENT-SCHOOL-PAYMENT': [
       rec('SCHOOL-PAYMENT', 'FPAY-001', {student: 'STU-001', bill: 'FEE-001', amount: 10000, method: 'Bank transfer', receivedOn: '2026-11-28'}, 'Paid'),
@@ -452,7 +470,7 @@ function seedNorthstar() {
       rec('LEASE-SCHEDULE', 'SCH-001', {lease: 'LSE-001', dueDate: '2026-12-01', payment: 185000, interest: 66000, principal: 119000, closingLiability: 7081000}, 'Scheduled'),
     ],
     'ENT-LEASE-PROPOSAL': [
-      rec('LEASE-PROPOSAL', 'LPR-001', {lease: 'LSE-001', period: 'November 2026', type: 'Interest', amount: 66000, journalRef: ''}, 'Proposed'),
+      rec('LEASE-PROPOSAL', 'LPR-001', {lease: 'LSE-001', period: 'November 2026', type: 'Interest', amount: 66000, debitAccount: '503002', creditAccount: '201001', journalRef: ''}, 'Proposed'),
     ],
     'ENT-SHARE-CLASS': [
       rec('SHARE-CLASS', 'SC-001', {code: 'ORD', name: 'Ordinary shares', nominalValue: 100, voting: 'yes', dividendRate: 8}, 'Active'),
@@ -466,7 +484,7 @@ function seedNorthstar() {
       rec('SHARE-HOLDING', 'HLD-002', {holder: 'SH-002', class: 'SC-001', shares: 400000, acquiredOn: '2026-07-01', transferredOn: ''}, 'Active'),
     ],
     'ENT-SHARE-DIVIDEND': [
-      rec('SHARE-DIVIDEND', 'DIV-001', {period: 'FY 2026 interim', class: 'SC-001', ratePerShare: 3, shares: 1000000, totalAmount: 3000000, paymentDate: '2026-12-20'}, 'Approved'),
+      rec('SHARE-DIVIDEND', 'DIV-001', {period: 'FY 2026 interim', class: 'SC-001', ratePerShare: 3, shares: 1000000, totalAmount: 3000000, paymentDate: '2026-12-20', debitAccount: '302001', creditAccount: '201001'}, 'Approved'),
     ],
   };
 }
@@ -487,14 +505,18 @@ function pushSeed(installationId, seed) {
   if (installation) installation.data = seed;
 }
 
-function install(app, businessId, {status = 'Active', data = null, installedBy = 'Economic Systems', version = app.version, config = {}} = {}) {
+function install(app, businessId, {status = 'Active', data = null, installedBy = 'Economic Systems', version = null, release = null, config = {}} = {}) {
   const business = businessById(businessId);
+  const published = release || latestRelease(app.id);
+  if (!published) throw new Error(`No published release exists for ${app.id}.`);
+  if (version && Number(version) !== Number(published.version)) throw new Error(`Release v${version} is not the selected immutable release.`);
+  const definition = published.definition;
   const id = `INST-${String(++INSTALL_SEQ).padStart(3, '0')}`;
   const installation = {
-    id, appId: app.id, appVersion: version, businessId, businessName: business?.name || businessId,
+    id, appId: app.id, appVersion: published.version, releaseId: published.id, releaseChecksum: published.checksum, businessId, businessName: business?.name || businessId,
     status, installedAt: '2026-11-30', installedBy, config: {brand: business?.name || '', ...config},
-    data: data || Object.fromEntries(app.entities.map((e) => [e.id, []])),
-    history: [{at: '2026-11-30', action: 'Installed', by: installedBy, version}], jobs: [],
+    data: data || Object.fromEntries(definition.entities.map((e) => [e.id, []])),
+    history: [{at: '2026-11-30', action: 'Installed', by: installedBy, version: published.version, releaseId: published.id}], jobs: [],
   };
   STUDIO_INSTALLATIONS.push(installation);
   return installation;
@@ -504,15 +526,31 @@ function install(app, businessId, {status = 'Active', data = null, installedBy =
 for (const app of STUDIO_TEMPLATES) {
   if (!STUDIO_APPS.some((a) => a.id === app.id)) STUDIO_APPS.push(JSON.parse(JSON.stringify(app)));
 }
+// Retain a genuine v1 recruitment release so two customers can operate different
+// immutable releases of the same application while v2 remains published.
+const recruitV1 = deepClone(STUDIO_APPS.find((a) => a.id === 'APP-RECRUIT'));
+if (recruitV1) {
+  recruitV1.version = 1;
+  recruitV1.versions = [{version: 1, at: '2026-10-20', status: 'Published', summary: 'Initial jobs and applicants'}];
+  const applicant = recruitV1.entities.find((e) => e.id === 'ENT-RECRUIT-APPLICANT');
+  if (applicant) applicant.fields = applicant.fields.filter((f) => !['rating', 'notes', 'source'].includes(f.key));
+  const form = recruitV1.forms.find((f) => f.entityId === 'ENT-RECRUIT-APPLICANT');
+  if (form) form.sections = form.sections.map((section) => ({...section, fields: section.fields.filter((key) => !['rating', 'notes', 'source'].includes(key))}));
+  const register = recruitV1.registers.find((r) => r.entityId === 'ENT-RECRUIT-APPLICANT');
+  if (register) { register.columns = register.columns.filter((key) => !['rating', 'notes', 'source'].includes(key)); register.filters = register.filters.filter((key) => !['source'].includes(key)); }
+  const definition = deepFreeze(deepClone(recruitV1));
+  STUDIO_RELEASES.push({id: `REL-${String(++RELEASE_SEQ).padStart(3, '0')}`, appId: recruitV1.id, version: 1, at: '2026-10-20', status: 'Published', publisher: 'Economic Systems', checks: ['Definition validated', 'Representative records tested', 'No customer data included'], notes: 'Initial jobs and applicants', schemaVersion: 1, checksum: checksum(definition), definition});
+}
 for (const app of STUDIO_TEMPLATES) {
-  STUDIO_RELEASES.push({id: `REL-${String(++RELEASE_SEQ).padStart(3, '0')}`, appId: app.id, version: app.version, at: app.updatedAt, status: 'Published', publisher: 'Economic Systems', checks: ['Definition validated', 'Representative records tested', 'No customer data included'], notes: app.versions[0]?.summary || 'Initial release'});
+  const definition = deepClone(app);
+  STUDIO_RELEASES.push({id: `REL-${String(++RELEASE_SEQ).padStart(3, '0')}`, appId: app.id, version: app.version, at: app.updatedAt, status: 'Published', publisher: 'Economic Systems', checks: ['Definition validated', 'Representative records tested', 'No customer data included'], notes: app.versions[0]?.summary || 'Initial release', schemaVersion: 1, checksum: checksum(definition), definition: deepFreeze(definition)});
 }
 const northRecruit = install(STUDIO_APPS.find((a) => a.id === 'APP-RECRUIT'), 'BIZ-NORTH');
 const northSchool = install(STUDIO_APPS.find((a) => a.id === 'APP-SCHOOL'), 'BIZ-NORTH');
 const northBuild = install(STUDIO_APPS.find((a) => a.id === 'APP-BUILD'), 'BIZ-NORTH');
 const northLease = install(STUDIO_APPS.find((a) => a.id === 'APP-LEASE'), 'BIZ-NORTH');
 const northShare = install(STUDIO_APPS.find((a) => a.id === 'APP-SHARE'), 'BIZ-NORTH');
-const cedarRecruit = install(STUDIO_APPS.find((a) => a.id === 'APP-RECRUIT'), 'BIZ-CEDAR', {installedBy: 'M. Cedar'});
+const cedarRecruit = install(STUDIO_APPS.find((a) => a.id === 'APP-RECRUIT'), 'BIZ-CEDAR', {installedBy: 'M. Cedar', release: releaseForVersion('APP-RECRUIT', 1)});
 for (const [id, seed] of [[northRecruit.id, seedNorthstar()], [cedarRecruit.id, seedCedar()]]) pushSeed(id, seed);
 // School/build/lease/share installations share the Northstar demonstration data.
 for (const inst of [northSchool, northBuild, northLease, northShare]) {
@@ -525,13 +563,13 @@ STUDIO_GRANTS.push({id: 'GRT-002', appId: 'APP-SCHOOL', version: 1, businessId: 
 STUDIO_GRANTS.push({id: 'GRT-003', appId: 'APP-BUILD', version: 1, businessId: 'BIZ-NORTH', type: 'private', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
 STUDIO_GRANTS.push({id: 'GRT-004', appId: 'APP-LEASE', version: 1, businessId: 'BIZ-NORTH', type: 'private', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
 STUDIO_GRANTS.push({id: 'GRT-005', appId: 'APP-SHARE', version: 1, businessId: 'BIZ-NORTH', type: 'private', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
-STUDIO_GRANTS.push({id: 'GRT-006', appId: 'APP-RECRUIT', version: 2, businessId: 'BIZ-CEDAR', type: 'catalogue', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
+STUDIO_GRANTS.push({id: 'GRT-006', appId: 'APP-RECRUIT', version: 1, businessId: 'BIZ-CEDAR', type: 'catalogue', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
 
 /* --------------------------------------------------------------- helpers */
 export const appById = (id) => STUDIO_APPS.find((a) => a.id === id) || null;
 export const installationById = (id) => STUDIO_INSTALLATIONS.find((i) => i.id === id) || null;
-export const appsForBusiness = (businessId = currentPlatformBusiness().id) => STUDIO_INSTALLATIONS.filter((i) => i.businessId === businessId && i.status !== 'Uninstalled').map((i) => ({installation: i, app: appById(i.appId)})).filter((x) => x.app);
-export const catalogueApps = (businessId = currentPlatformBusiness().id) => STUDIO_APPS.filter((a) => a.status === 'published' && (a.visibility === 'official' || STUDIO_GRANTS.some((g) => g.appId === a.id && g.businessId === businessId && g.status === 'Active')));
+export const appsForBusiness = (businessId = currentPlatformBusiness().id) => STUDIO_INSTALLATIONS.filter((i) => i.businessId === businessId && i.status !== 'Uninstalled').map((i) => ({installation: i, app: installedDefinition(i), draft: appById(i.appId)})).filter((x) => x.app);
+export const catalogueApps = (businessId = currentPlatformBusiness().id) => STUDIO_APPS.filter((a) => latestRelease(a.id) && (a.visibility === 'official' || STUDIO_GRANTS.some((g) => g.appId === a.id && g.businessId === businessId && g.status === 'Active')));
 export const entityById = (app, entityId) => app?.entities.find((e) => e.id === entityId) || null;
 export const fieldByKey = (entity, key) => entity?.fields.find((f) => f.key === key) || null;
 export const registerForEntity = (app, entityId) => app?.registers.find((r) => r.entityId === entityId) || null;
@@ -773,13 +811,29 @@ export function addDocument(app, {entityId, name, format = 'A4', fields = []} = 
   return {ok: true, document: doc};
 }
 
-export function addCoreCommand(app, {label, command, entityId, mapping = {}} = {}) {
+export function addCoreCommand(app, {label, command, entityId, mapping = {}, outputField = ''} = {}) {
   if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
   if (!entityById(app, entityId)) return {ok: false, reason: 'Entity not found.'};
   if (!label || !command) return {ok: false, reason: 'A label and canonical command are required.'};
-  const allowed = ['sales.invoice.create', 'accounting.journal.prepare'];
-  if (!allowed.includes(command)) return {ok: false, reason: `Unsupported canonical command ${command}.`};
-  const cmd = {id: `CMD-${app.id}-${(app.coreCommands || []).length + 1}`.toUpperCase(), label, command, entityId, mapping, requiresCore: true};
+  const definition = COMMAND_BY_ID[command];
+  if (!definition) return {ok: false, reason: `Unsupported canonical command ${command}.`};
+  const entity = entityById(app, entityId);
+  const unknownKeys = Object.keys(mapping || {}).filter((key) => !definition.payload[key]);
+  if (unknownKeys.length) return {ok: false, reason: `Mapping targets not in ${command}: ${unknownKeys.join(', ')}.`};
+  const missing = Object.entries(definition.payload).filter(([key, spec]) => spec.required && spec.default === undefined && mapping?.[key] === undefined).map(([key]) => key);
+  if (missing.length) return {ok: false, reason: `Required payload fields are not mapped: ${missing.join(', ')}.`};
+  const invalid = (entry) => {
+    if (entry === undefined || entry === null || typeof entry !== 'object') return '';
+    if (Array.isArray(entry)) return entry.map(invalid).find(Boolean) || '';
+    if (typeof entry !== 'object') return 'must be a field mapping, literal or list';
+    if (entry.field && !fieldByKey(entity, entry.field)) return `unknown source field ${entry.field}`;
+    if (entry.reference && (!fieldByKey(entity, entry.reference) || fieldByKey(entity, entry.reference).type !== 'reference')) return `reference source ${entry.reference} is not a reference field`;
+    if (entry.child && (!entry.relationship || !(entity.relationships || []).some((r) => r.id === entry.relationship))) return 'child mapping needs a relationship on this entity';
+    for (const value of Object.values(entry)) { const problem = invalid(value); if (problem) return problem; }
+    return '';
+  };
+  for (const [key, entry] of Object.entries(mapping || {})) { const problem = invalid(entry); if (problem) return {ok: false, reason: `Mapping ${key}: ${problem}.`}; }
+  const cmd = {id: `CMD-${app.id}-${(app.coreCommands || []).length + 1}`.toUpperCase(), label, command, entityId, mapping, outputField, requiresCore: true};
   app.coreCommands = [...(app.coreCommands || []), cmd];
   app.updatedAt = '2026-12-03';
   auditStudio('Core command mapped', `${app.name} · ${command}`);
@@ -881,7 +935,8 @@ export function validateApp(app) {
 
 export function newApp({name, key, description = '', ownerBusinessId = currentPlatformBusiness().id, ownerType = 'customer', template = ''}) {
   if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
-  const source = template ? STUDIO_APPS.find((a) => a.id === template || a.key === template) : null;
+  const sourceApp = template ? STUDIO_APPS.find((a) => a.id === template || a.key === template) : null;
+  const source = sourceApp ? (latestRelease(sourceApp.id)?.definition || sourceApp) : null;
   const id = 'APP-' + String(++APP_SEQ).padStart(6, '0');
   const app = source ? cloneDefinition(source, {id, name: name || source.name + ' copy', key: key || source.key, ownerBusinessId, ownerType}) : {
     id, key: key || 'application', name: name || 'Untitled application', description,
@@ -939,16 +994,19 @@ export function addField(app, entityId, {key, label, type = 'text', required = f
 }
 
 export function publishApp(app, {visibility = 'official', notes = ''} = {}) {
-  if (!studioCan('studio.publish').allowed) return {ok: false, reason: 'No Studio publisher authority.'};
+  if (!studioCan('studio.build').allowed && !studioCan('studio.publish').allowed) return {ok: false, reason: 'No Studio publication authority.'};
+  if (app.ownerType !== 'publisher' && app.ownerBusinessId !== currentPlatformBusiness().id) return {ok: false, reason: 'Only the owning business or the publisher may publish this application.'};
   const validation = validateApp(app);
   if (!validation.ok) return {ok: false, reason: validation.errors.join(' ')};
-  const next = Number(app.version || 1) + 1;
+  const alreadyPublished = (app.versions || []).some((version) => version.status === 'Published') || STUDIO_RELEASES.some((release) => release.appId === app.id);
+  const next = alreadyPublished ? Number(app.version || 1) + 1 : Number(app.version || 1);
   app.status = 'published'; app.visibility = visibility === 'customer' ? 'customer' : visibility === 'private' ? 'private' : 'official';
-  app.version = next; app.updatedAt = '2026-12-03';
+  app.version = next; app.updatedAt = '2026-12-03'; app.draftDirty = false;
   app.versions = [...(app.versions || []), {version: next, at: '2026-12-03', status: 'Published', summary: notes || `Release ${next}`}];
-  const release = {id: `REL-${String(++RELEASE_SEQ).padStart(3, '0')}`, appId: app.id, version: next, at: '2026-12-03', status: 'Published', publisher: app.publisherName, checks: ['Definition validated', 'Runtime preview inspected', 'No customer data included'], notes: notes || `Release ${next}`};
+  const definition = deepClone(app);
+  const release = deepFreeze({id: `REL-${String(++RELEASE_SEQ).padStart(3, '0')}`, appId: app.id, version: next, at: '2026-12-03', status: 'Published', publisher: app.publisherName, checks: ['Definition validated', 'Runtime preview inspected', 'No customer data included'], notes: notes || `Release ${next}`, schemaVersion: 1, checksum: checksum(definition), definition});
   STUDIO_RELEASES.push(release);
-  auditStudio('Application published', `${app.id} v${next} · ${app.visibility}`);
+  auditStudio('Application published', `${app.id} v${next} · ${app.visibility} · ${release.checksum}`);
   return {ok: true, app, release};
 }
 
@@ -957,35 +1015,82 @@ export function shareApp(app, businessId, {type = 'private'} = {}) {
   if (!businessById(businessId)) return {ok: false, reason: 'Unknown business.'};
   if (!entitlementFor(businessId).studio) return {ok: false, reason: 'The business has no Studio entitlement.'};
   if (STUDIO_GRANTS.some((g) => g.appId === app.id && g.businessId === businessId && g.status === 'Active')) return {ok: false, reason: 'That business already has this application.'};
-  const grant = {id: `GRT-${String(++GRANT_SEQ).padStart(3, '0')}`, appId: app.id, version: app.version, businessId, type, status: 'Active', grantedAt: '2026-12-03', grantedBy: currentPlatformIdentity().name};
+  const release = latestRelease(app.id);
+  if (!release) return {ok: false, reason: 'Publish an immutable release before sharing the application.'};
+  const grant = {id: `GRT-${String(++GRANT_SEQ).padStart(3, '0')}`, appId: app.id, version: release.version, releaseId: release.id, businessId, type, status: 'Active', grantedAt: '2026-12-03', grantedBy: currentPlatformIdentity().name};
   STUDIO_GRANTS.push(grant);
   auditStudio('Application shared', `${app.id} → ${businessId} · ${type}`);
   return {ok: true, grant};
 }
 
-export function installFromCatalogue(appId, businessId = currentPlatformBusiness().id) {
+export function installFromCatalogue(appId, businessId = currentPlatformBusiness().id, version = null) {
   const app = appById(appId);
   if (!app) return {ok: false, reason: 'Application not found.'};
   if (!entitlementFor(businessId).studio) return {ok: false, reason: 'Studio is not entitled for this business.'};
   const grant = STUDIO_GRANTS.find((g) => g.appId === app.id && g.businessId === businessId && g.status === 'Active');
   if (app.visibility !== 'official' && !grant && app.ownerBusinessId !== businessId) return {ok: false, reason: 'This application is private and has not been granted to the business.'};
   if (STUDIO_INSTALLATIONS.some((i) => i.appId === app.id && i.businessId === businessId && i.status !== 'Uninstalled')) return {ok: false, reason: 'The application is already installed.'};
-  const installation = install(app, businessId, {installedBy: currentPlatformIdentity().name});
-  auditStudio('Application installed', `${app.id} v${app.version} → ${businessId}`);
-  return {ok: true, installation};
+  const release = version ? releaseForVersion(app.id, version) : latestRelease(app.id);
+  if (!release) return {ok: false, reason: version ? `Release v${version} is not available.` : 'No published release is available.'};
+  if (grant && Number(grant.version) < Number(release.version)) return {ok: false, reason: `The current grant only permits v${grant.version}.`};
+  const installation = install(app, businessId, {installedBy: currentPlatformIdentity().name, release});
+  auditStudio('Application installed', `${app.id} v${release.version} → ${businessId} · ${release.checksum}`);
+  return {ok: true, installation, release};
 }
 
 export function upgradePreview(installation, targetVersion = null) {
   const app = appById(installation.appId);
   if (!app) return {ok: false, reason: 'Application not found.'};
-  const target = Number(targetVersion || app.version);
   const current = Number(installation.appVersion);
-  const retained = (app.versions || []).some((v) => Number(v.version) === target) || STUDIO_RELEASES.some((r) => r.appId === app.id && Number(r.version) === target);
+  const latest = latestRelease(app.id);
+  const target = Number(targetVersion || latest?.version || current);
+  const currentRelease = installation.releaseId ? STUDIO_RELEASES.find((r) => r.id === installation.releaseId) : releaseForVersion(app.id, current);
+  const targetRelease = releaseForVersion(app.id, target);
+  const rollback = target < current;
+  const changes = [];
+  const blockers = [];
+  if (!currentRelease) blockers.push('The installed release snapshot is missing; restore the retained release before changing version.');
+  if (!targetRelease) blockers.push(`Release v${target} is not retained or is not published.`);
+  if (targetRelease && currentRelease) {
+    const currentEntities = new Map(currentRelease.definition.entities.map((e) => [e.id, e]));
+    const targetEntities = new Map(targetRelease.definition.entities.map((e) => [e.id, e]));
+    for (const [id, targetEntity] of targetEntities) {
+      const currentEntity = currentEntities.get(id);
+      if (!currentEntity) { changes.push(`New entity ${targetEntity.name}`); continue; }
+      const currentFields = new Map(currentEntity.fields.map((f) => [f.key, f]));
+      for (const field of targetEntity.fields) {
+        const prior = currentFields.get(field.key);
+        if (!prior) changes.push(`New field ${targetEntity.name}.${field.label}`);
+        else if (prior.type !== field.type) changes.push(`Field type change ${targetEntity.name}.${field.label}: ${prior.type} → ${field.type}`);
+        else if (Boolean(prior.required) !== Boolean(field.required)) changes.push(`Required change ${targetEntity.name}.${field.label}`);
+      }
+      for (const field of currentEntity.fields) if (!targetEntity.fields.some((f) => f.key === field.key)) changes.push(`Retained historical field ${targetEntity.name}.${field.label} remains readable`);
+    }
+    for (const id of currentEntities.keys()) if (!targetEntities.has(id)) changes.push(`Removed entity ${currentEntities.get(id).name} is retained as historical data`);
+    if (rollback) changes.push(`Compatible rollback ${current} → ${target}; operational records remain and no destructive schema revert is performed`);
+    if (!rollback && target > current) changes.push(`Upgrade ${current} → ${target}; existing records and customer configuration are retained`);
+  }
   return {
-    ok: true, app, current, target, rollback: target < current,
-    changes: target === current ? ['The installation is already on this version'] : target > current ? [`Definition ${current} → ${target}`, 'Existing records retained', 'Business configuration retained', 'New fields receive defaults or null'] : [`Compatible rollback ${current} → ${target}`, 'Existing records retained', 'Business configuration retained', 'No destructive schema revert is implied'],
-    blockers: target < current && !retained ? ['Rollback requires a compatible retained release'] : [],
+    ok: true, app, draft: app, current, target, rollback,
+    currentRelease, targetRelease, changes: changes.length ? changes : ['The installation is already on this release'],
+    blockers,
   };
+}
+
+function migrateInstallation(installation, targetRelease) {
+  const definition = targetRelease.definition;
+  const data = installation.data || (installation.data = {});
+  for (const entity of definition.entities) {
+    if (!Array.isArray(data[entity.id])) data[entity.id] = [];
+    for (const record of data[entity.id]) {
+      if (!record.values) record.values = {};
+      for (const field of entity.fields) {
+        if (record.values[field.key] === undefined) record.values[field.key] = field.defaultValue !== undefined ? field.defaultValue : (field.type === 'boolean' ? 'no' : '');
+      }
+    }
+  }
+  installation.schemaVersion = targetRelease.schemaVersion || 1;
+  installation.releaseChecksum = targetRelease.checksum;
 }
 
 export function upgradeInstallation(installation, targetVersion = null) {
@@ -993,10 +1098,20 @@ export function upgradeInstallation(installation, targetVersion = null) {
   const preview = upgradePreview(installation, targetVersion);
   if (!preview.ok) return preview;
   if (preview.blockers.length) return {ok: false, reason: preview.blockers.join(' ')};
-  if (preview.target === preview.current) return {ok: true, installation, preview, unchanged: true};
-  installation.appVersion = preview.target;
-  installation.history = [...(installation.history || []), {at: '2026-12-03', action: preview.rollback ? 'Compatible rollback' : 'Version upgraded', by: currentPlatformIdentity().name, from: preview.current, to: preview.target}];
-  auditStudio(preview.rollback ? 'Application rolled back' : 'Application upgraded', `${installation.appId} · ${preview.current} → ${preview.target} · ${installation.businessId}`);
+  if (preview.target === preview.current && installation.releaseId === preview.targetRelease?.id) return {ok: true, installation, preview, unchanged: true};
+  const prior = {appVersion: installation.appVersion, releaseId: installation.releaseId, releaseChecksum: installation.releaseChecksum};
+  try {
+    runTransaction(() => {
+      migrateInstallation(installation, preview.targetRelease);
+      installation.appVersion = preview.targetRelease.version;
+      installation.releaseId = preview.targetRelease.id;
+      installation.history = [...(installation.history || []), {at: '2026-12-03', action: preview.rollback ? 'Compatible rollback' : 'Version upgraded', by: currentPlatformIdentity().name, from: prior.appVersion, to: preview.targetRelease.version, fromRelease: prior.releaseId, toRelease: preview.targetRelease.id, checksum: preview.targetRelease.checksum}];
+    }, 'studio-upgrade');
+  } catch (error) {
+    Object.assign(installation, prior);
+    return {ok: false, reason: `Upgrade failed; the prior installed release was preserved: ${error.message}`};
+  }
+  auditStudio(preview.rollback ? 'Application rolled back' : 'Application upgraded', `${installation.appId} · ${prior.appVersion} → ${preview.targetRelease.version} · ${installation.businessId} · ${preview.targetRelease.checksum}`);
   return {ok: true, installation, preview};
 }
 

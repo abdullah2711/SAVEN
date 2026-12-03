@@ -149,7 +149,7 @@ test('Studio relationships, child records, form sections, register filters, docu
   const doc = addDocument(app, {entityId: ticket.id, name: 'Ticket advice', format: 'A4', fields: ['title']});
   assert.equal(doc.ok, true);
   assert.equal(app.documents.length, 1);
-  const cmd = addCoreCommand(app, {label: 'Create invoice', command: 'sales.invoice.create', entityId: ticket.id, mapping: {party: 'customer', amount: 'total'}});
+  const cmd = addCoreCommand(app, {label: 'Create invoice', command: 'sales.invoice.create', entityId: ticket.id, mapping: {party: {literal: 'Atlas Studio'}, date: {today: true}, due: {today: true}, lines: [{item: {literal: 'SRV-CONSULT'}, qty: {literal: 1}, price: {literal: 100}, tax: {literal: 0}}]}, outputField: 'coreInvoice'});
   assert.equal(cmd.ok, true, cmd.reason);
   assert.equal(app.coreCommands.length, 1);
   assert.equal(addPermissionGrant(app, {role: 'Agent', entityId: ticket.id, actions: ['view', 'create']}).ok, true);
@@ -179,8 +179,9 @@ test('canonical command registry defines shared Core operations and marks only c
   assert.ok(contract.commands.length >= 8);
   assert.ok(contract.commands.some((c) => c.id === 'sales.invoice.create' && c.implementedInFixture));
   assert.ok(contract.commands.some((c) => c.id === 'accounting.journal.prepare' && c.implementedInFixture));
-  assert.ok(contract.commands.some((c) => c.id === 'inventory.issue' && !c.implementedInFixture));
-  assert.ok(contract.studioRegistry.definedNotConnected.includes('payments.receipt.allocate'));
+  assert.ok(contract.commands.some((c) => c.id === 'inventory.issue' && c.implementedInFixture));
+  assert.ok(contract.commands.some((c) => c.id === 'payments.receipt.allocate' && c.implementedInFixture));
+  assert.deepEqual(contract.studioRegistry.definedNotConnected, []);
   assert.ok(contract.envelope.required.includes('idempotencyKey') && contract.envelope.required.includes('membershipId'));
 });
 

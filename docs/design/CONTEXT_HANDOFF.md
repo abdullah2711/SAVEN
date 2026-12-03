@@ -7,67 +7,62 @@
 > domain, TLS, tunnel, session or service change is authorized by the frontend assignment.
 > Core and Studio share business identity but use separate host-only sessions; Ops uses the
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
-## Current continuation checkpoint — expanded Core, Studio, Publisher, AI and Ops — 3 December 2026
+## Current continuation checkpoint — supervisor corrective completion — 3 December 2026
 
-Implementation commit: `4c23780` on `opencode/design-theme-v1`. This checkpoint document is
-committed and pushed immediately after that implementation; verify the fresh branch head rather
-than treating the short hash as immutable. Read `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`,
+Implementation baseline: `e718112` plus the corrective working-tree increment described here.
+Read `docs/design/COMPLETION-REGISTER-2026-12-01.md`,
 `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,
 `docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`,
-`contracts/canonical-business-commands-v1.json` and the platform contracts before continuing.
+`contracts/canonical-business-commands-v1.json` v4 and `contracts/frontend-command-contract-v1.json`
+v33 before continuing.
 
-Completed in this increment:
+The independent supervisor rejected `e718112`. The corrective mandate is now the governing
+specification. Completed corrections:
 
-- Core, Studio, Publisher, AI and Integrations are independently entitled capabilities in one
-  shared platform. Three preview contexts share identity, membership and session continuity:
-  `/` Core, `/studio/` Studio/Publisher and `/operator/` Ops. `/subscriptions/` is a legacy Ops
-  commercial alias.
-- Cedar Workshop operates Studio-only without Core or a chart of accounts; Northstar holds both.
-- Added versioned Studio application definitions, runtime, visual builder, catalogue and Publisher.
-  Definitions, releases, installations, customer configuration and records are distinct. Two
-  businesses installing one release receive isolated record stores. Upgrades and compatible
-  rollbacks retain data and configuration; disable/uninstall retains history.
-- Added five representative applications through the shared runtime: recruitment, school fees,
-  construction progress, lease accounting support and shareholder/dividend management.
-- The Studio builder now covers relationships and child-record tables, one-to-one linked records,
-  form sections, register columns/filters/sort/search, document formats, permission grants,
-  validations and canonical Core commands. Many-to-many is represented by an explicit join entity
-  and is refused by the single-reference builder instead of creating a misleading link.
-  Publication validation rejects unknown relationship targets, register fields, document fields,
-  permission entities, validation fields and unconnected commands.
-- Expanded Core form customisation to fourteen forms: Journal entry, Sales invoice, Purchase bill,
-  Receipt/payment, Party, Item, Cash/bank sub-account, Asset, Project, Employee, Tax rule,
-  POS profile, Payment method and Discount rule. Standard visibility/order/defaults/required/
-  read-only/conditional/permission rules, typed custom fields, references, sections, accounting
-  dimensions, stable identities, versioning, rename/archive history, preview and restore are
-  included. Journal, Sales invoice and Purchase bill editors accept line-level custom fields.
-- Fields marked **Show in register** now render as columns in their actual registers; fields marked
-  **Expose in reports** appear in Reports → Custom fields. Line-scope fields stay on their line
-  editor and do not leak into header registers or the header report.
-- Studio-to-Core actions use canonical commands: school fee bill, construction claim and dividend
-  proposal create linked Core invoice/journal drafts; lease proposal prepares a Core journal
-  draft. The canonical registry defines ten commands; `sales.invoice.create` and
-  `accounting.journal.prepare` are connected, and the rest fail closed until Core adapters exist.
-- AI is native to Core and Studio, absent from Ops, and independent of the Integrations add-on.
-  Core tools expanded; Studio AI reuses the catalogue first, proposes inspectable definitions,
-  validates them and applies only to a private draft after confirmation.
-- Ops administers businesses/products, Core entitlements, Studio publications/installations, AI
-  seats, application seats, commercial records, support, recovery, operator authority and log
-  exports without an AI interface or duplicated builder. Entitlement and seat changes require a
-  reason, enforce Publisher→Studio dependency and are retained in platform audit.
-- Added platform contracts and backend handover covering identity, entitlements, Studio schema,
-  Publisher distribution, installation/versioning, canonical commands, AI tools, PostgreSQL/RLS,
-  object storage, jobs, isolation and recovery.
-- Verification after the final correction: **184 design tests**, **47/47 browser journeys**,
-  **220 business routes / 1,320 checks** at 1440/768/390 light/dark, **102 portal routes** across
-  Core, Studio and Ops, `npm run check`, plan validation and capability-catalog check all pass.
-  Three complete cycles are run after the last correction before handover.
+- **Canonical command architecture.** The hardcoded Studio party/item/account/date behaviour was
+  removed. `runCoreCommand` now builds a typed payload from the command schema and application
+  mapping, resolves parties, suppliers, items, accounts, tax values, references and child records,
+  previews totals and blockers, executes through the shared command service and reconciles by
+  stable idempotency key and source record.
+- **Thirty connected commands.** The registry now covers the original ten plus master data,
+  quotations/orders, advances, returns, cancellation, reversal, approvals, communications,
+  manufacturing planning, payroll drafts, tax-entry preparation, inventory transfer, depreciation
+  and authorized reads. Envelope validation, authorization, preview versioning, idempotency
+  conflict/replay, source attribution and command audit are retained.
+- **Immutable releases.** Publishing creates a deep-frozen definition snapshot with a checksum.
+  Installations reference a release id and execute that installed snapshot. Development edits do
+  not alter installed customers. Upgrade and compatible rollback switch release snapshots, migrate
+  defaults and retain operational records/configuration. Two customers can operate different
+  releases while a third is developed and published.
+- **Genuine Studio AI.** AI now produces materially different fleet, clinic, field-service,
+  membership, volunteer and generic operational blueprints; reuses matching catalogue applications;
+  proposes concrete field/workflow extensions; validates definitions; and applies only to private
+  drafts. The `studio-ai-app` journey builds, extends, publishes, installs and operates a fleet
+  maintenance application entirely through AI and the builder.
+- **Application-level UI.** Operational runtime pages use business labels, human record labels,
+  registers, forms, workflow, print/export and Core action previews. Builder controls, definition
+  versions and canonical command identifiers are confined to administration. Development,
+  application administration and daily operation are separate surfaces.
+- **Expanded Core form customisation.** The shared mechanism now covers 34 forms: the previous 14
+  plus sales/purchase returns, sales/purchase orders, warehouse, batch, WIP cost/release,
+  employment contract, leave request, chart account, advance, tax entry, bill of material, work
+  order, tax authority, account group, payroll run, attendance and commission. The forms include standard-field layout, typed custom fields, register columns, report
+  exposure, stable identities, history and archive/restore. Journal, sales invoice and purchase
+  bill retain line-level fields.
+- **Outcome-based tests.** New suites prove command outcomes, idempotent replay/conflict, authority
+  denial, reference resolution, payments/advances, returns, inventory/WIP/assets, manufacturing and
+  payroll/tax drafts, release isolation/upgrade/rollback, AI domain diversity and an operational
+  AI-built application.
+- Verification after the corrective work: **208 design tests**, **48/48 browser journeys**,
+  **220 business routes / 1,320 checks** at 1440/768/390 light/dark, **102 portal routes**,
+  `npm run check`, plan validation and capability-catalog check. Three complete cycles are run
+  after the final correction before handover.
 
-Exact next action: push this checkpoint and hand over for independent project-supervisor
-visual/usability and functional review. Live FBR/PRA, R2, Workers
-AI/OpenRouter, production PostgreSQL persistence/enforcement, durable Studio definitions/
-installations, scheduled jobs, commercial activation and owner acceptance remain blocked,
-unauthorized or unclaimed. Form/custom-field definitions remain session-only in the fixture.
+Exact next action: commit and push the corrective increment, then hand over for independent
+project-supervisor review. Live FBR/PRA, R2, Workers AI/OpenRouter, production PostgreSQL
+persistence/enforcement, durable Studio definitions/installations, scheduled jobs, commercial
+activation and owner acceptance remain blocked, unauthorized or unclaimed. Form/custom-field
+definitions and command idempotency state remain session-only in the fixture.
 
 ## Current continuation checkpoint — one commission entitlement ledger and frontend completion — 3 December 2026
 

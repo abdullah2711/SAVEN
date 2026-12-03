@@ -11,7 +11,7 @@ import {SESSION_JOURNALS} from './ledger-store.js';
 import {setting} from './settings-store.js';
 import {registerArray, registerValue, runTransaction} from './transaction.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
-import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell} from './custom-fields.js';
+import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell, customFieldSummary} from './custom-fields.js';
 import {can as accessCan, currentUser} from './access-store.js';
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -30,6 +30,7 @@ const AS_SORT = {key: 'code', dir: 'asc'};
 let AS_PAGE = 1;
 const AS_PAGE_SIZE = 50;
 const DEP_RUNS = [{id: 'DEP-2026-11', period: 'November 2026', date: '2026-11-30', status: 'posted', source: 'Seeded operational run'}];
+export const DEPRECIATION_RUNS = DEP_RUNS;
 let MOVESEQ = ASSET_MOVEMENTS.length;
 registerArray(DEP_RUNS, 'asset-depreciation-runs');
 registerValue(() => MOVESEQ, (v) => { MOVESEQ = v; }, 'asset-movement-sequence');
@@ -229,7 +230,7 @@ function assetDetail(code) {
   let body = '';
   if (tab === 'overview') {
     const rate = Number(a.rate || cat(a.category).rate || 0), life = Number(a.life || cat(a.category).life || 0);
-    body = `<div class="panel-body">${detailFinancial(f)}</div><div class="panel-body"><div class="form-grid"><label>Asset group<input value="${esc(cat(a.category).name)}" readonly></label><label>Acquisition date<input value="${esc(a.date)}" readonly></label><label>In-service date<input value="${esc(a.inService || a.date)}" readonly></label><label>Location<input value="${esc(a.location)}" readonly></label><label>Custodian<input value="${esc(a.custodian || '')}" readonly></label><label>Useful life<input value="${life} years (${life * 12} months)" readonly></label><label>Method<input value="${esc(a.method || cat(a.category).method)}" readonly></label><label>Depreciation rate<input value="${rate}% per year" readonly></label><label>Residual value<input value="${money(a.residual || 0)}" readonly></label><label>Status<input value="${esc(f.status)}" readonly></label></div></div><div class="panel-body"><p class="form-note">Life is held in years and converted to months for depreciation. A seven-year asset is 84 monthly periods; it is never shown as seven months.</p></div>`;
+    body = `<div class="panel-body">${detailFinancial(f)}</div><div class="panel-body"><div class="form-grid"><label>Asset group<input value="${esc(cat(a.category).name)}" readonly></label><label>Acquisition date<input value="${esc(a.date)}" readonly></label><label>In-service date<input value="${esc(a.inService || a.date)}" readonly></label><label>Location<input value="${esc(a.location)}" readonly></label><label>Custodian<input value="${esc(a.custodian || '')}" readonly></label><label>Useful life<input value="${life} years (${life * 12} months)" readonly></label><label>Method<input value="${esc(a.method || cat(a.category).method)}" readonly></label><label>Depreciation rate<input value="${rate}% per year" readonly></label><label>Residual value<input value="${money(a.residual || 0)}" readonly></label><label>Status<input value="${esc(f.status)}" readonly></label></div>${customFieldSummary('Asset', a)}</div><div class="panel-body"><p class="form-note">Life is held in years and converted to months for depreciation. A seven-year asset is 84 monthly periods; it is never shown as seven months.</p></div>`;
   } else if (tab === 'acquisition') {
     body = `<div class="panel-body">${detailFinancial(f)}</div>${rowTable(movements(['acquisition', 'addition']), [['Date', (m) => esc(m.date)], ['Movement', (m) => esc(m.type)], ['Source', (m) => esc(m.source)], ['Reference', (m) => esc(m.reference || '—')], ['Amount', (m) => money(m.amount), 'numeric']])}<div class="panel-body"><div class="related"><button class="button" data-as-new="capex">Add capital expenditure</button></div><p class="form-note">Original acquisition cost and subsequent additions stay separate. Register-only additions are reconciling items until their accounting entry is linked or recorded.</p></div>`;
   } else if (tab === 'depreciation') {
@@ -461,3 +462,68 @@ export function bind(render, notify, navigate, dirty) {
   }));
 }
 function tabFor(form) { return {asset: 'register', 'asset-edit': 'register', category: 'categories', capex: 'acquisitions', borrow: 'acquisitions', depreciation: 'depreciation', impair: 'impairment', transfer: 'transfers', dispose: 'disposals'}[form] || 'register'; }
+
+/* Canonical command adapters. Acquisition and depreciation use the same
+   movement, journal and period rules as the Asset workspace. */
+export function commandAssetAcquire(payload, source = {}) {
+  const date = payload.date;
+  const lock = postingProblem(date); if (lock) throw new Error(lock);
+  if (!payload.code || !payload.name) throw new Error('Asset code and name are required.');
+  if (ASSETS.some((a) => a.code === payload.code)) throw new Error(`Asset ${payload.code} already exists.`);
+  const category = ASSET_CATEGORIES.find((c) => c.code === payload.category);
+  if (!category) throw new Error('Choose a valid asset category.');
+  const cost = round2(payload.cost);
+  if (!(cost > 0)) throw new Error('Acquisition cost must be greater than zero.');
+  const life = Number(payload.life || 7);
+  if (!(life > 0)) throw new Error('Useful life must be greater than zero years.');
+  const rate = Number(payload.rate || 0);
+  if (rate < 0 || rate > 100) throw new Error('Depreciation rate must be between 0 and 100 percent per year.');
+  const residual = round2(payload.residual || 0);
+  if (residual < 0 || residual > cost) throw new Error('Residual value must be between zero and cost.');
+  const assetRecord = {code: payload.code, name: payload.name, serial: payload.serial || '', supplier: payload.supplier || '', invoiceRef: payload.invoiceRef || '', category: category.code, location: payload.location || 'HQ', custodian: payload.custodian || '', date, inService: payload.inService || date, cost, residual, life, method: payload.method || category.method, rate, condition: 'good', notes: '', status: 'in use', registerOnly: Boolean(payload.registerOnly)};
+  runTransaction(() => {
+    ASSETS.push(assetRecord);
+    assetRecord.sourceAttribution = {...source, command: 'assets.acquire'};
+    const movement = addMovement({asset: assetRecord.code, date, type: 'acquisition', amount: cost, source: payload.registerOnly ? 'Opening register' : 'Canonical acquisition', reference: payload.invoiceRef || '', notes: 'Capitalised'});
+    movement.sourceAttribution = {...source, command: 'assets.acquire'};
+    if (!payload.registerOnly) {
+      const settle = settlement(payload.settleAccount, payload.settleParty || payload.supplier || '');
+      const result = postAssetJournal('GL-' + assetRecord.code + '-ACQ', date, `Acquisition of ${assetRecord.name}`, settle.party, [{account: category.assetAccount, party: '', debit: cost, credit: 0}, {account: settle.account, party: settle.party, debit: 0, credit: cost}], 'Asset acquisition', movement.id);
+      if (result.error) throw new Error(`The asset journal failed: ${result.error}`);
+    }
+  }, 'command-asset-acquire');
+  return {ok: true, status: 'posted', documents: [{type: 'asset', id: assetRecord.code, journalId: payload.registerOnly ? '' : 'GL-' + assetRecord.code + '-ACQ'}], totals: {cost, residual, life}};
+}
+
+export function commandDepreciationRun(payload, source = {}) {
+  const date = payload.date;
+  const problem = depreciationRunProblem(date, DEP_RUNS);
+  if (problem) throw new Error(problem);
+  const period = date.slice(0, 7);
+  const reference = payload.reference || 'Monthly depreciation';
+  let total = 0;
+  const assets = [];
+  runTransaction(() => {
+    for (const a of ASSETS) {
+      if ((a.inService || a.date) > date) continue;
+      if (chargedInPeriod(a.code, period)) continue;
+      const charge = monthlyDepreciationForPeriod(a, date);
+      if (!(charge > 0)) continue;
+      const baseCost = assetOriginalCost(a), baseAdd = assetAdditions(a), baseRev = Math.max(0, assetRevaluation(a));
+      const base = round2(baseCost + baseAdd + baseRev);
+      const costPart = base > 0 ? round2((charge * baseCost) / base) : charge;
+      const addPart = base > 0 ? round2((charge * baseAdd) / base) : 0;
+      const revPart = round2(charge - costPart - addPart);
+      const movement = addMovement({asset: a.code, date, type: 'depreciation', amount: charge, component: 'cost', source: 'Depreciation run', reference, notes: 'Monthly charge'});
+      movement.components = {cost: costPart, additions: addPart, revaluation: revPart};
+      const c = cat(a.category);
+      const result = postAssetJournal('GL-' + movement.id, date, `Depreciation · ${a.name}`, '', [{account: c.expenseAccount, party: '', debit: charge, credit: 0}, {account: c.depAccount, party: '', debit: 0, credit: charge}], 'Depreciation', movement.id);
+      if (result.error) throw new Error(`Depreciation stopped: ${result.error}`);
+      total = round2(total + charge);
+      assets.push({code: a.code, charge, components: movement.components, journalId: 'GL-' + movement.id});
+    }
+    if (!(total > 0)) throw new Error('No eligible asset has a depreciation charge for that period.');
+    DEP_RUNS.push({period, date, charge: total, reference, sourceAttribution: {...source, command: 'assets.depreciation.run'}});
+  }, 'command-depreciation-run');
+  return {ok: true, status: 'posted', documents: [{type: 'depreciation-run', id: 'DEP-' + period, journalIds: assets.map((a) => a.journalId)}], totals: {charge: total, assets: assets.length}, assets};
+}

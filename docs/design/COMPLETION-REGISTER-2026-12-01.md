@@ -115,8 +115,8 @@ Remaining frontend gaps, not silently omitted:
 - Representative print formats are browser-verified (A4 invoice, A5 purchase bill, 80 mm receipt, internal journal). The remaining document types have registered templates but not a dedicated browser capture each.
 - Independent project-supervisor visual/usability review and owner acceptance are not claimed.
 
-Three complete self-audit cycles were run after the final expanded-platform correction. Each
-cycle passed **184 design tests**, **47/47 browser journeys**, the **220-route / 1,320-check** Core
+Three complete self-audit cycles were run after the supervisor corrective completion. Each
+cycle passed **208 design tests**, **48/48 browser journeys**, the **220-route / 1,320-check** Core
 visual audit at 1440/768/390 light/dark, the **102 portal routes** across Core, Studio and Ops,
 `npm run check`, plan validation and the capability-catalog check. Results are recorded in `docs/BUILD_STATE.md` and the continuation
 handoff.
@@ -135,21 +135,38 @@ Governing decision: `docs/design/EXPANDED-PLATFORM-2026-12-03.md`; contracts:
 | Three product portals sharing identity and entitlement | Implemented in preview: Core `/`, Studio `/studio/`, Ops `/operator/`; `/subscriptions/` is an Ops alias | `studio`, `ops` journeys; portal contracts |
 | Independent Core, Studio, Publisher, AI and application entitlements | Implemented in fixture; Core and Studio can be held separately or together | `platform-store.js`; `design-studio.test.mjs` |
 | Studio-only business without Core or chart of accounts | Implemented and browser-verified for Cedar Workshop | `studio` journey; Studio plan/access page |
-| Studio data model, typed fields, relationships, validations and stable identities | Implemented with entities, fields, references, calculated fields, required/unique/min/max rules and versioned definitions | `studio-application-v1.schema.json`; builder; `design-studio.test.mjs` |
+| Studio data model, typed fields, relationships, validations and stable identities | Implemented with entities, fields, references, calculated fields, required/unique/min/max rules and versioned definitions. Installed applications execute an immutable release snapshot rather than the mutable development definition | `studio-application-v1.schema.json`; builder; `design-studio.test.mjs`; `design-studio-releases.test.mjs` |
 | Studio forms, registers, workflows, permissions, documents and reports | Implemented in the shared design system; registers search/filter/sort/page/export; workflows retain state and history; reports and documents print | `studio` and `studio-core` journeys; `studio.js` |
 | Studio runtime operates published applications | Implemented: application home, registers, forms, workflow transitions, logical deletion and retained history | `studio` journey |
-| Builder provides data, relationships/child records, form sections, register columns/filters/sort/search, workflow, permission, validation, document formats, Core mapping and publish workspaces | Implemented | `studio` journey; Builder tabs |
+| Builder provides data, relationships/child records, form sections, register columns/filters/sort/search, workflow, permission, validation, document formats, typed Core mapping and publish workspaces | Implemented. Core commands expose a payload schema, typed field/reference/child mapping, preview, blockers, result field and validation | `studio`, `studio-ai-app` journeys; `design-business-commands.test.mjs` |
 | Publisher library, releases, private grants, official catalogue and distribution history | Implemented for Economic Systems and customer-owned definitions | Publisher page; `design-studio.test.mjs` |
 | Installation isolation for two businesses | Implemented: independent record stores and configuration | `design-studio.test.mjs` |
 | Controlled upgrade, retained records/configuration, disable/re-enable/uninstall | Implemented with compatibility preview and retained history | `design-studio.test.mjs`; Studio runtime |
-| Studio-to-Core canonical commands | Implemented for `sales.invoice.create` and `accounting.journal.prepare`: school fee bill, construction claim and dividend proposal create linked Core drafts; the registry defines ten shared commands, and defined-but-unconnected commands fail closed | `studio-core` journey; `contracts/canonical-business-commands-v1.json`; `design-studio.test.mjs` |
+| Studio-to-Core canonical commands | Implemented through a 30-command registry with typed payloads, reference resolution, defaults, previews, authorization, source attribution, idempotency, lifecycle checks and result reconciliation. Commands cover invoices, bills, journals, receipts, payments, advances, inventory, WIP, assets, manufacturing planning, payroll drafts, tax-entry preparation, master data, quotations, orders, returns, cancellation, reversal, approvals, communications and reads. The school, construction and dividend apps create linked Core drafts | `studio-core`, `studio-ai-app` journeys; `contracts/canonical-business-commands-v1.json` v4; `design-business-commands.test.mjs` |
 | Core not entitled means financial actions unavailable | Implemented: Core actions disabled and Studio-only boundary explained | `studio` and `studio-core` journeys |
-| AI native to Core and Studio, independent of Integrations | Implemented: capability dependency removed; Core tools expanded; Studio AI catalogue reuse/generation; Ops has no AI interface | `design-studio.test.mjs`; `assistant`, `studio`, `ops` journeys |
+| AI native to Core and Studio, independent of Integrations | Implemented: capability dependency removed; Core tools cover invoices, balances, stock, assets, payroll status, approvals, corrections, journal/reminder proposals, imports, onboarding and exception review; Studio AI produces domain-specific definitions; Ops has no AI interface | `design-studio-ai.test.mjs`; `assistant`, `studio-ai-app`, `studio`, `ops` journeys |
 | Ops administers Core and Studio without builder or AI | Implemented: businesses/products, Core entitlements, Studio/apps, AI seats, commercial records, support, recovery, staff, logs | `ops` journey |
 | Five representative Studio applications | Implemented as definitions/runtime: recruitment, school fees, construction progress, lease support, shareholder/dividend | Studio application list; seeded records; `studio-core` journey |
-| Form-definition and customization architecture | Implemented for fourteen Core forms: standard visibility/order/default/required/read-only/conditional/permissions, typed custom fields, references, header/line scope, accounting dimensions, register columns, report exposure, versioning, rename/archive history, preview and restore. Journal, sales invoice and purchase bill editors accept line-level custom fields. Fields marked Show in register render in their register; fields marked Expose in reports appear in Reports → Custom fields | `tests/design-form-definitions.test.mjs`; `tests/design-custom-fields.test.mjs`; `tests/design-custom-registers.test.mjs`; `forms` journey |
-| Backend/database and distribution contracts | Documented: schema, release/installation lifecycle, identity/entitlement, AI tools, ten-command canonical registry, Ops boundaries | contracts above; frontend contract v32 |
-| Comprehensive ecosystem acceptance | Browser journeys cover Core-only, Studio-only, combined Core/Studio, unpublished/published/private application, installation isolation, upgrade, disable/re-enable, Studio invoice/journal, Ops, AI-enabled and AI-disabled users, custom-register columns and the custom-field report | `studio`, `studio-core`, `ops`, `forms` and retained journeys |
+| Form-definition and customization architecture | Implemented for 34 Core forms: standard visibility/order/default/required/read-only/conditional/permissions, typed custom fields, references, header/line scope, accounting dimensions, register columns, report exposure, versioning, rename/archive history, preview and restore. The set includes journal, sales invoice, purchase bill, receipt/payment, party, item, cash/bank, asset, project, employee, tax rule, POS profile, payment method, discount rule, sales/purchase return, sales/purchase order, warehouse, batch, WIP cost/release, employment contract, leave request, chart account, advance, tax entry, bill of material, work order, tax authority, account group, payroll run, attendance and commission. Journal, sales invoice and purchase bill editors accept line-level custom fields. Fields marked Show in register render in their register; fields marked Expose in reports appear in Reports → Custom fields | `tests/design-form-definitions.test.mjs`; `tests/design-custom-fields.test.mjs`; `tests/design-custom-registers.test.mjs`; `forms` journey |
+| Backend/database and distribution contracts | Documented: schema, immutable release/installation lifecycle, identity/entitlement, AI tools, 30-command canonical registry, Ops boundaries | contracts above; frontend contract v33 |
+| Comprehensive ecosystem acceptance | Browser journeys cover Core-only, Studio-only, combined Core/Studio, unpublished/published/private application, immutable release isolation, upgrade/rollback, disable/re-enable, Studio invoice/journal, Ops, AI-enabled and AI-disabled users, domain-specific AI proposals, a fleet application built entirely through Studio AI and the builder, custom-register columns and the custom-field report | `studio`, `studio-ai-app`, `studio-core`, `ops`, `forms` and retained journeys |
+
+
+### Supervisor corrective completion — 3 December 2026
+
+The independent supervisor's rejection of `e718112` was treated as the governing corrective
+mandate. The following defects were corrected and retained as tests:
+
+| Corrective requirement | Implemented outcome | Retained evidence |
+|---|---|---|
+| Remove hardcoded Studio accounting behaviour | `runCoreCommand` now builds a typed payload from the command schema and application mapping, resolves parties/items/accounts/references, previews the effect, executes through the shared service, and reconciles by idempotency key and source record | `business-commands.js`; `core-command-service.js`; `design-business-commands.test.mjs`; `studio-core` journey |
+| Complete and extend canonical commands | 30 connected commands cover the original ten plus master data, quotations/orders, advances, returns, cancellation, reversal, approvals, communications, manufacturing planning, payroll drafts, tax-entry preparation, inventory transfer, depreciation and reads | `contracts/canonical-business-commands-v1.json` v4; command audit |
+| Immutable releases and version isolation | Publishing stores a deep-frozen definition and checksum; installations reference a release id; runtime reads the installed snapshot; development edits do not affect installed customers; upgrade/rollback switches snapshots and migrates defaults without deleting records | `design-studio-releases.test.mjs`; `studio.js`; `studio-model.js` |
+| Genuine Studio AI | AI produces materially different fleet, clinic, field-service, membership and volunteer blueprints, reuses matching catalogue applications, proposes concrete extensions and applies only private drafts | `design-studio-ai.test.mjs`; `studio-ai-app` journey |
+| Application-level UI/UX | Operational application pages no longer expose builder/version/command identifiers; administration is separated; registers use human labels; Core commands show a preview; print/export remain available | `studio-ai-app` journey; dated captures |
+| Complete Core form customisation | 34 forms now participate in standard-field layout and custom fields, including returns, orders, warehouses, batches, WIP, HR contracts/leave, chart accounts, advances, tax entries, BOMs and work orders; visible registers expose configured columns | `design-form-definitions.test.mjs`; `design-custom-registers.test.mjs`; `forms` journey |
+| Additional application through the builder/AI | Fleet maintenance was generated by Studio AI, extended in the builder, published, installed and operated entirely through the shared runtime | `studio-ai-app` journey |
+| Outcome-based verification | Tests assert ledger/stock/asset/WIP/payment/return outcomes, idempotent replay, conflict refusal, version isolation and authority denial rather than only route rendering | 208 design tests; 48 browser journeys |
 
 Remaining boundaries, not silently omitted:
 
@@ -157,8 +174,8 @@ Remaining boundaries, not silently omitted:
   storage, scheduled jobs, migration/rollback and concurrency evidence are not implemented by this
   frontend fixture.
 - Live FBR/PRA, R2, Workers AI/OpenRouter and paid inference remain blocked/unauthorized.
-- Form layouts and typed custom fields are wired into fourteen Core forms, with line-level fields
-  for Journal, Sales invoice and Purchase bill. Definitions are session-only in the fixture; the
+- Form layouts and typed custom fields are wired into 34 Core forms, with line-level fields for
+  Journal, Sales invoice and Purchase bill. Definitions are session-only in the fixture; the
   backend must persist, version and revalidate them. Other line editors do not yet expose typed
   line custom fields. Many-to-many Studio relationships require an explicit join entity; the
   single-reference builder refuses them rather than creating a misleading link.

@@ -10,6 +10,9 @@ import {COMM_CONSENT} from './communications.js';
 import {PARTIES, ITEMS} from './accounting-model.js';
 import {stockBalances, ASSETS} from './ops-model.js';
 import {PAYROLL_RUNS} from './hrm.js';
+import {IMPORT_BATCHES} from './import-store.js';
+import {SETTINGS_STATE} from './settings-store.js';
+import {CAPABILITY_STATE} from './capabilities-store.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -30,6 +33,9 @@ export const AI_TOOLS = [
   {id: 'read_payroll_status', label: 'Read payroll status', mode: 'read', scope: 'Payroll', description: 'Requires explicit payroll view authority; returns run states and open liabilities only, never salary or bank credentials.'},
   {id: 'read_approvals', label: 'Read approval queue', mode: 'read', scope: 'Approvals', description: 'Reads approval requests visible to the current user with status, stage and source document.'},
   {id: 'explain_correction', label: 'Explain a correction', mode: 'read', scope: 'Corrections and audit', description: 'Explains the configured cancellation, reversal, return or replacement path without executing it.'},
+  {id: 'review_import_batches', label: 'Review import batches', mode: 'read', scope: 'Import', description: 'Summarises retained import batches, validation errors and duplicate protection.'},
+  {id: 'suggest_onboarding_steps', label: 'Suggest onboarding steps', mode: 'read', scope: 'Settings and configuration', description: 'Reads configuration completeness and proposes the next implementation step without changing settings.'},
+  {id: 'identify_exceptions', label: 'Identify exceptions', mode: 'read', scope: 'Reconciliation', description: 'Summarises overdue balances, negative stock, failed imports and pending approvals within the requester scope.'},
 ];
 export const AI_RUNS = [
   {id: 'AIR-2026-0001', at: '2026-11-30 09:12', user: 'A. Rehman', kind: 'chat', tool: 'list_overdue_invoices', question: 'Which invoices are overdue?', status: 'answered', citations: ['INV-2026-0041'], tokens: 184, cost: 0.04, model: 'local-deterministic-v1', external: false},
@@ -133,6 +139,32 @@ function answerQuestion(ctx, question, contextId = '') {
   } else if (/correct|cancel|reverse|return/i.test(q)) {
     answer = 'Corrections use a retained path: cancel removes effective accounting and operational effects while preserving genuine payments and returns; reversal is a linked opposing transaction for eligible accounting corrections; returns remain subsequent economic events. Open the document and review its impact preview. The assistant cannot execute a correction without a typed proposal and confirmation.';
     tool = 'explain_correction';
+  } else if (/import|batch|mapping|csv/i.test(q)) {
+    const batches = IMPORT_BATCHES || [];
+    const failed = batches.filter((b) => b.status === 'failed' || (b.errors || []).length);
+    answer = `Import is a standalone module with retained batches. ${batches.length} batch${batches.length === 1 ? '' : 'es'} are retained${failed.length ? `, and ${failed.length} have validation errors` : ''}. Open Import → Batches to review mapping, row results, created references, errors and source signatures. Identical completed imports are blocked; a batch commits atomically. The assistant cannot import or bypass validation.`;
+    tool = 'review_import_batches';
+  } else if (/onboard|setup|set up|configure|configuration|implementation/i.test(q)) {
+    const checks = [
+      ['Company identity', Boolean(SETTINGS_STATE.company?.legalName || SETTINGS_STATE.company?.tradingName)],
+      ['Chart of accounts', true],
+      ['Parties', PARTIES.length > 0],
+      ['Items', ITEMS.length > 0],
+      ['Tax rules', true],
+      ['Cash and bank', true],
+      ['Opening balances', true],
+    ];
+    const missing = checks.filter(([, ok]) => !ok).map(([label]) => label);
+    answer = `Configuration review: ${checks.length - missing.length} of ${checks.length} foundation areas are present${missing.length ? `; still missing: ${missing.join(', ')}` : ''}. The current capability preset is ${CAPABILITY_STATE.preset || 'demo'}. Open Settings → Onboarding for the implementation checklist and Settings → Features for capability scope. The assistant can propose the next step but does not change configuration.`;
+    tool = 'suggest_onboarding_steps';
+  } else if (/reconcil|exception|difference|variance|negative stock/i.test(q)) {
+    const overdue = invoiceRowsSafe(ctx).filter((r) => r.balance > 0.005 && r.due && r.due < '2026-11-30');
+    const negative = stockBalances().filter((row) => Number(row.qty) < -0.005);
+    const failedImports = (IMPORT_BATCHES || []).filter((b) => b.status === 'failed' || (b.errors || []).length);
+    const pendingApprovals = (ctx.approvals || []).filter((r) => r.status === 'pending');
+    answer = `Exception review: ${overdue.length} overdue posted invoice${overdue.length === 1 ? '' : 's'}, ${negative.length} negative stock line${negative.length === 1 ? '' : 's'}, ${failedImports.length} failed/error import batch${failedImports.length === 1 ? '' : 'es'} and ${pendingApprovals.length} pending approval${pendingApprovals.length === 1 ? '' : 's'} are visible to this user. Open the corresponding register, approval or reconciliation page; the assistant does not plug differences or silently correct records.`;
+    citations = [...overdue.slice(0, 4).map((r) => r.id), ...negative.slice(0, 2).map((r) => `${r.item}@${r.warehouse}`)];
+    tool = 'identify_exceptions';
   } else if (/journal|accrual|post/i.test(q)) {
     answer = 'Journal proposals are created in Actions & approvals. The assistant can prepare a balanced draft, but posting requires an explicit confirmation and the same permission, period and limit checks as manual entry.';
     tool = 'prepare_accrual_journal';

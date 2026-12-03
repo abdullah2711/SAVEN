@@ -1540,7 +1540,7 @@ Studio pricing/application-seat packaging remain owner decisions.
 
 ### Expanded MVP frontend completion — form customisation, Studio designers and canonical commands — 3 December 2026
 
-- Closed the previous boundary: Core form customisation now covers fourteen forms — Journal entry,
+- Closed the previous boundary at that checkpoint: Core form customisation then covered fourteen forms — Journal entry,
   Sales invoice, Purchase bill, Receipt/payment, Party, Item, Cash/bank sub-account, Asset, Project,
   Employee, Tax rule, POS profile, Payment method and Discount rule. Journal, Sales invoice and
   Purchase bill editors support line-level custom fields.
@@ -1552,7 +1552,7 @@ Studio pricing/application-seat packaging remain owner decisions.
   runtime, form-section designer, register filters/search/sort/page-size designer, document-format
   designer, Core-command mapping designer and stronger publication validation. Many-to-many is
   represented by an explicit join entity and refused by the single-reference builder.
-- Canonical Studio-to-Core command registry defines ten commands with envelope, authority,
+- At that checkpoint the canonical Studio-to-Core registry defined ten commands with envelope, authority,
   effects and idempotency. `sales.invoice.create` and `accounting.journal.prepare` are connected;
   eight defined commands fail closed until Core adapters exist.
 - Ops now includes reasoned product-entitlement and AI/application-seat workflows with dependency
@@ -1572,3 +1572,43 @@ Studio pricing/application-seat packaging remain owner decisions.
   live FBR/PRA, R2, Workers AI/OpenRouter, commercial activation, independent supervisor review
   and owner acceptance. Form/custom-field/register definitions are session-only in the fixture.
   Studio pricing and application-seat packaging remain owner decisions.
+
+### Supervisor corrective completion — canonical commands, immutable releases, Studio AI and expanded forms — 3 December 2026
+
+- Replaced hardcoded Studio command behaviour with a typed canonical command service:
+  schema-driven payloads, field/reference/child mappings, defaults, reference resolution, preview,
+  blockers, authorization, source attribution, idempotency conflict/replay and retained audit.
+- Expanded the registry to 30 connected commands covering documents, payments, advances, inventory,
+  WIP, assets, manufacturing planning, payroll drafts, tax-entry preparation, master data,
+  quotations/orders, returns, cancellation, reversal, approvals, communications and reads.
+- Implemented immutable release snapshots with checksums. Installations reference a release id and
+  execute the installed definition. Upgrade and compatible rollback switch snapshots, migrate
+  defaults and retain operational records/configuration. Two customers can operate different
+  releases simultaneously.
+- Reconstructed Studio AI around domain blueprints rather than one generic request application.
+  Fleet, clinic, field-service, membership and volunteer requirements produce different entities,
+  fields and workflows; matching applications are reused and modifications become concrete
+  extensions. AI applies only to private drafts.
+- Added the `studio-ai-app` browser journey: AI-generated fleet maintenance application, builder
+  field extension, publication, installation, operational record creation, workflow transition,
+  register and export.
+- Separated operational application UI from builder/administration. Runtime pages use business
+  labels, human record labels, registers, workflow, print/export and Core command previews; builder
+  concepts remain in administration.
+- Expanded Core form customisation from 14 to 34 forms, adding sales/purchase returns, sales/purchase
+  orders, warehouse, batch, WIP cost/release, employment contract, leave request, chart account,
+  advance, tax entry, bill of material, work order, tax authority, account group, payroll run, attendance and commission. Each has standard-field layout, typed custom
+  fields, stable identities, register exposure, report exposure and retained history where
+  applicable.
+- Outcome-based tests: `tests/design-business-commands.test.mjs`,
+  `tests/design-studio-releases.test.mjs`, `tests/design-studio-ai.test.mjs`, and expanded
+  `design-form-definitions`, `design-custom-registers`, `design-studio` and browser journeys.
+- Verification after the corrective work: **208 design tests**, **48/48 browser journeys**,
+  **220 business routes / 1,320 checks** at 1440/768/390 light/dark, **102 portal routes**,
+  `npm run check`, plan validation and capability-catalog check. Three complete cycles are run
+  after the final correction before handover.
+- Remaining boundaries: production PostgreSQL persistence/enforcement, durable Studio
+  definitions/releases/installations/records, object storage, scheduled jobs, migration/rollback/
+  concurrency evidence, live FBR/PRA, R2, Workers AI/OpenRouter, commercial activation, independent
+  supervisor review and owner acceptance. Form/custom-field definitions and command idempotency
+  state are session-only in the fixture.

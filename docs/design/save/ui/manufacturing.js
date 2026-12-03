@@ -9,6 +9,7 @@ import {setting, accountSetting} from './settings-store.js';
 import {registerArray, runTransaction} from './transaction.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {can as accessCan, currentUser} from './access-store.js';
+import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell} from './custom-fields.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -201,12 +202,13 @@ export function editor(form, code) {
     if (code && !found) return `<section class="panel"><div class="panel-body"><p>Bill of material not found.</p><div class="related"><button class="button" data-action="back-register">Back to register</button></div></div></section>`;
     const b = found || DRAFT.bom;
     return `<section class="panel"><div class="panel-head"><h2>${b.code ? esc(b.code) : 'New bill of material'}</h2><span class="badge">Recipe</span></div>
-      <form data-mf-form="bom" class="panel-body form-grid"><input type="hidden" name="editingCode" value="${esc(b.code || '')}">
+      <form data-mf-form="bom" data-form-def="Bill of material" class="panel-body form-grid"><input type="hidden" name="editingCode" value="${esc(b.code || '')}">
         <label>Code<input name="code" required value="${esc(b.code || '')}" ${b.code ? 'readonly' : ''}></label>
         <label>Finished item<select name="item" class="inline-input">${ITEMS.map((i) => `<option value="${esc(i.code)}" ${i.code === b.item ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select></label>
         <label>Output quantity<input name="outputQty" value="${b.outputQty || 100}" inputmode="decimal"></label>
         <label class="wide">Components — one per line as item:quantity<textarea name="components" rows="4" required>${(b.components || []).map((c) => `${c.item}:${c.qty}`).join('\n') || 'ITM-INK:1'}</textarea></label>
         <label class="wide">Operations — one per line as centre:minutes<textarea name="operations" rows="3" required>${(b.operations || []).map((o) => `${o.centre}:${o.minutes}`).join('\n') || 'WC-PRINT:30'}</textarea></label>
+        ${customFieldInputs('Bill of material', b)}
         <div class="related"><button class="button primary">Save BOM</button><button type="button" class="button" data-mf-cancel>Cancel</button></div></form></section>`;
   }
   if (form === 'centre') {
@@ -225,11 +227,12 @@ export function editor(form, code) {
   }
   if (form === 'order') {
     return `<section class="panel"><div class="panel-head"><h2>New work order</h2><span class="badge">Plan</span></div>
-      <form data-mf-form="order" class="panel-body form-grid">
+      <form data-mf-form="order" data-form-def="Work order" class="panel-body form-grid">
         <label>Item<select name="item" class="inline-input">${ITEMS.map((i) => `<option value="${esc(i.code)}" ${i.code === 'ITM-PACK' ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select></label>
         <label>BOM<select name="bom" class="inline-input">${BOMS.map((b) => `<option value="${esc(b.code)}" ${b.code === 'BOM-PACK-1' ? 'selected' : ''}>${esc(b.code)} · ${esc(itemName(b.item))}</option>`).join('')}</select></label>
         <label>Quantity<input name="qty" value="100" inputmode="decimal"></label><label>Due date<input name="due" type="date" value="2026-12-15"></label>
         <label>Warehouse<select name="warehouse" class="inline-input">${WAREHOUSES.map((w) => `<option value="${esc(w.code)}">${esc(w.name)}</option>`).join('')}</select></label>
+        ${customFieldInputs('Work order', {})}
         <div class="related"><button class="button primary">Create order</button><button type="button" class="button" data-mf-cancel>Cancel</button></div></form></section>`;
   }
   if (form === 'subcontract') {
@@ -436,7 +439,7 @@ export function bind(render, notify, navigate) {
       if (!v.due) { notify('Choose the due date.'); return; }
       const id = 'WO-2026-' + String(100 + WORK_ORDERS.length);
       if (WORK_ORDERS.some((o) => o.id === id)) { notify('That work-order number already exists.'); return; }
-      WORK_ORDERS.push({id, date: '2026-11-30', item: v.item, bom: v.bom, qty, warehouse: v.warehouse, due: v.due, status: 'planned', issued: 0, produced: 0, scrap: 0, materialCost: 0, absorbedCosts: []});
+      WORK_ORDERS.push({id, date: '2026-11-30', item: v.item, bom: v.bom, qty, warehouse: v.warehouse, due: v.due, status: 'planned', issued: 0, produced: 0, scrap: 0, materialCost: 0, absorbedCosts: [], custom: readCustomFields(form, 'Work order', {})});
       notify('Work order created.'); navigate({module: 'manufacturing', tab: 'orders'}); return;
     }
     if (kind === 'subcontract') {
@@ -589,3 +592,20 @@ export function bind(render, notify, navigate) {
   }));
 }
 function tabFor(form) { return {bom: 'boms', centre: 'work-centres', order: 'orders', production: 'production', produce: 'orders', scrap: 'scrap', absorb: 'costing', subcontract: 'subcontracting'}[form] || 'dashboard'; }
+
+/* Canonical command adapter: create a planned work order without posting. */
+export function commandWorkOrder(payload, source = {}) {
+  const bom = BOMS.find((b) => b.code === payload.bom);
+  if (!bom) throw new Error('Choose a valid bill of material.');
+  const item = ITEMS.find((i) => i.code === payload.item);
+  if (!item) throw new Error('Choose a valid item.');
+  if (bom.item !== item.code) throw new Error(`The BOM produces ${itemName(bom.item)}, not ${itemName(item.code)}.`);
+  const qty = Number(payload.qty);
+  if (!(qty > 0)) throw new Error('Work-order quantity must be greater than zero.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.due || ''))) throw new Error('Work-order due date must be an ISO date.');
+  if (!WAREHOUSES.some((w) => w.code === payload.warehouse)) throw new Error('Choose a valid warehouse.');
+  const id = 'WO-2026-' + String(100 + WORK_ORDERS.length);
+  if (WORK_ORDERS.some((o) => o.id === id)) throw new Error('That work-order number already exists.');
+  WORK_ORDERS.push({id, date: BUSINESS_TODAY, item: item.code, bom: bom.code, qty, warehouse: payload.warehouse, due: payload.due, status: 'planned', issued: 0, produced: 0, scrap: 0, materialCost: 0, absorbedCosts: [], sourceAttribution: {...source, command: 'manufacturing.order.create'}});
+  return {ok: true, status: 'planned', documents: [{type: 'work-order', id, state: 'planned'}], totals: {qty}, message: `Work order ${id} planned for ${qty} × ${item.name}.`};
+}

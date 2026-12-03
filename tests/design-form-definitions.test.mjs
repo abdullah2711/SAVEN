@@ -59,3 +59,10 @@ test('custom values prefer the stable field identity and remain readable after a
   assert.match(customFieldInputs('Party', record), /data-custom-version="1"/);
   assert.match(customFieldInputs('Party', record), /value="Gold" selected/);
 });
+
+test('every customisable Core form has a standard-field definition and every definition is customisable', async () => {
+  const {CUSTOM_FIELD_FORMS} = await import('../docs/design/save/ui/custom-fields.js');
+  const {FORM_DEFINITIONS} = await import('../docs/design/save/ui/form-definitions.js');
+  assert.deepEqual([...CUSTOM_FIELD_FORMS].sort(), Object.keys(FORM_DEFINITIONS).sort());
+  assert.ok(CUSTOM_FIELD_FORMS.length >= 25);
+});

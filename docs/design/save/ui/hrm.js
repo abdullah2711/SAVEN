@@ -6,6 +6,7 @@ import {postJournal, reverseJournalsFor} from './ledger-store.js';
 import {registerArray, runTransaction} from './transaction.js';
 import {postingProblem} from './periods.js';
 import {accountSetting} from './settings-store.js';
+import {currentUser} from './access-store.js';
 import {customFieldColumns, customFieldCell} from './custom-fields.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -323,8 +324,9 @@ function employeesPage() {
 }
 function contractsPage() {
   const rows = CONTRACTS.filter((c) => (!F.q || [c.id, employeeOf(c.employee).name, c.description].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || c.status === F.status));
+  const contractCustom = customFieldColumns('Employment contract');
   return filterBar('Contract, employee or description') + `<section class="panel"><div class="panel-head"><h2>Employment contracts</h2><div class="related"><span class="badge">${rows.length}</span><button class="button primary" data-hrm-new="contract">New contract</button><button class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Contract</th><th>Employee</th><th>Version</th><th>Start</th><th>End</th><th>Structure</th><th class="numeric">Leave days</th><th>Status</th></tr></thead><tbody>${rows.map((c) => `<tr class="row-link" data-hrm-open="contract:${e(c.id)}"><td class="mono">${e(c.id)}</td><td>${e(employeeOf(c.employee).name || c.employee)}</td><td class="numeric">${c.version}</td><td>${e(c.start)}</td><td>${e(c.end)}</td><td>${e((structureOf(c.structure) || {}).name || c.structure)}</td><td class="numeric">${c.leaveEntitlement}</td><td>${badge(c.status, c.status === 'Active' ? 'good' : 'warn')}</td></tr>`).join('') || '<tr><td colspan="8">No contracts match these filters.</td></tr>'}</tbody></table></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Contract</th><th>Employee</th><th>Version</th><th>Start</th><th>End</th><th>Structure</th><th class="numeric">Leave days</th><th>Status</th>${contractCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((c) => `<tr class="row-link" data-hrm-open="contract:${e(c.id)}"><td class="mono">${e(c.id)}</td><td>${e(employeeOf(c.employee).name || c.employee)}</td><td class="numeric">${c.version}</td><td>${e(c.start)}</td><td>${e(c.end)}</td><td>${e((structureOf(c.structure) || {}).name || c.structure)}</td><td class="numeric">${c.leaveEntitlement}</td><td>${badge(c.status, c.status === 'Active' ? 'good' : 'warn')}</td>${contractCustom.map(({field}) => `<td>${customFieldCell(c, field)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${8 + contractCustom.length}">No contracts match these filters.</td></tr>`}</tbody></table></div>
     <div class="table-footer">Contracts are versioned. Ending or replacing a contract does not erase the employee or payroll history.</div></section>`;
 }
 function structuresPage() {
@@ -335,12 +337,14 @@ function structuresPage() {
 }
 function leavePage() {
   const rows = LEAVE_REQUESTS.filter((r) => !r.deleted && (!F.q || [r.id, employeeOf(r.employee).name, r.type, r.reason].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || r.status === F.status));
+  const leaveCustom = customFieldColumns('Leave request');
   return filterBar('Employee, type or reason') + `<section class="panel"><div class="panel-head"><h2>Leave requests</h2><div class="related"><span class="badge">${rows.length}</span><button class="button primary" data-hrm-new="leave">New request</button><button class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Request</th><th>Employee</th><th>Type</th><th>From</th><th>To</th><th class="numeric">Days</th><th>Reason</th><th>Status</th><th>Approver</th></tr></thead><tbody>${rows.map((r) => `<tr class="row-link" data-hrm-open="leave:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(employeeOf(r.employee).name || r.employee)}</td><td>${e(r.type)}</td><td>${e(r.from)}</td><td>${e(r.to)}</td><td class="numeric">${r.days}</td><td>${e(r.reason || '—')}</td><td>${badge(r.status, r.status === 'approved' ? 'good' : r.status === 'rejected' ? 'warn' : '')}</td><td>${e(r.approver || '—')}</td></tr>`).join('') || '<tr><td colspan="9">No leave requests match these filters.</td></tr>'}</tbody></table></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Request</th><th>Employee</th><th>Type</th><th>From</th><th>To</th><th class="numeric">Days</th><th>Reason</th><th>Status</th><th>Approver</th>${leaveCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr class="row-link" data-hrm-open="leave:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(employeeOf(r.employee).name || r.employee)}</td><td>${e(r.type)}</td><td>${e(r.from)}</td><td>${e(r.to)}</td><td class="numeric">${r.days}</td><td>${e(r.reason || '—')}</td><td>${badge(r.status, r.status === 'approved' ? 'good' : r.status === 'rejected' ? 'warn' : '')}</td><td>${e(r.approver || '—')}</td>${leaveCustom.map(({field}) => `<td>${customFieldCell(r, field)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${9 + leaveCustom.length}">No leave requests match these filters.</td></tr>`}</tbody></table></div>
     <div class="table-footer">Approval checks the remaining entitlement for the leave type and prevents overlapping active requests. Rejected and cancelled requests remain in the register.</div>
     <div class="panel-body"><div class="section-title">Leave balances · 2026</div><div class="table-scroll"><table><thead><tr><th>Employee</th><th>Type</th><th class="numeric">Entitlement</th><th class="numeric">Approved</th><th class="numeric">Pending</th><th class="numeric">Remaining</th></tr></thead><tbody>${EMPLOYEES.filter((x) => x.status === 'Active').flatMap((emp) => LEAVE_TYPES.map((type) => { const entitlement = entitlementFor(emp.code, type); if (!entitlement) return ''; const approved = LEAVE_REQUESTS.filter((r) => !r.deleted && r.employee === emp.code && r.type === type.code && r.status === 'approved' && r.from.startsWith('2026')).reduce((n, r) => n + r.days, 0); const pending = LEAVE_REQUESTS.filter((r) => !r.deleted && r.employee === emp.code && r.type === type.code && r.status === 'submitted' && r.from.startsWith('2026')).reduce((n, r) => n + r.days, 0); return `<tr><td>${e(emp.name)}</td><td>${e(type.name)}</td><td class="numeric">${entitlement}</td><td class="numeric">${approved}</td><td class="numeric">${pending}</td><td class="numeric">${round2(Math.max(0, entitlement - approved - pending))}</td></tr>`; })).join('')}</tbody></table></div></div></section>`;
 }
 function attendancePage() {
+  const attendanceCustom = customFieldColumns('Attendance');
   const rows = ATTENDANCE.filter((a) => (!F.q || [employeeOf(a.employee).name, a.employee, a.date, a.status].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || a.status === F.status));
   const total = (status) => rows.filter((a) => a.status === status).length;
   return filterBar('Employee, date or status') + `<div class="stats">
@@ -349,7 +353,7 @@ function attendancePage() {
       <section class="stat"><span class="stat-label">Paid leave</span><strong class="value numeric">${total('paid leave')}</strong><small>Approved, salaried</small></section>
       <section class="stat"><span class="stat-label">Absent / unpaid</span><strong class="value numeric">${total('absent') + total('unpaid leave')}</strong><small>Deducted from pay</small></section>
     </div><section class="panel"><div class="panel-head"><h2>Attendance register</h2><div class="related"><span class="badge">${rows.length} rows</span><button class="button primary" data-hrm-new="attendance">Record attendance</button><button class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Employee</th><th>Department</th><th>Status</th><th class="numeric">Hours</th><th class="numeric">Overtime</th><th>Source</th><th>Notes</th></tr></thead><tbody>${rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||a.employee.localeCompare(b.employee)).slice(0,80).map((a) => `<tr class="row-link" data-hrm-open="attendance:${e(a.id)}"><td>${e(a.date)}</td><td>${e(employeeOf(a.employee).name || a.employee)}</td><td>${e(employeeOf(a.employee).department || '—')}</td><td>${badge(a.status, a.status === 'present' ? 'good' : a.status === 'absent' ? 'warn' : '')}</td><td class="numeric">${a.hours}</td><td class="numeric">${a.overtime || 0}</td><td>${e(a.source || '—')}</td><td>${e(a.notes || '—')}</td></tr>`).join('') || '<tr><td colspan="8">No attendance matches.</td></tr>'}</tbody></table></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Date</th><th>Employee</th><th>Department</th><th>Status</th><th class="numeric">Hours</th><th class="numeric">Overtime</th><th>Source</th><th>Notes</th>${attendanceCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}</tr></thead><tbody>${rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||a.employee.localeCompare(b.employee)).slice(0,80).map((a) => `<tr class="row-link" data-hrm-open="attendance:${e(a.id)}"><td>${e(a.date)}</td><td>${e(employeeOf(a.employee).name || a.employee)}</td><td>${e(employeeOf(a.employee).department || '—')}</td><td>${badge(a.status, a.status === 'present' ? 'good' : a.status === 'absent' ? 'warn' : '')}</td><td class="numeric">${a.hours}</td><td class="numeric">${a.overtime || 0}</td><td>${e(a.source || '—')}</td><td>${e(a.notes || '—')}</td>${attendanceCustom.map(({field}) => `<td>${customFieldCell(a, field)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${8 + attendanceCustom.length}">No attendance matches.</td></tr>`}</tbody></table></div>
     <div class="table-footer">Attendance drives payroll: present and paid-leave days are paid; absence and unpaid leave are deducted; overtime hours feed the calculation. Records are dated inputs and payroll snapshots preserve them.</div></section>`;
 }
 function calendarsPage() {
@@ -358,7 +362,7 @@ function calendarsPage() {
     <div class="table-footer">The calendar determines the paid working days of a payroll period. Changing it does not rewrite already-approved payroll snapshots.</div></section>`;
 }
 function attendanceForm(rec) {
-  return `<form data-hrm-form="attendance" class="panel-body form-grid"><input type="hidden" name="editingCode" value="${e(rec.id || '')}">
+  return `<form data-hrm-form="attendance" data-form-def="Attendance" class="panel-body form-grid"><input type="hidden" name="editingCode" value="${e(rec.id || '')}">
     <label>Employee<select name="employee" required>${EMPLOYEES.filter((x) => x.status === 'Active' || x.code === rec.employee).map((x) => `<option value="${e(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${e(x.code)} · ${e(x.name)}</option>`).join('')}</select></label>
     <label>Date<input type="date" name="date" value="${e(rec.date || '2026-11-30')}" required></label>
     <label>Status<select name="status"><option value="present" ${rec.status === 'present' || !rec.status ? 'selected' : ''}>Present</option><option value="paid leave" ${rec.status === 'paid leave' ? 'selected' : ''}>Paid leave</option><option value="unpaid leave" ${rec.status === 'unpaid leave' ? 'selected' : ''}>Unpaid leave</option><option value="absent" ${rec.status === 'absent' ? 'selected' : ''}>Absent</option><option value="half day" ${rec.status === 'half day' ? 'selected' : ''}>Half day</option></select></label>
@@ -366,6 +370,7 @@ function attendanceForm(rec) {
     <label>Overtime hours<input name="overtime" inputmode="decimal" value="${e(rec.overtime || 0)}"></label>
     <label>Source<input name="source" value="${e(rec.source || 'Manual entry')}" maxlength="40"></label>
     <label class="wide">Notes<input name="notes" value="${e(rec.notes || '')}" maxlength="120"></label>
+    ${customFieldInputs('Attendance', rec)}
     <div class="related"><button class="button primary">Save attendance</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div></form>`;
 }
 function calendarForm(rec) {
@@ -380,9 +385,10 @@ function calendarForm(rec) {
 }
 
 function payrollPage() {
+  const payrollCustom = customFieldColumns('Payroll run');
   const rows = PAYROLL_RUNS.filter((r) => !r.deleted && (!F.status || r.status === F.status));
   return `<section class="panel"><div class="panel-head"><h2>Run register</h2><div class="related"><span class="badge">${rows.length} run${rows.length === 1 ? '' : 's'}</span><button class="button primary" data-hrm-new="run">New payroll run</button><button class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Run</th><th>Period</th><th>Pay date</th><th class="numeric">Employees</th><th class="numeric">Gross</th><th class="numeric">Deductions</th><th class="numeric">Net</th><th>Status</th><th>Approved by</th></tr></thead><tbody>${rows.map((r) => `<tr class="row-link" data-hrm-open="run:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(r.period)}</td><td>${e(r.date)}</td><td class="numeric">${r.payslips.length}</td><td class="numeric">${money(r.payslips.reduce((n, p) => n + p.gross, 0))}</td><td class="numeric">${money(r.payslips.reduce((n, p) => n + p.deductionsTotal, 0))}</td><td class="numeric">${money(r.payslips.reduce((n, p) => n + p.net, 0))}</td><td>${badge(r.status, r.status === 'paid' ? 'good' : r.status === 'cancelled' ? 'warn' : '')}</td><td>${e(r.approvedBy || '—')}</td></tr>`).join('') || '<tr><td colspan="9">No payroll runs match these filters.</td></tr>'}</tbody></table></div>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Run</th><th>Period</th><th>Pay date</th><th class="numeric">Employees</th><th class="numeric">Gross</th><th class="numeric">Deductions</th><th class="numeric">Net</th><th>Status</th><th>Approved by</th>${payrollCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr class="row-link" data-hrm-open="run:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(r.period)}</td><td>${e(r.date)}</td><td class="numeric">${r.payslips.length}</td><td class="numeric">${money(r.payslips.reduce((n, p) => n + p.gross, 0))}</td><td class="numeric">${money(r.payslips.reduce((n, p) => n + p.deductionsTotal, 0))}</td><td class="numeric">${money(r.payslips.reduce((n, p) => n + p.net, 0))}</td><td>${badge(r.status, r.status === 'paid' ? 'good' : r.status === 'cancelled' ? 'warn' : '')}</td><td>${e(r.approvedBy || '—')}</td>${payrollCustom.map(({field}) => `<td>${customFieldCell(r, field)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${9 + payrollCustom.length}">No payroll runs match these filters.</td></tr>`}</tbody></table></div>
     <div class="table-footer">A run moves draft → calculated → approved → paid. Calculation uses the employee's active contract, structure and components. No statutory correctness is claimed for this sample run.</div></section>`;
 }
 function payslipsPage() {
@@ -399,6 +405,7 @@ function commissionRows() {
   return COMMISSIONS.filter((c) => (!F.q || [c.id, employeeOf(c.employee).name, c.plan, c.metric, c.source].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.status || c.status === F.status));
 }
 function commissionsPage() {
+  const commissionCustom = customFieldColumns('Commission');
   const rows = commissionRows();
   const pages = Math.max(1, Math.ceil(rows.length / COMMISSION_PAGE_SIZE));
   const page = Math.min(Math.max(1, COMMISSION_PAGE), pages);
@@ -406,7 +413,7 @@ function commissionsPage() {
   const pageRows = rows.slice(start, start + COMMISSION_PAGE_SIZE);
   const pager = `<div class="table-footer"><span>Showing ${rows.length ? start + 1 : 0}–${Math.min(start + COMMISSION_PAGE_SIZE, rows.length)} of ${rows.length} commissions · page ${page} of ${pages}</span><div class="related">${page > 1 ? '<button type="button" class="button" data-commission-page="prev">Previous</button>' : ''}${page < pages ? '<button type="button" class="button" data-commission-page="next">Next</button>' : ''}</div></div>`;
   return filterBar('Employee, plan, metric or source') + `<section class="panel"><div class="panel-head"><h2>Commissions</h2><div class="related"><span class="badge">${rows.length} of ${COMMISSIONS.length}</span><button class="button primary" data-hrm-new="commission">New commission</button><button class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table class="commission-register"><thead><tr><th>Commission</th><th>Recipient</th><th>Plan</th><th>Period</th><th>Allocations</th><th>Recognition</th><th>Collection</th><th>Recipient payment</th><th class="numeric">Base</th><th class="numeric">Entitled</th><th class="numeric">Recovered</th><th class="numeric">Remaining</th><th>Payroll</th><th>Source</th></tr></thead><tbody>${pageRows.map((c) => { const summary = commissionSummary(c); const isRecovery = Boolean(c.recoveryOf || c.clawbackOf); const allocationCount = isRecovery ? (c.recoveryAllocations || []).length : summary.allocations.length; return `<tr class="row-link" data-hrm-open="commission:${e(c.id)}"><td class="mono">${e(c.id)}</td><td>${e(c.externalAgent || employeeOf(c.employee).name || c.employee || 'External agent')}</td><td>${e(c.planSnapshot?.name || planOf(c.plan).name || c.plan)} v${e(c.planVersion || c.planSnapshot?.version || 1)}</td><td>${e(c.period)}</td><td>${allocationCount ? `${allocationCount} invoice${allocationCount === 1 ? '' : 's'}` : '—'}</td><td>${badge(c.recognition || c.status, c.recognition === 'recoverable' ? 'warn' : 'good')}</td><td>${e(c.settlementStatus || '—')}${c.collectedAmount ? `<small class="secondary">${money(c.collectedAmount)} collected</small>` : ''}</td><td>${e(c.paymentStatus || 'unpaid')}${c.paidAmount ? `<small class="secondary">${money(c.paidAmount)} paid</small>` : ''}</td><td class="numeric">${money(c.base)}</td><td class="numeric">${isRecovery ? money(c.amount) : money(summary.entitlement)}</td><td class="numeric">${isRecovery ? money(Math.abs(c.amount)) : money(summary.recovered)}</td><td class="numeric">${isRecovery ? money(0) : money(summary.remaining)}</td><td>${e(c.payrollTreatment || 'earning')}</td><td class="mono">${e(c.source || '—')}</td></tr>`; }).join('') || '<tr><td colspan="14">No commissions match these filters.</td></tr>'}</tbody></table></div>
+    <div class="table-scroll" data-hscroll><table class="commission-register"><thead><tr><th>Commission</th><th>Recipient</th><th>Plan</th><th>Period</th><th>Allocations</th><th>Recognition</th><th>Collection</th><th>Recipient payment</th><th class="numeric">Base</th><th class="numeric">Entitled</th><th class="numeric">Recovered</th><th class="numeric">Remaining</th><th>Payroll</th><th>Source</th>${commissionCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}</tr></thead><tbody>${pageRows.map((c) => { const summary = commissionSummary(c); const isRecovery = Boolean(c.recoveryOf || c.clawbackOf); const allocationCount = isRecovery ? (c.recoveryAllocations || []).length : summary.allocations.length; return `<tr class="row-link" data-hrm-open="commission:${e(c.id)}"><td class="mono">${e(c.id)}</td><td>${e(c.externalAgent || employeeOf(c.employee).name || c.employee || 'External agent')}</td><td>${e(c.planSnapshot?.name || planOf(c.plan).name || c.plan)} v${e(c.planVersion || c.planSnapshot?.version || 1)}</td><td>${e(c.period)}</td><td>${allocationCount ? `${allocationCount} invoice${allocationCount === 1 ? '' : 's'}` : '—'}</td><td>${badge(c.recognition || c.status, c.recognition === 'recoverable' ? 'warn' : 'good')}</td><td>${e(c.settlementStatus || '—')}${c.collectedAmount ? `<small class="secondary">${money(c.collectedAmount)} collected</small>` : ''}</td><td>${e(c.paymentStatus || 'unpaid')}${c.paidAmount ? `<small class="secondary">${money(c.paidAmount)} paid</small>` : ''}</td><td class="numeric">${money(c.base)}</td><td class="numeric">${isRecovery ? money(c.amount) : money(summary.entitlement)}</td><td class="numeric">${isRecovery ? money(Math.abs(c.amount)) : money(summary.recovered)}</td><td class="numeric">${isRecovery ? money(0) : money(summary.remaining)}</td><td>${e(c.payrollTreatment || 'earning')}</td><td class="mono">${e(c.source || '—')}</td>${commissionCustom.map(({field}) => `<td>${customFieldCell(c, field)}</td>`).join('')}</tr>`; }).join('') || `<tr><td colspan="${14 + commissionCustom.length}">No commissions match these filters.</td></tr>`}</tbody></table></div>
     ${pager}<div class="table-footer">Every row reconciles to invoice-level allocations: entitled minus recovered equals remaining. Approved commissions for the payroll period are included as earnings. Recoveries create linked negative commissions; payroll history is never rewritten.</div></section>`;
 }
 function liabilities() {
@@ -448,7 +455,7 @@ function remittancesPage() {
     <div class="panel-body"><div class="section-title">Remittance history</div><div class="table-scroll"><table><thead><tr><th>Remittance</th><th>Date</th><th>Account</th><th class="numeric">Amount</th><th>Reference</th><th>Bank</th></tr></thead><tbody>${PAYROLL_REMITTANCES.slice().reverse().map((r) => `<tr><td class="mono">${e(r.id)}</td><td>${e(r.date)}</td><td class="mono">${e(r.account)}</td><td class="numeric">${money(r.amount)}</td><td class="mono">${e(r.reference || '—')}</td><td>${e(r.bankName || '—')}</td></tr>`).join('') || '<tr><td colspan="6">No payroll remittance recorded.</td></tr>'}</tbody></table></div></div></section>`;
 }
 function commissionForm(rec) {
-  return `<form data-hrm-form="commission" class="panel-body form-grid">
+  return `<form data-hrm-form="commission" data-form-def="Commission" class="panel-body form-grid">
     <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
     <label>Employee<select name="employee" class="inline-input"><option value="">External agent / no employee</option>${EMPLOYEES.filter((x) => x.status === 'Active' || x.code === rec.employee).map((x) => `<option value="${e(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${e(x.code)} · ${e(x.name)}</option>`).join('')}</select></label>
     <label>External agent<input name="externalAgent" maxlength="80" value="${e(rec.externalAgent || '')}" placeholder="Agency or agent name"></label>
@@ -459,6 +466,7 @@ function commissionForm(rec) {
     <label>Amount<input name="amount" inputmode="decimal" value="${e(rec.amount ?? '')}" placeholder="Blank = calculate from plan"></label>
     <label class="wide">Source reference<input name="source" maxlength="60" value="${e(rec.source || '')}" placeholder="Collection, invoice, customer or lead source"></label>
     <label class="wide">Notes<input name="notes" maxlength="160" value="${e(rec.notes || '')}"></label>
+    ${customFieldInputs('Commission', rec)}
     <div class="related"><button class="button primary">${rec.id ? 'Save commission' : 'Create commission draft'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
     <p class="form-note wide">The plan supplies the metric, percentage or fixed rate. A percentage amount is base × rate; a fixed plan is base × fixed amount. Approval is required before payroll includes it.</p>
   </form>`;
@@ -529,7 +537,7 @@ function employeeForm(rec) {
   </form>`;
 }
 function contractForm(rec) {
-  return `<form data-hrm-form="contract" class="panel-body form-grid">
+  return `<form data-hrm-form="contract" data-form-def="Employment contract" class="panel-body form-grid">
     <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
     <label>Contract number<input name="id" required value="${e(rec.id || nextContractId())}" ${rec.id ? 'readonly' : ''}></label>
     <label>Employee<select name="employee" class="inline-input required">${EMPLOYEES.map((x) => `<option value="${e(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${e(x.name)} · ${e(x.code)}</option>`).join('')}</select></label>
@@ -545,6 +553,7 @@ function contractForm(rec) {
     <label>Status<select name="status" class="inline-input"><option ${rec.status === 'Active' ? 'selected' : ''}>Active</option><option ${rec.status === 'Ended' ? 'selected' : ''}>Ended</option><option ${rec.status === 'Cancelled' ? 'selected' : ''}>Cancelled</option></select></label>
     <label class="wide">Benefits<input readonly value="${e((rec.benefits || []).join(', '))}" placeholder="Manage benefits on the Benefits page"></label>
     <label class="wide">Description<textarea name="description" maxlength="400">${e(rec.description || '')}</textarea></label>
+    ${customFieldInputs('Employment contract', rec)}
     <div class="related"><button class="button primary">${rec.id ? 'Save contract' : 'Add contract'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
   </form>`;
 }
@@ -579,7 +588,7 @@ function componentForm(rec) {
   </form>`;
 }
 function leaveForm(rec) {
-  return `<form data-hrm-form="leave" class="panel-body form-grid">
+  return `<form data-hrm-form="leave" data-form-def="Leave request" class="panel-body form-grid">
     <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
     <label>Request number<input name="id" value="${e(rec.id || nextLeaveId())}" readonly></label>
     <label>Employee<select name="employee" class="inline-input">${EMPLOYEES.filter((x) => x.status === 'Active').map((x) => `<option value="${e(x.code)}" ${x.code === rec.employee ? 'selected' : ''}>${e(x.name)} · ${e(x.code)}</option>`).join('')}</select></label>
@@ -588,17 +597,19 @@ function leaveForm(rec) {
     <label>To<input name="to" type="date" required value="${e(rec.to || today)}"></label>
     <label>Reason<input name="reason" maxlength="120" value="${e(rec.reason || '')}"></label>
     <label class="wide">Notes<textarea name="notes" maxlength="300">${e(rec.notes || '')}</textarea></label>
+    ${customFieldInputs('Leave request', rec)}
     <div class="related"><button class="button primary">${rec.id ? 'Save request' : 'Submit request'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
   </form>`;
 }
 function runForm(rec) {
-  return `<form data-hrm-form="run" class="panel-body form-grid">
+  return `<form data-hrm-form="run" data-form-def="Payroll run" class="panel-body form-grid">
     <input type="hidden" name="editingCode" value="${e(rec.id || '')}">
     <label>Run number<input name="id" value="${e(rec.id || nextRunId())}" readonly></label>
     <label>Period<input name="period" type="month" required value="${e(rec.period || '2026-11')}"></label>
     <label>Pay date<input name="date" type="date" required value="${e(rec.date || today)}"></label>
     <label>Pay from<select name="bankAccount">${CASH_BANK.map((c) => `<option value="${e(c.code)}" ${c.code === (rec.bankAccount || 'CB-0001') ? 'selected' : ''}>${e(c.name)}</option>`).join('')}</select></label>
     <label class="wide">Notes<textarea name="notes" maxlength="300">${e(rec.notes || '')}</textarea></label>
+    ${customFieldInputs('Payroll run', rec)}
     <div class="related"><button class="button primary">Save draft</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
   </form>`;
 }
@@ -736,7 +747,7 @@ function save(form, notify, navigate, render, dirty) {
     const editing = v.editingCode || '';
     const dup = ATTENDANCE.find((a) => a.employee === v.employee && a.date === v.date && a.id !== editing);
     if (dup) { notify('Attendance is already recorded for that employee and date. Open the existing row to correct it.'); return; }
-    const rec = {id: editing || 'ATT-' + v.employee + '-' + v.date, employee: v.employee, date: v.date, status: v.status, hours: round2(hours), overtime: round2(overtime), source: v.source || 'Manual entry', notes: v.notes || ''};
+    const rec = {id: editing || 'ATT-' + v.employee + '-' + v.date, employee: v.employee, date: v.date, status: v.status, hours: round2(hours), overtime: round2(overtime), source: v.source || 'Manual entry', notes: v.notes || '', custom: readCustomFields(form, 'Attendance', editing ? (ATTENDANCE.find((a) => a.id === editing)?.custom || {}) : {})};
     if (editing) { const row = ATTENDANCE.find((a) => a.id === editing); if (row) Object.assign(row, rec); notify('Attendance updated.'); }
     else { ATTENDANCE.push(rec); notify('Attendance recorded.'); }
     if (dirty) dirty(false);
@@ -773,7 +784,7 @@ function save(form, notify, navigate, render, dirty) {
     if (!Number.isFinite(Number(v.leaveEntitlement)) || Number(v.leaveEntitlement) < 0) { notify('Leave entitlement must be zero or more.'); return; }
     if (!Number.isFinite(Number(v.salary)) || Number(v.salary) < 0) { notify('Salary package must be zero or more.'); return; }
     const contractRecord = v.editingCode ? CONTRACTS.find((x) => x.id === v.editingCode) : null;
-    const rec = {id: v.id, employee: v.employee, version: Number(v.version) || 1, salary: round2(Number(v.salary) || 0), start: v.start, end: v.end, structure: v.structure, frequency: v.frequency, probation: v.probation || '', notice: v.notice || '', leaveEntitlement: Number(v.leaveEntitlement) || 0, benefits: (contractRecord && contractRecord.benefits) || [], description: v.description || '', status: v.status};
+    const rec = {id: v.id, employee: v.employee, version: Number(v.version) || 1, salary: round2(Number(v.salary) || 0), start: v.start, end: v.end, structure: v.structure, frequency: v.frequency, probation: v.probation || '', notice: v.notice || '', leaveEntitlement: Number(v.leaveEntitlement) || 0, benefits: (contractRecord && contractRecord.benefits) || [], description: v.description || '', status: v.status, custom: readCustomFields(form, 'Employment contract', contractRecord?.custom || {})};
     if (contractRecord && contractRecord.status === 'Active' && v.status === 'Active') {
       if (v.start <= contractRecord.start) { notify('A contract revision must start after the current version starts.'); return; }
       const before = new Date(Date.parse(v.start + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
@@ -817,7 +828,7 @@ function save(form, notify, navigate, render, dirty) {
     if (LEAVE_REQUESTS.some((r) => r.id !== v.editingCode && r.employee === v.employee && ['submitted', 'approved'].includes(r.status) && r.from <= v.to && r.to >= v.from)) { notify('This employee already has an active leave request in that period.'); return; }
     const entitlement = entitlementFor(v.employee, type);
     if (entitlement && leaveUsed(v.employee, v.type, v.from.slice(0, 4), v.editingCode) + days > entitlement) { notify(`The request exceeds the ${entitlement}-day ${type.name} entitlement.`); return; }
-    const rec = {id: v.id, employee: v.employee, type: v.type, from: v.from, to: v.to, days, reason: v.reason || '', status: 'submitted', approver: '', notes: v.notes || ''};
+    const rec = {id: v.id, employee: v.employee, type: v.type, from: v.from, to: v.to, days, reason: v.reason || '', status: 'submitted', approver: '', notes: v.notes || '', custom: readCustomFields(form, 'Leave request', v.editingCode ? (LEAVE_REQUESTS.find((r) => r.id === v.editingCode)?.custom || {}) : {})};
     if (v.editingCode) { Object.assign(LEAVE_REQUESTS.find((r) => r.id === v.editingCode), rec); notify('Leave request updated.'); }
     else { LEAVE_REQUESTS.push(rec); notify('Leave request submitted.'); }
     if (dirty) dirty(false);
@@ -835,7 +846,7 @@ function save(form, notify, navigate, render, dirty) {
     const editing = v.editingCode || '';
     const existing = COMMISSIONS.find((c) => c.id === editing);
     if (existing && existing.status !== 'draft') { notify('Only a draft commission can be edited; use a clawback or new correction.'); return; }
-    const rec = {id: editing || nextCommissionId(), employee: v.employee || '', externalAgent: v.externalAgent || '', payrollTreatment: v.externalAgent ? 'external-payable' : 'earning', plan: v.plan, period: v.period, metric: plan.metric, base, amount, source: v.source, date: v.date, status: 'draft', approvedBy: '', notes: v.notes || ''};
+    const rec = {id: editing || nextCommissionId(), employee: v.employee || '', externalAgent: v.externalAgent || '', payrollTreatment: v.externalAgent ? 'external-payable' : 'earning', plan: v.plan, period: v.period, metric: plan.metric, base, amount, source: v.source, date: v.date, status: 'draft', approvedBy: '', notes: v.notes || '', custom: readCustomFields(form, 'Commission', existing?.custom || {})};
     if (existing) Object.assign(existing, rec); else COMMISSIONS.push(rec);
     if (dirty) dirty(false);
     globalThis.__SAVEN_AUDIT__?.({module: 'people', record: rec.id, action: existing ? 'Commission draft updated' : 'Commission draft created', category: 'Payroll', reason: plan.code});
@@ -880,7 +891,7 @@ function save(form, notify, navigate, render, dirty) {
   if (kind === 'run') {
     if (!v.period || !v.date) { notify('Period and pay date are required.'); return; }
     if (PAYROLL_RUNS.some((r) => r.id !== v.editingCode && r.period === v.period && r.status !== 'cancelled')) { notify('A payroll run already exists for that period.'); return; }
-    const rec = {id: v.id, period: v.period, date: v.date, bankAccount: v.bankAccount || 'CB-0001', status: 'draft', payslips: [], approvedBy: '', paidOn: '', notes: v.notes || ''};
+    const rec = {id: v.id, period: v.period, date: v.date, bankAccount: v.bankAccount || 'CB-0001', status: 'draft', payslips: [], approvedBy: '', paidOn: '', notes: v.notes || '', custom: readCustomFields(form, 'Payroll run', v.editingCode ? (PAYROLL_RUNS.find((r) => r.id === v.editingCode)?.custom || {}) : {})};
     if (v.editingCode) { Object.assign(PAYROLL_RUNS.find((r) => r.id === v.editingCode), rec); notify('Payroll draft updated.'); }
     else { PAYROLL_RUNS.push(rec); notify('Payroll run created as a draft.'); }
     if (dirty) dirty(false);
@@ -994,4 +1005,18 @@ function action(name, notify, navigate, render) {
     if (name === 'cancel-leave') { if (req.status === 'cancelled') { notify('The request is already cancelled.'); return; } req.status = 'cancelled'; audit('cancel-leave', req.id, 'Cancelled'); notify('Leave request cancelled.'); render(); return; }
     if (name === 'delete-leave') { if (req.status !== 'cancelled' && req.status !== 'rejected') { notify('Cancel or reject the leave request before deleting it.'); return; } req.deleted = true; req.deletedAt = today; req.deletedBy = 'A. Rehman'; req.deletionReason = 'Logical deletion'; audit('delete-leave', req.id, 'Removed from ordinary registers; original and audit retained'); notify('Leave request removed from ordinary registers; its identity and audit remain retained.'); navigate({module: 'people', tab: 'leave'}); return; }
   }
+}
+
+/* Canonical command adapter: create a draft payroll run; calculation,
+   approval, posting and payment remain separate controlled actions. */
+export function commandPayrollRun(payload, source = {}) {
+  const period = String(payload.period || '');
+  if (!/^\d{4}-\d{2}$/.test(period)) throw new Error('Payroll period must be YYYY-MM.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date || ''))) throw new Error('Pay date must be an ISO date.');
+  if (!CASH_BANK.some((c) => c.code === payload.bankAccount || c.name === payload.bankAccount)) throw new Error('Choose a valid bank account.');
+  const bank = CASH_BANK.find((c) => c.code === payload.bankAccount || c.name === payload.bankAccount);
+  const id = 'PR-2026-' + String(PAYROLL_RUNS.length + 1).padStart(3, '0');
+  if (PAYROLL_RUNS.some((r) => r.id === id)) throw new Error('That payroll run number already exists.');
+  PAYROLL_RUNS.push({id, period, date: payload.date, bankAccount: bank.code, notes: payload.notes || '', status: 'draft', payslips: [], history: [{at: '2026-12-03', action: 'Draft created by canonical command', by: currentUser().name}], sourceAttribution: {...source, command: 'payroll.run.create'}});
+  return {ok: true, status: 'draft', documents: [{type: 'payroll-run', id, state: 'draft'}], totals: {period}, message: `Payroll run ${id} created as a draft for ${period}.`};
 }

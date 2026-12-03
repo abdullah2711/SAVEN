@@ -1,6 +1,7 @@
 // Selling and buying: quotations, RFQs, orders, fulfilment and conversion
 // to the existing invoice/bill and inventory workflows. Session fixtures only.
 import {escape as e} from './model.js';
+import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell, customFieldSummary} from './custom-fields.js';
 import {icon} from './icons.js';
 import {ITEMS, PARTIES, TAX_RULES, chart} from './accounting-model.js';
 import {postingProblem} from './periods.js';
@@ -116,13 +117,14 @@ function register(module, kind) {
   const rows = rowsOf(module, kind);
   const title = isQuote ? 'Quotations' : isRfq ? 'Requests for quotation' : module === 'sales' ? 'Sales orders' : 'Purchase orders';
   const newForm = isQuote ? 'quote' : isRfq ? 'rfq' : 'order';
+  const orderCustom = customFieldColumns(module === 'sales' ? 'Sales order' : 'Purchase order');
   return `<form class="filterbar" data-ord-filter="${module}:${kind}">
       <label>Search<input type="search" name="q" value="${e(F.q)}" placeholder="Number, party or reference"></label>
       <label>Status<select name="status"><option value="">All states</option>${['draft', 'sent', 'accepted', 'confirmed', 'partially fulfilled', 'fulfilled', 'converted', 'invoiced', 'closed', 'rejected', 'cancelled'].map((s) => `<option value="${s}" ${F.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
       <button class="button" type="button" data-ord-reset>Reset</button>
     </form>
     <section class="panel"><div class="panel-head"><h2>${title}</h2><div class="related"><span class="badge">${rows.length} of ${(kind === 'quote' ? QUOTES : kind === 'rfq' ? RFQS : ORDERS).filter((r) => r.module === module).length}</span><button class="button primary" data-ord-new="${module}:${newForm}">New ${isQuote ? 'quotation' : isRfq ? 'RFQ' : 'order'}</button><button class="button" data-export-table>Export CSV</button></div></div>
-    <div class="table-scroll" data-hscroll><table><thead><tr><th>Number</th><th>Party</th><th>Date</th><th>${isQuote || isRfq ? 'Valid until' : 'Due'}</th><th>Reference</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Gross</th><th>Status</th>${isQuote || isRfq ? '' : '<th>Billing</th><th>Fulfilment</th>'}</tr></thead>
+    <div class="table-scroll" data-hscroll><table><thead><tr><th>Number</th><th>Party</th><th>Date</th><th>${isQuote || isRfq ? 'Valid until' : 'Due'}</th><th>Reference</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Gross</th><th>Status</th>${isQuote || isRfq ? '' : '<th>Billing</th><th>Fulfilment</th>'}${orderCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}</tr></thead>
     <tbody>${rows.map((r) => {
       const t = totals(r.lines);
       const ordered = r.lines.reduce((n, l) => n + (Number(l.qty) || 0), 0);
@@ -130,8 +132,8 @@ function register(module, kind) {
       const invoiced = r.lines.reduce((n, l) => n + (Number(l.invoiced) || 0), 0);
       const billing = invoiced <= 0.005 ? 'Not billed' : invoiced >= ordered - 0.005 ? 'Billed' : 'Partly billed';
       const delivery = done <= 0.005 ? 'Not delivered' : done >= ordered - 0.005 ? (module === 'sales' ? 'Delivered' : 'Received') : (module === 'sales' ? 'Partly delivered' : 'Partly received');
-      return `<tr class="row-link" data-ord-open="${module}:${kind}:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(r.party)}</td><td>${e(r.date)}</td><td>${e(isQuote || isRfq ? r.validUntil : r.due)}</td><td>${e(r.reference || '—')}</td><td class="numeric">${money(t.net)}</td><td class="numeric">${money(t.tax)}</td><td class="numeric">${money(t.gross)}</td><td>${badge(r.status, r.status === 'cancelled' ? 'warn' : r.status === 'confirmed' || r.status === 'accepted' || r.status === 'fulfilled' ? 'good' : '')}</td>${isQuote || isRfq ? '' : `<td>${badge(billing, billing === 'Billed' ? 'good' : billing === 'Partly billed' ? 'plum' : '')}${(r.invoiceIds || []).length ? `<small class="secondary">${e((r.invoiceIds || []).join(', '))}</small>` : ''}</td><td>${badge(delivery, delivery === 'Delivered' || delivery === 'Received' ? 'good' : delivery.startsWith('Partly') ? 'plum' : '')}<small class="secondary">${done} / ${ordered}</small></td>`}</tr>`;
-    }).join('') || `<tr><td colspan="${isQuote || isRfq ? 9 : 11}">No ${title.toLowerCase()} match these filters.</td></tr>`}</tbody></table></div>
+      return `<tr class="row-link" data-ord-open="${module}:${kind}:${e(r.id)}"><td class="mono">${e(r.id)}</td><td>${e(r.party)}</td><td>${e(r.date)}</td><td>${e(isQuote || isRfq ? r.validUntil : r.due)}</td><td>${e(r.reference || '—')}</td><td class="numeric">${money(t.net)}</td><td class="numeric">${money(t.tax)}</td><td class="numeric">${money(t.gross)}</td><td>${badge(r.status, r.status === 'cancelled' ? 'warn' : r.status === 'confirmed' || r.status === 'accepted' || r.status === 'fulfilled' ? 'good' : '')}</td>${isQuote || isRfq ? '' : `<td>${badge(billing, billing === 'Billed' ? 'good' : billing === 'Partly billed' ? 'plum' : '')}${(r.invoiceIds || []).length ? `<small class="secondary">${e((r.invoiceIds || []).join(', '))}</small>` : ''}</td><td>${badge(delivery, delivery === 'Delivered' || delivery === 'Received' ? 'good' : delivery.startsWith('Partly') ? 'plum' : '')}<small class="secondary">${done} / ${ordered}</small></td>`}${orderCustom.map(({field}) => `<td>${customFieldCell(r, field)}</td>`).join('')}</tr>`;
+    }).join('') || `<tr><td colspan="${(isQuote || isRfq ? 9 : 11) + orderCustom.length}">No ${title.toLowerCase()} match these filters.</td></tr>`}</tbody></table></div>
     <div class="table-footer">A row opens its document. Quotations convert to orders; confirmed orders convert to invoices or bills and create deliveries or receipts. Cancelled documents can be deleted; posted invoices keep the audit trail.</div></section>`;
 }
 
@@ -239,10 +241,10 @@ export function editor(module, form, code) {
   return `<section class="panel"><div class="panel-head"><h2>${e(title)}</h2><div class="related"><span class="badge ${draft.status === 'cancelled' ? 'warn' : draft.status === 'confirmed' || draft.status === 'accepted' ? 'good' : ''}">${e(draft.status)}</span><button type="button" class="icon-button" data-ord-print aria-label="Print" title="Print">${icon('printer')}</button>${rec ? `<details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">${actionMenu}</div></details>` : ''}</div></div>
     ${locked ? `<div class="panel-body"><div class="callout"><strong>${e(draft.status)} document.</strong> The document is read-only. Its linked invoice or fulfilment documents carry the operational effect.</div>
       <div class="record-summary"><div><small>${partyLabel}</small>${e(draft.party)}</div><div><small>Date</small>${e(draft.date)}</div><div><small>${kind === 'order' ? 'Due' : 'Valid until'}</small>${e(kind === 'order' ? draft.due : draft.validUntil)}</div><div><small>Warehouse</small>${e(draft.warehouse || '—')}</div></div>
-      ${draft.description ? `<p class="form-note">${e(draft.description)}</p>` : ''}
+      ${draft.description ? `<p class="form-note">${e(draft.description)}</p>` : ''}${customFieldSummary(module === 'sales' ? 'Sales order' : 'Purchase order', draft)}
       <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th>Account</th><th class="numeric">Qty</th><th class="numeric">Price</th><th class="numeric">Tax %</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Gross</th></tr></thead><tbody>${lineRows(module, draft.lines, true)}</tbody></table></div>
       <div class="record-summary"><div><small>Net</small>${money(t.net)}</div><div><small>Tax</small>${money(t.tax)}</div><div><small>Gross</small>${money(t.gross)}</div></div>${kind === 'rfq' ? rfqResponses(draft) : ''}</div>`
-      : `<form data-ord-form="${module}:${kind}" class="panel-body form-grid">
+      : `<form data-ord-form="${module}:${kind}" data-form-def="${module === 'sales' ? 'Sales order' : 'Purchase order'}" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(rec ? rec.id : '')}">
         <label>${partyLabel}<select name="party" class="inline-input" required><option value="">Choose a party</option>${parties.map((p) => `<option value="${e(p.name)}" ${p.name === draft.party ? 'selected' : ''}>${e(p.name)} · ${e(p.code)}</option>`).join('')}</select></label>
         <label>Date<input name="date" type="date" value="${e(docDate(draft.date))}" required></label>
@@ -251,6 +253,7 @@ export function editor(module, form, code) {
         <label class="wide">Description<textarea name="description" maxlength="200">${e(draft.description || '')}</textarea></label>
         <div class="wide"><div class="line-editor-heading"><h3>Lines</h3><button type="button" class="button" data-ord-add>Add line</button></div>
           <div class="table-scroll"><table class="invoice-lines"><thead><tr><th>Item</th><th>Account</th><th class="numeric">Qty</th><th class="numeric">Price</th><th class="numeric">Tax %</th><th class="numeric">Net</th><th class="numeric">Tax</th><th class="numeric">Gross</th><th></th></tr></thead><tbody data-ord-lines>${lineRows(module, draft.lines)}</tbody><tfoot><tr><td colspan="5">Totals</td><td class="numeric" data-ord-net>${money(t.net)}</td><td class="numeric" data-ord-tax>${money(t.tax)}</td><td class="numeric" data-ord-gross>${money(t.gross)}</td><td></td></tr></tfoot></table></div></div>
+        ${customFieldInputs(module === 'sales' ? 'Sales order' : 'Purchase order', rec || draft)}
         <div class="related"><button class="button primary">Save draft</button><button type="button" class="button" data-ord-confirm>${kind === 'quote' ? 'Save and send' : kind === 'rfq' ? 'Save and send' : 'Save and confirm'}</button><button type="button" class="button" data-ord-cancel>Cancel</button></div>
       </form>`}
     ${rec ? `<div class="panel-body"><div class="section-title">Document activity</div><div class="table-scroll"><table><thead><tr><th>When</th><th>Action</th><th>Detail</th></tr></thead><tbody>${AUDIT.filter((a) => a.id === rec.id).slice(-8).reverse().map((a) => `<tr><td>${e(a.at.replace('T', ' ').slice(0, 16))}</td><td>${e(a.action)}</td><td>${e(a.detail)}</td></tr>`).join('') || '<tr><td colspan="3">No activity yet.</td></tr>'}</tbody></table></div></div>` : ''}
@@ -543,14 +546,14 @@ function save(form, module, kind, render, notify, navigate, statusOverride = '',
   if (editing) {
     const rec = list.find((r) => r.id === editing);
     if (!rec) { notify('The document is not in the register.'); return; }
-    Object.assign(rec, {party: v.party, date: v.date, due: v.due || rec.due, validUntil: v.validUntil || rec.validUntil, reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || rec.warehouse, status: statusOverride || rec.status, lines: lines.map((l, i) => ({...l, fulfilled: rec.lines[i]?.fulfilled || 0, invoiced: rec.lines[i]?.invoiced || 0}))});
+    Object.assign(rec, {party: v.party, date: v.date, due: v.due || rec.due, validUntil: v.validUntil || rec.validUntil, reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || rec.warehouse, status: statusOverride || rec.status, lines: lines.map((l, i) => ({...l, fulfilled: rec.lines[i]?.fulfilled || 0, invoiced: rec.lines[i]?.invoiced || 0})), custom: readCustomFields(form, module === 'sales' ? 'Sales order' : 'Purchase order', rec.custom || {})});
     audit('update', rec.id, 'Draft updated');
     notify(`${rec.id} updated.`);
   } else {
     const prefix = kind === 'quote' ? 'SQ-2026-' : kind === 'rfq' ? 'RFQ-2026-' : module === 'sales' ? 'SO-2026-' : 'PO-2026-';
     const id = nextId(prefix, list);
     savedId = id;
-    list.push({id, docType: kind === 'quote' ? 'quotation' : kind === 'rfq' ? 'rfq' : 'order', module, party: v.party, date: v.date, due: v.due || '', validUntil: v.validUntil || '', reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || 'WH-KHI', status: statusOverride || 'draft', lines: lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), invoiceId: '', invoiceIds: [], billed: [], source: 'manual'});
+    list.push({id, docType: kind === 'quote' ? 'quotation' : kind === 'rfq' ? 'rfq' : 'order', module, party: v.party, date: v.date, due: v.due || '', validUntil: v.validUntil || '', reference: v.reference || '', description: v.description || '', warehouse: v.warehouse || 'WH-KHI', status: statusOverride || 'draft', lines: lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), invoiceId: '', invoiceIds: [], billed: [], source: 'manual', custom: readCustomFields(form, module === 'sales' ? 'Sales order' : 'Purchase order', {})});
     audit('create', id, 'Draft created');
     notify(`${id} saved as a draft.`);
   }
@@ -576,4 +579,50 @@ export function view(module, tab = 'dashboard', invoiceRows) {
     return `<section class="panel"><div class="panel-head"><h2>${module === 'sales' ? 'Customers' : 'Suppliers'}</h2><span class="badge">${rows.length}</span></div><div class="table-scroll"><table><thead><tr><th>Code</th><th>Party</th><th>Group</th><th>Terms</th><th>Status</th></tr></thead><tbody>${rows.map((p) => `<tr class="row-link" data-ord-party-open="${e(p.code)}"><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td>${e(p.group)}</td><td>${p.terms} days</td><td>${badge(p.status, p.status === 'Hold' ? 'warn' : 'good')}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Party master is shared with Accounting. Open items, credit limits and statements are on Accounting → Parties.</div></section>`;
   }
   return dashboard(module);
+}
+
+/* Canonical command adapters for quotations and orders. They create drafts
+   only; conversion, fulfilment, invoicing and posting remain separate. */
+function commandResolveParty(value, module) {
+  const party = PARTIES.find((p) => p.code === value || p.name === value);
+  if (!party) throw new Error(`Unknown ${module === 'sales' ? 'customer' : 'supplier'} ${value}.`);
+  if (party.type !== (module === 'sales' ? 'customer' : 'supplier')) throw new Error(`${party.name} is not a ${module === 'sales' ? 'customer' : 'supplier'}.`);
+  return party;
+}
+function commandResolveLines(lines, module) {
+  if (!Array.isArray(lines) || !lines.length) throw new Error('At least one line is required.');
+  return lines.map((line) => {
+    const item = ITEMS.find((i) => i.code === line.item || i.name === line.item);
+    if (!item) throw new Error(`Unknown item ${line.item}.`);
+    const qty = Number(line.qty), price = Number(line.price);
+    if (!(qty > 0)) throw new Error(`Quantity for ${item.code} must be greater than zero.`);
+    if (!(price >= 0)) throw new Error(`Price for ${item.code} must not be negative.`);
+    const account = line.account || (module === 'sales' ? (item.income || '402001') : (item.tracked ? '204001' : (item.expense || '502001')));
+    if (!chart.some((a) => a.code === account && a.active !== false)) throw new Error(`Unknown account ${account}.`);
+    return {item: item.code, account, qty: String(qty), price: String(price), discountType: line.discountType || '', discountValue: String(line.discountValue || ''), tax: String(Number(line.tax) || 0)};
+  });
+}
+export function commandQuote(payload) {
+  const party = commandResolveParty(payload.party, 'sales');
+  const lines = commandResolveLines(payload.lines, 'sales');
+  const id = nextId('SQ-2026-', QUOTES);
+  const record = {id, docType: 'quotation', module: 'sales', party: party.name, date: payload.date, validUntil: payload.validUntil || payload.date, reference: payload.reference || '', description: payload.description || '', status: 'draft', lines, source: 'canonical-command'};
+  QUOTES.push(record);
+  return {ok: true, status: 'draft', documents: [{type: 'quotation', id, state: 'draft'}], totals: {gross: totals(lines).gross}, message: `Quotation ${id} created as a draft.`};
+}
+export function commandSalesOrder(payload) {
+  const party = commandResolveParty(payload.party, 'sales');
+  const lines = commandResolveLines(payload.lines, 'sales');
+  const id = nextId('SO-2026-', ORDERS);
+  const record = {id, docType: 'order', module: 'sales', party: party.name, date: payload.date, due: payload.due || payload.date, reference: payload.reference || '', description: payload.description || '', status: 'draft', warehouse: payload.warehouse || 'WH-KHI', quote: payload.quote || '', lines: lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), invoiceId: '', invoiceIds: [], billed: [], source: 'canonical-command'};
+  ORDERS.push(record);
+  return {ok: true, status: 'draft', documents: [{type: 'sales-order', id, state: 'draft'}], totals: {gross: totals(record.lines).gross}, message: `Sales order ${id} created as a draft.`};
+}
+export function commandPurchaseOrder(payload) {
+  const party = commandResolveParty(payload.party, 'purchases');
+  const lines = commandResolveLines(payload.lines, 'purchases');
+  const id = nextId('PO-2026-', ORDERS);
+  const record = {id, docType: 'order', module: 'purchases', party: party.name, date: payload.date, due: payload.due || payload.date, reference: payload.reference || '', description: payload.description || '', status: 'draft', warehouse: payload.warehouse || 'WH-KHI', quote: '', lines: lines.map((l) => ({...l, fulfilled: 0, invoiced: 0})), invoiceId: '', invoiceIds: [], billed: [], source: 'canonical-command'};
+  ORDERS.push(record);
+  return {ok: true, status: 'draft', documents: [{type: 'purchase-order', id, state: 'draft'}], totals: {gross: totals(record.lines).gross}, message: `Purchase order ${id} created as a draft.`};
 }

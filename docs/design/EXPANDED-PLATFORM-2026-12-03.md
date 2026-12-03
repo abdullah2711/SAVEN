@@ -68,8 +68,9 @@ The versioned definition is specified by `contracts/studio-application-v1.schema
   notification events;
 - application roles and entity/action grants;
 - document formats;
-- canonical Core command mappings;
-- release versions and compatibility history.
+- canonical Core command mappings with typed payload schemas, field/reference/child mappings,
+  previews, blockers, idempotency and result attribution;
+- release versions, immutable release snapshots and compatibility history.
 
 Bounded arithmetic formulas use a sandboxed parser; arbitrary code execution is not part of the MVP.
 
@@ -100,11 +101,15 @@ The Builder provides dedicated workspaces for:
 - application roles;
 - validations;
 - document formats;
-- canonical Core command mappings, with unconnected commands refused;
-- publication and grants.
+- canonical Core command mappings, with typed payload schemas, source fields, referenced-record
+  properties, child-record mappings, preview and unconnected commands refused;
+- publication, immutable releases and grants.
 
-Application developers do not need to use Ops. Ordinary application users do not see Builder
-controls.
+Application development, application administration and daily application operation are separate
+surfaces. Ordinary application users see business registers, record editors, workflow actions,
+documents and authorized Core actions; they do not see builder controls, definition versions or
+canonical command identifiers. Administration is confined to the Builder, Publisher and Settings
+workspaces.
 
 ## 5. Publisher, catalogue and installation
 
@@ -114,9 +119,15 @@ controls.
 - A release distributes definitions and supported components only. It never includes another
   customer's records, attachments, credentials or private configuration.
 - Each business installation has independent records, configuration and permissions.
-- Upgrades retain records and configuration, show a compatibility preview and increment the release
-  version. Disable/uninstall stops access and jobs but retains records, definitions, history and
-  posted Core evidence.
+- A published release is an immutable deep-frozen definition snapshot with a checksum. Editing the
+  development definition does not change any installed customer.
+- An installation references its release id and executes that installed definition, not the current
+  mutable development definition.
+- Upgrades and compatible rollbacks switch release snapshots, perform default migration, retain
+  records/configuration and show an impact preview. Disable/uninstall stops access and jobs but
+  retains records, definitions, history and posted Core evidence.
+- Two businesses can operate different releases simultaneously; publishing a newer version does not
+  upgrade either installation.
 - Two businesses installing the same release receive isolated stores.
 
 ## 6. Canonical Studio-to-Core integration
@@ -129,10 +140,13 @@ Studio does not contain a second accounting engine. It submits typed canonical c
   reviewed and posted in Core.
 
 The full envelope, authority and idempotency rules are in
-`contracts/canonical-business-commands-v1.json`. The registry defines ten commands covering
-invoices, bills, journals, receipts, payments, inventory issue/receipt, WIP cost/release and asset
-acquisition. The fixture connects only the two commands above; the rest are specified and fail
-closed until Core adapters exist. A Studio application may expose only a connected command.
+`contracts/canonical-business-commands-v1.json` v4. The registry defines 30 connected commands
+covering invoices, bills, journals, receipts, payments, advances, inventory issue/receipt/transfer,
+WIP cost/release, asset acquisition/depreciation, manufacturing planning, payroll drafts, tax-entry
+preparation, master data, quotations, orders, returns, cancellation, reversal, approvals,
+communications and authorized reads. Every command uses a typed payload, preview, authorization,
+idempotency, source attribution and result reconciliation. A Studio application may expose a
+command only when its mapping validates and the Core adapter is connected.
 
 A Studio application without Core commands operates standalone. Activating Core later adds
 authorized references and commands without deleting application records or requiring a separate
@@ -145,9 +159,13 @@ provider; live inference is blocked without authorized server-side credentials. 
 Ops.
 
 Core tools cover invoices, trial balance, parties, stock, assets, restricted payroll status,
-approvals, correction explanation, journal preparation and payment-reminder proposals. Studio AI
+approvals, correction explanation, journal preparation, payment-reminder proposals, import-batch
+review, onboarding/configuration review and reconciliation exception identification. Studio AI
 searches the authorized catalogue first, proposes reuse or a new inspectable definition, validates
-it, generates test scenarios and applies only to a private draft after human confirmation.
+it, generates test scenarios and applies only to a private draft after human confirmation. It
+produces materially different domain blueprints for fleet, clinic, field service, membership,
+volunteer and other operational requirements rather than one generic request application. It can
+also propose a concrete field/workflow extension to an existing application.
 
 AI inherits the requesting user's authority, uses typed tools and scoped retrieval, requires
 preview/confirmation for writes, and cannot post, publish or bypass Core validation from a model
@@ -211,12 +229,19 @@ Retained evidence includes:
   restore/defaults, conditional fields and stable custom-field identities.
 - `tests/design-custom-fields.test.mjs` — typed fields, required rules, versioning, archive/restore,
   rename history and rendering.
-- `tests/design-custom-registers.test.mjs` — every Core form register exposes configured columns
-  and retained values; custom-field report exposure.
-- `tools/design-regression.mjs` — `studio`, `studio-core`, `ops`, `forms` and the retained Core
-  journeys, including custom-field register columns and the custom-field report.
+- `tests/design-custom-registers.test.mjs` — every covered Core form register exposes configured
+  columns and retained values; custom-field report exposure.
+- `tests/design-business-commands.test.mjs` — typed command payloads, reference resolution,
+  idempotent replay/conflict, payments, returns, advances, inventory, WIP, assets, manufacturing,
+  payroll drafts, tax-entry preparation, approvals, source attribution and authority denial.
+- `tests/design-studio-releases.test.mjs` — immutable releases, simultaneous v1/v2 operation,
+  upgrade/rollback, private distribution and customer-owned publication.
+- `tests/design-studio-ai.test.mjs` — domain-specific proposals, reuse/extension and private draft
+  application.
+- `tools/design-regression.mjs` — `studio`, `studio-ai-app`, `studio-core`, `ops`, `forms` and the
+  retained Core journeys, including custom-field register columns and the custom-field report.
 - Contract files: platform portals, Studio schema, Publisher/distribution, AI tool registry,
-  capability catalogue v3, commercial model v2, frontend command contract v32 and canonical
+  capability catalogue v3, commercial model v2, frontend command contract v33 and canonical
   business commands v1.
 
 Not claimed: production PostgreSQL enforcement, live FBR/PRA, live R2, live Workers AI/OpenRouter,
