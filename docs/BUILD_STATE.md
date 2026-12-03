@@ -1635,6 +1635,7 @@ Studio pricing/application-seat packaging remain owner decisions.
   paging, reference labels, currency formatting and direct application tabs are enforced.
 - Added `design-studio-lifecycle.test.mjs`, `design-studio-upgrade.test.mjs`, expanded command,
   automation and browser coverage, and the `studio-upgrade` journey.
+- Removed the global shell print icon from every page header. Printing is now exposed only through contextual document and report actions.
 - Verification: **221 design tests**, **49/49 browser journeys**, **220 business routes / 1,320
   checks** at 1440/768/390 light/dark, **102 portal routes**, `npm run check`, plan validation,
   capability-catalog, print and statutory evidence. Three complete cycles were run after the final
