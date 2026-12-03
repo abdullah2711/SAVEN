@@ -9,7 +9,7 @@
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
 ## Current continuation checkpoint — supervisor corrective completion — 3 December 2026
 
-Implementation commits: `236540d` (typed commands, immutable releases, domain AI, 34-form customisation) and `d8b8ef0` (application authority, conditional fields, scheduled/event actions, integrations and document print) on `opencode/design-theme-v1`. The independent supervisor rejected the earlier `e718112`; the current branch head is the corrective submission.
+Implementation commits: `236540d` (typed commands, immutable releases, domain AI, 34-form customisation), `d8b8ef0` (application authority, conditional fields, scheduled/event actions, integrations and document print) and `91bd95c` (AI review and final acceptance) on `opencode/design-theme-v1`. The independent supervisor rejected the earlier `e718112`; the current branch head is the corrective submission.
 Read `docs/design/COMPLETION-REGISTER-2026-12-01.md`,
 `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,
 `docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`,
@@ -59,7 +59,7 @@ specification. Completed corrections:
   `npm run check`, plan validation and capability-catalog check. Three complete cycles were run
   after the final correction before handover, each with the same counts.
 
-Exact next action: independent project-supervisor review of the current branch head (implementation `d8b8ef0`) against the corrective mandate. The commit and push are complete; do not treat self-audit as supervisor or owner acceptance. Live FBR/PRA, R2, Workers AI/OpenRouter, production PostgreSQL
+Exact next action: independent project-supervisor review of the current branch head (implementation `91bd95c`) against the corrective mandate. The commit and push are complete; do not treat self-audit as supervisor or owner acceptance. Live FBR/PRA, R2, Workers AI/OpenRouter, production PostgreSQL
 persistence/enforcement, durable Studio definitions/installations, scheduled jobs, commercial
 activation and owner acceptance remain blocked, unauthorized or unclaimed. Form/custom-field
 definitions and command idempotency state remain session-only in the fixture.
