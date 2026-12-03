@@ -21,6 +21,14 @@ with the retained Core mandates. It does not erase historical decisions.
 fourth product portal. The three product contexts share identity, memberships, entitlements,
 application definitions and audit, but keep separate navigation and responsibilities.
 
+Approved target origins are `https://app.saven.economicsystems.cc` (Core),
+`https://studio.saven.economicsystems.cc` (Studio and Publisher) and
+`https://ops.saven.economicsystems.cc` (Ops). Current deployed
+`https://app.economicsystems.cc` and `https://ops.economicsystems.cc` remain operational and must
+not be changed until a separately authorized migration and cutover. The target hosts are not a
+claim of deployment. Core and Studio share business identity but use separate host-only sessions;
+Ops uses the operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
+
 ## 2. Shared identity and commercial layers
 
 - One SAVEN identity may belong to several businesses.

@@ -10,7 +10,7 @@ This is the newest owner direction. It supersedes conflicting sequencing in earl
 1. Accounting: journals on the landing page, draft/register/detail/duplicate/review/reversal, GL, trial, chart with its own new-account form, separate statements, opening, recurring, accruals, periods, audit and printing.
 2. Settings: one module containing business administration and workspace settings, separated into useful subpages. General settings access is independently delegated to named users or roles; transaction authority still uses normal permissions. Ordinary users get only their permitted settings pages. Protected owner authority cannot be delegated through a page grant.
 3. Selling, Buying, Payments, Customers & suppliers, Taxes, Cash & bank, Inventory, Assets and POS with the connected workflows below. Complete them module by module; do not crowd all screens into a single page.
-4. Broader commercial/operator completion at ops.economicsystems.cc, then Manufacturing, Reports & BI, Finance & planning, AI, Drive, Apps, CRM, Projects, HR and remaining agreed scope. Essential existing identity, entitlement, backup and security controls continue throughout.
+4. Broader commercial/operator completion at the approved target ops.saven.economicsystems.cc (current ops.economicsystems.cc remains deployed until authorized migration), then Manufacturing, Reports & BI, Finance & planning, AI, Drive, Apps, CRM, Projects, HR and remaining agreed scope. Essential existing identity, entitlement, backup and security controls continue throughout.
 
 Existing managed-client operational readiness and the full market-ready MVP are separate gates. Both retain the agreed financial safeguards. No client onboarding is implied by a passing test suite.
 

@@ -1,4 +1,11 @@
 # Design-theme branch checkpoint — 28 November 2026
+>
+> **Domain authority (3 December 2026):** approved target is `app.saven.economicsystems.cc` for
+> Core, `studio.saven.economicsystems.cc` for Studio/Publisher and `ops.saven.economicsystems.cc`
+> for platform operations. The current deployed `app.economicsystems.cc` and
+> `ops.economicsystems.cc` endpoints remain operational and untouched until a separately authorized
+> migration and cutover. Older domain entries in this file are historical. See
+> `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md` and `contracts/origins-v1.json` v2.
 
 **Scope:** fixture accounting UI plus a source-only native architecture increment on
 branch `opencode/design-theme-v1`, worktree `/home/esc/saven/wt-design-theme`. This
@@ -148,7 +155,7 @@ GitHub batch uploads timed out and were recovered through immutable blob uploads
 
 Owner feedback after v2.3 now governs UI order and entry. Visible SA7EN is pronounced seven. Replace the old public testing interface at root, retain reference financial source and data, soften light/dark themes with ivory/charcoal/plum and a low-saturation dark accent, reduce borders, and split Projects from CRM.
 
-Cloud target origins: app.saven.economicsystems.cc for customer ERP, operator.saven.economicsystems.cc for BOTH commercial subscriptions/onboarding/SA7EN billing and separately authorized platform operations. Private also requires configured separate application/local-administration origins, without vendor global billing/issuer. Current testing paths are synthetic walkthroughs, not domain security isolation. See docs39, docs40 and contracts/origins-v1.json. No production DNS or domain deployment is claimed.
+Historical target (superseded 3 December 2026): app.saven.economicsystems.cc for customer ERP, operator.saven.economicsystems.cc for combined commercial/platform operations. The approved current target separates Core `app.saven.economicsystems.cc`, Studio/Publisher `studio.saven.economicsystems.cc` and Ops `ops.saven.economicsystems.cc`; current deployed `app.economicsystems.cc`/`ops.economicsystems.cc` remain untouched until authorized migration. See docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md. No production DNS or domain deployment is claimed.
 
 Frontend source now lives in public/ui and public/index.html. Old public files moved to reference/legacy-ui and are not served; /design/ redirects to root. Existing financial backend, migrations, records and service remain untouched. No SSH/server/main/production change. Only frontend asset routing changes; authenticated API forwarding is retained.
 
@@ -1507,3 +1514,25 @@ definitions/installations/records, object storage, scheduled jobs, migration/rol
 evidence, live FBR/PRA, R2, Workers AI/OpenRouter, commercial activation, independent supervisor
 review or owner acceptance. Tax and POS configuration editors are not yet in the custom-field
 editor set. Studio pricing/application-seat packaging remain owner decisions.
+
+### Binding three-portal target domains and retained current deployment — 3 December 2026
+
+- Recorded the owner's binding domain clarification. Approved target architecture:
+  `https://app.saven.economicsystems.cc` for Core, `https://studio.saven.economicsystems.cc`
+  for Studio and Publisher, and `https://ops.saven.economicsystems.cc` for platform operations.
+- The 14 November target `https://app.economicsystems.cc` + `https://ops.economicsystems.cc` is
+  superseded as target. Those endpoints remain the operational deployment and must remain untouched
+  until a separately authorized migration and cutover. The earlier
+  `operator.saven.economicsystems.cc` target is also superseded.
+- Recorded independent portal authentication: Core and Studio share business identity but use
+  separate host-only sessions on their own origins; Ops uses the operator realm. No shared
+  `.saven.economicsystems.cc` cookie and no session promotion by subdomain/path/port.
+- Updated `AGENTS.md`, ADR024, `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`,
+  `docs/39-ui-first-brand-and-origin-revision.md`, `docs/43-native-domain-and-recovery-continuation.md`,
+  `docs/CURRENT_HANDOFF.md`, `README.md`, authenticated-origin requirements and deployment profiles.
+- Updated machine-readable contracts: `origins-v1.json` v2, `runtime-hosting-v1.json` v2,
+  `platform-portals-v1.json`, frontend contract v32 and `deployment/profiles.v2.json` v3.
+- No production DNS, TLS, tunnel, container, session, service or data change was made. Existing
+  deployed endpoints and the testing origin remain preserved. Migration requires explicit owner
+  authorization, three-origin verification, session re-authentication, backup/restore and rollback
+  evidence, and independent acceptance.

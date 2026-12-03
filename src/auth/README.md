@@ -8,6 +8,28 @@ is not a claim of a completed PostgreSQL auth cutover. The pinned Better Auth pa
 is exercised through the adapter in `server.mjs` and its session lifecycle is covered
 by the gate, but no entry point, connector or profile is switched to it.
 
+## Portal origins and sessions
+
+The approved target architecture is:
+
+| Portal | Target origin | Authentication context |
+|---|---|---|
+| Core | `https://app.saven.economicsystems.cc` | Business/customer realm, Core product audience, host-only cookie |
+| Studio/Publisher | `https://studio.saven.economicsystems.cc` | Shared business identity, Studio product audience, separate host-only cookie |
+| Ops | `https://ops.saven.economicsystems.cc` | Operator realm, platform-operations audience, host-only Strict cookie |
+
+Current deployed endpoints `https://app.economicsystems.cc` and
+`https://ops.economicsystems.cc` remain operational and must not be changed until a separately
+authorized migration and cutover. The frontend assignment does not authorize DNS, TLS, tunnel,
+session or production authentication changes.
+
+Core and Studio may authenticate the same identity, but they must not share a session cookie. No
+`.saven.economicsystems.cc` domain cookie is permitted. Each origin verifies its own exact origin,
+service audience, business membership, product entitlement and permission context. A Studio
+session never becomes an operator session; a customer/business session never grants publisher
+access to another business's records. Migration requires a deliberate re-authentication cutover.
+See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md` and `contracts/origins-v1.json`.
+
 ## Routes
 
 All routes are versioned and mounted under `/v1/auth`. No `/auth` alias is provided
@@ -21,8 +43,9 @@ silently changing behaviour.
 | `/v1/auth/logout` | POST | Requires the session cookie plus an `X-CSRF-Token` header matching the stored CSRF digest, revokes the session row and clears the cookie. |
 
 The handler is a Web-API `Request → Response` function so any server can mount it
-without a framework dependency. Exact-origin checks come from the caller-supplied
-customer/operator origin pair; an unrecognised origin fails before any lookup.
+without a framework dependency. Exact-origin checks come from the caller-supplied origin set. The current deployed authentication
+path uses a customer/operator pair; the approved target adds a distinct Studio origin and product
+audience while retaining separate host-only sessions and shared business identity.
 
 ## Session invariants
 

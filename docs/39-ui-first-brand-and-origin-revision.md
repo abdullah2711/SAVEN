@@ -12,10 +12,17 @@ Both palettes have independently calculated normal-text contrast checks for body
 
 ## Application and administration origins
 
-| Context | Approved Cloud target | Responsibility |
+| Context | Approved target (3 December 2026) | Responsibility |
 | --- | --- | --- |
-| Customer application | https://app.saven.economicsystems.cc | Customer books, operational modules, employees and business settings |
-| SA7EN administration | https://operator.saven.economicsystems.cc | Both commercial subscription/onboarding/billing management and platform operator operations, with separately authorized sections |
+| SAVEN Core | https://app.saven.economicsystems.cc | Customer books, operational modules, employees and business settings |
+| SAVEN Studio | https://studio.saven.economicsystems.cc | Studio runtime, builder, catalogue and Economic Systems Publisher |
+| Platform operations | https://ops.saven.economicsystems.cc | Core and Studio commercial/platform administration, with separately authorized sections |
+
+> **Current deployment is different.** `https://app.economicsystems.cc` and
+> `https://ops.economicsystems.cc` remain the operational deployed endpoints and must remain
+> untouched until a separately authorized migration and cutover. The target hosts above are not a
+> claim of deployment. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md` and
+> `contracts/origins-v1.json` version 2.
 
 The operator origin contains two distinct contexts. Commercial management owns applications, verification, subscribed businesses, plans, SA7EN subscription invoices, payment review, entitlement and provisioning. Platform operations owns staff authority, nodes, writable ownership, fleet migrations, diagnostics, backups/recovery and support coordination. A customer's sales invoice is not a SA7EN commercial subscription invoice. A business administrator is not a vendor operator.
 
@@ -39,6 +46,12 @@ Complete UI/UX module by module before expanding backend application logic, work
 
 Offline implementation follows main infrastructure. It must not be forgotten during design: every eligible workflow retains versioned commands, operation IDs, device scope, entitlement/policy bounds, pending versus posted status, retained evidence, conflict resolution and duplicate-free financial synchronization. Offline is a companion, not a third hosting model or separate ERP fork. Its UI currently indicates a later phase; no installed offline app or synchronization capability is claimed.
 
-## Superseding short-hostname revision - 14 November 2026
+## Historical short-hostname deployment revision - 14 November 2026
 
-The owner now selects https://app.economicsystems.cc and https://ops.economicsystems.cc after nested-domain TLS issues. These supersede the Cloud targets in the earlier table; separate hostname/session/authorization requirements remain. See docs43 and contracts/origins-v1.json.
+The owner selected `https://app.economicsystems.cc` and `https://ops.economicsystems.cc` as the
+then-current Cloud targets after nested-domain TLS issues. Those endpoints remain the current
+operational deployment, but they were superseded as the **target architecture** by the 3 December
+2026 three-portal decision. `https://studio.saven.economicsystems.cc` and
+`https://ops.saven.economicsystems.cc` now separate Studio/Publisher from platform operations.
+Separate hostname, host-only session and authorization requirements remain. See docs43,
+`docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md` and `contracts/origins-v1.json`.

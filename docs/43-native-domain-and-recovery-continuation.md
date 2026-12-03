@@ -1,5 +1,14 @@
 # Native deployment, short hostnames and recovery continuation
 
+> **Historical and current-deployment record, not the approved target domain architecture.**
+> The 3 December 2026 binding clarification sets `app.saven.economicsystems.cc` for Core,
+> `studio.saven.economicsystems.cc` for Studio and Publisher, and `ops.saven.economicsystems.cc`
+> for platform operations. The endpoints described in this document
+> (`app.economicsystems.cc` and `ops.economicsystems.cc`) remain operational and must remain
+> untouched until a separately authorized migration and cutover. Do not treat this document as
+> authorization for DNS, TLS, tunnel, session or production changes. See
+> `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md` and `contracts/origins-v1.json`.
+
 14 November 2026, Asia/Karachi. This continues the authorized operational release request in docs42. It is an acceptance candidate, not the complete client MVP.
 
 ## Owner domain revision and actual routing

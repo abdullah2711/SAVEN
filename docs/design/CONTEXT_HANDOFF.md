@@ -1,4 +1,12 @@
 
+> **Binding domain clarification (3 December 2026).** Approved target:
+> `https://app.saven.economicsystems.cc` (Core), `https://studio.saven.economicsystems.cc`
+> (Studio and Publisher), `https://ops.saven.economicsystems.cc` (platform operations).
+> Current deployed `https://app.economicsystems.cc` and `https://ops.economicsystems.cc` remain
+> operational and untouched until a separately authorized migration and cutover. No production
+> domain, TLS, tunnel, session or service change is authorized by the frontend assignment.
+> Core and Studio share business identity but use separate host-only sessions; Ops uses the
+> operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
 ## Current continuation checkpoint — expanded Core, Studio, Publisher, AI and Ops — 3 December 2026
 
 Latest pushed commit: `06078ef`. Read `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,

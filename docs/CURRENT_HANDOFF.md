@@ -14,6 +14,14 @@
 > live-state claims below remain historical until separately verified. See
 > `docs/pivot-notes/02-adr-postgresql-authoritative-2026-12-01.md`.
 
+> **Domain authority update (3 December 2026).** The approved target architecture is
+> `https://app.saven.economicsystems.cc` (Core), `https://studio.saven.economicsystems.cc`
+> (Studio and Publisher) and `https://ops.saven.economicsystems.cc` (platform operations).
+> Current deployed `https://app.economicsystems.cc` and `https://ops.economicsystems.cc` remain
+> operational and must not be changed until a separately authorized migration and cutover.
+> This frontend assignment does not authorize production DNS/TLS/tunnel/session/service changes.
+> See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md` and `contracts/origins-v1.json`.
+
 # Current agent and Codex CLI handoff
 
 15 November 2026, Asia/Karachi. This is the authoritative present-state summary. Older BUILD_STATE entries are historical and may describe superseded branches, schemas or priorities.

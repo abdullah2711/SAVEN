@@ -1,5 +1,5 @@
 {
-  "version": 31,
+  "version": 32,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2767,9 +2767,9 @@
       "SAVEN Integrations"
     ],
     "portals": {
-      "core": "/",
-      "studio": "/studio/",
-      "ops": "/operator/"
+      "core": "https://app.saven.economicsystems.cc",
+      "studio": "https://studio.saven.economicsystems.cc",
+      "ops": "https://ops.saven.economicsystems.cc"
     },
     "sharedIdentity": "one identity may hold memberships in several businesses; product and AI entitlement evaluated per membership",
     "independentEntitlements": [
@@ -2838,5 +2838,41 @@
     "authority": "typed tools, scoped retrieval, preview, human confirmation, audit evidence; never posts or publishes from model response alone",
     "provider": "deterministic local adapter active; live inference blocked without authorized credentials",
     "contract": "contracts/ai-tool-registry-v1.json"
+  },
+  "domainArchitecture": {
+    "status": "OWNER_APPROVED_TARGET_NOT_MIGRATED",
+    "approvedTarget": {
+      "core": "https://app.saven.economicsystems.cc",
+      "studio": "https://studio.saven.economicsystems.cc",
+      "ops": "https://ops.saven.economicsystems.cc"
+    },
+    "currentDeployment": {
+      "status": "operational and retained until separately authorized migration",
+      "core": "https://app.economicsystems.cc",
+      "administration": "https://ops.economicsystems.cc",
+      "testing": "https://saventesting.economicsystems.cc"
+    },
+    "portalAuthentication": "Core and Studio use separate host-only sessions with shared business identity; Ops uses the operator realm. No shared cross-subdomain cookie.",
+    "migrationAuthorized": false,
+    "preserve": [
+      "current DNS/TLS/tunnel/containers/services/data",
+      "existing sessions until deliberate re-authentication",
+      "testing origin and synthetic records"
+    ],
+    "requirements": [
+      "explicit owner authorization",
+      "three distinct production origins",
+      "host-only cookies",
+      "exact origin/CSRF/CORS",
+      "Studio product audience and permissions",
+      "operator realm only on Ops",
+      "backup/restore and rollback evidence",
+      "independent acceptance"
+    ],
+    "contracts": [
+      "contracts/origins-v1.json",
+      "contracts/runtime-hosting-v1.json",
+      "contracts/platform-portals-v1.json"
+    ]
   }
 }

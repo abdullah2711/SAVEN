@@ -54,7 +54,9 @@ behaviour.
 
 ## Current project stage
 
-- The 14 November TLS/domain revision selects `https://app.economicsystems.cc` and `https://ops.economicsystems.cc`. These supersede the nested Cloud application/operator hostnames. Preserve separate exact origins and host-only realm sessions. See docs/43-native-domain-and-recovery-continuation.md for observed deployment and remaining release gates.
+- The 3 December 2026 binding domain clarification supersedes the 14 November target decision. The approved target architecture is `https://app.saven.economicsystems.cc` for Core, `https://studio.saven.economicsystems.cc` for Studio and Publisher, and `https://ops.saven.economicsystems.cc` for platform operations. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md` and `contracts/origins-v1.json`.
+- Current deployed endpoints `https://app.economicsystems.cc` and `https://ops.economicsystems.cc` remain operational and must not be changed until a separately authorized migration and cutover. The frontend assignment does not authorize production DNS, TLS, tunnel, session or service changes. Do not describe the target domains as deployed.
+- Preserve independent portal authentication contexts, host-only sessions, exact origin/CSRF/CORS checks and shared business identity without a shared cross-subdomain cookie. Core and Studio share identity but use separate sessions on their own origins; Ops uses the operator realm.
 - The subsequent owner direction requires all active SAVEN runtime layers on the owner's server. Cloudflare supplies DNS/TLS and the tunnel only; Workers, D1, R2, Durable Objects, VPC bindings and hosted model inference must not be required by the active profile. GitHub remains source/CI, never an online transaction dependency. See docs/44-server-hosted-runtime.md and contracts/runtime-hosting-v1.json. Retain historical adapters/reference data without routing active .cc application or testing traffic through them.
 
 - The owner authorized construction on 11 November 2026. Read docs/BUILD_STATE.md, docs/11-additional-input.md and docs/12-foundation.md before continuing implementation.

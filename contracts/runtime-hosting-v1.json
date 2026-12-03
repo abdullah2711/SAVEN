@@ -1,9 +1,20 @@
 {
-  "version": 1,
-  "status": "OWNER_AUTHORIZED_SERVER_HOSTED_PROFILE",
-  "activeApplicationOrigin": "https://app.economicsystems.cc",
-  "activeAdministrationOrigin": "https://ops.economicsystems.cc",
-  "retainedTestingOrigin": "https://saventesting.economicsystems.cc",
+  "version": 2,
+  "status": "OWNER_AUTHORIZED_SERVER_HOSTED_PROFILE_TARGET_DOMAINS_NOT_MIGRATED",
+  "authority": "Owner server-hosted runtime direction plus binding three-portal domain clarification, 3 December 2026",
+  "approvedTarget": {
+    "coreOrigin": "https://app.saven.economicsystems.cc",
+    "studioOrigin": "https://studio.saven.economicsystems.cc",
+    "opsOrigin": "https://ops.saven.economicsystems.cc",
+    "status": "DOCUMENTED_TARGET_ONLY_NOT_DEPLOYED"
+  },
+  "currentDeployment": {
+    "status": "OPERATIONAL_RETAINED_UNTIL_SEPARATELY_AUTHORIZED_MIGRATION",
+    "applicationOrigin": "https://app.economicsystems.cc",
+    "administrationOrigin": "https://ops.economicsystems.cc",
+    "testingOrigin": "https://saventesting.economicsystems.cc",
+    "note": "Existing DNS, TLS, tunnel, containers, sessions, services and data remain untouched. The frontend assignment does not authorize migration or cutover."
+  },
   "runtimeLocation": "owner-controlled-server",
   "localLayers": [
     "frontend",
@@ -28,12 +39,32 @@
   "R2Required": false,
   "durableObjectsRequired": false,
   "workersAIRequired": false,
-  "VPCBindingRequired": false,
+  "vpcBindingRequired": false,
   "githubRole": "source-control-and-CI-only; ordinary-runtime-does-not-call-GitHub",
   "testingReference": {
     "database": "retained-local-PostgreSQL-schema-13",
     "frontend": "server-hosted-synthetic-review-UI",
     "businessDataMigrated": false
+  },
+  "domainMigration": {
+    "authorized": false,
+    "targetRequires": [
+      "separate Core, Studio and Ops origins",
+      "host-only sessions per origin",
+      "shared business identity without a shared cookie",
+      "operator realm only on Ops",
+      "Studio product audience and application permissions",
+      "DNS/TLS/tunnel verification",
+      "re-authentication and session cutover plan",
+      "independent backup/restore and rollback evidence",
+      "owner authorization and deployment window"
+    ],
+    "mustPreserve": [
+      "current app.economicsystems.cc and ops.economicsystems.cc routes",
+      "existing Cloudflare tunnel and services",
+      "existing tenant and control data",
+      "testing origin and synthetic evidence"
+    ]
   },
   "historicalAdaptersDeleted": false,
   "clientMvpReleased": false,

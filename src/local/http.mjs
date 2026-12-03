@@ -3,6 +3,8 @@ import {resolve} from 'node:path';
 import {fileBody} from '../object-store.mjs';
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
+// Current deployment: customer-app and operator origins. The approved target adds a distinct
+// Studio origin with its own host-only session; that migration is not authorized here.
 export function createNativeHandler(runtime,{appOrigin,operatorOrigin,publicRoot=resolve('public/live')}={}){
  const origins={app:new URL(appOrigin).origin,operator:new URL(operatorOrigin).origin};if(origins.app===origins.operator)throw Error('Separate customer and operator origins required');
  return async function handle(request){let response;try{

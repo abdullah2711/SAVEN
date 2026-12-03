@@ -3,6 +3,8 @@ import {NativeRuntime} from '../src/local/runtime.mjs';
 import {createNativeHandler} from '../src/local/http.mjs';
 import {configuredModel} from '../src/local/model-config.mjs';
 import {requestOrigin} from '../src/local/transport.mjs';
+// Current deployed pair. Target adds STUDIO_ORIGIN and a separate Studio session/audience only
+// after an authorized migration; do not point Studio at the Core cookie.
 const appOrigin=process.env.APP_ORIGIN,operatorOrigin=process.env.OPERATOR_ORIGIN;
 if(!appOrigin||!operatorOrigin||!process.env.SAVEN_DATA_DIR)throw Error('APP_ORIGIN, OPERATOR_ORIGIN and SAVEN_DATA_DIR required');
 const provider=configuredModel();

@@ -131,6 +131,7 @@ Governing decision: `docs/design/EXPANDED-PLATFORM-2026-12-03.md`; contracts:
 
 | Requirement | Status | Evidence |
 |---|---|---|
+| Binding three-portal target domains | Recorded: Core `app.saven.economicsystems.cc`, Studio/Publisher `studio.saven.economicsystems.cc`, Ops `ops.saven.economicsystems.cc`; current `app.economicsystems.cc`/`ops.economicsystems.cc` retained until authorized migration | `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`; `contracts/origins-v1.json` v2; ADR024 |
 | Three product portals sharing identity and entitlement | Implemented in preview: Core `/`, Studio `/studio/`, Ops `/operator/`; `/subscriptions/` is an Ops alias | `studio`, `ops` journeys; portal contracts |
 | Independent Core, Studio, Publisher, AI and application entitlements | Implemented in fixture; Core and Studio can be held separately or together | `platform-store.js`; `design-studio.test.mjs` |
 | Studio-only business without Core or chart of accounts | Implemented and browser-verified for Cedar Workshop | `studio` journey; Studio plan/access page |

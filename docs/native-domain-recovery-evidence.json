@@ -181,5 +181,19 @@
     "application script",
     "application stylesheet",
     "retained testing catalog"
-  ]
+  ],
+  "status": "HISTORICAL_CURRENT_DEPLOYMENT_EVIDENCE_NOT_APPROVED_TARGET",
+  "currentDeployment": {
+    "applicationOrigin": "https://app.economicsystems.cc",
+    "administrationOrigin": "https://ops.economicsystems.cc",
+    "status": "operational-retained-until-separately-authorized-migration"
+  },
+  "approvedTarget": {
+    "core": "https://app.saven.economicsystems.cc",
+    "studio": "https://studio.saven.economicsystems.cc",
+    "ops": "https://ops.saven.economicsystems.cc",
+    "status": "documented-target-only"
+  },
+  "migrationAuthorized": false,
+  "note": "This file retains 14 November current-deployment evidence. It does not authorize or describe the 3 December target migration."
 }

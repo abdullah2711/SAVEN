@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "status": "DESIGN_CONTRACT_NOT_PRODUCTION_DEPLOYMENT",
+  "status": "DESIGN_CONTRACT_TARGET_NOT_MIGRATED",
   "authority": "Owner expanded MVP mandate, 3 December 2026",
   "portals": {
     "core": {
@@ -28,12 +28,34 @@
   },
   "sharedPlatform": {
     "identity": "One SAVEN identity may hold active memberships in several businesses.",
-    "businessProducts": ["core", "studio", "core+studio"],
-    "independentLayers": ["commercial entitlement", "product entitlement", "capability activation", "user permission", "resource scope", "field restriction", "personal preference"],
-    "authorities": ["platform operator", "studio publisher", "business administrator", "application developer", "application user", "financial user", "auditor", "external application participant"],
+    "businessProducts": [
+      "core",
+      "studio",
+      "core+studio"
+    ],
+    "independentLayers": [
+      "commercial entitlement",
+      "product entitlement",
+      "capability activation",
+      "user permission",
+      "resource scope",
+      "field restriction",
+      "personal preference"
+    ],
+    "authorities": [
+      "platform operator",
+      "studio publisher",
+      "business administrator",
+      "application developer",
+      "application user",
+      "financial user",
+      "auditor",
+      "external application participant"
+    ],
     "isolation": "Platform operation or application ownership never grants access to confidential customer business records.",
     "studioIndependence": "A Studio-only business requires no Core subscription, chart of accounts or accounting configuration.",
-    "combinedBusiness": "A business holding both products may use authorized Studio-to-Core commands and shared references without a separate external Integrations purchase."
+    "combinedBusiness": "A business holding both products may use authorized Studio-to-Core commands and shared references without a separate external Integrations purchase.",
+    "portalAuthentication": "Core and Studio use separate host-only sessions on their own origins with shared business identity; Ops uses the operator realm. No shared .saven.economicsystems.cc cookie."
   },
   "entitlements": {
     "core": "Accounting modules, financial records and reports.",
@@ -47,5 +69,55 @@
     "persistence": "Browser sessionStorage continuity across product URLs for the design fixture only.",
     "productionPersistence": false,
     "notes": "No production identity provider, PostgreSQL authority, object storage, external model or commercial activation is claimed."
+  },
+  "approvedTarget": {
+    "core": {
+      "host": "app.saven.economicsystems.cc",
+      "previewPath": "/",
+      "responsibility": "SAVEN Core accounting, financial management, reports and related operational modules.",
+      "navigation": "Core modules only. Studio links are a product switch, not embedded Core pages.",
+      "ai": "Native contextual AI when a named Core/Studio AI seat, consent and capability are enabled. Independent of Integrations."
+    },
+    "studio": {
+      "host": "studio.saven.economicsystems.cc",
+      "previewPath": "/studio/",
+      "responsibility": "Studio application runtime, builder, catalogue and Publisher workspace.",
+      "navigation": "Studio dashboard, applications, builder, catalogue, Publisher, Studio AI and plan/access. No Core accounting navigation.",
+      "ai": "Native Studio AI for application design and configuration. Named seat and consent apply. No Integrations purchase required."
+    },
+    "ops": {
+      "host": "ops.saven.economicsystems.cc",
+      "previewPath": "/operator/",
+      "responsibility": "Economic Systems platform operations for Core and Studio.",
+      "navigation": "Businesses and products, Core entitlements, Studio publications/installations, AI seat allowances, commercial records, support, recovery, operator authority and log exports.",
+      "ai": "No AI chat, operator assistant or AI execution interface. AI seat administration only.",
+      "builderBoundary": "Ops may display publication and installation administration. Application design and development remain in Studio Publisher."
+    }
+  },
+  "currentDeployment": {
+    "status": "OPERATIONAL_RETAINED_UNTIL_SEPARATELY_AUTHORIZED_MIGRATION",
+    "core": "https://app.economicsystems.cc",
+    "administration": "https://ops.economicsystems.cc",
+    "testing": "https://saventesting.economicsystems.cc",
+    "note": "Existing endpoints, tunnels, sessions and services remain untouched. No production domain or cutover change is authorized by the frontend assignment."
+  },
+  "migration": {
+    "authorized": false,
+    "requires": [
+      "explicit owner authorization",
+      "DNS/TLS verification for app/studio/ops.saven.economicsystems.cc",
+      "host-only sessions per origin",
+      "shared business identity with separate Core/Studio sessions",
+      "operator realm only on Ops",
+      "Studio product audience and authorization",
+      "re-authentication cutover",
+      "backup/restore and rollback evidence",
+      "independent acceptance"
+    ],
+    "preserve": [
+      "current app.economicsystems.cc and ops.economicsystems.cc",
+      "existing tunnel/containers/services/data",
+      "testing origin and synthetic evidence"
+    ]
   }
 }

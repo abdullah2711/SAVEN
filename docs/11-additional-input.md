@@ -1,5 +1,11 @@
 # Additional owner input — implementation contract
 
+> **Historical input — target domains superseded 3 December 2026.** The approved target is
+> `app.saven.economicsystems.cc` (Core), `studio.saven.economicsystems.cc` (Studio/Publisher) and
+> `ops.saven.economicsystems.cc` (Ops). Current `app.economicsystems.cc`/`ops.economicsystems.cc`
+> remain deployed until an authorized migration. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
+
+
 11 November 2026. This addendum supersedes earlier proposed defaults where the owner's latest input differs. Source: the supplied “Input, Suggestions & Feedback” text. Raw private discussion is not copied into the repository. Commercial breadth is preserved; delivery order does not remove launch requirements.
 
 The owner has now authorized construction on **testing-1**. Main remains a reviewed promotion target. These additions and the company-knowledge specification both apply.

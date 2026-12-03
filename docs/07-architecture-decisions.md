@@ -96,7 +96,7 @@ ACCEPTED_PENDING requires owning-tenant durable command before ACK. AWAITING_APP
 
 Adopt the latest owner feedback: muted ivory/charcoal/plum, restrained dark accent and fewer borders. Visible SA7EN brand, pronounced seven; historical identifiers remain stable. Replace old testing UI at root, archive public legacy files as reference, complete UI/UX module by module before backend expansion, split Projects/CRM and retain offline/sync contracts for later implementation.
 
-## ADR022 - customer versus administration origins
+## ADR022 - customer versus administration origins (superseded as target by ADR024; historical)
 
 Cloud targets app.saven.economicsystems.cc and operator.saven.economicsystems.cc. The latter hosts commercial subscriptions/onboarding/invoicing AND platform operator sections with separate authorization. Fully Private requires configurable separate application/admin origins, local administration/own-licence status only; vendor global billing and issuer are excluded. Host-only independent sessions, origin/audience checks, server permissions and explicit customer support consent are mandatory. Current testing paths are synthetic walkthroughs, not origin security isolation. See contracts/origins-v1.json and docs/39-ui-first-brand-and-origin-revision.md.
 
@@ -107,3 +107,26 @@ The 14 November request authorizes progression beyond UI-only work and controlle
 ## ADR: Accounting-first working modules and compatible upgrades (14 November 2026)
 
 Accept the latest owner revision in docs48/49: Accounting then unified Settings then connected Selling/Buying/Payments/Parties/Taxes/CashBank/Inventory/Assets/POS, followed by broader ops and the retained suite. Use real server drafts and immutable submissions, system numbering, source-specific reversals and retained independent review decisions. Separate warehouse custody from economic ownership, and expected withholding from actual deductions with linked adjustment journals. Keep private/cloud packages and original Apps scope. Fleet safety requires measured, bounded compatible waves; current migration-on-open is not that scheduler. See the current handoff and small-action checklist for implementation evidence and limits.
+
+## ADR024 — binding three-portal target domains (3 December 2026)
+
+**Decision.** The approved target architecture is `https://app.saven.economicsystems.cc` for Core,
+`https://studio.saven.economicsystems.cc` for Studio and Publisher, and
+`https://ops.saven.economicsystems.cc` for platform operations. Publisher remains a Studio
+capability. Ops administers both products without an AI assistant or duplicated application builder.
+
+**Supersedes.** The 14 November target `app.economicsystems.cc` + `ops.economicsystems.cc` is
+superseded as target. It remains the current deployed state and must remain operational and
+untouched until a separately authorized migration and cutover. The earlier
+`operator.saven.economicsystems.cc` target is also superseded.
+
+**Authentication.** Core and Studio share business identity but use separate host-only sessions on
+their own origins. Ops uses the operator realm. No shared `.saven.economicsystems.cc` cookie, no
+cross-subdomain session promotion and no path/port-only isolation. Exact Origin/CSRF/CORS checks,
+product audiences, business membership and authorization remain mandatory.
+
+**Migration.** No DNS, TLS, tunnel, session, service or data change is authorized by this frontend
+assignment. A future migration requires explicit owner authorization, verified three-origin
+routing, session re-authentication, backup/restore and rollback evidence, and independent
+acceptance. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`, `contracts/origins-v1.json` and
+`contracts/runtime-hosting-v1.json`.

@@ -1,21 +1,79 @@
 {
-  "version": 1,
-  "status": "OWNER_APPROVED_TARGET_NOT_PRODUCTION_DEPLOYED",
+  "version": 2,
+  "status": "OWNER_APPROVED_TARGET_ARCHITECTURE_NOT_MIGRATED",
+  "authority": "Owner binding domain clarification, 3 December 2026",
   "displayBrand": "SA7EN",
   "pronunciation": "seven",
-  "cloud": {
-    "customerApplication": "https://app.economicsystems.cc",
+  "approvedTarget": {
+    "core": "https://app.saven.economicsystems.cc",
+    "studio": "https://studio.saven.economicsystems.cc",
+    "ops": "https://ops.saven.economicsystems.cc",
+    "publisher": "studio.saven.economicsystems.cc (Publisher workspace inside Studio)",
+    "commercialRecords": "ops.saven.economicsystems.cc",
+    "responsibilities": {
+      "core": "SAVEN Core customer workspace: accounting, financial management, reports and related operations.",
+      "studio": "SAVEN Studio application runtime, builder, catalogue and Economic Systems Publisher. May operate without Core.",
+      "ops": "Economic Systems platform operations for Core and Studio. No AI assistant and no application builder."
+    },
+    "deploymentStatus": "DOCUMENTED_TARGET_ONLY; DNS, TLS, sessions and services are not changed by this decision"
+  },
+  "currentDeployment": {
+    "status": "OPERATIONAL_RETAINED_UNTIL_SEPARATELY_AUTHORIZED_MIGRATION",
+    "core": "https://app.economicsystems.cc",
     "administration": "https://ops.economicsystems.cc",
-    "administrationSections": [
-      "subscriptions-onboarding-businesses-billing",
-      "platform-operator-operations"
+    "testing": "https://saventesting.economicsystems.cc",
+    "note": "Existing endpoints, tunnels, containers, cookies, services and data remain untouched. Do not perform production domain, DNS, TLS, tunnel, session or cutover changes under the frontend assignment."
+  },
+  "migration": {
+    "authorized": false,
+    "requires": [
+      "explicit owner authorization",
+      "DNS and TLS verification for all three target hosts",
+      "separate production origins and host-only session contexts",
+      "identity, business membership and product-entitlement migration plan",
+      "operator and Studio authorization review",
+      "backup and independent restore evidence",
+      "route, cookie, CSRF, CORS and support-grant verification",
+      "rollback plan that preserves the current deployed endpoints",
+      "independent acceptance and deployment window"
     ],
-    "commercialBillingIsBusinessSales": false
+    "preserve": [
+      "current app.economicsystems.cc and ops.economicsystems.cc endpoints",
+      "existing tunnels, containers, services and data",
+      "historical testing origin and synthetic records",
+      "current sessions until a deliberate re-authentication cutover"
+    ]
+  },
+  "sharedIdentity": {
+    "oneIdentityMayBelongToSeveralBusinesses": true,
+    "portalSessions": {
+      "core": "business/customer realm, host-only cookie on app.saven.economicsystems.cc",
+      "studio": "business/customer identity context with a Studio product audience and separate host-only cookie on studio.saven.economicsystems.cc",
+      "ops": "operator realm with host-only Strict cookie on ops.saven.economicsystems.cc"
+    },
+    "crossSubdomainCookieDomain": false,
+    "sharedBusinessIdentity": true,
+    "sharedSessionCookie": false,
+    "separateProducts": true
+  },
+  "securityContract": {
+    "hostOnlyCookies": true,
+    "crossSubdomainCookieDomain": false,
+    "separateCoreStudioOpsSessions": true,
+    "coreAndStudioMayUseTheSameIdentityButNotTheSameCookie": true,
+    "crossOriginCORS": "deny by default; explicit exact-origin exceptions only",
+    "csrf": "exact requesting origin and intended service audience",
+    "operatorAccessToBusinessData": "named scoped expiring customer-approved grant; never inferred from operator login",
+    "publisherAccessToCustomerRecords": "never inferred from application ownership; customer business records remain isolated",
+    "frontendNavigationIsAuthorization": false,
+    "portOnlyOrPathOnlySeparationIsSufficient": false
   },
   "fullyPrivate": {
-    "appOriginConfiguration": "SA7EN_APP_ORIGIN",
-    "adminOriginConfiguration": "SA7EN_ADMIN_ORIGIN",
+    "appOriginConfiguration": "SAVEN_APP_ORIGIN",
+    "studioOriginConfiguration": "SAVEN_STUDIO_ORIGIN",
+    "adminOriginConfiguration": "SAVEN_ADMIN_ORIGIN",
     "distinctOriginsRequired": true,
+    "distinctHostnamesRequired": true,
     "localAdmin": [
       "installation",
       "employees-and-access",
@@ -25,29 +83,32 @@
     ],
     "vendorCommercialIssuerIncluded": false,
     "globalSubscribersIncluded": false,
-    "ordinaryOperationRequiresVendorConnection": false,
-    "distinctHostnamesRequired": true
-  },
-  "securityContract": {
-    "hostOnlyCookies": true,
-    "crossSubdomainCookieDomain": false,
-    "separateBusinessAndOperatorSessions": true,
-    "crossOriginCORS": "deny by default; explicit exact-origin exceptions only",
-    "csrf": "exact requesting origin and intended service audience",
-    "operatorAccessToBusinessData": "named scoped expiring customer-approved grant; never inferred from operator login",
-    "frontendNavigationIsAuthorization": false,
-    "privateRootTamperProof": false,
-    "portOnlyOrPathOnlySeparationIsSufficient": false
+    "ordinaryOperationRequiresVendorConnection": false
   },
   "testingOnly": {
     "origin": "https://saventesting.economicsystems.cc",
-    "businessPreview": "/",
-    "commercialPreview": "/subscriptions/",
-    "operatorPreview": "/operator/",
+    "corePreview": "/",
+    "studioPreview": "/studio/",
+    "opsPreview": "/operator/",
+    "commercialAlias": "/subscriptions/ maps to the Ops commercial records in the fixture",
     "sameOriginPathsAreSecurityIsolation": false,
     "records": "synthetic",
     "privilegedBackendConnected": false
   },
+  "historicalDecisions": [
+    {
+      "date": "14 November 2026",
+      "status": "SUPERSEDED_AS_TARGET_BUT_RETAINED_AS_CURRENT_DEPLOYMENT",
+      "decision": "app.economicsystems.cc and ops.economicsystems.cc were selected for the customer application and administration after nested-host TLS issues.",
+      "note": "These remain the operational deployed endpoints until a separately authorized migration. They are not the approved target three-portal architecture."
+    },
+    {
+      "date": "13 November 2026",
+      "status": "SUPERSEDED_TARGET",
+      "decision": "app.saven.economicsystems.cc and operator.saven.economicsystems.cc were proposed as the Cloud targets.",
+      "note": "The 3 December target replaces operator.saven with studio.saven and ops.saven and defines separate Studio and Ops responsibilities."
+    }
+  ],
   "offlineCompanion": {
     "implementationAfterMainInfrastructure": true,
     "canonicalSyncTargetsBusinessService": true,
@@ -62,5 +123,21 @@
       "revalidate-before-post",
       "no duplicate financial effects"
     ]
+  },
+  "implementationBoundary": {
+    "currentNativeAuthOrigins": [
+      "customer application",
+      "operator administration"
+    ],
+    "targetAdditionalOrigin": "studio.saven.economicsystems.cc with Studio product audience",
+    "currentImplementationUnchanged": true,
+    "migrationMustExtend": [
+      "origin routing",
+      "session audience/cookie per origin",
+      "CSRF/CORS",
+      "Studio authorization",
+      "re-authentication"
+    ],
+    "note": "Do not point the Studio host at the Core cookie or expose operator routes there. The frontend preview is not production authentication evidence."
   }
 }
