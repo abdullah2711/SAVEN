@@ -9,9 +9,9 @@
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
 ## Current continuation checkpoint — expanded Core, Studio, Publisher, AI and Ops — 3 December 2026
 
-Latest pushed commit: `ece5fdb`; the complete expanded increment described here is the current
-working tree on `opencode/design-theme-v1` and is committed immediately after the final acceptance
-cycles. Read `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`,
+Implementation commit: `4c23780` on `opencode/design-theme-v1`. This checkpoint document is
+committed and pushed immediately after that implementation; verify the fresh branch head rather
+than treating the short hash as immutable. Read `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`,
 `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,
 `docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`,
 `contracts/canonical-business-commands-v1.json` and the platform contracts before continuing.
@@ -63,8 +63,8 @@ Completed in this increment:
   Core, Studio and Ops, `npm run check`, plan validation and capability-catalog check all pass.
   Three complete cycles are run after the last correction before handover.
 
-Exact next action: commit and push this expanded increment, then hand over for independent
-project-supervisor visual/usability and functional review. Live FBR/PRA, R2, Workers
+Exact next action: push this checkpoint and hand over for independent project-supervisor
+visual/usability and functional review. Live FBR/PRA, R2, Workers
 AI/OpenRouter, production PostgreSQL persistence/enforcement, durable Studio definitions/
 installations, scheduled jobs, commercial activation and owner acceptance remain blocked,
 unauthorized or unclaimed. Form/custom-field definitions remain session-only in the fixture.
