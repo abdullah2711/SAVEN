@@ -9,7 +9,7 @@
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
 ## Current continuation checkpoint — supervisor corrective completion — 3 December 2026
 
-Implementation baseline: `e718112` plus the corrective working-tree increment described here.
+Implementation commit: `236540d` on `opencode/design-theme-v1`, pushed after this checkpoint document. The independent supervisor rejected the earlier `e718112`; `236540d` is the corrective submission.
 Read `docs/design/COMPLETION-REGISTER-2026-12-01.md`,
 `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,
 `docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`,
@@ -58,8 +58,8 @@ specification. Completed corrections:
   `npm run check`, plan validation and capability-catalog check. Three complete cycles are run
   after the final correction before handover.
 
-Exact next action: commit and push the corrective increment, then hand over for independent
-project-supervisor review. Live FBR/PRA, R2, Workers AI/OpenRouter, production PostgreSQL
+Exact next action: independent project-supervisor review of `236540d` against the corrective
+mandate. The commit and push are complete; do not treat self-audit as supervisor or owner acceptance. Live FBR/PRA, R2, Workers AI/OpenRouter, production PostgreSQL
 persistence/enforcement, durable Studio definitions/installations, scheduled jobs, commercial
 activation and owner acceptance remain blocked, unauthorized or unclaimed. Form/custom-field
 definitions and command idempotency state remain session-only in the fixture.
