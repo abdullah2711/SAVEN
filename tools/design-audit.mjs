@@ -67,8 +67,8 @@ try {
   }
   const origin = new URL(BASE).origin;
   const PORTALS = [
-    {base: '/operator/', module: 'operator', tabs: ['workspace', 'fleet', 'upgrades', 'backups', 'staff', 'support']},
-    {base: '/subscriptions/', module: 'commerce', tabs: ['workspace', 'applications', 'businesses', 'billing', 'payments', 'plans']},
+    {base: '/operator/', module: 'operator', tabs: ['workspace', 'businesses', 'core', 'studio', 'ai-seats', 'billing', 'support', 'backups', 'staff', 'logs']},
+    {base: '/studio/', module: 'studio', tabs: ['dashboard', 'applications', 'builder', 'catalogue', 'publisher', 'ai', 'settings']},
   ];
   let portalRoutes = 0;
   for (const width of [1440, 768, 390]) {
@@ -82,7 +82,7 @@ try {
           const url = `${origin}${base}#module=${module}&tab=${tab}`;
           await request('POST', `/session/${session}/url`, {url});
           await sleep(160);
-          await exec(`document.documentElement.dataset.theme=arguments[0]; window.__auditErrors=[];return true;`, [theme]);
+          await exec(`try { sessionStorage.clear(); } catch {} document.documentElement.dataset.theme=arguments[0]; window.__auditErrors=[];return true;`, [theme]);
           const info = await exec(`const h1=document.querySelector('.page-heading h1')?.textContent.trim()||''; const headingButtons=[...document.querySelectorAll('.page-heading button')].map((b)=>b.textContent.trim()).filter(Boolean); return {h1,main:document.querySelector('main')?.innerText||'',errors:window.__auditErrors.slice(),duplicateHeading:[...document.querySelectorAll('.panel-head h2')].some((h)=>h1&&h.textContent.trim()===h1),duplicateButton:[...document.querySelectorAll('.panel-head button')].some((b)=>headingButtons.includes(b.textContent.trim())),scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth};`);
           if (!info.h1) failures.push({portal: module, tab, width, theme, error: 'no h1'});
           if (info.duplicateHeading) failures.push({portal: module, tab, width, theme, error: 'panel repeats page title'});

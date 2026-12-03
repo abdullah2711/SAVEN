@@ -1,10 +1,10 @@
 // Generated from contracts/capability-catalog-v1.json. Do not edit by hand.
 // Run: node tools/build-capability-catalog.mjs
 export const CAPABILITY_CONTRACT = {
-  "version": 2,
+  "version": 3,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "docs/design/OWNER-MANDATE-2026-12-01.md",
-  "scopeNote": "Capability contract for the frontend/functionality design assignment. Not evidence of production entitlement, deployment or acceptance.",
+  "scopeNote": "Capability contract for Core, Studio, Publisher and AI design. Not evidence of production entitlement, deployment or acceptance. Studio and AI are independent products; AI does not require the general Integrations add-on.",
   "layers": {
     "entitlement": {
       "authority": "commercial contract and platform administration",
@@ -103,7 +103,7 @@ export const CAPABILITY_CONTRACT = {
       150,
       25
     ],
-    "note": "Indicative owner commercial ranges, not fixed production tariffs. Pricing, entitlement, capability, permission and AI allowances are independent layers.",
+    "note": "Indicative owner commercial ranges, not fixed production tariffs. Pricing, entitlement, capability, permission and AI allowances are independent layers. Studio pricing and application-seat packaging remain owner commercial decisions. AI is independent of the Integrations add-on.",
     "currency": "PKR",
     "baseSubscription": {
       "min": 5000,
@@ -131,7 +131,11 @@ export const CAPABILITY_CONTRACT = {
     },
     "indicative": true,
     "supportAddon": true,
-    "supportNote": "Business support entitlement; essential security/recovery channels remain outside premium support."
+    "supportNote": "Business support entitlement; essential security/recovery channels remain outside premium support.",
+    "studioPlan": "owner-commercial-decision-pending",
+    "studioNamedUsers": "owner-commercial-decision-pending",
+    "studioApplicationSeats": "owner-commercial-decision-pending",
+    "aiIntegrationsDependency": false
   },
   "presets": [
     {
@@ -1257,16 +1261,15 @@ export const CAPABILITY_CONTRACT = {
       "id": "AI-ASSISTANT",
       "name": "AI assistance",
       "suite": "Infrastructure",
-      "description": "Contextual setup, import, mapping, reconciliation, preparation, approval summary and explanation proposals.",
+      "description": "Native contextual assistance in Core and Studio with typed tools, previews, confirmation and audit. Not exposed in the Ops portal; AI seats are independent of the Integrations add-on.",
       "launch": "launch",
       "default": false,
       "transition": "behavior",
       "entitlement": "ai-seat",
-      "dependencies": [
-        "INTEGRATIONS-CORE"
-      ],
+      "dependencies": [],
       "modules": [
-        "assistant"
+        "assistant",
+        "studio"
       ],
       "pages": [
         "assistant:workspace"
@@ -1559,5 +1562,12 @@ export const CAPABILITY_CONTRACT = {
     "decisionRegister": "docs/design/OWNER-MANDATE-2026-12-01.md",
     "gapMatrix": "docs/design/MANDATE-RECONCILIATION-2026-12-01.md",
     "status": "capability contract established; UI activation, permissions integration and transition history pending implementation"
+  },
+  "products": {
+    "core": "Accounting, financial management, reports and operational modules. Independent of Studio.",
+    "studio": "Application definition, runtime, catalogue, Publisher and application-owned records. Independent of Core; a Studio-only business needs no chart of accounts.",
+    "publisher": "Economic Systems application library, release validation, private grants and governed distribution. A capability inside Studio, not a separate duplicate platform.",
+    "ai": "Named contextual assistance for Core and Studio. Independent seat entitlement and consent; no Ops assistant and no Integrations dependency.",
+    "ops": "Platform administration for both products. Administers entitlements, installations and AI seats but contains no AI chat or application builder."
   }
 };

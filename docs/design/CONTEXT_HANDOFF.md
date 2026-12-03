@@ -1,4 +1,50 @@
 
+## Current continuation checkpoint — expanded Core, Studio, Publisher, AI and Ops — 3 December 2026
+
+Latest pushed commit before this increment: `df702eb`; the expanded increment is in the working
+tree until the checkpoint commit. Read `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,
+`docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`
+and the platform contracts before continuing.
+
+Completed in this increment:
+
+- Core, Studio, Publisher, AI and Integrations are independently entitled capabilities in one
+  shared platform. Three preview contexts share identity, membership and session continuity:
+  `/` Core, `/studio/` Studio/Publisher and `/operator/` Ops. `/subscriptions/` is a legacy Ops
+  commercial alias.
+- Cedar Workshop operates Studio-only without Core or a chart of accounts; Northstar holds both.
+- Added versioned Studio application definitions, runtime, visual builder, catalogue and Publisher.
+  Definitions, releases, installations, customer configuration and records are distinct. Two
+  businesses installing one release receive isolated record stores. Upgrades retain data and
+  configuration; disable/uninstall retains history.
+- Added five representative applications through the shared runtime: recruitment, school fees,
+  construction progress, lease accounting support and shareholder/dividend management.
+- Studio-to-Core actions use canonical commands: school fee bill and construction claim create Core
+  invoice drafts; lease proposal prepares a Core journal draft. Core remains the accounting engine.
+- AI is native to Core and Studio, absent from Ops, and independent of the Integrations add-on.
+  Core tools expanded; Studio AI reuses the catalogue first, proposes inspectable definitions,
+  validates them and applies only to a private draft after confirmation.
+- Ops administers businesses/products, Core entitlements, Studio publications/installations, AI
+  seats, commercial records, support, recovery, operator authority and log exports without an AI
+  interface or duplicated builder.
+- Expanded Core form customization to ten forms plus invoice/purchase line-level custom fields:
+  standard visibility/order/defaults/required/read-only/conditional/permission rules, typed custom
+  fields, references, sections, accounting dimensions, register/report exposure, stable identities,
+  versioning, rename/archive history, preview and restore.
+- Added platform contracts and backend handover covering identity, entitlements, Studio schema,
+  Publisher distribution, installation/versioning, canonical commands, AI tools, PostgreSQL/RLS,
+  object storage, jobs, isolation and recovery.
+- Three complete acceptance cycles passed after the final correction: **174 design tests**,
+  **47/47 browser journeys**, **219 business routes / 1,314 checks** at 1440/768/390 light/dark,
+  **102 portal routes** across Core, Studio and Ops, `npm run check`, plan validation and
+  capability-catalog check.
+
+Exact next action: commit and push this expanded increment, then hand over for independent
+project-supervisor visual/usability and functional review. Live FBR/PRA, R2, Workers
+AI/OpenRouter, production PostgreSQL persistence/enforcement, durable Studio definitions/
+installations, scheduled jobs, commercial activation and owner acceptance remain blocked,
+unauthorized or unclaimed. Tax and POS configuration editors remain outside the custom-field set.
+
 ## Current continuation checkpoint — one commission entitlement ledger and frontend completion — 3 December 2026
 
 Latest pushed commit: `b306922`. Read the completion register, lifecycle contract version 30

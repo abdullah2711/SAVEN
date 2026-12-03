@@ -1135,3 +1135,35 @@ entitlement `ai-seat`) with a deterministic local adapter.
   fake binding, including tamper and invalid-key rejection.
 - Live R2 verification remains blocked on an authorized bucket/binding/credentials. No live
   object lifecycle, retention rule or provider quota is claimed.
+
+## 31. Expanded platform — Core, Studio, Publisher, AI and Ops — 3 December 2026
+
+- **Products:** Core, Studio, Publisher, AI and Integrations are independently entitled capabilities
+  in one shared platform. Studio may operate without Core, a chart of accounts or accounting setup.
+- **Portals:** `/` is the Core workspace, `/studio/` is Studio and Publisher, `/operator/` is platform
+  operations. `/subscriptions/` is a legacy Ops commercial alias. Contexts share identity,
+  memberships, entitlements and audit but not navigation responsibilities.
+- **Studio definitions:** versioned entities, typed/reference/calculated fields, relationships, forms,
+  registers, workflows, permissions, validations, documents and canonical Core mappings. Stable
+  identities, no arbitrary code execution, inspectable formulas and validation.
+- **Runtime:** installed applications own isolated records, forms, registers, workflow transitions,
+  reports, documents and optional Core commands. Application operation is separate from Builder.
+- **Publisher:** Economic Systems and customer-owned definitions, releases, private grants, official
+  catalogue, distribution history, upgrade/disable/uninstall/retirement. Releases contain definitions
+  and components, never customer records or private configuration.
+- **Studio-to-Core:** `sales.invoice.create` and `accounting.journal.prepare` submit canonical
+  commands. Core rechecks entitlement, permission, period, approval, limits, valuation, tax,
+  settlement and reconciliation. Studio has no second accounting engine.
+- **AI:** native to Core and Studio, absent from Ops, independent of Integrations. Named seat,
+  consent, permissions, budget and provider policy apply. Core tools cover invoices, trial balance,
+  parties, stock, assets, restricted payroll status, approvals, corrections, journal preparation and
+  reminders. Studio AI reuses the catalogue first, proposes inspectable definitions and applies only
+  to a private draft after confirmation.
+- **Ops:** businesses/products, Core entitlements, Studio publication/installation administration, AI
+  seats, commercial records, support, recovery, operator authority and log exports. No AI interface
+  and no duplicated application builder.
+- **Fixture continuity:** sessionStorage serializes registered transaction stores across the three
+  product URLs. This is design preview continuity, not production persistence.
+- **Backend handover:** `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md` defines identity,
+  entitlement, Studio definition/release/installation, application records, form definitions,
+  canonical commands, AI, isolation and operational requirements.

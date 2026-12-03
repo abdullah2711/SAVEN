@@ -17,6 +17,41 @@
 - After each increment run relevant tests, both generators and plan validation, then persist source/test/deployment limits and next actions in BUILD_STATE.
 - Latest priority supersedes the UI-only order: operational Accounting and Inventory plus critical identity, settings, printing, commerce, operator, storage and bounded AI. Rename Books & money to Accounting. Use docs/42-first-operational-release.md. A deadline is not release evidence; preserve the entire existing scope and identify unsupported workflows explicitly.
 
+
+
+## Expanded platform mandate — Core, Studio, Publisher, AI and Ops — 3 December 2026
+
+The newest owner decision supersedes the earlier "frontend only / Studio deferred" framing where
+it conflicts. Read `docs/design/EXPANDED-PLATFORM-2026-12-03.md`, the platform contracts under
+`contracts/` and the completion register before changing portal, application, AI or entitlement
+behaviour.
+
+- SAVEN is one shared platform with independently entitled Core, Studio, Publisher, AI and
+  Integrations capabilities. Studio and AI are part of the MVP.
+- Three product portals share identity, memberships, entitlements and audit:
+  `/` for Core, `/studio/` for Studio and Publisher, `/operator/` for platform operations.
+  `/subscriptions/` is a legacy alias to Ops commercial records.
+- A business may hold Core only, Studio only, both, named AI seats, Integrations and application
+  entitlements independently. A Studio-only business requires no Core subscription, chart of
+  accounts or accounting configuration.
+- AI is native to Core and Studio, is not exposed in Ops, and does not depend on the general
+  Integrations add-on. Named seats, consent, permissions, budget and provider configuration remain
+  separate.
+- Studio applications use versioned inspectable definitions. Definitions, published releases,
+  business installations, customer configuration and records are distinct. Sharing distributes
+  definitions and supported components only; never customer records, credentials or private
+  configuration.
+- Studio must not contain a second accounting engine. Authorized Studio-to-Core actions use
+  canonical business commands and receive the same validation, approval, period, valuation,
+  settlement, correction and reconciliation treatment as native Core forms.
+- Platform operations administer both products but contain no AI assistant and no duplicated
+  application builder. Application design and Publisher remain in Studio.
+- Preserve every existing Core accounting, lifecycle, WIP, commission, costing, inventory, payroll,
+  asset, approval and reconciliation improvement. Complete the Core form-definition/customisation
+  architecture before treating the expanded assignment as complete.
+- Do not claim production persistence, live provider connectivity, authoritative PostgreSQL
+  enforcement, commercial activation or independent acceptance from the simulated frontend.
+
 ## Current project stage
 
 - The 14 November TLS/domain revision selects `https://app.economicsystems.cc` and `https://ops.economicsystems.cc`. These supersede the nested Cloud application/operator hostnames. Preserve separate exact origins and host-only realm sessions. See docs/43-native-domain-and-recovery-continuation.md for observed deployment and remaining release gates.

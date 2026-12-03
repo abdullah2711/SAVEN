@@ -1,0 +1,205 @@
+# Expanded SAVEN platform — Core, Studio, Publisher, AI and Ops
+
+Status: owner-authorized frontend/functionality design implementation. Session fixture only; not
+production persistence, live provider connectivity, PostgreSQL authority or independent acceptance.
+
+Governing decision: expanded MVP mandate, 3 December 2026. This document reconciles that decision
+with the retained Core mandates. It does not erase historical decisions.
+
+## 1. Products and portals
+
+| Product | Purpose | Preview context |
+|---|---|---|
+| SAVEN Core | Accounting, financial management, reports and related operations | `/` |
+| SAVEN Studio | Application runtime, builder, catalogue and Publisher | `/studio/` |
+| SAVEN Publisher | Economic Systems application library and distribution, inside Studio | `/studio/` Publisher tab |
+| SAVEN AI | Native contextual assistance in Core and Studio | Core `assistant` module; Studio AI tab |
+| SAVEN Integrations | External system connectivity | Core Integrations module |
+| Platform operations | Administration of both Core and Studio | `/operator/` |
+
+`/subscriptions/` is retained as a legacy path alias to the Ops commercial records; it is not a
+fourth product portal. The three product contexts share identity, memberships, entitlements,
+application definitions and audit, but keep separate navigation and responsibilities.
+
+## 2. Shared identity and commercial layers
+
+- One SAVEN identity may belong to several businesses.
+- A business may hold Core only, Studio only, both, AI seats, Integrations and application
+  entitlements independently.
+- Product entitlement, capability activation, user permission, resource scope, field restriction
+  and personal preference are separate layers.
+- Studio-only businesses require no Core subscription, chart of accounts, financial period or
+  accounting configuration.
+- Platform operators, Studio publishers, business administrators, application developers,
+  application users, financial users, auditors and external application participants are distinct
+  authorities. Platform/application ownership never grants access to confidential customer records.
+- AI seats are independent of the general Integrations add-on. AI is available in Core and Studio,
+  not in Ops.
+
+Representative businesses in the fixture:
+
+| Business | Core | Studio | Publisher | AI seats |
+|---|---|---|---|---|
+| Northstar Trading | Yes | Yes | No | 2 |
+| Cedar Workshop | No | Yes | No | 1 |
+| Economic Systems | No | Yes | Yes | 2 |
+
+## 3. Studio application definition
+
+The versioned definition is specified by `contracts/studio-application-v1.schema.json`. It contains:
+
+- durable entity and field identities;
+- text, integer, decimal, currency, date, date/time, boolean, choice, reference, attachment and
+  calculated fields;
+- one-to-one, one-to-many and many-to-many relationships;
+- required, unique, minimum/maximum and expression validations;
+- sections, field order, forms and record actions;
+- register columns, filters, search, sorting and pagination;
+- workflow states and permission-checked transitions with required fields, value changes and
+  notification events;
+- application roles and entity/action grants;
+- document formats;
+- canonical Core command mappings;
+- release versions and compatibility history.
+
+Bounded arithmetic formulas use a sandboxed parser; arbitrary code execution is not part of the MVP.
+
+## 4. Studio runtime and builder
+
+### Runtime
+
+Published/installed applications expose:
+
+- application home and entity registers;
+- searchable, filtered, sorted and paginated records;
+- generated forms using the shared SAVEN form-grid and design system;
+- workflow transitions with retained history;
+- reports, entity summaries, documents and print;
+- optional authorized Core actions when the same business has enabled Core;
+- logical record deletion with retained identity and history.
+
+### Builder
+
+The Builder provides dedicated workspaces for:
+
+- overview and validation;
+- data model entities, fields and references;
+- forms and field placement;
+- registers and columns;
+- workflows and transitions;
+- application roles;
+- validations;
+- canonical Core command mappings;
+- publication and grants.
+
+Application developers do not need to use Ops. Ordinary application users do not see Builder
+controls.
+
+## 5. Publisher, catalogue and installation
+
+- Economic Systems can develop applications privately, retain a private library, publish official
+  releases, grant selected businesses, configure customer installations and retire applications.
+- Customer-owned applications remain private unless the customer chooses to share or publish.
+- A release distributes definitions and supported components only. It never includes another
+  customer's records, attachments, credentials or private configuration.
+- Each business installation has independent records, configuration and permissions.
+- Upgrades retain records and configuration, show a compatibility preview and increment the release
+  version. Disable/uninstall stops access and jobs but retains records, definitions, history and
+  posted Core evidence.
+- Two businesses installing the same release receive isolated stores.
+
+## 6. Canonical Studio-to-Core integration
+
+Studio does not contain a second accounting engine. It submits typed canonical commands:
+
+- `sales.invoice.create` creates a Core sales invoice draft; Core approval, posting, tax,
+  receivables, period and permission rules still apply.
+- `accounting.journal.prepare` creates a linked Core journal draft; it has no ledger effect until
+  reviewed and posted in Core.
+
+A Studio application without Core commands operates standalone. Activating Core later adds
+authorized references and commands without deleting application records or requiring a separate
+external integration purchase.
+
+## 7. Native AI
+
+AI is native to Core and Studio. The deterministic local adapter is the active demonstration
+provider; live inference is blocked without authorized server-side credentials. AI is absent from
+Ops.
+
+Core tools cover invoices, trial balance, parties, stock, assets, restricted payroll status,
+approvals, correction explanation, journal preparation and payment-reminder proposals. Studio AI
+searches the authorized catalogue first, proposes reuse or a new inspectable definition, validates
+it, generates test scenarios and applies only to a private draft after human confirmation.
+
+AI inherits the requesting user's authority, uses typed tools and scoped retrieval, requires
+preview/confirmation for writes, and cannot post, publish or bypass Core validation from a model
+response alone.
+
+## 8. Representative applications
+
+The fixture implements five application definitions through the shared Studio runtime:
+
+1. **Recruitment and hiring** — jobs, applicants, interviews, hiring workflow; standalone.
+2. **School fees and students** — guardians, students, fee plans, fee bills, payments and optional
+   Core invoice creation.
+3. **Construction progress** — contracts, BOQ lines, measured work, progress claims, certifications
+   and optional Core invoice creation.
+4. **Lease accounting support** — lease terms, payment schedules and accounting proposals with
+   optional Core journal preparation. Policy assumptions require professional validation.
+5. **Shareholder and dividend management** — share classes, holdings, dividend proposals and
+   optional Core journal preparation. Jurisdiction-specific securities compliance is not claimed.
+
+These are definitions and records inside Studio, not unrelated hardcoded pages. Cedar Workshop uses
+the recruitment application without Core.
+
+## 9. Ops portal
+
+Ops administers:
+
+- businesses and product entitlements;
+- Core entitlements;
+- Studio publication and installation administration;
+- AI seat allowances without any AI interface;
+- commercial records;
+- support, recovery, operator authority and log-export requests.
+
+Application design and development remain in Studio Publisher. Ops displays publication and
+installation information but does not duplicate the builder.
+
+## 10. Shared infrastructure requirements
+
+Production requires:
+
+- shared identity/authentication and business membership;
+- PostgreSQL authoritative definitions, releases, installations, grants, records, migrations and
+  audit, with tenant isolation and version/concurrency control;
+- object storage for authorized documents and definition bundles;
+- scheduled-work execution with idempotency, cancellation, retry and evidence;
+- approved external integration services;
+- usage limits and resource accounting;
+- monitoring, backup, recovery and versioned deployment;
+- portability of runtime and data.
+
+Customer-specific requirements must not modify the financial kernel or expose another customer's
+data.
+
+## 11. Verification and boundaries
+
+Retained evidence includes:
+
+- `tests/design-studio.test.mjs` — definitions, validation, installation isolation, workflows,
+  upgrades, disable/uninstall, private customer apps, Studio-only entitlements and AI independence.
+- `tests/design-form-definitions.test.mjs` — standard-field layout, mandatory fields, versioning,
+  restore/defaults, conditional fields and stable custom-field identities.
+- `tests/design-custom-fields.test.mjs` — typed fields, required rules, versioning, archive/restore,
+  rename history and rendering.
+- `tools/design-regression.mjs` — `studio`, `studio-core`, `ops`, `forms` and the retained Core
+  journeys.
+- Contract files: platform portals, Studio schema, Publisher/distribution, AI tool registry,
+  capability catalogue v3, commercial model v2 and frontend command contract v31.
+
+Not claimed: production PostgreSQL enforcement, live FBR/PRA, live R2, live Workers AI/OpenRouter,
+production billing/entitlement activation, independent supervisor or owner acceptance. Custom field
+and register-preference definitions are session-only in the fixture; the backend must persist and
+revalidate them.

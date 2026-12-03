@@ -7,6 +7,9 @@ import {runTransaction} from './transaction.js';
 import {postingProblem} from './periods.js';
 import {currentUser, can, withinLimit, limitFor} from './access-store.js';
 import {COMM_CONSENT} from './communications.js';
+import {PARTIES, ITEMS} from './accounting-model.js';
+import {stockBalances, ASSETS} from './ops-model.js';
+import {PAYROLL_RUNS} from './hrm.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -21,6 +24,12 @@ export const AI_TOOLS = [
   {id: 'prepare_accrual_journal', label: 'Prepare accrual journal', mode: 'prepare', scope: 'Accounting journals', description: 'Creates a balanced proposal only. It never posts; a separate confirmation command rechecks submit, approval and period authority.'},
   {id: 'post_journal', label: 'Post confirmed journal', mode: 'write', scope: 'Accounting journals', description: 'Confirmation command for an authorized prepared proposal. It cannot execute from the model response alone.'},
   {id: 'propose_payment_reminder', label: 'Draft payment reminder', mode: 'write', scope: 'Communications', description: 'Prepares a reminder proposal with consent and document checks. This fixture never sends it.'},
+  {id: 'read_party_balance', label: 'Read party exposure', mode: 'read', scope: 'Customers and suppliers', description: 'Summarises open document exposure by party from posted invoices and bills within resource scope.'},
+  {id: 'read_stock_balance', label: 'Read stock position', mode: 'read', scope: 'Inventory', description: 'Reads item and warehouse quantities and valuation from the derived stock subledger; cost fields respect field restrictions.'},
+  {id: 'read_asset_register', label: 'Read asset register', mode: 'read', scope: 'Assets', description: 'Reads asset count, categories and register presence without inventing a depreciation total.'},
+  {id: 'read_payroll_status', label: 'Read payroll status', mode: 'read', scope: 'Payroll', description: 'Requires explicit payroll view authority; returns run states and open liabilities only, never salary or bank credentials.'},
+  {id: 'read_approvals', label: 'Read approval queue', mode: 'read', scope: 'Approvals', description: 'Reads approval requests visible to the current user with status, stage and source document.'},
+  {id: 'explain_correction', label: 'Explain a correction', mode: 'read', scope: 'Corrections and audit', description: 'Explains the configured cancellation, reversal, return or replacement path without executing it.'},
 ];
 export const AI_RUNS = [
   {id: 'AIR-2026-0001', at: '2026-11-30 09:12', user: 'A. Rehman', kind: 'chat', tool: 'list_overdue_invoices', question: 'Which invoices are overdue?', status: 'answered', citations: ['INV-2026-0041'], tokens: 184, cost: 0.04, model: 'local-deterministic-v1', external: false},
@@ -73,7 +82,7 @@ function answerQuestion(ctx, question, contextId = '') {
     answer = overdue.length ? `${overdue.length} posted invoice${overdue.length === 1 ? '' : 's'} are overdue at 30 November 2026, with ${money(total)} still open. The oldest is ${overdue[0].id} · ${overdue[0].party} · due ${overdue[0].due} · ${money(overdue[0].balance)} open.` : 'No posted invoice is overdue at 30 November 2026 within your resource scope.';
     citations = overdue.slice(0, 6).map((r) => r.id);
     tool = 'list_overdue_invoices';
-  } else if (/invoice|summar|INV-/i.test(q)) {
+  } else if (/invoice|summar|INV-/i.test(q) && !/correct|cancel|reverse|return/i.test(q)) {
     const row = matchedInvoice(ctx, q) || invoiceRowsSafe(ctx).find((r) => r.id === contextId) || null;
     if (row) {
       answer = `${row.id} · ${row.party} · dated ${row.date}, due ${row.due}. Net ${money(row.net)}, tax ${money(row.tax)}, gross ${money(row.gross)}, open ${money(row.balance)}. Status is posted; any statutory submission is a separate linked record.`;
@@ -84,6 +93,46 @@ function answerQuestion(ctx, question, contextId = '') {
   } else if (/trial|balance|ledger/i.test(q)) {
     answer = 'The trial balance is read from posted journals only. Open Reports → Trial balance for the account-level view; the assistant does not recalculate or replace that reconciliation.';
     tool = 'read_trial_balance';
+  } else if (/stock|inventory|warehouse/i.test(q)) {
+    const balances = stockBalances().filter((row) => can('inventory', 'balances', 'view'));
+    const value = Math.round(balances.reduce((n, row) => n + Math.abs(Number(row.value) || 0), 0) * 100) / 100;
+    const qty = Math.round(balances.reduce((n, row) => n + Math.abs(Number(row.qty) || 0), 0) * 100) / 100;
+    answer = balances.length ? `${balances.length} stock line${balances.length === 1 ? '' : 's'} are visible: ${qty} units and ${money(value)} at the current derived valuation. Open Inventory → Stock for item and warehouse detail; the assistant does not replace the stock-to-ledger reconciliation.` : 'No stock line is visible in your resource scope, or inventory view access is denied.';
+    citations = balances.slice(0, 6).map((row) => `${row.item}@${row.warehouse}`);
+    tool = 'read_stock_balance';
+  } else if (/party|parties|customer|supplier|receivable|payable/i.test(q)) {
+    if (!can('accounting', 'parties', 'view')) {
+      answer = 'Your effective access does not include parties, so the assistant cannot summarise customer or supplier exposure.';
+      tool = 'read_party_balance';
+    } else {
+      const open = invoiceRowsSafe(ctx).filter((r) => Number(r.balance) > 0.005);
+      const byParty = new Map();
+      for (const row of open) byParty.set(row.party, Math.round(((byParty.get(row.party) || 0) + Number(row.balance)) * 100) / 100);
+      const top = [...byParty.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+      answer = `${PARTIES.length} parties are configured. ${open.length} posted invoice${open.length === 1 ? '' : 's'} have an open balance${top.length ? `; the largest are ${top.map(([name, value]) => `${name} ${money(value)}`).join(', ')}` : ''}. Open Accounting → Parties for control-account balances, terms and ageing.`;
+      citations = open.slice(0, 6).map((r) => r.id);
+      tool = 'read_party_balance';
+    }
+  } else if (/asset|depreciation|nbv/i.test(q)) {
+    answer = can('assets', 'register', 'view') ? `The asset register contains ${ASSETS.length} assets. Cost, accumulated depreciation, impairment and net book value are derived from dated movements; open Assets → Register for the current and as-at view. The assistant does not calculate a replacement depreciation figure.` : 'Your effective access does not include the asset register.';
+    tool = 'read_asset_register';
+  } else if (/payroll|salary|commission|payslip/i.test(q)) {
+    if (!can('people', 'payroll', 'view')) {
+      answer = 'Your effective access does not include payroll. Salary, bank and payslip fields remain excluded from assistant context.';
+    } else {
+      const open = PAYROLL_RUNS.filter((r) => !['paid', 'cancelled'].includes(String(r.status).toLowerCase()));
+      answer = `${PAYROLL_RUNS.length} payroll runs are retained; ${open.length} remain open in this session. Salary, bank details and individual payslips are not returned in chat. Open Payroll → Payroll runs for the authorized detail.`;
+    }
+    tool = 'read_payroll_status';
+  } else if (/approval|approve|pending/i.test(q)) {
+    const rows = ctx.approvals || [];
+    const pending = rows.filter((r) => r.status === 'pending');
+    answer = can('approvals', 'pending', 'view') ? `${pending.length} approval request${pending.length === 1 ? '' : 's'} await a decision and ${rows.length - pending.length} are closed or returned. Open Approvals for the source document, stage and retained remarks. The assistant cannot approve on its own.` : 'Your effective access does not include the approval queue.';
+    citations = pending.slice(0, 6).map((r) => r.id);
+    tool = 'read_approvals';
+  } else if (/correct|cancel|reverse|return/i.test(q)) {
+    answer = 'Corrections use a retained path: cancel removes effective accounting and operational effects while preserving genuine payments and returns; reversal is a linked opposing transaction for eligible accounting corrections; returns remain subsequent economic events. Open the document and review its impact preview. The assistant cannot execute a correction without a typed proposal and confirmation.';
+    tool = 'explain_correction';
   } else if (/journal|accrual|post/i.test(q)) {
     answer = 'Journal proposals are created in Actions & approvals. The assistant can prepare a balanced draft, but posting requires an explicit confirmation and the same permission, period and limit checks as manual entry.';
     tool = 'prepare_accrual_journal';
@@ -150,6 +199,9 @@ function knowledge() {
     <tr><td>Posted sales invoices</td><td>Posted documents only</td><td>Header, lines, tax, balance, party</td><td>${badge(canReadInvoices() ? 'Permitted' : 'Denied', canReadInvoices() ? 'good' : 'warn')}</td></tr>
     <tr><td>Posted journals and trial balance</td><td>Posted journals only</td><td>Account, debit, credit, date, narrative, dimensions</td><td>${badge(can('accounting', 'journals', 'view') ? 'Permitted' : 'Denied', can('accounting', 'journals', 'view') ? 'good' : 'warn')}</td></tr>
     <tr><td>Parties, items and tax rules</td><td>Master records in scope</td><td>Code, name, terms, price, tax rate</td><td>${badge(can('accounting', 'parties', 'view') ? 'Permitted' : 'Denied', can('accounting', 'parties', 'view') ? 'good' : 'warn')}</td></tr>
+    <tr><td>Stock balances</td><td>Derived quantity and valuation</td><td>Item, warehouse, quantity, value where permitted</td><td>${badge(can('inventory', 'balances', 'view') ? 'Permitted' : 'Denied', can('inventory', 'balances', 'view') ? 'good' : 'warn')}</td></tr>
+    <tr><td>Assets</td><td>Dated asset movements</td><td>Code, category, cost, depreciation, NBV</td><td>${badge(can('assets', 'register', 'view') ? 'Permitted' : 'Denied', can('assets', 'register', 'view') ? 'good' : 'warn')}</td></tr>
+    <tr><td>Payroll</td><td>Explicit payroll view only</td><td>Run state and open liability; no salary or bank fields</td><td>${badge(can('people', 'payroll', 'view') ? 'Restricted view' : 'Denied', can('people', 'payroll', 'view') ? '' : 'warn')}</td></tr>
     <tr><td>Payroll, salary and bank details</td><td>Excluded from assistant context</td><td>None</td><td>${badge('Excluded', 'warn')}</td></tr>
     <tr><td>Credentials, secrets and full database</td><td>Never available</td><td>None</td><td>${badge('Excluded', 'warn')}</td></tr>
   </tbody></table></div><div class="table-footer">A production backend must assemble context server-side after rechecking identity and field restrictions; a frontend selection is not a security boundary.</div></section>

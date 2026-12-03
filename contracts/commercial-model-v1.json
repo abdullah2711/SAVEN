@@ -1,7 +1,7 @@
 {
-  "version": 1,
-  "status": "OWNER_INDICATIVE_NOT_FIXED_TARIFF",
-  "authority": "Owner amendment 1 December 2026, section 3. Indicative commercial ranges only; not production pricing or a billing contract.",
+  "version": 2,
+  "status": "OWNER_INDICATIVE_NOT_FIXED_TARIFF_STUDIO_PENDING",
+  "authority": "Owner amendments 1 and 3 December 2026. Core ranges remain indicative. Studio pricing and application-seat packaging are not approved. AI is independent of the Integrations add-on.",
   "currency": "PKR",
   "components": [
     {
@@ -41,7 +41,7 @@
       "max": 4000,
       "unit": "enabled named seat",
       "entitlement": "ai-seat",
-      "notes": "Consumption budget and limits remain separate from the seat price."
+      "notes": "Consumption budget and limits remain separate from the seat price. AI is native to Core and Studio and does not require the general Integrations add-on."
     },
     {
       "id": "addon.statutory",
@@ -49,6 +49,27 @@
       "billing": "owner commercial decision",
       "entitlement": "statutory-addon",
       "notes": "May be included as a value-add or sold separately. Do not hardcode into ordinary invoice layout."
+    },
+    {
+      "id": "subscription.studio",
+      "name": "SAVEN Studio subscription",
+      "billing": "owner commercial decision",
+      "entitlement": "studio-plan",
+      "notes": "Studio may be held without Core. Pricing, named-user allowance and application-seat packaging remain owner commercial decisions."
+    },
+    {
+      "id": "addon.studioApplicationSeat",
+      "name": "Studio application / installation allowance",
+      "billing": "owner commercial decision",
+      "entitlement": "studio-app-seat",
+      "notes": "Indicative application-seat allowance only; no tariff is approved. Application installations remain isolated per business."
+    },
+    {
+      "id": "publisher.economicSystems",
+      "name": "Economic Systems Publisher",
+      "billing": "internal capability",
+      "entitlement": "publisher",
+      "notes": "Publisher is a Studio capability for Economic Systems, not a customer product or a separate duplicated platform."
     }
   ],
   "layers": {
@@ -59,17 +80,32 @@
   },
   "rules": [
     "Commercial prices are configuration, not constants in business logic.",
-    "General Integrations is per business, not per user.",
-    "AI consumption allowance is separate from named AI seats.",
+    "Core and Studio are independently entitled and may be held separately or together.",
+    "A Studio-only business must not require Core, a chart of accounts or accounting configuration.",
+    "General Integrations is per business, not per user, and AI must not depend on it.",
+    "AI consumption allowance is separate from named AI seats and from Integrations.",
+    "Studio application installations and Publisher distribution remain independent of Core financial records.",
+    "Application sharing distributes definitions and supported release components, never customer records or private configuration.",
     "A user cannot acquire a capability or protected owner privilege by role naming.",
-    "The operator/commercial portal manages plans, entitlements and lifecycle independently from customer business settings.",
-    "Changing or disabling a commercial component preserves historical records and read access where required.",
+    "The Ops portal administers both products but contains no AI assistant and no application builder.",
+    "Changing or disabling a commercial component preserves historical records and required read access.",
     "No production billing, paid fallback or actual charge is activated by the frontend fixture."
   ],
   "operatorContract": {
     "separateOrigins": true,
-    "commercialScopes": ["plans and prices", "entitlements and validity", "subscriptions and lifecycle", "named seats", "AI budget policy", "statutory allocation"],
-    "customerScopes": ["business capability activation", "roles and permissions", "personal preferences"],
+    "commercialScopes": [
+      "plans and prices",
+      "entitlements and validity",
+      "subscriptions and lifecycle",
+      "named seats",
+      "AI budget policy",
+      "statutory allocation"
+    ],
+    "customerScopes": [
+      "business capability activation",
+      "roles and permissions",
+      "personal preferences"
+    ],
     "supportConsent": "Named, time-bound customer consent is required for operator support access; operator membership alone never grants customer database rights.",
     "audit": "Plan, entitlement, seat, allocation and lifecycle changes retain actor, reason, effective date, previous state and version."
   },
@@ -78,5 +114,11 @@
     "Whether FBR/PRA connectors are included in the base plan or sold as a value-add.",
     "AI provider/model, budget policy, data-processing terms and metering.",
     "Any jurisdiction-specific statutory/legal packaging."
-  ]
+  ],
+  "products": {
+    "core": "Accounting and financial authority. Independent of Studio.",
+    "studio": "Application development, runtime, catalogue and Publisher. May operate without Core, chart of accounts or accounting configuration.",
+    "ai": "Named contextual assistance in Core and Studio. Independent seat and consent; no Ops assistant and no Integrations dependency.",
+    "integrations": "External system connectivity. Separate entitlement; not required to connect a Studio application to the same business's entitled Core."
+  }
 }

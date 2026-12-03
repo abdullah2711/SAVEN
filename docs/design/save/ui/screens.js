@@ -28,6 +28,7 @@ import {currentUser, can as accessCan, canField, withinLimit, limitFor, resource
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
 import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions} from './custom-fields.js';
+import {FORM_DEFINITIONS, layoutFor, setFormField, resetFormLayout, formDefinitionSummary, orderedStandardFields} from './form-definitions.js';
 
 
 const activeItems = () => ITEMS.filter((i) => (i.status || 'Active') !== 'Archived');
@@ -411,6 +412,8 @@ const SAVED_VIEWS = [
 ];
 const PRINT_DOCUMENTS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt', 'Payment', 'Delivery note', 'Goods receipt', 'Stock transfer', 'Stock count', 'Stock adjustment', 'Work order', 'Bill of material', 'Asset register', 'Depreciation schedule', 'Party statement', 'Trial balance', 'Financial statements'];
 let CUSTOM_FIELD_EDIT = '';
+let FORM_LAYOUT_TARGET = 'Party';
+const FORMS_LAYOUT_TARGET = () => (FORM_DEFINITIONS[FORM_LAYOUT_TARGET] ? FORM_LAYOUT_TARGET : 'Party');
 const PRINT_TEMPLATES = PRINT_DOCUMENTS.map((doc, index) => ({document: doc, name: doc + ' template', audience: doc === 'Journal entry' ? 'Internal' : 'Party', size: doc === 'Receipt' || doc === 'Payment' ? '80 mm' : 'A4', paper: doc === 'Receipt' || doc === 'Payment' ? '80 mm' : 'A4', orientation: 'Portrait', logo: true, qr: doc !== 'Journal entry', copies: doc === 'Sales invoice' || doc === 'Delivery note' ? 2 : 1, margin: 12, header: 'Northstar Trading (Pvt) Ltd', footer: 'Northstar Trading (Pvt) Ltd', fields: ['Document number', 'Date', 'Party', 'Lines', 'Totals'], version: 1, status: 'Active', defaultFor: doc, updated: '2026-11-30', versions: [{version: 1, at: '2026-11-30', status: 'Active', summary: 'Initial standard template'}]}));
 let ITEM_IMAGE_DRAFT = '';
 let ITEM_IMAGE_FILE_DRAFT = '';
@@ -2340,7 +2343,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const v = (key, fallback = '') => (editingRow[key] !== undefined ? editingRow[key] : fallback);
     return `<section class="panel">
       <div class="panel-head"><h2>${editingRow.code ? e(editingRow.name) : 'New cash or bank sub-account'}</h2><span class="badge">${editingRow.code ? `Editing ${e(editingRow.code)}` : 'Blank access means all'}</span></div>
-      <form data-cash-form class="panel-body form-grid">
+      <form data-cash-form data-form-def="Cash / bank sub-account" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(editingRow.code || '')}">
         <label>Sub-account no. (system)<input name="code" required readonly value="${e(v('code', nextCashCode()))}"><small class="secondary">Assigned in order, CB-0001, CB-0002, …</small></label>
         <label>Name<input name="name" required maxlength="70" value="${e(v('name'))}" placeholder="HBL — current 1234"></label>
@@ -2596,7 +2599,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const v = (key, fallback = '') => (editingRow[key] !== undefined ? editingRow[key] : fallback);
     return `<section class="panel">
       <div class="panel-head"><h2>${editingRow.code ? e(editingRow.name) : 'New party'}</h2><span class="badge">${editingRow.code ? `Editing ${e(editingRow.code)}` : 'Access is set here'}</span></div>
-      <form data-party-form class="panel-body form-grid">
+      <form data-party-form data-form-def="Party" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(editingRow.code || '')}">
         <label>Party no. (system)<input name="code" required value="${e(v('code', nextPartyCode()))}" readonly></label>
         <label>Name<input name="name" required maxlength="70" value="${e(v('name'))}" placeholder="New customer"></label>
@@ -2924,7 +2927,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     };
     return `<section class="panel">
       <div class="panel-head"><h2>${isReceipt ? 'New receipt' : 'New payment'}</h2><span class="badge">${nextDocNumber(isReceipt ? 'receipt' : 'payment', PAY_FORM.date)}</span></div>
-      <form data-pay-form>
+      <form data-pay-form data-form-def="Receipt / payment">
         <div class="panel-body form-grid">
           <label>Type<select name="direction" class="inline-input"><option value="receive" ${isReceipt ? 'selected' : ''}>Receipt — money in</option><option value="pay" ${!isReceipt ? 'selected' : ''}>Payment — money out</option></select></label>
           <label>Party<select name="party" class="inline-input" required><option value="">Choose a party</option>${parties.map((p) => `<option value="${e(p.name)}" ${p.name === PAY_FORM.party ? 'selected' : ''}>${e(p.name)} · ${e(p.code)}</option>`).join('')}</select></label>
@@ -3599,6 +3602,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const typeOptions = isSales
       ? [['advance_income', 'Advance income tax withheld by customer'], ['advance_sales', 'Advance sales tax withheld by customer']]
       : [['withholding_income', 'Income tax withholding'], ['withholding_sales', 'Sales tax withholding']];
+    const lineFields = activeFields(isSales ? 'Sales invoice' : 'Purchase bill', 'line');
+    const lineCustom = (l, i) => lineFields.length ? `<div class="section-title">Line custom fields</div><div class="table-scroll"><table class="invoice-lines line-custom-register"><thead><tr><th>Line</th>${lineFields.map((f) => `<th>${e(f.label)}${f.required ? ' *' : ''}</th>`).join('')}</tr></thead><tbody>${lines.map((line, index) => `<tr><td class="mono">${index + 1}</td>${lineFields.map((f) => `<td><input data-line-custom="${index}" data-line-field="${e(f.id)}" value="${e(line.custom?.[f.id] ?? line.custom?.[f.name] ?? f.defaultValue ?? '')}" ${f.required ? 'required' : ''} aria-label="Line ${index + 1} ${e(f.label)}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
     const lineRows = lines.map((l, i) => `<tr data-inv-line="${i}">
       <td><select data-inv-field="item" class="inline-input"><option value="">Choose item</option>${activeItems().map((it) => `<option value="${e(it.code)}" ${it.code === l.item ? 'selected' : ''}>${e(it.code)} · ${e(it.name)}</option>`).join('')}</select></td>
       <td><select data-inv-field="account" class="inline-input">${incomeAccounts.map((a) => `<option value="${a.code}" ${a.code === l.account ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></td>
@@ -3667,7 +3672,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         </div>
         ${(source.withholding || []).length ? `<div class="panel-body"><div class="section-title">Withholding</div><div class="table-scroll"><table class="invoice-lines inv-wht"><thead><tr><th>Type</th><th>Rate / amount</th><th>Withholding base</th><th class="numeric">Amount</th><th></th></tr></thead><tbody>${source.withholding.map((w) => `<tr><td>${e(w.type === 'advance' || w.type === 'advance_income' ? 'Advance income tax withheld' : w.type === 'advance_sales' ? 'Advance sales tax withheld' : w.type === 'sales' || w.type === 'withholding_sales' ? 'Sales tax withheld' : 'Income tax withholding')}</td><td>${w.rate === 'custom' ? money(w.custom) : e(w.rate) + '%'}</td><td>${e(w.basis === 'net' ? 'Before sales tax' : w.basis === 'gross' ? 'After sales tax' : 'Sales tax only')}</td><td class="numeric">${money(whtAmount(w, totals))}</td><td></td></tr>`).join('')}</tbody></table></div></div>` : ''}
         <div class="panel-body form-grid">${ledgerIllustration(isSales ? 'Invoice accounting entry' : 'Bill accounting entry', invoiceEntryLines(kind, {lines: source.lines || [], withholding: source.withholding || [], party: source.party, taxAuthority: source.taxAuthority}, totals, source.withholding || []), 'Derived from the posted document; no second posting is made.')}</div>`
-      : `<form data-invoice-form="${kind}">
+      : `<form data-invoice-form="${kind}" data-form-def="${isSales ? 'Sales invoice' : 'Purchase bill'}">
         <input type="hidden" name="editingCode" value="${e(source ? source.id : '')}">
         <div class="panel-body form-grid">
           <label>${isSales ? 'Customer' : 'Supplier'}<select name="party" class="inline-input" required><option value="">Choose a party</option>${parties.map((p) => `<option value="${e(p.name)}" ${p.name === (draft && draft.party) ? 'selected' : ''}>${e(p.name)} · ${e(p.code)}</option>`).join('')}</select></label>
@@ -3694,6 +3699,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <tr><td colspan="6">Invoice total</td><td colspan="2"></td><td class="numeric" data-inv-gross><strong>${money(totals.gross)}</strong></td><td></td></tr>
             </tfoot>
           </table></div>
+          ${lineCustom(lines[0] || {}, 0)}
           <div class="related"><button type="button" class="button" data-inv-add-line>Add item row</button></div>
         </div>
         <div class="panel-body">
@@ -4041,7 +4047,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!form) return draft;
     const val = (tr, sel) => { const el = tr.querySelector(sel); return el ? el.value : ''; };
     const v = Object.fromEntries(new FormData(form));
-    const lines = [...root.querySelectorAll('[data-inv-line]')].map((tr) => ({
+    const lines = [...root.querySelectorAll('[data-inv-line]')].map((tr, index) => ({
       item: val(tr, '[data-inv-field="item"]'),
       account: val(tr, '[data-inv-field="account"]'),
       project: val(tr, '[data-inv-field="project"]'),
@@ -4050,6 +4056,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       discountType: val(tr, '[data-inv-field="discountType"]'),
       discountValue: val(tr, '[data-inv-field="discountValue"]'),
       tax: val(tr, '[data-inv-field="tax"]'),
+      custom: Object.fromEntries([...root.querySelectorAll(`[data-line-custom="${index}"]`)].map((el) => [el.dataset.lineField, el.value])),
     }));
     const withholding = [...root.querySelectorAll('[data-inv-wht]')].map((tr) => ({
       type: val(tr, '[data-wht-field="type"]'),
@@ -4840,7 +4847,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const v = (key, fallback = '') => (editingRow[key] !== undefined ? editingRow[key] : fallback);
     return `<section class="panel">
       <div class="panel-head"><h2>${editingRow.code ? e(editingRow.name) : 'New item'}</h2><span class="badge">${editingRow.code ? `Editing ${e(editingRow.code)}` : 'Accounts and tax default'}</span></div>
-      <form data-item-form class="panel-body form-grid">
+      <form data-item-form data-form-def="Item" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(editingRow.code || '')}">
         <label>Code<input name="code" required pattern="[A-Z0-9-]{2,20}" value="${e(v('code'))}" ${editingRow.code ? 'readonly' : ''} placeholder="ITM-BOX"></label>
         <label>Barcode<input name="barcode" maxlength="30" value="${e(v('barcode'))}"></label>
@@ -7004,7 +7011,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const v = (k, d = '') => (p[k] !== undefined ? p[k] : d);
     return `<section class="panel">
       <div class="panel-head"><h2>${p.code ? e(p.name) : 'New project'}</h2><span class="badge">${p.code ? `Editing ${e(p.code)}` : 'Data field'}</span></div>
-      <form data-settings-form="project" class="panel-body form-grid">
+      <form data-settings-form="project" data-form-def="Project" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(p.code || '')}">
         <label>Code<input name="code" required pattern="[A-Z0-9-]{2,20}" value="${e(v('code'))}" ${p.code ? 'readonly' : ''} placeholder="PRJ-NORTH"></label>
         <label>Name<input name="name" required maxlength="60" value="${e(v('name'))}" placeholder="North depot"></label>
@@ -7014,6 +7021,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <label>End date<input name="end" type="date" value="${e(v('end'))}"></label>
         <label>Budget<input name="budget" inputmode="decimal" value="${e(v('budget', '0.00'))}"></label>
         <label class="wide">Description<input name="description" maxlength="100" value="${e(v('description'))}"></label>
+        ${customFieldInputs('Project', p)}
         <div class="related"><button class="button primary">${p.code ? 'Save changes' : 'Add project'}</button><button type="button" class="button" data-settings-cancel>Cancel</button></div>
       </form>
     </section>`;
@@ -7291,7 +7299,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         SETUP_TAB = 'heads';
       } else if (kind === 'project') {
         if (!editing && PROJECTS.some((p) => p.code === v.code)) { notify('That project code already exists.'); return; }
-        const record = {code: v.code, name: v.name, manager: v.manager || '', status: v.status, start: v.start || '', end: v.end || '', budget: round2(Number(v.budget) || 0), description: v.description || ''};
+        const record = {code: v.code, name: v.name, manager: v.manager || '', status: v.status, start: v.start || '', end: v.end || '', budget: round2(Number(v.budget) || 0), description: v.description || '', custom: readCustomFields(form, 'Project', editing ? (PROJECTS.find((x) => x.code === editing)?.custom || {}) : {})};
         if (editing) { Object.assign(PROJECTS.find((p) => p.code === editing), record); notify('Project updated for this session.'); }
         else { PROJECTS.push({...record, accounts: []}); notify('Project added for this session.'); }
         SETUP_TAB = 'projects';
@@ -7486,34 +7494,62 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       : current === 'forms' ? (() => {
           const fields = allCustomFields();
           const editing = fields.find((f) => f.id === CUSTOM_FIELD_EDIT) || null;
-          const standard = [['Journal entry', 12], ['Sales invoice', 9], ['Purchase bill', 9], ['Receipt / payment', 7], ['Party', 9], ['Item', 7], ['Cash / bank sub-account', 6]];
+          const forms = Object.keys(FORM_DEFINITIONS);
+          const target = FORMS_LAYOUT_TARGET();
+          const layout = layoutFor(target);
+          const definition = FORM_DEFINITIONS[target];
+          const standardFields = Object.entries(definition.fields);
+          const previewFields = orderedStandardFields(target);
           return `<section class="panel">
-          <div class="panel-head"><h2>Form inventory</h2><div class="related"><span class="badge">${fields.filter((f) => f.active !== false).length} active fields</span><span class="badge">${fields.length} defined</span></div></div>
-          <div class="table-scroll" data-hscroll><table class="forms-register"><thead><tr><th>Form</th><th class="numeric">Standard fields</th><th class="numeric">Active custom</th><th class="numeric">Archived</th><th class="numeric">Highest version</th><th>Last change</th></tr></thead><tbody>
-            ${standard.map(([name, count]) => { const usage = customFieldUsage(name); return `<tr><td>${e(name)}</td><td class="numeric">${count}</td><td class="numeric">${usage.active}</td><td class="numeric">${usage.archived}</td><td class="numeric">${fields.filter((f) => f.form === name).reduce((n, f) => Math.max(n, Number(f.version || 1)), 0) || '—'}</td><td>${e(usage.lastChange)}</td></tr>`; }).join('')}
+          <div class="panel-head"><h2>Form definitions</h2><div class="related"><span class="badge">${forms.length} forms</span><span class="badge">${fields.filter((f) => f.active !== false).length} active custom fields</span><span class="badge">${fields.length} defined</span></div></div>
+          <div class="table-scroll" data-hscroll><table class="forms-register"><thead><tr><th>Form</th><th class="numeric">Standard fields</th><th class="numeric">Visible</th><th class="numeric">Custom</th><th class="numeric">Layout version</th><th>Last change</th><th></th></tr></thead><tbody>
+            ${forms.map((name) => { const summary = formDefinitionSummary(name); const usage = customFieldUsage(name); return `<tr><td>${e(name)}</td><td class="numeric">${summary.total}</td><td class="numeric">${summary.visible}</td><td class="numeric">${usage.active}</td><td class="numeric">${summary.version}</td><td>${e(summary.lastChange)}</td><td><button type="button" class="text-button" data-form-layout-target="${e(name)}">Edit layout</button></td></tr>`; }).join('')}
           </tbody></table></div>
-          <div class="panel-body"><p class="form-note">Custom fields belong to one form, keep their identity and version history, and appear on the matching editor and register where supported. Archiving hides a field from new entry but retains values on historical documents.</p></div>
+          <div class="panel-body"><p class="form-note">Standard fields keep stable identities and may be hidden, reordered, defaulted or made read-only only where the business permits. Mandatory accounting, authorization and system-derived fields cannot be concealed or made optional.</p></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>${e(target)} layout</h2><div class="related"><span class="badge">Version ${layout.version}</span><button type="button" class="button" data-form-layout-reset="${e(target)}">Restore defaults</button></div></div>
+          <form data-form-layout-form="${e(target)}" class="panel-body">
+            <div class="table-scroll"><table class="form-layout-register"><thead><tr><th>Standard field</th><th>Visible</th><th>Required</th><th>Read-only</th><th>Order</th><th>Default</th><th>Show when</th><th>Field permission</th></tr></thead><tbody>
+              ${standardFields.map(([key, field]) => { const state = layout.fields[key] || {}; const mandatory = Boolean(field.mandatory); return `<tr data-layout-row="${e(key)}"><td><strong>${e(field.label)}</strong><small class="secondary mono">${e(key)}${mandatory ? ' · mandatory' : ''}</small></td><td><input type="checkbox" data-layout-visible ${state.visible !== false ? 'checked' : ''} ${mandatory ? 'disabled' : ''}></td><td><input type="checkbox" data-layout-required ${state.required || mandatory ? 'checked' : ''} ${mandatory ? 'disabled' : ''}></td><td><input type="checkbox" data-layout-readonly ${state.readOnly ? 'checked' : ''}></td><td><input data-layout-order type="number" min="0" max="999" value="${e(state.order || 0)}" class="inline-input"></td><td><input data-layout-default maxlength="40" value="${e(state.defaultValue || '')}" class="inline-input"></td><td><select data-layout-condition-field class="inline-input"><option value="">Always</option>${standardFields.filter(([k]) => k !== key).map(([k, f]) => `<option value="${e(k)}" ${state.conditionField === k ? 'selected' : ''}>${e(f.label)}</option>`).join('')}</select><input data-layout-condition-value maxlength="30" value="${e(state.conditionValue || '')}" placeholder="Value" class="inline-input"></td><td><input data-layout-permission maxlength="40" value="${e(state.permission || '')}" placeholder="field key" class="inline-input"></td></tr>`; }).join('')}
+            </tbody></table></div>
+            <div class="related"><button class="button primary">Save layout version</button></div>
+            <p class="form-note">Conditional fields appear only when the controlling field equals one of the listed values. Permissions are rechecked by server commands; hiding a field is not authorization.</p>
+          </form>
         </section>
         <section class="panel">
           <div class="panel-head"><h2>Custom fields</h2><div class="related"><span class="badge">${fields.filter((f) => f.active !== false).length} active</span><span class="badge">${fields.filter((f) => f.active === false).length} archived</span></div></div>
-          <div class="table-scroll" data-hscroll><table class="custom-fields-register"><thead><tr><th>Field</th><th>Form</th><th>Type</th><th>Required</th><th>Options / help</th><th>Status</th><th class="numeric">Version</th><th>Updated</th><th></th></tr></thead><tbody>
-            ${fields.map((field) => `<tr><td><strong>${e(field.name)}</strong><small class="secondary mono">${e(field.id)}</small></td><td>${e(field.form)}</td><td>${e(field.type)}</td><td>${field.required ? 'Yes' : 'No'}</td><td>${e((field.options || []).join(', ') || field.help || '—')}${field.options?.length && field.help ? `<small class="secondary">${e(field.help)}</small>` : ''}</td><td>${badge(field.active === false ? 'Archived' : 'Active', field.active === false ? 'warn' : 'good')}</td><td class="numeric">${field.version || 1}</td><td>${e(field.updatedAt || field.createdAt || '—')}</td><td>${field.active === false ? `<button type="button" class="text-button" data-cf-restore="${e(field.id)}">Restore</button>` : `<button type="button" class="text-button" data-cf-edit="${e(field.id)}">Edit</button><button type="button" class="text-button" data-cf-archive="${e(field.id)}">Archive</button>`}</td></tr>`).join('') || '<tr><td colspan="9">No custom fields defined. Add one below; it will appear on the selected form immediately.</td></tr>'}
+          <div class="table-scroll" data-hscroll><table class="custom-fields-register"><thead><tr><th>Field</th><th>Form / section</th><th>Type</th><th>Scope</th><th>Required</th><th>Register</th><th>Dimension</th><th>Status</th><th class="numeric">Version</th><th></th></tr></thead><tbody>
+            ${fields.map((field) => `<tr><td><strong>${e(field.name)}</strong><small class="secondary mono">${e(field.id)}</small></td><td>${e(field.form)}<small class="secondary">${e(field.section || 'Custom fields')} · order ${field.order || 0}</small></td><td>${e(field.type)}</td><td>${e(field.scope || 'header')}</td><td>${field.required ? 'Yes' : 'No'}${field.readOnly ? '<small class="secondary">read-only</small>' : ''}</td><td>${field.register === false ? 'No' : 'Yes'}${field.report === false ? '<small class="secondary">not reported</small>' : ''}</td><td>${e(field.dimension || '—')}</td><td>${badge(field.active === false ? 'Archived' : 'Active', field.active === false ? 'warn' : 'good')}</td><td class="numeric">${field.version || 1}</td><td>${field.active === false ? `<button type="button" class="text-button" data-cf-restore="${e(field.id)}">Restore</button>` : `<button type="button" class="text-button" data-cf-edit="${e(field.id)}">Edit</button><button type="button" class="text-button" data-cf-archive="${e(field.id)}">Archive</button>`}</td></tr>`).join('') || '<tr><td colspan="10">No custom fields defined. Add one below; it will appear on the selected form immediately.</td></tr>'}
           </tbody></table></div>
         </section>
         <section class="panel">
-          <div class="panel-head"><h2>${editing ? `Edit ${e(editing.name)}` : 'Add a custom field'}</h2><div class="related">${editing ? `<span class="badge">Version ${editing.version || 1}</span><span class="badge">${e(editing.form)}</span>` : '<span class="badge">Versioned per business</span>'}</div></div>
+          <div class="panel-head"><h2>${editing ? `Edit ${e(editing.name)}` : 'Add a custom field'}</h2><div class="related">${editing ? `<span class="badge">Version ${editing.version || 1}</span><span class="badge">${e(editing.form)}</span>` : '<span class="badge">Stable identity + version</span>'}</div></div>
           <form data-field-form class="panel-body form-grid">
             <input type="hidden" name="editingId" value="${e(editing?.id || '')}">
             <label>Form<select name="form" class="inline-input" ${editing ? 'disabled' : ''}>${CUSTOM_FIELD_FORMS.map((n) => `<option ${editing?.form === n ? 'selected' : ''}>${n}</option>`).join('')}</select>${editing ? `<small class="secondary">A field cannot move between forms; create a new field instead.</small>` : ''}</label>
             <label>Field label<input name="name" required maxlength="40" value="${e(editing?.name || '')}" placeholder="Cost centre note"></label>
             <label>Type<select name="type" class="inline-input">${customFieldTypeOptions(editing?.type || 'Text')}</select></label>
+            <label>Section<input name="section" maxlength="40" value="${e(editing?.section || 'Custom fields')}"></label>
+            <label>Order<input name="order" type="number" min="0" max="999" value="${e(editing?.order || 0)}"></label>
             <label>Required<select name="required" class="inline-input"><option value="no" ${editing?.required ? '' : 'selected'}>Optional</option><option value="yes" ${editing?.required ? 'selected' : ''}>Required</option></select></label>
+            <label>Read-only<select name="readOnly" class="inline-input"><option value="no" ${editing?.readOnly ? '' : 'selected'}>Editable</option><option value="yes" ${editing?.readOnly ? 'selected' : ''}>Read-only</option></select></label>
+            <label>Default value<input name="defaultValue" maxlength="40" value="${e(editing?.defaultValue || '')}"></label>
             <label>Choice options<input name="options" maxlength="120" value="${e((editing?.options || []).join(', '))}" placeholder="Open, On hold, Closed"><small class="secondary">Comma separated; used by the Choice type.</small></label>
+            <label>Reference entity<input name="referenceEntity" maxlength="40" value="${e(editing?.referenceEntity || '')}" placeholder="Entity id or target"></label>
+            <label>Scope<select name="scope" class="inline-input"><option value="header" ${editing?.scope !== 'line' ? 'selected' : ''}>Header</option><option value="line" ${editing?.scope === 'line' ? 'selected' : ''}>Line</option></select></label>
+            <label>Accounting dimension<input name="dimension" maxlength="40" value="${e(editing?.dimension || '')}" placeholder="Optional formal dimension"></label>
+            <label>Show when field<select name="conditionField" class="inline-input"><option value="">Always</option>${Object.entries(FORM_DEFINITIONS[editing?.form || 'Party']?.fields || {}).map(([k, f]) => `<option value="${e(k)}" ${editing?.conditionField === k ? 'selected' : ''}>${e(f.label)}</option>`).join('')}</select></label>
+            <label>Equals value<input name="conditionValue" maxlength="40" value="${e(editing?.conditionValue || '')}" placeholder="e.g. Bank transfer"></label>
+            <label>Field permission<input name="permission" maxlength="40" value="${e(editing?.permission || '')}" placeholder="Optional field key"></label>
+            <label class="check-inline">Show in register<select name="register" class="inline-input"><option value="yes" ${editing?.register === false ? '' : 'selected'}>Yes</option><option value="no" ${editing?.register === false ? 'selected' : ''}>No</option></select></label>
+            <label class="check-inline">Expose in reports<select name="report" class="inline-input"><option value="yes" ${editing?.report === false ? '' : 'selected'}>Yes</option><option value="no" ${editing?.report === false ? 'selected' : ''}>No</option></select></label>
             <label>Help text<input name="help" maxlength="70" value="${e(editing?.help || '')}" placeholder="Shown under the field"></label>
             <div class="related"><button class="button primary">${editing ? 'Save field version' : 'Add field'}</button>${editing ? '<button type="button" class="button" data-cf-cancel>Cancel edit</button>' : ''}</div>
           </form>
-          <div class="panel-body"><p class="form-note">Saving an existing field increments its version and records the change. Archiving is logical: historical values and the field definition remain available for audit. Required rules are enforced by each form, and server commands must independently recheck them.</p></div>
-        </section>`;
+          <div class="panel-body"><p class="form-note">Values are stored under the stable field identity and field version, never by a normalised label alone. Renaming, archiving and reconfiguring retain historical meaning. Formal accounting dimensions remain distinct from ordinary informational fields; user customisation never removes mandatory accounting information, authorization rules or system-derived values.</p></div>
+        </section>
+        <section class="panel"><div class="panel-head"><h2>Preview · ${e(target)}</h2><span class="badge">${previewFields.length} standard + ${fields.filter((f) => f.form === target && f.active !== false).length} custom</span></div><div class="panel-body form-grid">${previewFields.map(({definition: f}) => `<label>${e(f.label)}${f.required ? ' *' : ''}<input placeholder="${e(f.label)}" ${f.required ? 'required' : ''}></label>`).join('')}${customFieldInputs(target, {}, {scope: 'header'})}</div><p class="form-note">Preview uses the shared form grid. Required, read-only, conditional and permission rules are applied by the matching editor; server commands must independently revalidate them.</p></section>`;
         })()
       : current === 'views' ? `<section class="panel">
           <div class="panel-head"><h2>Saved view register</h2><span class="badge">${SAVED_VIEWS.length} views</span></div>
@@ -7937,6 +7973,38 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       notify('Field restored to its form.');
       rerender();
     }));
+    document.querySelectorAll('[data-form-layout-target]').forEach((b) => b.addEventListener('click', () => { FORM_LAYOUT_TARGET = b.dataset.formLayoutTarget; rerender(); }));
+    document.querySelector('[data-form-layout-reset]')?.addEventListener('click', (ev) => {
+      const form = ev.currentTarget.dataset.formLayoutReset;
+      const result = resetFormLayout(form);
+      if (!result.ok) { notify(result.reason); return; }
+      notify(`${form} layout restored to defaults.`);
+      rerender();
+    });
+    document.querySelector('[data-form-layout-form]')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const form = ev.target;
+      const target = form.dataset.formLayoutForm;
+      for (const row of form.querySelectorAll('[data-layout-row]')) {
+        const key = row.dataset.layoutRow;
+        const result = setFormField(target, key, {
+          visible: row.querySelector('[data-layout-visible]').checked,
+          required: row.querySelector('[data-layout-required]').checked,
+          readOnly: row.querySelector('[data-layout-readonly]').checked,
+          order: Number(row.querySelector('[data-layout-order]').value) || 0,
+          defaultValue: row.querySelector('[data-layout-default]').value,
+          conditionField: row.querySelector('[data-layout-condition-field]').value,
+          conditionValue: row.querySelector('[data-layout-condition-value]').value,
+          permission: row.querySelector('[data-layout-permission]').value,
+        }, {bumpVersion: false});
+        if (!result.ok) { notify(result.reason); return; }
+      }
+      const layout = layoutFor(target);
+      layout.version = Number(layout.version || 1) + 1;
+      layout.history = [...(layout.history || []), {at: '2026-12-03', action: 'Layout saved', by: 'A. Rehman', version: layout.version}];
+      notify(`${target} layout saved as version ${layout.version}.`);
+      rerender();
+    });
     document.querySelector('[data-field-form]')?.addEventListener('submit', (ev) => {
       ev.preventDefault();
       const form = ev.target;
@@ -7944,14 +8012,21 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const v = Object.fromEntries(new FormData(form));
       const editing = v.editingId || '';
       const options = String(v.options || '').split(',').map((x) => x.trim()).filter(Boolean);
+      const extras = {
+        section: v.section || 'Custom fields', order: Number(v.order) || 0,
+        readOnly: v.readOnly === 'yes', defaultValue: v.defaultValue || '',
+        conditionField: v.conditionField || '', conditionValue: v.conditionValue || '',
+        permission: v.permission || '', scope: v.scope || 'header', dimension: v.dimension || '',
+        register: v.register !== 'no', report: v.report !== 'no', referenceEntity: v.referenceEntity || '',
+      };
       if (editing) {
         const current = allCustomFields().find((f) => f.id === editing);
-        const result = updateCustomField(editing, {name: v.name, type: v.type, required: v.required === 'yes', help: v.help || '', options, summary: 'Edited in Settings → Forms & fields'});
+        const result = updateCustomField(editing, {name: v.name, type: v.type, required: v.required === 'yes', help: v.help || '', options, ...extras, summary: 'Edited in Settings → Forms & fields'});
         if (!result.ok) { notify(result.reason); return; }
         CUSTOM_FIELD_EDIT = '';
         notify(`Field saved as version ${result.field.version} for ${current?.form || 'the form'}.`);
       } else {
-        const result = addCustomField({form: v.form, name: v.name, type: v.type, required: v.required === 'yes', help: v.help || '', options});
+        const result = addCustomField({form: v.form, name: v.name, type: v.type, required: v.required === 'yes', help: v.help || '', options, ...extras});
         if (!result.ok) { notify(result.reason); return; }
         notify('Custom field added to the form for this session.');
       }

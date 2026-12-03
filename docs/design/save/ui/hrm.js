@@ -95,6 +95,7 @@ export const BENEFITS = [
 import {COMMISSION_PLANS, COMMISSIONS} from './commission-store.js';
 import {payCommissionToRecipient, clawbackCommission} from './commission-recalc.js';
 import {commissionSummary} from './commission-entitlement.js';
+import {customFieldInputs, readCustomFields} from './custom-fields.js';
 export {COMMISSION_PLANS, COMMISSIONS} from './commission-store.js';
 export const PAYROLL_REMITTANCES = [];
 registerArray(EMPLOYEES, 'employees');
@@ -502,7 +503,7 @@ export function view(tab = 'dashboard') {
 
 /* ------------------------------------------------------------------ forms */
 function employeeForm(rec) {
-  return `<form data-hrm-form="employee" class="panel-body form-grid">
+  return `<form data-hrm-form="employee" data-form-def="Employee" class="panel-body form-grid">
     <input type="hidden" name="editingCode" value="${e(rec.code || '')}">
     <label>Employee code<input name="code" required pattern="[A-Z0-9-]{3,20}" value="${e(rec.code || '')}" ${rec.code ? 'readonly' : ''} placeholder="EMP-007"></label>
     <label>Name<input name="name" required maxlength="70" value="${e(rec.name || '')}"></label>
@@ -521,6 +522,7 @@ function employeeForm(rec) {
     ${fieldAllowed('people.bank') ? `<label class="wide">Bank details<input name="bank" maxlength="80" value="${e(rec.bank || '')}"></label>` : `<input type="hidden" name="bank" value="${e(rec.bank || '')}">`}
     <label class="wide">Address<input name="address" maxlength="120" value="${e(rec.address || '')}"></label>
     <label class="wide">Notes<textarea name="notes" maxlength="300">${e(rec.notes || '')}</textarea></label>
+    ${customFieldInputs('Employee', rec)}
     <div class="related"><button class="button primary">${rec.code ? 'Save employee' : 'Add employee'}</button><button type="button" class="button" data-hrm-cancel>Cancel</button></div>
   </form>`;
 }
@@ -756,7 +758,7 @@ function save(form, notify, navigate, render, dirty) {
     if (v.status === 'Separated' && !v.separation) { notify('Choose the separation date for a separated employee.'); return; }
     if (!Number.isFinite(Number(v.salary)) || Number(v.salary) < 0) { notify('Salary must be zero or more.'); return; }
     if (!v.editingCode && EMPLOYEES.some((x) => x.code === v.code)) { notify('That employee code already exists.'); return; }
-    const rec = {code: v.code, name: v.name, department: v.department, position: v.position, manager: v.manager || '', join: v.join, separation: v.separation || '', status: v.status, email: v.email || '', phone: v.phone || '', address: v.address || '', bank: v.bank || '', taxId: v.taxId || '', salary: round2(Number(v.salary) || 0), structure: v.structure, calendar: v.calendar || 'CAL-MON-FRI', notes: v.notes || ''};
+    const rec = {code: v.code, name: v.name, department: v.department, position: v.position, manager: v.manager || '', join: v.join, separation: v.separation || '', status: v.status, email: v.email || '', phone: v.phone || '', address: v.address || '', bank: v.bank || '', taxId: v.taxId || '', salary: round2(Number(v.salary) || 0), structure: v.structure, calendar: v.calendar || 'CAL-MON-FRI', notes: v.notes || '', custom: readCustomFields(form, 'Employee', v.editingCode ? (EMPLOYEES.find((x) => x.code === v.editingCode)?.custom || {}) : {})};
     const employeeRecord = v.editingCode ? EMPLOYEES.find((x) => x.code === v.editingCode) : null;
     if (employeeRecord) { Object.assign(employeeRecord, rec); notify('Employee updated.'); }
     else { EMPLOYEES.push(rec); notify('Employee added.'); }

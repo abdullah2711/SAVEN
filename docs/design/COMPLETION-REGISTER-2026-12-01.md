@@ -115,13 +115,54 @@ Remaining frontend gaps, not silently omitted:
 - Representative print formats are browser-verified (A4 invoice, A5 purchase bill, 80 mm receipt, internal journal). The remaining document types have registered templates but not a dedicated browser capture each.
 - Independent project-supervisor visual/usability review and owner acceptance are not claimed.
 
-Three complete self-audit cycles were run after the final correction. Each cycle passed **162
-design tests**, **44/44 browser journeys**, the **219-route / 1,314-check** visual audit at
-1440/768/390 light/dark, the **72 portal routes**, `npm run check`, plan validation and the
-capability-catalog check. Results are recorded in `docs/BUILD_STATE.md` and the continuation
+Three complete self-audit cycles were run after the final expanded-platform correction. Each
+cycle passed **174 design tests**, **47/47 browser journeys**, the **219-route / 1,314-check** Core
+visual audit at 1440/768/390 light/dark, the **102 portal routes** across Core, Studio and Ops,
+`npm run check`, plan validation and the capability-catalog check. Results are recorded in `docs/BUILD_STATE.md` and the continuation
 handoff.
 
 No row in this register is independent-supervisor or owner acceptance.
+
+## Expanded platform MVP — 3 December 2026
+
+Governing decision: `docs/design/EXPANDED-PLATFORM-2026-12-03.md`; contracts:
+`contracts/platform-portals-v1.json`, `contracts/studio-application-v1.schema.json`,
+`contracts/publisher-distribution-v1.json`, `contracts/ai-tool-registry-v1.json`.
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Three product portals sharing identity and entitlement | Implemented in preview: Core `/`, Studio `/studio/`, Ops `/operator/`; `/subscriptions/` is an Ops alias | `studio`, `ops` journeys; portal contracts |
+| Independent Core, Studio, Publisher, AI and application entitlements | Implemented in fixture; Core and Studio can be held separately or together | `platform-store.js`; `design-studio.test.mjs` |
+| Studio-only business without Core or chart of accounts | Implemented and browser-verified for Cedar Workshop | `studio` journey; Studio plan/access page |
+| Studio data model, typed fields, relationships, validations and stable identities | Implemented with entities, fields, references, calculated fields, required/unique/min/max rules and versioned definitions | `studio-application-v1.schema.json`; builder; `design-studio.test.mjs` |
+| Studio forms, registers, workflows, permissions, documents and reports | Implemented in the shared design system; registers search/filter/sort/page/export; workflows retain state and history; reports and documents print | `studio` and `studio-core` journeys; `studio.js` |
+| Studio runtime operates published applications | Implemented: application home, registers, forms, workflow transitions, logical deletion and retained history | `studio` journey |
+| Builder provides data, form, register, workflow, permission, validation, Core mapping and publish workspaces | Implemented | `studio` journey; Builder tabs |
+| Publisher library, releases, private grants, official catalogue and distribution history | Implemented for Economic Systems and customer-owned definitions | Publisher page; `design-studio.test.mjs` |
+| Installation isolation for two businesses | Implemented: independent record stores and configuration | `design-studio.test.mjs` |
+| Controlled upgrade, retained records/configuration, disable/re-enable/uninstall | Implemented with compatibility preview and retained history | `design-studio.test.mjs`; Studio runtime |
+| Studio-to-Core canonical invoice and journal commands | Implemented: school fee bill and construction claim create Core invoice drafts; lease proposal prepares a Core journal draft with retained links | `studio-core` journey |
+| Core not entitled means financial actions unavailable | Implemented: Core actions disabled and Studio-only boundary explained | `studio` and `studio-core` journeys |
+| AI native to Core and Studio, independent of Integrations | Implemented: capability dependency removed; Core tools expanded; Studio AI catalogue reuse/generation; Ops has no AI interface | `design-studio.test.mjs`; `assistant`, `studio`, `ops` journeys |
+| Ops administers Core and Studio without builder or AI | Implemented: businesses/products, Core entitlements, Studio/apps, AI seats, commercial records, support, recovery, staff, logs | `ops` journey |
+| Five representative Studio applications | Implemented as definitions/runtime: recruitment, school fees, construction progress, lease support, shareholder/dividend | Studio application list; seeded records; `studio-core` journey |
+| Form-definition and customization architecture | Implemented for ten Core forms: standard visibility/order/default/required/read-only/conditional/permissions, typed custom fields, references, header/line scope, accounting dimensions, register/report exposure, versioning, rename/archive history, preview and restore | `tests/design-form-definitions.test.mjs`; `tests/design-custom-fields.test.mjs`; `forms` journey |
+| Backend/database and distribution contracts | Documented: schema, release/installation lifecycle, identity/entitlement, AI tools, canonical commands, Ops boundaries | contracts above; frontend contract v31 |
+| Comprehensive ecosystem acceptance | Browser journeys cover Core-only, Studio-only, combined Core/Studio, unpublished/published/private application, installation isolation, upgrade, disable/re-enable, Studio invoice/journal, Ops, AI-enabled and AI-disabled users | `studio`, `studio-core`, `ops`, `forms` and retained journeys |
+
+Remaining boundaries, not silently omitted:
+
+- Production PostgreSQL enforcement, durable Studio definitions/installations/records, object
+  storage, scheduled jobs, migration/rollback and concurrency evidence are not implemented by this
+  frontend fixture.
+- Live FBR/PRA, R2, Workers AI/OpenRouter and paid inference remain blocked/unauthorized.
+- Custom fields are wired into ten Core forms and invoice/purchase line scope; Tax and POS
+  configuration editors remain outside the custom-field editor set.
+- Representative applications use seeded records and deterministic AI; they are not a production
+  application-hosting service.
+- Studio pricing, application-seat packaging and publication terms remain owner commercial
+  decisions.
+- Independent project-supervisor review and owner acceptance are not claimed.
 
 ## Next action
 

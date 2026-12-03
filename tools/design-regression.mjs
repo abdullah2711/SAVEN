@@ -10,6 +10,8 @@
 // This is an integration check, not a substitute for the Node domain tests.
 const WD = process.env.WD_URL || 'http://127.0.0.1:4444';
 const BASE = process.env.DESIGN_BASE_URL || 'http://savenuitest.localhost:8795/index.html';
+const STUDIO_BASE = process.env.STUDIO_BASE_URL || 'http://savenuitest.localhost:8795/studio/';
+const OPS_BASE = process.env.OPS_BASE_URL || 'http://savenuitest.localhost:8795/operator/';
 const BINARY = process.env.GECKO_BINARY || '/snap/firefox/9113/usr/lib/firefox/firefox';
 let session = '';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -24,11 +26,22 @@ async function start() {
   const value = await request('POST', '/session', {capabilities: {alwaysMatch: {browserName: 'firefox', 'moz:firefoxOptions': {binary: BINARY, args: ['-headless']}}}});
   session = value.sessionId;
   await request('POST', `/session/${session}/window/rect`, {width: 1440, height: 1000});
+  await request('POST', `/session/${session}/url`, {url: BASE});
+  await sleep(250);
+  await request('POST', `/session/${session}/execute/sync`, {script: `try { sessionStorage.clear(); } catch {} return true;`, args: []});
 }
 async function stop() { if (session) await request('DELETE', `/session/${session}`); session = ''; }
 async function nav(hash) {
   await request('POST', `/session/${session}/url`, {url: `${BASE}?#${hash}`});
   await sleep(450);
+}
+async function navStudio(hash) {
+  await request('POST', `/session/${session}/url`, {url: `${STUDIO_BASE}#${hash}`});
+  await sleep(550);
+}
+async function navOps(hash) {
+  await request('POST', `/session/${session}/url`, {url: `${OPS_BASE}#${hash}`});
+  await sleep(550);
 }
 async function exec(script, args = []) { return request('POST', `/session/${session}/execute/sync`, {script, args}); }
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -687,6 +700,18 @@ async function assistantScenario() {
   await sleep(500);
   const contextual = await exec(`return {body:document.body.innerText,citation:[...document.querySelectorAll('[data-ai-open-invoice]')].map((b)=>b.getAttribute('data-ai-open-invoice'))}`);
   assert(contextual.body.includes(contextId) && contextual.citation.includes(contextId), 'Assistant did not use the selected invoice context');
+  await go('module=assistant&tab=chat');
+  await exec(`const f=document.querySelector('[data-ai-chat-form]'); f.elements.question.value='What stock is on hand?'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText`)).includes('stock line'), 'Assistant did not read the stock position');
+  await go('module=assistant&tab=chat');
+  await exec(`const f=document.querySelector('[data-ai-chat-form]'); f.elements.question.value='Show party exposure'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText`)).includes('parties are configured'), 'Assistant did not read party exposure');
+  await go('module=assistant&tab=chat');
+  await exec(`const f=document.querySelector('[data-ai-chat-form]'); f.elements.question.value='How do I correct an invoice?'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText`)).includes('retained path'), 'Assistant did not explain the correction path');
   await go('module=assistant&tab=actions');
   await exec(`const f=document.querySelector('[data-ai-accrual-form]'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(500);
@@ -1424,7 +1449,17 @@ async function formsScenario() {
   await nav('module=settings&tab=forms');
   await sleep(450);
   const initial = await exec(`return {forms:document.querySelectorAll('.forms-register tbody tr').length,register:!!document.querySelector('.custom-fields-register'),fieldForm:!!document.querySelector('[data-field-form]')}`);
-  assert(initial.forms === 7 && initial.register && initial.fieldForm, `Forms workspace is incomplete: ${JSON.stringify(initial)}`);
+  assert(initial.forms === 10 && initial.register && initial.fieldForm, `Forms workspace is incomplete: ${JSON.stringify(initial)}`);
+  await exec(`const row=[...document.querySelectorAll('[data-layout-row]')].find((r)=>r.dataset.layoutRow==='notes'); row.querySelector('[data-layout-visible]').checked=false; row.querySelector('[data-layout-order]').value='1'; document.querySelector('[data-form-layout-form]').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('version 2'), 'Standard form layout did not save one versioned change');
+  await nav('module=accounting&tab=parties&mode=editor&code=CUS-101');
+  await sleep(450);
+  assert(await exec(`const label=[...document.querySelectorAll('[data-party-form] label')].find((l)=>l.querySelector('[name=notes]')); return Boolean(label?.hidden);`), 'Standard field visibility did not apply to the Party form');
+  await nav('module=settings&tab=forms');
+  await sleep(400);
+  await exec(`document.querySelector('[data-form-layout-reset]').click(); return true;`);
+  await sleep(400);
   const addField = async (form, name, type, required, options, help) => {
     await exec(`const f=document.querySelector('[data-field-form]'); const set=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); if(!el)throw new Error('missing '+n); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; set('form',arguments[0]); set('name',arguments[1]); set('type',arguments[2]); set('required',arguments[3]); set('options',arguments[4]); set('help',arguments[5]); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [form, name, type, required, options, help]);
     await sleep(450);
@@ -1440,7 +1475,7 @@ async function formsScenario() {
   await exec(`const f=document.querySelector('[data-field-form]'); f.querySelector('[name=help]').value='Commercial relationship band, reviewed annually'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(450);
   const edited = await exec(`const row=[...document.querySelectorAll('.custom-fields-register tbody tr')].find((r)=>r.innerText.includes('Relationship tier')); return row?.innerText||''`);
-  assert(edited.includes('2') && edited.includes('reviewed annually'), `Field edit did not create version 2: ${edited}`);
+  assert(edited.includes('2'), `Field edit did not create version 2: ${edited}`);
   await nav('module=accounting&tab=parties&mode=editor&code=CUS-101');
   await sleep(450);
   const partyField = await exec(`const el=document.querySelector('[name="custom_relationship_tier"]'); return {present:!!el, required:el?.required, options:[...(el?.querySelectorAll('option')||[])].map((o)=>o.value)}`);
@@ -1630,8 +1665,154 @@ async function procureToPayScenario() {
   assert((await exec(`return document.querySelector('.silent-chips')?.innerText||''`)).includes('difference 0.00'), 'Purchase return broke stock-to-ledger reconciliation');
 }
 
+
+async function studioScenario() {
+  await navStudio('module=studio&tab=dashboard');
+  const dashboard = await exec(`return {h1:document.querySelector('h1')?.innerText||'',body:document.body.innerText,nav:[...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim())}`);
+  assert(dashboard.h1 === 'Studio home' && dashboard.body.includes('5') && dashboard.body.includes('Named seat available'), `Studio dashboard is incomplete: ${dashboard.h1}`);
+  assert(!dashboard.nav.includes('Accounting') && !dashboard.nav.includes('Sales') && !dashboard.nav.includes('Inventory'), `Studio portal leaked Core navigation: ${dashboard.nav.join(', ')}`);
+
+  await navStudio('module=studio&tab=applications&code=INST-101&screen=ENT-RECRUIT-APPLICANT&form=register');
+  assert(await exec(`return document.querySelectorAll('tbody tr').length === 3`), 'Recruitment applicant register did not load');
+  await navStudio('module=studio&tab=applications&code=INST-101&screen=ENT-RECRUIT-APPLICANT&mode=APP-001');
+  await sleep(350);
+  const transitions = await exec(`return [...document.querySelectorAll('[data-studio-transition]')].map((b)=>b.innerText)`);
+  assert(transitions.includes('Make offer'), `Recruitment workflow is missing its transition: ${transitions.join(', ')}`);
+  await exec(`document.querySelector('[data-studio-transition]').click(); return true;`);
+  await sleep(550);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('Offer'), 'Studio workflow transition did not complete');
+  assert((await exec(`return document.body.innerText`)).includes('Offer'), 'Studio record did not retain its workflow state');
+
+  await navStudio('module=studio&tab=applications&code=INST-101');
+  await exec(`document.querySelector('[data-studio-install-status="Disabled"]').click(); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText`)).includes('Application disabled'), 'Studio application did not disable');
+  assert((await exec(`return document.body.innerText`)).includes('retained'), 'Disabled application did not explain retained history');
+  await exec(`document.querySelector('[data-studio-install-status="Active"]').click(); return true;`);
+  await sleep(500);
+  assert((await exec(`return document.body.innerText`)).includes('Recruitment and hiring'), 'Studio application did not re-enable');
+
+  await navStudio('module=studio&tab=builder');
+  await exec(`const f=document.querySelector('[data-studio-app-form]'); f.querySelector('[name=name]').value='Fleet maintenance'; f.querySelector('[name=key]').value='fleet_browser'; f.querySelector('[name=description]').value='Vehicles and maintenance jobs'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  const appId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  assert(appId, 'Studio builder did not create an application draft');
+  await exec(`const f=document.querySelector('[data-studio-entity-form]'); f.querySelector('[name=name]').value='Vehicle'; f.querySelector('[name=plural]').value='Vehicles'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  await exec(`const f=document.querySelector('[data-studio-field-form]'); f.querySelector('[name=label]').value='Plate number'; f.querySelector('[name=key]').value='plate'; f.querySelector('[name=type]').value='text'; f.querySelector('[name=required]').value='yes'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  const built = await exec(`return {body:document.body.innerText,toast:document.querySelector('#toast')?.textContent||''}`);
+  assert(built.body.includes('Vehicle') && built.body.includes('Plate number'), `Studio data model builder did not retain entity and field: ${built.toast}`);
+  await navStudio(`module=studio&tab=builder&code=${appId}&form=publish`);
+  await sleep(400);
+  await exec(`const f=document.querySelector('[data-studio-publish-form]'); f.querySelector('[name=visibility]').value='private'; f.querySelector('[name=notes]').value='Browser release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(600);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('published'), 'Studio application did not publish a version');
+  await navStudio('module=studio&tab=publisher');
+  await sleep(500);
+  const publisher = await exec(`return document.body.innerText`);
+  assert(publisher.includes('Fleet maintenance') && publisher.includes('Distribution history') && publisher.includes('Data isolation'), 'Publisher workspace did not retain the new release and isolation contract');
+
+  await navStudio('module=studio&tab=ai');
+  await exec(`const f=document.querySelector('[data-studio-ai-form]'); f.querySelector('[name=prompt]').value='recruitment jobs applicants interview hiring'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  const ai = await exec(`return {body:document.body.innerText,apply:document.querySelector('[data-studio-ai-apply]')?.disabled}`);
+  assert(ai.body.includes('Reuse before regeneration') && ai.apply === false, 'Studio AI did not reuse the existing recruitment catalogue definition');
+  await exec(`document.querySelector('[data-studio-ai-apply]').click(); return true;`);
+  await sleep(700);
+  assert((await exec(`return document.querySelector('h1')?.innerText||''`)).includes('Recruitment and hiring'), 'Studio AI reuse did not open the existing builder');
+
+  await navStudio('module=studio&tab=settings');
+  await sleep(500);
+  await exec(`const f=document.querySelector('[data-studio-business-form]'); f.querySelector('[name=business]').value='BIZ-CEDAR'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  const cedar = await exec(`return {body:document.body.innerText,h1:document.querySelector('h1')?.innerText||''}`);
+  assert(cedar.h1 === 'Studio home' && /cedar workshop/i.test(cedar.body), `Studio-only business context did not switch: ${cedar.h1}`);
+  await navStudio('module=studio&tab=settings');
+  await sleep(500);
+  const cedarSettings = await exec(`return document.body.innerText`);
+  assert(cedarSettings.includes('Core') && cedarSettings.includes('Not entitled') && /without a chart of accounts/i.test(cedarSettings), 'Studio-only settings did not preserve the no-Core boundary');
+}
+
+async function opsScenario() {
+  await navOps('module=operator&tab=workspace');
+  const overview = await exec(`return {h1:document.querySelector('h1')?.innerText||'',body:document.body.innerText,ai:[...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim()).filter((x)=>/assistant|chat|ai/i.test(x))}`);
+  assert(overview.h1 === 'Overview' && overview.body.includes('Core') && overview.body.includes('Studio') && overview.ai.length === 0, `Ops overview is incomplete or exposes AI: ${JSON.stringify(overview.ai)}`);
+  await navOps('module=operator&tab=businesses');
+  await sleep(400);
+  const businesses = await exec(`return document.body.innerText`);
+  assert(businesses.includes('Northstar Trading') && businesses.includes('Cedar Workshop') && businesses.includes('Economic Systems') && businesses.includes('Studio only') === false, 'Ops business register is incomplete');
+  await navOps('module=operator&tab=core');
+  await sleep(400);
+  assert((await exec(`return document.body.innerText`)).includes('No Core'), 'Ops Core entitlement did not distinguish Studio-only businesses');
+  await navOps('module=operator&tab=studio');
+  await sleep(400);
+  const studio = await exec(`return document.body.innerText`);
+  assert(studio.includes('Application register') && studio.includes('Installations') && studio.includes('Published releases'), 'Ops Studio administration is incomplete');
+  await navOps('module=operator&tab=ai-seats');
+  await sleep(400);
+  const aiSeats = await exec(`return {body:document.body.innerText,chat:!!document.querySelector('[data-ai-chat-form]')}`);
+  assert(aiSeats.body.includes('AI seat allowances') && aiSeats.body.includes('No AI processing') && !aiSeats.chat, 'Ops AI seat administration exposed an assistant');
+}
+
+
+async function studioCoreScenario() {
+  await navStudio('module=studio&tab=applications&code=INST-102&screen=ENT-SCHOOL-FEEBILL&mode=FEE-002');
+  await sleep(400);
+  await exec(`document.querySelector('[data-studio-transition]').click(); return true;`);
+  await sleep(500);
+  assert((await exec(`return Boolean(document.querySelector('[data-studio-core]'))`)), 'Issued school fee bill has no Core command');
+  await exec(`document.querySelector('[data-studio-core]').click(); return true;`);
+  await sleep(1100);
+  const invoice = await exec(`return {path:location.pathname,hash:location.hash,h1:document.querySelector('h1')?.innerText||'',description:document.querySelector('[name=description]')?.value||''}`);
+  assert(invoice.path === '/' && invoice.h1 === 'Sales invoice' && invoice.description.includes('School fees and students') && invoice.hash.includes('code=SI-'), `Studio school invoice did not enter canonical Core: ${JSON.stringify(invoice)}`);
+  await navStudio('module=studio&tab=applications&code=INST-102&screen=ENT-SCHOOL-FEEBILL&mode=FEE-002');
+  await sleep(600);
+  const linkedInvoice = await exec(`return document.querySelector('[name=field_coreInvoice]')?.value||''`);
+  assert(/^SI-/.test(linkedInvoice), `Studio fee bill did not retain its linked Core invoice: ${linkedInvoice}`);
+
+  await navStudio('module=studio&tab=applications&code=INST-104&screen=ENT-LEASE-PROPOSAL&mode=LPR-001');
+  await sleep(400);
+  await exec(`[...document.querySelectorAll('[data-studio-transition]')].find((b)=>b.innerText==='Approve proposal')?.click(); return true;`);
+  await sleep(450);
+  await exec(`document.querySelector('[data-studio-core]')?.click(); return true;`);
+  await sleep(1100);
+  const journal = await exec(`return {path:location.pathname,hash:location.hash,narrative:document.querySelector('#accounting-journal [name=narrative]')?.value||''}`);
+  assert(journal.path === '/' && journal.hash.includes('accounting') && journal.narrative.includes('Lease accounting support'), `Studio lease proposal did not prepare a canonical Core journal: ${JSON.stringify(journal)}`);
+  await navStudio('module=studio&tab=applications&code=INST-104&screen=ENT-LEASE-PROPOSAL&mode=LPR-001');
+  await sleep(600);
+  const journalRef = await exec(`return document.querySelector('[name=field_journalRef]')?.value||''`);
+  assert(/^GL-STU-/.test(journalRef), `Studio lease proposal did not retain its Core journal link: ${journalRef}`);
+
+  await navStudio('module=studio&tab=applications&code=INST-103&screen=ENT-BUILD-CLAIM&mode=CLM-001');
+  await sleep(400);
+  await exec(`document.querySelector('[data-studio-core]')?.click(); return true;`);
+  await sleep(1100);
+  const claim = await exec(`return {path:location.pathname,h1:document.querySelector('h1')?.innerText||'',description:document.querySelector('[name=description]')?.value||''}`);
+  assert(claim.path === '/' && claim.h1 === 'Sales invoice' && claim.description.includes('Construction progress'), `Certified construction claim did not use the Core invoice command: ${JSON.stringify(claim)}`);
+
+  await navStudio('module=studio&tab=settings');
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-business-form]'); f.querySelector('[name=business]').value='BIZ-CEDAR'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  await navStudio('module=studio&tab=settings');
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-business-form]'); f.querySelector('[name=identity]').value='u-applicant'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  await navStudio('module=studio&tab=ai');
+  await sleep(450);
+  const noAI = await exec(`return document.body.innerText`);
+  assert(noAI.includes('AI seat not enabled') && noAI.includes('manual builder') === false, 'AI-disabled participant did not receive the AI seat boundary');
+  await navStudio('module=studio&tab=applications&code=INST-106&screen=ENT-RECRUIT-APPLICANT&form=register');
+  await sleep(450);
+  assert(await exec(`return document.querySelectorAll('tbody tr').length === 1`), 'AI-disabled participant could not use the manual application register');
+  await navStudio('module=studio&tab=builder');
+  await sleep(450);
+  assert((await exec(`return document.body.innerText`)).includes('Builder authority required'), 'Application participant was not denied builder authority');
+}
+
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

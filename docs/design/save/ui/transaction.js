@@ -4,6 +4,7 @@
 // so the fixture cannot retain partially applied financial or operational effects.
 const stores = new Set();
 let depth = 0;
+let storeOrder = 0;
 
 const clone = (value) => {
   if (typeof structuredClone === 'function') return structuredClone(value);
@@ -13,6 +14,7 @@ const clone = (value) => {
 export function registerArray(array, label = 'array') {
   if (!Array.isArray(array)) throw new Error('registerArray requires an array');
   const store = {
+    index: storeOrder++,
     label,
     snapshot: () => clone(array),
     restore: (snapshot) => { array.splice(0, array.length, ...clone(snapshot)); },
@@ -24,6 +26,7 @@ export function registerArray(array, label = 'array') {
 export function registerObject(object, label = 'object') {
   if (!object || typeof object !== 'object') throw new Error('registerObject requires an object');
   const store = {
+    index: storeOrder++,
     label,
     snapshot: () => clone(object),
     restore: (snapshot) => {
@@ -38,6 +41,7 @@ export function registerObject(object, label = 'object') {
 export function registerSet(set, label = 'set') {
   if (!(set instanceof Set)) throw new Error('registerSet requires a Set');
   const store = {
+    index: storeOrder++,
     label,
     snapshot: () => [...set],
     restore: (snapshot) => { set.clear(); snapshot.forEach((v) => set.add(v)); },
@@ -47,7 +51,7 @@ export function registerSet(set, label = 'set') {
 }
 
 export function registerValue(get, set, label = 'value') {
-  const store = {label, snapshot: get, restore: set};
+  const store = {index: storeOrder++, label, snapshot: get, restore: set};
   stores.add(store);
   return store;
 }
@@ -69,3 +73,35 @@ export function runTransaction(fn, label = 'operation') {
 }
 
 export function transactionStoreCount() { return stores.size; }
+
+// Browser-session handoff between the separate product URLs (Core, Studio,
+// Ops). This is a fixture continuity mechanism, not durable persistence.
+export function snapshotStores() {
+  return [...stores].map((store) => ({index: store.index, label: store.label, value: store.snapshot()}));
+}
+
+export function serializeStoreSnapshot(entries) {
+  return JSON.stringify(entries, (key, value) => value instanceof Set ? {__savenSet: [...value]} : value);
+}
+
+export function parseStoreSnapshot(text) {
+  if (!text) return null;
+  try {
+    return JSON.parse(text, (key, value) => value && typeof value === 'object' && Array.isArray(value.__savenSet) ? new Set(value.__savenSet) : value);
+  } catch { return null; }
+}
+
+export function restoreStores(entries) {
+  if (!Array.isArray(entries)) return false;
+  const all = [...stores];
+  const byIndex = new Map(all.map((store) => [store.index, store]));
+  const counts = new Map();
+  for (const store of all) counts.set(store.label, (counts.get(store.label) || 0) + 1);
+  const byLabel = new Map(all.filter((store) => counts.get(store.label) === 1).map((store) => [store.label, store]));
+  for (const entry of entries) {
+    const store = byLabel.get(entry.label) || byIndex.get(Number(entry.index));
+    if (!store || !Object.prototype.hasOwnProperty.call(entry, 'value')) continue;
+    try { store.restore(entry.value); } catch { /* incompatible fixture snapshot */ }
+  }
+  return true;
+}

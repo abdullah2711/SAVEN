@@ -1,5 +1,5 @@
 {
-  "version": 30,
+  "version": 31,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance.",
   "common": {
@@ -2712,7 +2712,25 @@
     "versioning": "editing increments the field version and appends history; renaming retains previous names so values already stored on historical records remain readable",
     "archive": "logical archive hides the field from new entry while retaining its definition, history and stored values",
     "validation": "required, number/date and choice rules render on every supported form; server commands must independently recheck them",
-    "registers": "custom journal and payment values expose optional register columns"
+    "registers": "custom journal and payment values expose optional register columns",
+    "standardFieldLayout": "optional visibility, ordering, defaults, required/read-only rules, conditional visibility, field permissions and preview/restore defaults",
+    "stableIdentity": "custom values stored under stable field identity and field version; label keys retained only for historical compatibility",
+    "sections": "header and line scopes; formal accounting dimensions separate from ordinary informational fields",
+    "supportedForms": [
+      "Journal entry",
+      "Sales invoice",
+      "Purchase bill",
+      "Receipt / payment",
+      "Party",
+      "Item",
+      "Cash / bank sub-account",
+      "Asset",
+      "Project",
+      "Employee"
+    ],
+    "historical": "renamed, archived and reconfigured fields remain readable; mandatory accounting and authorization fields cannot be hidden",
+    "registerReport": "custom fields can be exposed to registers and reports where permitted",
+    "contract": "docs/design/save/ui/form-definitions.js; docs/design/save/ui/custom-fields.js"
   },
   "registerColumns": {
     "standard": "invoice, payment, journal, inventory ledger and asset registers",
@@ -2734,6 +2752,91 @@
   "businessScenarioEvidence": {
     "orderToCash": "invoice with commission, stock issue, partial receipt, partial return, commission recovery and trial/inventory reconciliation",
     "procureToPay": "purchase bill, goods receipt, supplier payment, purchase return using the original receipt batch, trial/inventory reconciliation",
-    "supporting": "POS sale/return, payroll/commission, WIP release, assets, import round-trip, approvals, payment lifecycle and statutory simulation journeys remain retained"
+    "supporting": "POS sale/return, payroll/commission, WIP release, assets, import round-trip, approvals, payment lifecycle and statutory simulation journeys remain retained",
+    "studioOnly": "Cedar Workshop operates a recruitment application without Core or a chart of accounts",
+    "combinedBusiness": "Studio school fee bill, construction claim and lease proposal invoke canonical Core invoice/journal commands with retained links",
+    "publisher": "private application build, publish, grant, two-customer installation isolation, upgrade and disable/re-enable",
+    "ops": "Core/Studio business entitlements, application installations, AI seat administration and no AI interface"
+  },
+  "platformArchitecture": {
+    "products": [
+      "SAVEN Core",
+      "SAVEN Studio",
+      "SAVEN Publisher",
+      "SAVEN AI",
+      "SAVEN Integrations"
+    ],
+    "portals": {
+      "core": "/",
+      "studio": "/studio/",
+      "ops": "/operator/"
+    },
+    "sharedIdentity": "one identity may hold memberships in several businesses; product and AI entitlement evaluated per membership",
+    "independentEntitlements": [
+      "core",
+      "studio",
+      "publisher",
+      "ai seats",
+      "integrations",
+      "application seats"
+    ],
+    "studioWithoutCore": "Studio-only businesses require no Core subscription, chart of accounts or accounting configuration",
+    "combinedBusiness": "authorized Studio-to-Core canonical commands without a general external Integrations purchase",
+    "opsAi": false,
+    "publisherInOps": "publication and installation administration only; no duplicated application builder",
+    "contracts": [
+      "contracts/platform-portals-v1.json",
+      "contracts/studio-application-v1.schema.json",
+      "contracts/publisher-distribution-v1.json",
+      "contracts/ai-tool-registry-v1.json"
+    ]
+  },
+  "studio": {
+    "definition": "versioned entities, typed fields, relationships, forms, registers, workflows, permissions, validations, documents and canonical Core command mappings",
+    "runtime": "installed applications own isolated records, registers, forms, workflow transitions, reports, documents and optional Core actions",
+    "builder": "data model, form, register, workflow, permission, validation, Core mapping and publish workspaces",
+    "publisher": "Economic Systems and customer-owned definitions, releases, private grants, official catalogue, distribution history and retirement",
+    "installation": "two businesses installing one release receive isolated records and configuration",
+    "upgrade": "compatibility preview, retained records/configuration, controlled version application and retained release history",
+    "disable": "ordinary access and scheduled jobs stop; records, definitions, history and posted Core evidence remain",
+    "sharing": "definitions and supported components only; no customer records, credentials, attachments or private configuration",
+    "coreCommands": [
+      "sales.invoice.create",
+      "accounting.journal.prepare"
+    ],
+    "contract": "contracts/studio-application-v1.schema.json"
+  },
+  "ai": {
+    "nativeProducts": [
+      "core",
+      "studio"
+    ],
+    "opsInterface": false,
+    "integrationsDependency": false,
+    "seats": "named AI seats with business consent, permissions, budget and provider configuration",
+    "coreTools": [
+      "invoices",
+      "trial balance",
+      "parties",
+      "stock",
+      "assets",
+      "payroll (restricted)",
+      "approvals",
+      "corrections",
+      "journal preparation",
+      "payment reminder"
+    ],
+    "studioTools": [
+      "catalogue search",
+      "application definition proposal",
+      "existing application configuration",
+      "validation",
+      "test scenarios",
+      "private draft apply"
+    ],
+    "generation": "inspectable definition editable in the visual builder; catalogue reuse before regeneration",
+    "authority": "typed tools, scoped retrieval, preview, human confirmation, audit evidence; never posts or publishes from model response alone",
+    "provider": "deterministic local adapter active; live inference blocked without authorized credentials",
+    "contract": "contracts/ai-tool-registry-v1.json"
   }
 }

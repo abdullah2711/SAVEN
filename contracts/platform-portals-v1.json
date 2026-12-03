@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "status": "DESIGN_CONTRACT_NOT_PRODUCTION_DEPLOYMENT",
+  "authority": "Owner expanded MVP mandate, 3 December 2026",
+  "portals": {
+    "core": {
+      "host": "app.saven.economicsystems.cc",
+      "previewPath": "/",
+      "responsibility": "SAVEN Core accounting, financial management, reports and related operational modules.",
+      "navigation": "Core modules only. Studio links are a product switch, not embedded Core pages.",
+      "ai": "Native contextual AI when a named Core/Studio AI seat, consent and capability are enabled. Independent of Integrations."
+    },
+    "studio": {
+      "host": "studio.saven.economicsystems.cc",
+      "previewPath": "/studio/",
+      "responsibility": "Studio application runtime, builder, catalogue and Publisher workspace.",
+      "navigation": "Studio dashboard, applications, builder, catalogue, Publisher, Studio AI and plan/access. No Core accounting navigation.",
+      "ai": "Native Studio AI for application design and configuration. Named seat and consent apply. No Integrations purchase required."
+    },
+    "ops": {
+      "host": "ops.saven.economicsystems.cc",
+      "previewPath": "/operator/",
+      "responsibility": "Economic Systems platform operations for Core and Studio.",
+      "navigation": "Businesses and products, Core entitlements, Studio publications/installations, AI seat allowances, commercial records, support, recovery, operator authority and log exports.",
+      "ai": "No AI chat, operator assistant or AI execution interface. AI seat administration only.",
+      "builderBoundary": "Ops may display publication and installation administration. Application design and development remain in Studio Publisher."
+    }
+  },
+  "sharedPlatform": {
+    "identity": "One SAVEN identity may hold active memberships in several businesses.",
+    "businessProducts": ["core", "studio", "core+studio"],
+    "independentLayers": ["commercial entitlement", "product entitlement", "capability activation", "user permission", "resource scope", "field restriction", "personal preference"],
+    "authorities": ["platform operator", "studio publisher", "business administrator", "application developer", "application user", "financial user", "auditor", "external application participant"],
+    "isolation": "Platform operation or application ownership never grants access to confidential customer business records.",
+    "studioIndependence": "A Studio-only business requires no Core subscription, chart of accounts or accounting configuration.",
+    "combinedBusiness": "A business holding both products may use authorized Studio-to-Core commands and shared references without a separate external Integrations purchase."
+  },
+  "entitlements": {
+    "core": "Accounting modules, financial records and reports.",
+    "studio": "Application definitions, installations, runtime and catalogue access.",
+    "publisher": "Economic Systems publication, private grant and distribution authority. A Studio capability, not a duplicate platform.",
+    "ai": "Named AI seats and budget. Independent of general Integrations.",
+    "integrations": "External provider connectivity. Separate from internal Studio-to-Core commands."
+  },
+  "preview": {
+    "sessionOnly": true,
+    "persistence": "Browser sessionStorage continuity across product URLs for the design fixture only.",
+    "productionPersistence": false,
+    "notes": "No production identity provider, PostgreSQL authority, object storage, external model or commercial activation is claimed."
+  }
+}

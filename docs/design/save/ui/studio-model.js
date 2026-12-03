@@ -1,0 +1,870 @@
+// Studio application definitions, installations and runtime primitives.
+// Definitions are versioned and inspectable. Application records live inside
+// isolated business installations; no Core accounting table is mutated here.
+import {registerArray, runTransaction} from './transaction.js';
+import {businessById, entitlementFor, platformAudit, currentPlatformBusiness, currentPlatformIdentity, studioCan} from './platform-store.js';
+
+const round = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const nowStamp = () => '2026-12-03 ' + new Date().toISOString().slice(11, 19);
+
+export const FIELD_TYPES = ['text', 'integer', 'decimal', 'currency', 'date', 'datetime', 'boolean', 'choice', 'reference', 'attachment', 'calculated'];
+export const STUDIO_APPS = [];
+export const STUDIO_INSTALLATIONS = [];
+export const STUDIO_RELEASES = [];
+export const STUDIO_GRANTS = [];
+export const STUDIO_AUDIT = [];
+export const STUDIO_AI_PROPOSALS = [];
+export const STUDIO_AI_RUNS = [];
+registerArray(STUDIO_APPS, 'studio-apps');
+registerArray(STUDIO_INSTALLATIONS, 'studio-installations');
+registerArray(STUDIO_RELEASES, 'studio-releases');
+registerArray(STUDIO_GRANTS, 'studio-grants');
+registerArray(STUDIO_AUDIT, 'studio-audit');
+registerArray(STUDIO_AI_PROPOSALS, 'studio-ai-proposals');
+registerArray(STUDIO_AI_RUNS, 'studio-ai-runs');
+
+let RECORD_SEQ = 1000;
+let APP_SEQ = 100;
+let INSTALL_SEQ = 100;
+let GRANT_SEQ = 20;
+let RELEASE_SEQ = 20;
+
+const fld = (appKey, entityKey, key, label, type = 'text', extra = {}) => ({
+  id: `FLD-${appKey}-${entityKey}-${key}`.toUpperCase(),
+  key, label, type,
+  required: Boolean(extra.required),
+  unique: Boolean(extra.unique),
+  readOnly: Boolean(extra.readOnly),
+  options: extra.options || [],
+  reference: extra.reference || null,
+  formula: extra.formula || '',
+  defaultValue: extra.defaultValue ?? '',
+  help: extra.help || '',
+  section: extra.section || 'Details',
+  order: Number(extra.order || 0),
+  permission: extra.permission || '',
+  register: extra.register !== false,
+  report: extra.report !== false,
+  scope: extra.scope || 'header',
+  dimension: extra.dimension || '',
+});
+
+const entity = (appKey, key, name, plural, fields, extra = {}) => ({
+  id: `ENT-${appKey}-${key}`.toUpperCase(),
+  key, name, plural,
+  labelField: extra.labelField || fields[0]?.key,
+  fields,
+  relationships: extra.relationships || [],
+  title: extra.title || name,
+});
+
+const register = (appKey, entityDef, extra = {}) => ({
+  id: `REG-${appKey}-${entityDef.key}`.toUpperCase(),
+  entityId: entityDef.id,
+  name: extra.name || entityDef.plural,
+  columns: extra.columns || entityDef.fields.filter((f) => f.register).slice(0, 7).map((f) => f.key),
+  filters: extra.filters || entityDef.fields.filter((f) => ['choice', 'boolean', 'date'].includes(f.type)).slice(0, 2).map((f) => f.key),
+  sort: extra.sort || {key: entityDef.fields[0]?.key || 'id', dir: 'asc'},
+  pageSize: Number(extra.pageSize || 20),
+  searchFields: extra.searchFields || entityDef.fields.filter((f) => f.type === 'text').slice(0, 3).map((f) => f.key),
+});
+
+const form = (appKey, entityDef, extra = {}) => ({
+  id: `FRM-${appKey}-${entityDef.key}`.toUpperCase(),
+  entityId: entityDef.id,
+  name: extra.name || entityDef.name,
+  sections: extra.sections || [...new Set(entityDef.fields.map((f) => f.section || 'Details'))].map((label, index) => ({
+    id: `SEC-${appKey}-${entityDef.key}-${index + 1}`.toUpperCase(),
+    label,
+    fields: entityDef.fields.filter((f) => (f.section || 'Details') === label).map((f) => f.key),
+  })),
+  actions: extra.actions || ['save', 'submit'],
+});
+
+const workflow = (appKey, entityDef, states, transitions, extra = {}) => ({
+  id: `WF-${appKey}-${entityDef.key}`.toUpperCase(),
+  entityId: entityDef.id,
+  name: extra.name || `${entityDef.name} workflow`,
+  initial: states[0],
+  states,
+  transitions,
+});
+
+const transition = (appKey, from, to, label, extra = {}) => ({
+  id: `TR-${appKey}-${String(from).replace(/\W+/g, '').toUpperCase()}-${String(to).replace(/\W+/g, '').toUpperCase()}`,
+  from, to, label,
+  permission: extra.permission || 'submit',
+  requires: extra.requires || [],
+  set: extra.set || {},
+  notification: extra.notification || '',
+});
+
+function seeder(appKey, installations) {
+  return {appKey, installations};
+}
+
+/* ------------------------------------------------------------- recruitment */
+const recruitmentEntities = [
+  entity('recruit', 'job', 'Job', 'Jobs', [
+    fld('recruit', 'job', 'title', 'Job title', 'text', {required: true, unique: true, section: 'Job'}),
+    fld('recruit', 'job', 'department', 'Department', 'choice', {required: true, options: ['Sales', 'Operations', 'Finance', 'Technology', 'Support'], section: 'Job'}),
+    fld('recruit', 'job', 'location', 'Location', 'text', {required: true, section: 'Job'}),
+    fld('recruit', 'job', 'employmentType', 'Employment type', 'choice', {options: ['Permanent', 'Contract', 'Part time'], defaultValue: 'Permanent', section: 'Job'}),
+    fld('recruit', 'job', 'openings', 'Openings', 'integer', {required: true, section: 'Job'}),
+    fld('recruit', 'job', 'closesOn', 'Closes on', 'date', {section: 'Job'}),
+    fld('recruit', 'job', 'hiringManager', 'Hiring manager', 'text', {section: 'Job'}),
+    fld('recruit', 'job', 'description', 'Description', 'text', {section: 'Description', scope: 'header'}),
+  ]),
+  entity('recruit', 'applicant', 'Applicant', 'Applicants', [
+    fld('recruit', 'applicant', 'name', 'Applicant name', 'text', {required: true, section: 'Applicant'}),
+    fld('recruit', 'applicant', 'email', 'Email', 'text', {required: true, unique: true, section: 'Applicant'}),
+    fld('recruit', 'applicant', 'phone', 'Phone', 'text', {section: 'Applicant'}),
+    fld('recruit', 'applicant', 'job', 'Job', 'reference', {required: true, reference: {entityId: 'ENT-RECRUIT-JOB', labelField: 'title'}, section: 'Application'}),
+    fld('recruit', 'applicant', 'source', 'Source', 'choice', {options: ['Website', 'Referral', 'Agency', 'Walk-in'], section: 'Application'}),
+    fld('recruit', 'applicant', 'appliedOn', 'Applied on', 'date', {required: true, section: 'Application'}),
+    fld('recruit', 'applicant', 'rating', 'Rating', 'decimal', {section: 'Assessment'}),
+    fld('recruit', 'applicant', 'notes', 'Notes', 'text', {section: 'Assessment'}),
+  ]),
+  entity('recruit', 'interview', 'Interview', 'Interviews', [
+    fld('recruit', 'interview', 'applicant', 'Applicant', 'reference', {required: true, reference: {entityId: 'ENT-RECRUIT-APPLICANT', labelField: 'name'}, section: 'Interview'}),
+    fld('recruit', 'interview', 'scheduledAt', 'Scheduled at', 'datetime', {required: true, section: 'Interview'}),
+    fld('recruit', 'interview', 'interviewer', 'Interviewer', 'text', {required: true, section: 'Interview'}),
+    fld('recruit', 'interview', 'mode', 'Mode', 'choice', {options: ['On site', 'Video', 'Phone'], defaultValue: 'Video', section: 'Interview'}),
+    fld('recruit', 'interview', 'outcome', 'Outcome', 'choice', {options: ['Pending', 'Pass', 'Hold', 'Fail'], defaultValue: 'Pending', section: 'Outcome'}),
+    fld('recruit', 'interview', 'feedback', 'Feedback', 'text', {section: 'Outcome'}),
+  ]),
+];
+const recruitmentApp = {
+  id: 'APP-RECRUIT', key: 'recruitment', name: 'Recruitment and hiring', description: 'Jobs, applicants, interview scheduling and hiring decisions for a standalone recruitment operation.',
+  ownerType: 'publisher', ownerBusinessId: 'BIZ-ECON', publisherName: 'Economic Systems', visibility: 'official', status: 'published', version: 2,
+  template: 'recruitment', entities: recruitmentEntities,
+  forms: recruitmentEntities.map((e) => form('recruit', e)),
+  registers: recruitmentEntities.map((e) => register('recruit', e)),
+  workflows: [
+    workflow('recruit', recruitmentEntities[0], ['Draft', 'Open', 'Closed'], [transition('recruit', 'Draft', 'Open', 'Open job', {requires: ['title', 'department', 'openings'], notification: 'Hiring manager notified'}), transition('recruit', 'Open', 'Closed', 'Close job', {requires: []})]),
+    workflow('recruit', recruitmentEntities[1], ['New', 'Screening', 'Interview', 'Offer', 'Hired', 'Rejected'], [transition('recruit', 'New', 'Screening', 'Start screening'), transition('recruit', 'Screening', 'Interview', 'Invite to interview', {requires: ['job', 'email']}), transition('recruit', 'Interview', 'Offer', 'Make offer'), transition('recruit', 'Offer', 'Hired', 'Accept and hire', {permission: 'approve'}), transition('recruit', 'Screening', 'Rejected', 'Reject', {permission: 'approve'}), transition('recruit', 'Interview', 'Rejected', 'Reject after interview', {permission: 'approve'})]),
+    workflow('recruit', recruitmentEntities[2], ['Scheduled', 'Completed', 'Cancelled'], [transition('recruit', 'Scheduled', 'Completed', 'Record outcome', {requires: ['outcome', 'feedback']}), transition('recruit', 'Scheduled', 'Cancelled', 'Cancel interview')]),
+  ],
+  permissions: [
+    {role: 'Recruiter', actions: ['view', 'create', 'edit', 'submit', 'export'], entities: ['ENT-RECRUIT-JOB', 'ENT-RECRUIT-APPLICANT', 'ENT-RECRUIT-INTERVIEW']},
+    {role: 'Hiring manager', actions: ['view', 'approve', 'export'], entities: ['ENT-RECRUIT-JOB', 'ENT-RECRUIT-APPLICANT']},
+    {role: 'Interviewer', actions: ['view', 'edit'], entities: ['ENT-RECRUIT-INTERVIEW']},
+  ],
+  validations: [
+    {id: 'VAL-RECRUIT-1', entityId: 'ENT-RECRUIT-APPLICANT', field: 'email', type: 'expression', expression: 'email includes @', message: 'A valid email address is required.'},
+    {id: 'VAL-RECRUIT-2', entityId: 'ENT-RECRUIT-JOB', field: 'openings', type: 'min', value: 1, message: 'At least one opening is required.'},
+  ],
+  documents: [{id: 'DOC-RECRUIT-OFFER', entityId: 'ENT-RECRUIT-APPLICANT', name: 'Offer letter', format: 'A4', fields: ['name', 'job', 'location']}],
+  coreCommands: [],
+  versions: [{version: 2, at: '2026-11-28', status: 'Published', summary: 'Interview scheduling and hiring outcomes'}, {version: 1, at: '2026-10-20', status: 'Published', summary: 'Initial jobs and applicants'}],
+  createdAt: '2026-10-20', updatedAt: '2026-11-28',
+};
+
+/* ------------------------------------------------------------ school fees */
+const schoolEntities = [
+  entity('school', 'guardian', 'Guardian', 'Guardians', [
+    fld('school', 'guardian', 'name', 'Guardian name', 'text', {required: true, section: 'Guardian'}),
+    fld('school', 'guardian', 'phone', 'Phone', 'text', {required: true, section: 'Guardian'}),
+    fld('school', 'guardian', 'email', 'Email', 'text', {section: 'Guardian'}),
+    fld('school', 'guardian', 'address', 'Address', 'text', {section: 'Guardian'}),
+  ]),
+  entity('school', 'student', 'Student', 'Students', [
+    fld('school', 'student', 'admissionNo', 'Admission no.', 'text', {required: true, unique: true, section: 'Student'}),
+    fld('school', 'student', 'name', 'Student name', 'text', {required: true, section: 'Student'}),
+    fld('school', 'student', 'guardian', 'Guardian', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-GUARDIAN', labelField: 'name'}, section: 'Student'}),
+    fld('school', 'student', 'className', 'Class', 'choice', {required: true, options: ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5'], section: 'Student'}),
+    fld('school', 'student', 'status', 'Status', 'choice', {options: ['Active', 'Left', 'Graduated'], defaultValue: 'Active', section: 'Student'}),
+    fld('school', 'student', 'joinedOn', 'Joined on', 'date', {section: 'Student'}),
+    fld('school', 'student', 'concession', 'Concession %', 'decimal', {section: 'Fees'}),
+  ]),
+  entity('school', 'feeplan', 'Fee plan', 'Fee plans', [
+    fld('school', 'feeplan', 'name', 'Plan name', 'text', {required: true, section: 'Plan'}),
+    fld('school', 'feeplan', 'className', 'Class', 'choice', {required: true, options: ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5'], section: 'Plan'}),
+    fld('school', 'feeplan', 'term', 'Term', 'choice', {required: true, options: ['Term 1', 'Term 2', 'Term 3'], section: 'Plan'}),
+    fld('school', 'feeplan', 'tuition', 'Tuition', 'currency', {required: true, section: 'Plan'}),
+    fld('school', 'feeplan', 'transport', 'Transport', 'currency', {section: 'Plan'}),
+    fld('school', 'feeplan', 'dueDay', 'Due day', 'integer', {defaultValue: 10, section: 'Plan'}),
+  ]),
+  entity('school', 'feebill', 'Fee bill', 'Fee bills', [
+    fld('school', 'feebill', 'student', 'Student', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-STUDENT', labelField: 'name'}, section: 'Bill'}),
+    fld('school', 'feebill', 'plan', 'Fee plan', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-FEEPLAN', labelField: 'name'}, section: 'Bill'}),
+    fld('school', 'feebill', 'period', 'Period', 'text', {required: true, section: 'Bill'}),
+    fld('school', 'feebill', 'amount', 'Amount', 'currency', {required: true, section: 'Bill'}),
+    fld('school', 'feebill', 'concession', 'Concession', 'currency', {section: 'Bill'}),
+    fld('school', 'feebill', 'net', 'Net payable', 'calculated', {formula: 'amount - concession', section: 'Bill'}),
+    fld('school', 'feebill', 'dueDate', 'Due date', 'date', {required: true, section: 'Bill'}),
+    fld('school', 'feebill', 'coreInvoice', 'Core invoice', 'text', {readOnly: true, section: 'Accounting'}),
+  ]),
+  entity('school', 'payment', 'Fee payment', 'Fee payments', [
+    fld('school', 'payment', 'student', 'Student', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-STUDENT', labelField: 'name'}, section: 'Payment'}),
+    fld('school', 'payment', 'bill', 'Fee bill', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-FEEBILL', labelField: 'period'}, section: 'Payment'}),
+    fld('school', 'payment', 'amount', 'Amount', 'currency', {required: true, section: 'Payment'}),
+    fld('school', 'payment', 'method', 'Method', 'choice', {options: ['Cash', 'Bank transfer', 'Card'], section: 'Payment'}),
+    fld('school', 'payment', 'receivedOn', 'Received on', 'date', {required: true, section: 'Payment'}),
+  ]),
+];
+const schoolApp = {
+  id: 'APP-SCHOOL', key: 'school', name: 'School fees and students', description: 'Student, guardian, fee-plan and collection workflow with an optional authorised Core invoice command.',
+  ownerType: 'publisher', ownerBusinessId: 'BIZ-ECON', publisherName: 'Economic Systems', visibility: 'official', status: 'published', version: 1,
+  template: 'school', entities: schoolEntities,
+  forms: schoolEntities.map((e) => form('school', e)),
+  registers: schoolEntities.map((e) => register('school', e)),
+  workflows: [
+    workflow('school', schoolEntities[3], ['Draft', 'Issued', 'Part paid', 'Paid'], [transition('school', 'Draft', 'Issued', 'Issue fee bill', {requires: ['student', 'plan', 'amount', 'dueDate'], notification: 'Guardian notified'}), transition('school', 'Issued', 'Part paid', 'Record part payment'), transition('school', 'Part paid', 'Paid', 'Mark paid')]),
+  ],
+  permissions: [
+    {role: 'Registrar', actions: ['view', 'create', 'edit', 'submit', 'export'], entities: ['ENT-SCHOOL-STUDENT', 'ENT-SCHOOL-GUARDIAN']},
+    {role: 'Bursar', actions: ['view', 'create', 'edit', 'submit', 'approve', 'export'], entities: ['ENT-SCHOOL-FEEPLAN', 'ENT-SCHOOL-FEEBILL', 'ENT-SCHOOL-PAYMENT']},
+  ],
+  validations: [
+    {id: 'VAL-SCHOOL-1', entityId: 'ENT-SCHOOL-FEEBILL', field: 'amount', type: 'min', value: 1, message: 'A fee bill must be greater than zero.'},
+    {id: 'VAL-SCHOOL-2', entityId: 'ENT-SCHOOL-STUDENT', field: 'admissionNo', type: 'unique', message: 'Admission number must be unique.'},
+  ],
+  documents: [{id: 'DOC-SCHOOL-BILL', entityId: 'ENT-SCHOOL-FEEBILL', name: 'Fee bill', format: 'A4', fields: ['student', 'period', 'amount', 'concession', 'net', 'dueDate']}],
+  coreCommands: [{id: 'CMD-SCHOOL-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-SCHOOL-FEEBILL', mapping: {party: 'guardian.name', description: 'period', amount: 'net', due: 'dueDate', referenceField: 'id'}, requiresCore: true}],
+  versions: [{version: 1, at: '2026-11-12', status: 'Published', summary: 'Initial fee billing and collections'}],
+  createdAt: '2026-11-12', updatedAt: '2026-11-12',
+};
+
+/* ------------------------------------------------------- construction */
+const constructionEntities = [
+  entity('build', 'contract', 'Contract', 'Contracts', [
+    fld('build', 'contract', 'code', 'Contract code', 'text', {required: true, unique: true, section: 'Contract'}),
+    fld('build', 'contract', 'project', 'Project', 'text', {required: true, section: 'Contract'}),
+    fld('build', 'contract', 'client', 'Client', 'text', {required: true, section: 'Contract'}),
+    fld('build', 'contract', 'contractValue', 'Contract value', 'currency', {required: true, section: 'Contract'}),
+    fld('build', 'contract', 'startDate', 'Start date', 'date', {section: 'Contract'}),
+    fld('build', 'contract', 'endDate', 'End date', 'date', {section: 'Contract'}),
+    fld('build', 'contract', 'retentionPct', 'Retention %', 'decimal', {defaultValue: 5, section: 'Contract'}),
+  ]),
+  entity('build', 'boq', 'BOQ line', 'BOQ lines', [
+    fld('build', 'boq', 'contract', 'Contract', 'reference', {required: true, reference: {entityId: 'ENT-BUILD-CONTRACT', labelField: 'code'}, section: 'BOQ'}),
+    fld('build', 'boq', 'itemCode', 'Item code', 'text', {required: true, section: 'BOQ'}),
+    fld('build', 'boq', 'description', 'Description', 'text', {required: true, section: 'BOQ'}),
+    fld('build', 'boq', 'unit', 'Unit', 'text', {section: 'BOQ'}),
+    fld('build', 'boq', 'qty', 'Quantity', 'decimal', {required: true, section: 'BOQ'}),
+    fld('build', 'boq', 'rate', 'Rate', 'currency', {required: true, section: 'BOQ'}),
+    fld('build', 'boq', 'amount', 'Amount', 'calculated', {formula: 'qty * rate', section: 'BOQ'}),
+  ]),
+  entity('build', 'claim', 'Progress claim', 'Progress claims', [
+    fld('build', 'claim', 'contract', 'Contract', 'reference', {required: true, reference: {entityId: 'ENT-BUILD-CONTRACT', labelField: 'code'}, section: 'Claim'}),
+    fld('build', 'claim', 'period', 'Period', 'text', {required: true, section: 'Claim'}),
+    fld('build', 'claim', 'measuredValue', 'Measured work', 'currency', {required: true, section: 'Claim'}),
+    fld('build', 'claim', 'materials', 'Materials on site', 'currency', {section: 'Claim'}),
+    fld('build', 'claim', 'retention', 'Retention', 'currency', {section: 'Claim'}),
+    fld('build', 'claim', 'netClaim', 'Net claim', 'calculated', {formula: 'measuredValue + materials - retention', section: 'Claim'}),
+    fld('build', 'claim', 'coreInvoice', 'Core invoice', 'text', {readOnly: true, section: 'Accounting'}),
+  ]),
+  entity('build', 'certification', 'Certification', 'Certifications', [
+    fld('build', 'certification', 'claim', 'Progress claim', 'reference', {required: true, reference: {entityId: 'ENT-BUILD-CLAIM', labelField: 'period'}, section: 'Certification'}),
+    fld('build', 'certification', 'certifiedBy', 'Certified by', 'text', {required: true, section: 'Certification'}),
+    fld('build', 'certification', 'certifiedOn', 'Certified on', 'date', {required: true, section: 'Certification'}),
+    fld('build', 'certification', 'certifiedAmount', 'Certified amount', 'currency', {required: true, section: 'Certification'}),
+    fld('build', 'certification', 'notes', 'Notes', 'text', {section: 'Certification'}),
+  ]),
+];
+const constructionApp = {
+  id: 'APP-BUILD', key: 'construction', name: 'Construction progress', description: 'Contracts, BOQ, measured work, progress claims and certifications with optional Core invoicing.',
+  ownerType: 'publisher', ownerBusinessId: 'BIZ-ECON', publisherName: 'Economic Systems', visibility: 'official', status: 'published', version: 1,
+  template: 'construction', entities: constructionEntities,
+  forms: constructionEntities.map((e) => form('build', e)),
+  registers: constructionEntities.map((e) => register('build', e)),
+  workflows: [
+    workflow('build', constructionEntities[2], ['Draft', 'Submitted', 'Certified', 'Invoiced'], [transition('build', 'Draft', 'Submitted', 'Submit claim', {requires: ['contract', 'period', 'measuredValue']}), transition('build', 'Submitted', 'Certified', 'Certify claim', {permission: 'approve', requires: ['measuredValue']}), transition('build', 'Certified', 'Invoiced', 'Invoice certified claim', {permission: 'approve'})]),
+  ],
+  permissions: [
+    {role: 'Quantity surveyor', actions: ['view', 'create', 'edit', 'submit', 'export'], entities: ['ENT-BUILD-CONTRACT', 'ENT-BUILD-BOQ', 'ENT-BUILD-CLAIM']},
+    {role: 'Certifier', actions: ['view', 'approve', 'export'], entities: ['ENT-BUILD-CLAIM', 'ENT-BUILD-CERTIFICATION']},
+  ],
+  validations: [{id: 'VAL-BUILD-1', entityId: 'ENT-BUILD-CLAIM', field: 'measuredValue', type: 'min', value: 1, message: 'Measured work must be greater than zero.'}],
+  documents: [{id: 'DOC-BUILD-CERT', entityId: 'ENT-BUILD-CERTIFICATION', name: 'Certification', format: 'A4', fields: ['claim', 'certifiedBy', 'certifiedAmount']}],
+  coreCommands: [{id: 'CMD-BUILD-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-BUILD-CLAIM', mapping: {party: 'contract.client', description: 'period', amount: 'netClaim', referenceField: 'id'}, requiresCore: true}],
+  versions: [{version: 1, at: '2026-11-18', status: 'Published', summary: 'Initial progress certification'}],
+  createdAt: '2026-11-18', updatedAt: '2026-11-18',
+};
+
+/* ------------------------------------------------------------- lease */
+const leaseEntities = [
+  entity('lease', 'lease', 'Lease', 'Leases', [
+    fld('lease', 'lease', 'code', 'Lease code', 'text', {required: true, unique: true, section: 'Lease'}),
+    fld('lease', 'lease', 'lessee', 'Lessee', 'text', {required: true, section: 'Lease'}),
+    fld('lease', 'lease', 'asset', 'Leased asset', 'text', {required: true, section: 'Lease'}),
+    fld('lease', 'lease', 'startDate', 'Start date', 'date', {required: true, section: 'Lease'}),
+    fld('lease', 'lease', 'endDate', 'End date', 'date', {required: true, section: 'Lease'}),
+    fld('lease', 'lease', 'monthlyPayment', 'Monthly payment', 'currency', {required: true, section: 'Lease'}),
+    fld('lease', 'lease', 'discountRate', 'Discount rate %', 'decimal', {defaultValue: 10, section: 'Lease'}),
+    fld('lease', 'lease', 'liability', 'Opening liability', 'currency', {section: 'Lease'}),
+    fld('lease', 'lease', 'policy', 'Accounting policy', 'choice', {options: ['IFRS 16 style', 'Operating lease review', 'Local policy review'], defaultValue: 'IFRS 16 style', section: 'Policy'}),
+  ]),
+  entity('lease', 'schedule', 'Payment schedule', 'Payment schedules', [
+    fld('lease', 'schedule', 'lease', 'Lease', 'reference', {required: true, reference: {entityId: 'ENT-LEASE-LEASE', labelField: 'code'}, section: 'Schedule'}),
+    fld('lease', 'schedule', 'dueDate', 'Due date', 'date', {required: true, section: 'Schedule'}),
+    fld('lease', 'schedule', 'payment', 'Payment', 'currency', {required: true, section: 'Schedule'}),
+    fld('lease', 'schedule', 'interest', 'Interest', 'currency', {section: 'Schedule'}),
+    fld('lease', 'schedule', 'principal', 'Principal', 'calculated', {formula: 'payment - interest', section: 'Schedule'}),
+    fld('lease', 'schedule', 'closingLiability', 'Closing liability', 'currency', {section: 'Schedule'}),
+  ]),
+  entity('lease', 'proposal', 'Accounting proposal', 'Accounting proposals', [
+    fld('lease', 'proposal', 'lease', 'Lease', 'reference', {required: true, reference: {entityId: 'ENT-LEASE-LEASE', labelField: 'code'}, section: 'Proposal'}),
+    fld('lease', 'proposal', 'period', 'Period', 'text', {required: true, section: 'Proposal'}),
+    fld('lease', 'proposal', 'type', 'Type', 'choice', {required: true, options: ['Interest', 'Depreciation', 'Payment'], section: 'Proposal'}),
+    fld('lease', 'proposal', 'amount', 'Amount', 'currency', {required: true, section: 'Proposal'}),
+    fld('lease', 'proposal', 'journalRef', 'Core journal', 'text', {readOnly: true, section: 'Accounting'}),
+  ]),
+];
+const leaseApp = {
+  id: 'APP-LEASE', key: 'lease', name: 'Lease accounting support', description: 'Lease terms, payment schedules and accounting proposals. Policy assumptions require professional validation.',
+  ownerType: 'publisher', ownerBusinessId: 'BIZ-ECON', publisherName: 'Economic Systems', visibility: 'official', status: 'published', version: 1,
+  template: 'lease', entities: leaseEntities,
+  forms: leaseEntities.map((e) => form('lease', e)),
+  registers: leaseEntities.map((e) => register('lease', e)),
+  workflows: [workflow('lease', leaseEntities[2], ['Proposed', 'Approved', 'Posted', 'Rejected'], [transition('lease', 'Proposed', 'Approved', 'Approve proposal', {permission: 'approve'}), transition('lease', 'Approved', 'Posted', 'Post to Core journal', {permission: 'approve'}), transition('lease', 'Proposed', 'Rejected', 'Reject proposal', {permission: 'approve'})])],
+  permissions: [{role: 'Lease accountant', actions: ['view', 'create', 'edit', 'submit', 'approve', 'export'], entities: ['ENT-LEASE-LEASE', 'ENT-LEASE-SCHEDULE', 'ENT-LEASE-PROPOSAL']}],
+  validations: [{id: 'VAL-LEASE-1', entityId: 'ENT-LEASE-SCHEDULE', field: 'payment', type: 'min', value: 1, message: 'Scheduled payment must be positive.'}],
+  documents: [{id: 'DOC-LEASE-SCHEDULE', entityId: 'ENT-LEASE-SCHEDULE', name: 'Lease schedule', format: 'A4', fields: ['lease', 'dueDate', 'payment', 'interest', 'principal']}],
+  coreCommands: [{id: 'CMD-LEASE-JOURNAL', label: 'Prepare Core journal', command: 'accounting.journal.prepare', entityId: 'ENT-LEASE-PROPOSAL', mapping: {description: 'type', amount: 'amount', referenceField: 'id'}, requiresCore: true}],
+  versions: [{version: 1, at: '2026-11-22', status: 'Published', summary: 'Initial lease schedule and proposal support'}],
+  createdAt: '2026-11-22', updatedAt: '2026-11-22',
+};
+
+/* ------------------------------------------------------- shareholder */
+const shareEntities = [
+  entity('share', 'class', 'Share class', 'Share classes', [
+    fld('share', 'class', 'code', 'Class code', 'text', {required: true, unique: true, section: 'Class'}),
+    fld('share', 'class', 'name', 'Class name', 'text', {required: true, section: 'Class'}),
+    fld('share', 'class', 'nominalValue', 'Nominal value', 'currency', {required: true, section: 'Class'}),
+    fld('share', 'class', 'voting', 'Voting', 'boolean', {defaultValue: 'yes', section: 'Class'}),
+    fld('share', 'class', 'dividendRate', 'Dividend rate %', 'decimal', {section: 'Class'}),
+  ]),
+  entity('share', 'holder', 'Shareholder', 'Shareholders', [
+    fld('share', 'holder', 'name', 'Shareholder name', 'text', {required: true, section: 'Shareholder'}),
+    fld('share', 'holder', 'type', 'Type', 'choice', {options: ['Individual', 'Company', 'Trust'], section: 'Shareholder'}),
+    fld('share', 'holder', 'taxId', 'Tax identity', 'text', {section: 'Shareholder'}),
+    fld('share', 'holder', 'status', 'Status', 'choice', {options: ['Active', 'Transferred', 'Inactive'], defaultValue: 'Active', section: 'Shareholder'}),
+  ]),
+  entity('share', 'holding', 'Holding', 'Holdings', [
+    fld('share', 'holding', 'holder', 'Shareholder', 'reference', {required: true, reference: {entityId: 'ENT-SHARE-HOLDER', labelField: 'name'}, section: 'Holding'}),
+    fld('share', 'holding', 'class', 'Share class', 'reference', {required: true, reference: {entityId: 'ENT-SHARE-CLASS', labelField: 'name'}, section: 'Holding'}),
+    fld('share', 'holding', 'shares', 'Shares', 'integer', {required: true, section: 'Holding'}),
+    fld('share', 'holding', 'acquiredOn', 'Acquired on', 'date', {required: true, section: 'Holding'}),
+    fld('share', 'holding', 'transferredOn', 'Transferred on', 'date', {section: 'Holding'}),
+  ]),
+  entity('share', 'dividend', 'Dividend proposal', 'Dividend proposals', [
+    fld('share', 'dividend', 'period', 'Period', 'text', {required: true, section: 'Dividend'}),
+    fld('share', 'dividend', 'class', 'Share class', 'reference', {required: true, reference: {entityId: 'ENT-SHARE-CLASS', labelField: 'name'}, section: 'Dividend'}),
+    fld('share', 'dividend', 'ratePerShare', 'Rate per share', 'currency', {required: true, section: 'Dividend'}),
+    fld('share', 'dividend', 'totalAmount', 'Total amount', 'calculated', {formula: 'ratePerShare * shares', section: 'Dividend'}),
+    fld('share', 'dividend', 'shares', 'Eligible shares', 'integer', {required: true, section: 'Dividend'}),
+    fld('share', 'dividend', 'paymentDate', 'Payment date', 'date', {section: 'Dividend'}),
+  ]),
+];
+const shareholderApp = {
+  id: 'APP-SHARE', key: 'shareholder', name: 'Shareholder and dividend management', description: 'Share classes, holdings, entitlement snapshots and dividend proposals with optional Core payment links.',
+  ownerType: 'publisher', ownerBusinessId: 'BIZ-ECON', publisherName: 'Economic Systems', visibility: 'official', status: 'published', version: 1,
+  template: 'shareholder', entities: shareEntities,
+  forms: shareEntities.map((e) => form('share', e)),
+  registers: shareEntities.map((e) => register('share', e)),
+  workflows: [workflow('share', shareEntities[3], ['Draft', 'Approved', 'Paid'], [transition('share', 'Draft', 'Approved', 'Approve dividend', {permission: 'approve', requires: ['period', 'class', 'ratePerShare']}), transition('share', 'Approved', 'Paid', 'Record payment', {permission: 'approve'})])],
+  permissions: [{role: 'Company secretary', actions: ['view', 'create', 'edit', 'submit', 'approve', 'export'], entities: ['ENT-SHARE-CLASS', 'ENT-SHARE-HOLDER', 'ENT-SHARE-HOLDING', 'ENT-SHARE-DIVIDEND']}],
+  validations: [{id: 'VAL-SHARE-1', entityId: 'ENT-SHARE-DIVIDEND', field: 'ratePerShare', type: 'min', value: 0.01, message: 'Dividend rate must be positive.'}],
+  documents: [{id: 'DOC-SHARE-DIV', entityId: 'ENT-SHARE-DIVIDEND', name: 'Dividend resolution', format: 'A4', fields: ['period', 'class', 'ratePerShare', 'totalAmount']}],
+  coreCommands: [{id: 'CMD-SHARE-PAYMENT', label: 'Prepare Core dividend payable', command: 'accounting.journal.prepare', entityId: 'ENT-SHARE-DIVIDEND', mapping: {description: 'period', amount: 'totalAmount', referenceField: 'id'}, requiresCore: true}],
+  versions: [{version: 1, at: '2026-11-25', status: 'Published', summary: 'Initial holdings and dividend proposals'}],
+  createdAt: '2026-11-25', updatedAt: '2026-11-25',
+};
+
+export const STUDIO_TEMPLATES = [recruitmentApp, schoolApp, constructionApp, leaseApp, shareholderApp];
+
+/* --------------------------------------------------------- installation data */
+function rec(entityKey, id, values, state, extra = {}) {
+  return {id, entityId: `ENT-${entityKey}`, state, values, history: [{at: '2026-11-30 09:00', action: 'Created', by: 'Economic Systems', state}], createdAt: '2026-11-30 09:00', createdBy: 'Economic Systems', updatedAt: '2026-11-30 09:00', ...extra};
+}
+function seedNorthstar() {
+  return {
+    'ENT-RECRUIT-JOB': [
+      rec('RECRUIT-JOB', 'JOB-001', {title: 'Account manager', department: 'Sales', location: 'Karachi', employmentType: 'Permanent', openings: 2, closesOn: '2026-12-15', hiringManager: 'Sana Ali', description: 'Own a portfolio of wholesale accounts.'}, 'Open'),
+      rec('RECRUIT-JOB', 'JOB-002', {title: 'Warehouse supervisor', department: 'Operations', location: 'Karachi', employmentType: 'Permanent', openings: 1, closesOn: '2026-12-20', hiringManager: 'Bilal Khan', description: 'Supervise the central warehouse.'}, 'Open'),
+    ],
+    'ENT-RECRUIT-APPLICANT': [
+      rec('RECRUIT-APPLICANT', 'APP-001', {name: 'Ayesha Malik', email: 'ayesha.malik@example.test', phone: '0300-1112233', job: 'JOB-001', source: 'Referral', appliedOn: '2026-11-20', rating: 4.5, notes: 'Strong wholesale background.'}, 'Interview'),
+      rec('RECRUIT-APPLICANT', 'APP-002', {name: 'Hamza Sheikh', email: 'hamza.sheikh@example.test', phone: '0300-4455667', job: 'JOB-001', source: 'Website', appliedOn: '2026-11-22', rating: 4, notes: 'Shortlisted for first interview.'}, 'Screening'),
+      rec('RECRUIT-APPLICANT', 'APP-003', {name: 'Nida Qureshi', email: 'nida.qureshi@example.test', phone: '0300-7788990', job: 'JOB-002', source: 'Agency', appliedOn: '2026-11-24', rating: 3.8, notes: 'Warehouse shift experience.'}, 'Offer'),
+    ],
+    'ENT-RECRUIT-INTERVIEW': [
+      rec('RECRUIT-INTERVIEW', 'INT-001', {applicant: 'APP-001', scheduledAt: '2026-12-04T11:00', interviewer: 'Sana Ali', mode: 'Video', outcome: 'Pending', feedback: ''}, 'Scheduled'),
+      rec('RECRUIT-INTERVIEW', 'INT-002', {applicant: 'APP-003', scheduledAt: '2026-12-05T15:00', interviewer: 'Bilal Khan', mode: 'On site', outcome: 'Pending', feedback: ''}, 'Scheduled'),
+    ],
+    'ENT-SCHOOL-GUARDIAN': [
+      rec('SCHOOL-GUARDIAN', 'GRD-001', {name: 'Farah Siddiqui', phone: '0321-1112222', email: 'farah@example.test', address: 'Clifton, Karachi'}, 'Active'),
+      rec('SCHOOL-GUARDIAN', 'GRD-002', {name: 'Imran Yousuf', phone: '0321-3334444', email: 'imran@example.test', address: 'Gulshan, Karachi'}, 'Active'),
+    ],
+    'ENT-SCHOOL-STUDENT': [
+      rec('SCHOOL-STUDENT', 'STU-001', {admissionNo: 'ADM-2026-001', name: 'Zara Yousuf', guardian: 'GRD-002', className: 'Grade 4', status: 'Active', joinedOn: '2026-08-01', concession: 10}, 'Active'),
+      rec('SCHOOL-STUDENT', 'STU-002', {admissionNo: 'ADM-2026-002', name: 'Ali Siddiqui', guardian: 'GRD-001', className: 'Grade 2', status: 'Active', joinedOn: '2026-08-01', concession: 0}, 'Active'),
+    ],
+    'ENT-SCHOOL-FEEPLAN': [
+      rec('SCHOOL-FEEPLAN', 'FPL-001', {name: 'Grade 4 · Term 2', className: 'Grade 4', term: 'Term 2', tuition: 18000, transport: 3000, dueDay: 10}, 'Active'),
+      rec('SCHOOL-FEEPLAN', 'FPL-002', {name: 'Grade 2 · Term 2', className: 'Grade 2', term: 'Term 2', tuition: 15000, transport: 2500, dueDay: 10}, 'Active'),
+    ],
+    'ENT-SCHOOL-FEEBILL': [
+      rec('SCHOOL-FEEBILL', 'FEE-001', {student: 'STU-001', plan: 'FPL-001', period: 'Term 2 2026', amount: 21000, concession: 2100, net: 18900, dueDate: '2026-12-10', coreInvoice: 'SI-2026-301'}, 'Issued'),
+      rec('SCHOOL-FEEBILL', 'FEE-002', {student: 'STU-002', plan: 'FPL-002', period: 'Term 2 2026', amount: 17500, concession: 0, net: 17500, dueDate: '2026-12-10', coreInvoice: ''}, 'Draft'),
+    ],
+    'ENT-SCHOOL-PAYMENT': [
+      rec('SCHOOL-PAYMENT', 'FPAY-001', {student: 'STU-001', bill: 'FEE-001', amount: 10000, method: 'Bank transfer', receivedOn: '2026-11-28'}, 'Paid'),
+    ],
+    'ENT-BUILD-CONTRACT': [
+      rec('BUILD-CONTRACT', 'CON-001', {code: 'CTR-2026-01', project: 'Atlas warehouse fit-out', client: 'Atlas Studio', contractValue: 12500000, startDate: '2026-09-01', endDate: '2027-03-31', retentionPct: 5}, 'Active'),
+    ],
+    'ENT-BUILD-BOQ': [
+      rec('BUILD-BOQ', 'BOQ-001', {contract: 'CON-001', itemCode: '01', description: 'Site preparation', unit: 'lot', qty: 1, rate: 1500000, amount: 1500000}, 'Active'),
+      rec('BUILD-BOQ', 'BOQ-002', {contract: 'CON-001', itemCode: '02', description: 'Steel structure', unit: 'ton', qty: 80, rate: 95000, amount: 7600000}, 'Active'),
+    ],
+    'ENT-BUILD-CLAIM': [
+      rec('BUILD-CLAIM', 'CLM-001', {contract: 'CON-001', period: 'November 2026', measuredValue: 2400000, materials: 350000, retention: 120000, netClaim: 2630000, coreInvoice: ''}, 'Certified'),
+    ],
+    'ENT-BUILD-CERTIFICATION': [
+      rec('BUILD-CERTIFICATION', 'CRT-001', {claim: 'CLM-001', certifiedBy: 'A. Rehman', certifiedOn: '2026-11-29', certifiedAmount: 2630000, notes: 'Measured work agreed with client QS.'}, 'Certified'),
+    ],
+    'ENT-LEASE-LEASE': [
+      rec('LEASE-LEASE', 'LSE-001', {code: 'LSE-001', lessee: 'Northstar Trading', asset: 'Delivery vehicle fleet', startDate: '2026-07-01', endDate: '2030-06-30', monthlyPayment: 185000, discountRate: 11, liability: 7200000, policy: 'IFRS 16 style'}, 'Active'),
+    ],
+    'ENT-LEASE-SCHEDULE': [
+      rec('LEASE-SCHEDULE', 'SCH-001', {lease: 'LSE-001', dueDate: '2026-12-01', payment: 185000, interest: 66000, principal: 119000, closingLiability: 7081000}, 'Scheduled'),
+    ],
+    'ENT-LEASE-PROPOSAL': [
+      rec('LEASE-PROPOSAL', 'LPR-001', {lease: 'LSE-001', period: 'November 2026', type: 'Interest', amount: 66000, journalRef: ''}, 'Proposed'),
+    ],
+    'ENT-SHARE-CLASS': [
+      rec('SHARE-CLASS', 'SC-001', {code: 'ORD', name: 'Ordinary shares', nominalValue: 100, voting: 'yes', dividendRate: 8}, 'Active'),
+    ],
+    'ENT-SHARE-HOLDER': [
+      rec('SHARE-HOLDER', 'SH-001', {name: 'A. Rehman', type: 'Individual', taxId: 'NTN-1000001', status: 'Active'}, 'Active'),
+      rec('SHARE-HOLDER', 'SH-002', {name: 'Cedar Holdings', type: 'Company', taxId: 'NTN-2000002', status: 'Active'}, 'Active'),
+    ],
+    'ENT-SHARE-HOLDING': [
+      rec('SHARE-HOLDING', 'HLD-001', {holder: 'SH-001', class: 'SC-001', shares: 600000, acquiredOn: '2026-07-01', transferredOn: ''}, 'Active'),
+      rec('SHARE-HOLDING', 'HLD-002', {holder: 'SH-002', class: 'SC-001', shares: 400000, acquiredOn: '2026-07-01', transferredOn: ''}, 'Active'),
+    ],
+    'ENT-SHARE-DIVIDEND': [
+      rec('SHARE-DIVIDEND', 'DIV-001', {period: 'FY 2026 interim', class: 'SC-001', ratePerShare: 3, shares: 1000000, totalAmount: 3000000, paymentDate: '2026-12-20'}, 'Approved'),
+    ],
+  };
+}
+function seedCedar() {
+  return {
+    'ENT-RECRUIT-JOB': [
+      rec('RECRUIT-JOB', 'JOB-101', {title: 'Workshop coordinator', department: 'Operations', location: 'Lahore', employmentType: 'Contract', openings: 1, closesOn: '2026-12-18', hiringManager: 'M. Cedar', description: 'Coordinate workshop scheduling.'}, 'Open'),
+    ],
+    'ENT-RECRUIT-APPLICANT': [
+      rec('RECRUIT-APPLICANT', 'APP-101', {name: 'Sara Khan', email: 'sara.khan@example.test', phone: '0300-2223344', job: 'JOB-101', source: 'Website', appliedOn: '2026-11-26', rating: 4.2, notes: 'Available immediately.'}, 'New'),
+    ],
+    'ENT-RECRUIT-INTERVIEW': [],
+  };
+}
+
+function pushSeed(installationId, seed) {
+  const installation = STUDIO_INSTALLATIONS.find((i) => i.id === installationId);
+  if (installation) installation.data = seed;
+}
+
+function install(app, businessId, {status = 'Active', data = null, installedBy = 'Economic Systems', version = app.version, config = {}} = {}) {
+  const business = businessById(businessId);
+  const id = `INST-${String(++INSTALL_SEQ).padStart(3, '0')}`;
+  const installation = {
+    id, appId: app.id, appVersion: version, businessId, businessName: business?.name || businessId,
+    status, installedAt: '2026-11-30', installedBy, config: {brand: business?.name || '', ...config},
+    data: data || Object.fromEntries(app.entities.map((e) => [e.id, []])),
+    history: [{at: '2026-11-30', action: 'Installed', by: installedBy, version}], jobs: [],
+  };
+  STUDIO_INSTALLATIONS.push(installation);
+  return installation;
+}
+
+// Seed definitions and installations once.
+for (const app of STUDIO_TEMPLATES) {
+  if (!STUDIO_APPS.some((a) => a.id === app.id)) STUDIO_APPS.push(JSON.parse(JSON.stringify(app)));
+}
+for (const app of STUDIO_TEMPLATES) {
+  STUDIO_RELEASES.push({id: `REL-${String(++RELEASE_SEQ).padStart(3, '0')}`, appId: app.id, version: app.version, at: app.updatedAt, status: 'Published', publisher: 'Economic Systems', checks: ['Definition validated', 'Representative records tested', 'No customer data included'], notes: app.versions[0]?.summary || 'Initial release'});
+}
+const northRecruit = install(STUDIO_APPS.find((a) => a.id === 'APP-RECRUIT'), 'BIZ-NORTH');
+const northSchool = install(STUDIO_APPS.find((a) => a.id === 'APP-SCHOOL'), 'BIZ-NORTH');
+const northBuild = install(STUDIO_APPS.find((a) => a.id === 'APP-BUILD'), 'BIZ-NORTH');
+const northLease = install(STUDIO_APPS.find((a) => a.id === 'APP-LEASE'), 'BIZ-NORTH');
+const northShare = install(STUDIO_APPS.find((a) => a.id === 'APP-SHARE'), 'BIZ-NORTH');
+const cedarRecruit = install(STUDIO_APPS.find((a) => a.id === 'APP-RECRUIT'), 'BIZ-CEDAR', {installedBy: 'M. Cedar'});
+for (const [id, seed] of [[northRecruit.id, seedNorthstar()], [cedarRecruit.id, seedCedar()]]) pushSeed(id, seed);
+// School/build/lease/share installations share the Northstar demonstration data.
+for (const inst of [northSchool, northBuild, northLease, northShare]) {
+  const seed = seedNorthstar();
+  const keep = inst.appId === 'APP-SCHOOL' ? ['ENT-SCHOOL-GUARDIAN', 'ENT-SCHOOL-STUDENT', 'ENT-SCHOOL-FEEPLAN', 'ENT-SCHOOL-FEEBILL', 'ENT-SCHOOL-PAYMENT'] : inst.appId === 'APP-BUILD' ? ['ENT-BUILD-CONTRACT', 'ENT-BUILD-BOQ', 'ENT-BUILD-CLAIM', 'ENT-BUILD-CERTIFICATION'] : inst.appId === 'APP-LEASE' ? ['ENT-LEASE-LEASE', 'ENT-LEASE-SCHEDULE', 'ENT-LEASE-PROPOSAL'] : ['ENT-SHARE-CLASS', 'ENT-SHARE-HOLDER', 'ENT-SHARE-HOLDING', 'ENT-SHARE-DIVIDEND'];
+  pushSeed(inst.id, Object.fromEntries(keep.map((key) => [key, seed[key] || []])));
+}
+STUDIO_GRANTS.push({id: 'GRT-001', appId: 'APP-RECRUIT', version: 2, businessId: 'BIZ-NORTH', type: 'catalogue', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
+STUDIO_GRANTS.push({id: 'GRT-002', appId: 'APP-SCHOOL', version: 1, businessId: 'BIZ-NORTH', type: 'private', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
+STUDIO_GRANTS.push({id: 'GRT-003', appId: 'APP-BUILD', version: 1, businessId: 'BIZ-NORTH', type: 'private', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
+STUDIO_GRANTS.push({id: 'GRT-004', appId: 'APP-LEASE', version: 1, businessId: 'BIZ-NORTH', type: 'private', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
+STUDIO_GRANTS.push({id: 'GRT-005', appId: 'APP-SHARE', version: 1, businessId: 'BIZ-NORTH', type: 'private', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
+STUDIO_GRANTS.push({id: 'GRT-006', appId: 'APP-RECRUIT', version: 2, businessId: 'BIZ-CEDAR', type: 'catalogue', status: 'Active', grantedAt: '2026-11-30', grantedBy: 'Economic Systems'});
+
+/* --------------------------------------------------------------- helpers */
+export const appById = (id) => STUDIO_APPS.find((a) => a.id === id) || null;
+export const installationById = (id) => STUDIO_INSTALLATIONS.find((i) => i.id === id) || null;
+export const appsForBusiness = (businessId = currentPlatformBusiness().id) => STUDIO_INSTALLATIONS.filter((i) => i.businessId === businessId && i.status !== 'Uninstalled').map((i) => ({installation: i, app: appById(i.appId)})).filter((x) => x.app);
+export const catalogueApps = (businessId = currentPlatformBusiness().id) => STUDIO_APPS.filter((a) => a.status === 'published' && (a.visibility === 'official' || STUDIO_GRANTS.some((g) => g.appId === a.id && g.businessId === businessId && g.status === 'Active')));
+export const entityById = (app, entityId) => app?.entities.find((e) => e.id === entityId) || null;
+export const fieldByKey = (entity, key) => entity?.fields.find((f) => f.key === key) || null;
+export const registerForEntity = (app, entityId) => app?.registers.find((r) => r.entityId === entityId) || null;
+export const formForEntity = (app, entityId) => app?.forms.find((f) => f.entityId === entityId) || null;
+export const workflowForEntity = (app, entityId) => app?.workflows.find((w) => w.entityId === entityId) || null;
+export const recordsFor = (installation, entityId) => (installation.data[entityId] || []);
+export const auditStudio = (action, detail, actor = currentPlatformIdentity().name) => {
+  const entry = {id: 'SA-' + String(STUDIO_AUDIT.length + 1).padStart(4, '0'), at: nowStamp(), actor, action, detail};
+  STUDIO_AUDIT.push(entry);
+  platformAudit(action, detail);
+  return entry;
+};
+
+export function evaluateFormula(expression, values) {
+  if (!expression) return 0;
+  const allowed = /^[0-9a-zA-Z_+\-*/().\s]+$/;
+  if (!allowed.test(expression)) return 0;
+  const tokens = expression.match(/\d+(?:\.\d+)?|[A-Za-z_][A-Za-z0-9_]*|[()+\-*/]/g) || [];
+  let at = 0;
+  const peek = () => tokens[at];
+  const take = () => tokens[at++];
+  const expressionValue = () => {
+    let value = termValue();
+    while (peek() === '+' || peek() === '-') {
+      const op = take();
+      const right = termValue();
+      value = op === '+' ? value + right : value - right;
+    }
+    return value;
+  };
+  const termValue = () => {
+    let value = factorValue();
+    while (peek() === '*' || peek() === '/') {
+      const op = take();
+      const right = factorValue();
+      value = op === '*' ? value * right : right === 0 ? 0 : value / right;
+    }
+    return value;
+  };
+  const factorValue = () => {
+    const token = take();
+    if (token === '(') {
+      const value = expressionValue();
+      if (take() !== ')') throw new Error('Unbalanced formula');
+      return value;
+    }
+    if (token === '-') return -factorValue();
+    if (token === '+') return factorValue();
+    if (/^\d/.test(token)) return Number(token);
+    return Number(values[token]) || 0;
+  };
+  try {
+    const value = expressionValue();
+    return at === tokens.length && Number.isFinite(Number(value)) ? round(Number(value)) : 0;
+  } catch { return 0; }
+}
+
+function applyCalculated(entity, values) {
+  for (const field of entity.fields.filter((f) => f.type === 'calculated')) values[field.key] = evaluateFormula(field.formula, values);
+  return values;
+}
+
+function defaultValueFor(field) {
+  if (field.defaultValue !== undefined && field.defaultValue !== '') {
+    if (field.type === 'boolean') return ['yes', 'true', true, '1'].includes(String(field.defaultValue).toLowerCase()) ? 'yes' : 'no';
+    return field.defaultValue;
+  }
+  return field.type === 'boolean' ? 'no' : '';
+}
+
+export function validateValues(app, entity, values, {installation = null, recordId = null} = {}) {
+  const errors = [];
+  const prepared = {...values};
+  for (const field of entity.fields) {
+    if (prepared[field.key] === undefined || prepared[field.key] === '') prepared[field.key] = defaultValueFor(field);
+    const value = prepared[field.key];
+    if (field.required && (value === '' || value === undefined || value === null)) errors.push(`${field.label} is required.`);
+    if (field.type === 'integer' && value !== '' && !Number.isInteger(Number(value))) errors.push(`${field.label} must be a whole number.`);
+    if (['decimal', 'currency'].includes(field.type) && value !== '' && !Number.isFinite(Number(value))) errors.push(`${field.label} must be a number.`);
+    if (field.type === 'choice' && value && !field.options.includes(value)) errors.push(`${field.label} must be one of ${field.options.join(', ')}.`);
+    if (field.type === 'reference' && value) {
+      const target = app.entities.find((e) => e.id === field.reference?.entityId);
+      const targetRecords = target && installation ? recordsFor(installation, target.id) : [];
+      if (target && installation && !targetRecords.some((r) => r.id === value && !r.deleted)) errors.push(`${field.label} references a record that is not available.`);
+    }
+    if (field.unique && value !== '') {
+      const rows = installation ? recordsFor(installation, entity.id) : [];
+      if (rows.some((r) => r.id !== recordId && !r.deleted && String(r.values[field.key]) === String(value))) errors.push(`${field.label} must be unique.`);
+    }
+  }
+  for (const rule of (app.validations || []).filter((v) => v.entityId === entity.id)) {
+    const value = prepared[rule.field];
+    if (rule.type === 'min' && Number(value) < Number(rule.value)) errors.push(rule.message);
+    if (rule.type === 'max' && Number(value) > Number(rule.value)) errors.push(rule.message);
+    if (rule.type === 'unique' && installation) {
+      const rows = recordsFor(installation, entity.id);
+      if (rows.some((r) => r.id !== recordId && !r.deleted && String(r.values[rule.field]) === String(value))) errors.push(rule.message);
+    }
+    if (rule.type === 'expression' && /includes @/.test(rule.expression) && value && !String(value).includes('@')) errors.push(rule.message);
+  }
+  return {ok: errors.length === 0, errors, values: applyCalculated(entity, prepared)};
+}
+
+export function createRecord({installation, app, entityId, values, actor = currentPlatformIdentity().name, state = null}) {
+  if (!studioCan('app.record', installation.businessId).allowed) return {ok: false, reason: 'No Studio record permission.'};
+  const entity = entityById(app, entityId);
+  if (!entity) return {ok: false, reason: 'Entity not found.'};
+  const validation = validateValues(app, entity, values, {installation});
+  if (!validation.ok) return {ok: false, reason: validation.errors.join(' '), errors: validation.errors};
+  const wf = workflowForEntity(app, entityId);
+  const record = {
+    id: `REC-${entity.key.toUpperCase()}-${++RECORD_SEQ}`,
+    entityId, state: state || wf?.initial || 'Active',
+    values: validation.values,
+    history: [{at: nowStamp(), action: 'Created', by: actor, state: state || wf?.initial || 'Active'}],
+    createdAt: nowStamp(), createdBy: actor, updatedAt: nowStamp(),
+  };
+  installation.data[entityId] = [...(installation.data[entityId] || []), record];
+  auditStudio('Application record created', `${app.name} · ${entity.name} · ${record.id}`, actor);
+  return {ok: true, record};
+}
+
+export function updateRecord({installation, app, entityId, recordId, values, actor = currentPlatformIdentity().name}) {
+  if (!studioCan('app.record', installation.businessId).allowed) return {ok: false, reason: 'No Studio record permission.'};
+  const entity = entityById(app, entityId);
+  const record = recordsFor(installation, entityId).find((r) => r.id === recordId && !r.deleted);
+  if (!entity || !record) return {ok: false, reason: 'Record not found.'};
+  const validation = validateValues(app, entity, {...record.values, ...values}, {installation, recordId});
+  if (!validation.ok) return {ok: false, reason: validation.errors.join(' '), errors: validation.errors};
+  record.values = validation.values;
+  record.updatedAt = nowStamp();
+  record.updatedBy = actor;
+  record.history = [...(record.history || []), {at: nowStamp(), action: 'Edited', by: actor, state: record.state}];
+  auditStudio('Application record edited', `${app.name} · ${entity.name} · ${record.id}`, actor);
+  return {ok: true, record};
+}
+
+export function transitionRecord({installation, app, entityId, recordId, transitionId, actor = currentPlatformIdentity().name}) {
+  const entity = entityById(app, entityId);
+  const wf = workflowForEntity(app, entityId);
+  const record = recordsFor(installation, entityId).find((r) => r.id === recordId && !r.deleted);
+  if (!entity || !wf || !record) return {ok: false, reason: 'Record or workflow not found.'};
+  const tr = wf.transitions.find((t) => t.id === transitionId);
+  if (!tr) return {ok: false, reason: 'Workflow transition not found.'};
+  if (tr.from !== record.state) return {ok: false, reason: `Transition requires state ${tr.from}; record is ${record.state}.`};
+  const permission = studioCan(tr.permission === 'approve' ? 'app.approve' : 'app.record', installation.businessId);
+  if (!permission.allowed) return {ok: false, reason: permission.reason};
+  const missing = (tr.requires || []).filter((key) => record.values[key] === '' || record.values[key] === undefined);
+  if (missing.length) return {ok: false, reason: `Complete required fields first: ${missing.join(', ')}.`};
+  record.values = {...record.values, ...(tr.set || {})};
+  record.state = tr.to;
+  record.updatedAt = nowStamp();
+  record.updatedBy = actor;
+  record.history = [...(record.history || []), {at: nowStamp(), action: tr.label, by: actor, state: tr.to, notification: tr.notification}];
+  auditStudio('Application workflow transition', `${app.name} · ${record.id} · ${tr.from} → ${tr.to}${tr.notification ? ' · ' + tr.notification : ''}`, actor);
+  return {ok: true, record, transition: tr};
+}
+
+export function deleteRecord({installation, app, entityId, recordId, actor = currentPlatformIdentity().name}) {
+  if (!studioCan('app.configure', installation.businessId).allowed) return {ok: false, reason: 'Deleting application records requires build authority.'};
+  const record = recordsFor(installation, entityId).find((r) => r.id === recordId);
+  if (!record) return {ok: false, reason: 'Record not found.'};
+  if (record.deleted) return {ok: true, replayed: true, record};
+  record.deleted = true;
+  record.deletedAt = nowStamp();
+  record.deletedBy = actor;
+  record.history = [...(record.history || []), {at: nowStamp(), action: 'Logically deleted', by: actor, state: record.state}];
+  auditStudio('Application record deleted', `${app.name} · ${record.id}`, actor);
+  return {ok: true, record};
+}
+
+export function validateApp(app) {
+  const errors = [];
+  const warnings = [];
+  if (!app.name) errors.push('Application name is required.');
+  if (!app.entities.length) errors.push('At least one entity is required.');
+  const entityIds = new Set(app.entities.map((e) => e.id));
+  for (const entityDef of app.entities) {
+    if (!entityDef.fields.length) errors.push(`${entityDef.name} needs at least one field.`);
+    const keys = new Set();
+    for (const field of entityDef.fields) {
+      if (keys.has(field.key)) errors.push(`${entityDef.name} has a duplicate field key ${field.key}.`);
+      keys.add(field.key);
+      if (field.type === 'choice' && !field.options.length) errors.push(`${entityDef.name}.${field.label} is a choice field with no options.`);
+      if (field.type === 'reference' && !entityIds.has(field.reference?.entityId)) errors.push(`${entityDef.name}.${field.label} references an unknown entity.`);
+      if (field.type === 'calculated' && !field.formula) errors.push(`${entityDef.name}.${field.label} has no formula.`);
+    }
+  }
+  for (const formDef of app.forms) {
+    if (!entityIds.has(formDef.entityId)) errors.push(`Form ${formDef.name} targets an unknown entity.`);
+    for (const section of formDef.sections) for (const key of section.fields) if (!fieldByKey(entityById(app, formDef.entityId), key)) errors.push(`Form ${formDef.name} references field ${key}.`);
+  }
+  for (const reg of app.registers) {
+    if (!entityIds.has(reg.entityId)) errors.push(`Register ${reg.name} targets an unknown entity.`);
+    for (const key of reg.columns) if (!fieldByKey(entityById(app, reg.entityId), key)) errors.push(`Register ${reg.name} references field ${key}.`);
+  }
+  for (const wf of app.workflows) {
+    if (!entityIds.has(wf.entityId)) errors.push(`Workflow ${wf.name} targets an unknown entity.`);
+    if (!wf.states.includes(wf.initial)) errors.push(`Workflow ${wf.name} initial state is not listed.`);
+    for (const tr of wf.transitions) if (!wf.states.includes(tr.from) || !wf.states.includes(tr.to)) errors.push(`Workflow ${wf.name} transition ${tr.label} uses an unknown state.`);
+  }
+  for (const cmd of app.coreCommands || []) if (!cmd.command) errors.push(`${cmd.label || 'Core command'} has no canonical command.`);
+  if (!app.permissions?.length) warnings.push('No application roles are configured.');
+  if (!app.workflows?.length) warnings.push('No workflow is configured; records stay in their initial state.');
+  return {ok: !errors.length, errors, warnings};
+}
+
+export function newApp({name, key, description = '', ownerBusinessId = currentPlatformBusiness().id, ownerType = 'customer', template = ''}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const source = template ? STUDIO_APPS.find((a) => a.id === template || a.key === template) : null;
+  const id = 'APP-' + String(++APP_SEQ).padStart(6, '0');
+  const app = source ? cloneDefinition(source, {id, name: name || source.name + ' copy', key: key || source.key, ownerBusinessId, ownerType}) : {
+    id, key: key || 'application', name: name || 'Untitled application', description,
+    ownerType, ownerBusinessId, publisherName: ownerType === 'publisher' ? businessById(ownerBusinessId)?.name || 'Economic Systems' : businessById(ownerBusinessId)?.name || 'Customer',
+    visibility: 'private', status: 'draft', version: 1, template: '',
+    entities: [], forms: [], registers: [], workflows: [], permissions: [], validations: [], documents: [], coreCommands: [],
+    versions: [{version: 1, at: '2026-12-03', status: 'Draft', summary: 'Initial draft'}], createdAt: '2026-12-03', updatedAt: '2026-12-03',
+  };
+  STUDIO_APPS.push(app);
+  auditStudio('Application draft created', `${app.id} · ${app.name}`);
+  return {ok: true, app};
+}
+
+function cloneDefinition(source, {id, name, key, ownerBusinessId, ownerType}) {
+  const clone = JSON.parse(JSON.stringify(source));
+  clone.id = id; clone.name = name; clone.key = key; clone.ownerBusinessId = ownerBusinessId; clone.ownerType = ownerType;
+  clone.visibility = 'private'; clone.status = 'draft'; clone.version = 1; clone.versions = [{version: 1, at: '2026-12-03', status: 'Draft', summary: `Cloned from ${source.name} v${source.version}`}];
+  clone.createdAt = '2026-12-03'; clone.updatedAt = '2026-12-03';
+  return clone;
+}
+
+export function addEntity(app, {name, plural = '', labelField = ''}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  if (!name) return {ok: false, reason: 'Entity name is required.'};
+  if (app.entities.some((e) => e.name.toLowerCase() === name.toLowerCase())) return {ok: false, reason: 'That entity already exists.'};
+  const key = name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  const entityDef = entity(app.key, key, name, plural || name + 's', [fld(app.key, key, 'name', name + ' name', 'text', {required: true, section: 'Details'})]);
+  app.entities.push(entityDef);
+  app.forms.push(form(app.key, entityDef));
+  app.registers.push(register(app.key, entityDef));
+  app.updatedAt = '2026-12-03';
+  auditStudio('Entity added', `${app.name} · ${name}`);
+  return {ok: true, entity: entityDef};
+}
+
+export function addField(app, entityId, {key, label, type = 'text', required = false, options = [], referenceEntityId = '', formula = ''}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const entityDef = entityById(app, entityId);
+  if (!entityDef) return {ok: false, reason: 'Entity not found.'};
+  const cleanKey = String(key || label || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  if (!cleanKey) return {ok: false, reason: 'A field key is required.'};
+  if (entityDef.fields.some((f) => f.key === cleanKey)) return {ok: false, reason: 'That field key already exists on the entity.'};
+  const field = fld(app.key, entityDef.key, cleanKey, label || cleanKey, type, {required, options: Array.isArray(options) ? options : String(options).split(',').map((x) => x.trim()).filter(Boolean), reference: referenceEntityId ? {entityId: referenceEntityId, labelField: entityById(app, referenceEntityId)?.fields[0]?.key || 'name'} : null, formula});
+  entityDef.fields.push(field);
+  const formDef = formForEntity(app, entityId);
+  if (formDef) {
+    const section = formDef.sections.find((s) => s.label === (field.section || 'Details')) || formDef.sections[0];
+    if (section) section.fields.push(field.key);
+  }
+  const reg = registerForEntity(app, entityId);
+  if (reg && field.register && reg.columns.length < 8) reg.columns.push(field.key);
+  app.updatedAt = '2026-12-03';
+  auditStudio('Field added', `${app.name} · ${entityDef.name}.${cleanKey}`);
+  return {ok: true, field};
+}
+
+export function publishApp(app, {visibility = 'official', notes = ''} = {}) {
+  if (!studioCan('studio.publish').allowed) return {ok: false, reason: 'No Studio publisher authority.'};
+  const validation = validateApp(app);
+  if (!validation.ok) return {ok: false, reason: validation.errors.join(' ')};
+  const next = Number(app.version || 1) + 1;
+  app.status = 'published'; app.visibility = visibility === 'customer' ? 'customer' : visibility === 'private' ? 'private' : 'official';
+  app.version = next; app.updatedAt = '2026-12-03';
+  app.versions = [...(app.versions || []), {version: next, at: '2026-12-03', status: 'Published', summary: notes || `Release ${next}`}];
+  const release = {id: `REL-${String(++RELEASE_SEQ).padStart(3, '0')}`, appId: app.id, version: next, at: '2026-12-03', status: 'Published', publisher: app.publisherName, checks: ['Definition validated', 'Runtime preview inspected', 'No customer data included'], notes: notes || `Release ${next}`};
+  STUDIO_RELEASES.push(release);
+  auditStudio('Application published', `${app.id} v${next} · ${app.visibility}`);
+  return {ok: true, app, release};
+}
+
+export function shareApp(app, businessId, {type = 'private'} = {}) {
+  if (!studioCan('studio.grant').allowed) return {ok: false, reason: 'No publisher grant authority.'};
+  if (!businessById(businessId)) return {ok: false, reason: 'Unknown business.'};
+  if (!entitlementFor(businessId).studio) return {ok: false, reason: 'The business has no Studio entitlement.'};
+  if (STUDIO_GRANTS.some((g) => g.appId === app.id && g.businessId === businessId && g.status === 'Active')) return {ok: false, reason: 'That business already has this application.'};
+  const grant = {id: `GRT-${String(++GRANT_SEQ).padStart(3, '0')}`, appId: app.id, version: app.version, businessId, type, status: 'Active', grantedAt: '2026-12-03', grantedBy: currentPlatformIdentity().name};
+  STUDIO_GRANTS.push(grant);
+  auditStudio('Application shared', `${app.id} → ${businessId} · ${type}`);
+  return {ok: true, grant};
+}
+
+export function installFromCatalogue(appId, businessId = currentPlatformBusiness().id) {
+  const app = appById(appId);
+  if (!app) return {ok: false, reason: 'Application not found.'};
+  if (!entitlementFor(businessId).studio) return {ok: false, reason: 'Studio is not entitled for this business.'};
+  const grant = STUDIO_GRANTS.find((g) => g.appId === app.id && g.businessId === businessId && g.status === 'Active');
+  if (app.visibility !== 'official' && !grant && app.ownerBusinessId !== businessId) return {ok: false, reason: 'This application is private and has not been granted to the business.'};
+  if (STUDIO_INSTALLATIONS.some((i) => i.appId === app.id && i.businessId === businessId && i.status !== 'Uninstalled')) return {ok: false, reason: 'The application is already installed.'};
+  const installation = install(app, businessId, {installedBy: currentPlatformIdentity().name});
+  auditStudio('Application installed', `${app.id} v${app.version} → ${businessId}`);
+  return {ok: true, installation};
+}
+
+export function upgradePreview(installation, targetVersion = null) {
+  const app = appById(installation.appId);
+  if (!app) return {ok: false, reason: 'Application not found.'};
+  const target = Number(targetVersion || app.version);
+  const current = Number(installation.appVersion);
+  return {
+    ok: true, app, current, target,
+    changes: target > current ? [`Definition ${current} → ${target}`, 'Existing records retained', 'Business configuration retained', 'New fields receive defaults or null'] : ['No newer version is available'],
+    blockers: target < current ? ['Rollback requires a compatible retained release'] : [],
+  };
+}
+
+export function upgradeInstallation(installation, targetVersion = null) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio upgrade authority.'};
+  const preview = upgradePreview(installation, targetVersion);
+  if (!preview.ok) return preview;
+  if (preview.target <= preview.current && preview.target !== preview.current) return {ok: false, reason: 'Rollback is not available for this fixture release.'};
+  installation.appVersion = preview.target;
+  installation.history = [...(installation.history || []), {at: '2026-12-03', action: 'Version upgraded', by: currentPlatformIdentity().name, from: preview.current, to: preview.target}];
+  auditStudio('Application upgraded', `${installation.appId} · ${preview.current} → ${preview.target} · ${installation.businessId}`);
+  return {ok: true, installation, preview};
+}
+
+export function setInstallationStatus(installation, status, reason = '') {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio installation authority.'};
+  installation.status = status;
+  installation.history = [...(installation.history || []), {at: '2026-12-03', action: status, by: currentPlatformIdentity().name, reason}];
+  auditStudio('Application installation status', `${installation.id} · ${status}${reason ? ' · ' + reason : ''}`);
+  return {ok: true, installation};
+}
+
+export function appUsage() {
+  return STUDIO_INSTALLATIONS.map((i) => ({
+    installation: i,
+    app: appById(i.appId),
+    records: Object.values(i.data || {}).reduce((n, rows) => n + rows.filter((r) => !r.deleted).length, 0),
+  }));
+}
+
+export function studioSummary() {
+  const businessId = currentPlatformBusiness().id;
+  const apps = appsForBusiness(businessId);
+  const catalogue = catalogueApps(businessId);
+  return {
+    businessId, installed: apps.length, catalogue: catalogue.length,
+    records: apps.reduce((n, x) => n + Object.values(x.installation.data || {}).reduce((m, rows) => m + rows.filter((r) => !r.deleted).length, 0), 0),
+    drafts: STUDIO_APPS.filter((a) => a.status === 'draft' && (a.ownerBusinessId === businessId || a.ownerType === 'publisher')).length,
+    published: STUDIO_APPS.filter((a) => a.status === 'published').length,
+    grants: STUDIO_GRANTS.filter((g) => g.status === 'Active').length,
+    aiSeats: entitlementFor(businessId).aiSeats,
+  };
+}

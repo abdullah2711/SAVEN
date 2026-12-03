@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "status": "DESIGN_CONTRACT_NOT_LIVE_DISTRIBUTION",
+  "authority": "Owner expanded MVP mandate, 3 December 2026",
+  "ownershipModels": {
+    "economicSystems": "Economic Systems may develop, retain privately, publish, privately grant or configure an application for a customer.",
+    "customerOwned": "A customer may build an application for its own business and choose private, selected sharing or governed publication.",
+    "sharedRelease": "A shared release distributes authorized definitions and supported components only. It never transfers customer records, credentials, attachments or private mappings."
+  },
+  "lifecycle": [
+    "draft definition",
+    "validated definition",
+    "published release version",
+    "business-specific installation",
+    "business configuration and extensions",
+    "application records",
+    "controlled upgrade",
+    "disable/re-enable",
+    "retirement/uninstall"
+  ],
+  "release": {
+    "versioned": true,
+    "validation": ["entity and field identities", "reference targets", "form and register references", "workflow states and transitions", "permission matrix", "Core command mappings", "no customer data"],
+    "previewRequired": true,
+    "publisherAuthorityRequired": true,
+    "retainedHistory": true
+  },
+  "installation": {
+    "isolation": "Each business receives a separate installation, record store, configuration and permission scope.",
+    "sameReleaseDifferentCustomers": "Independent data and configuration; no shared operational records.",
+    "upgrade": "Preview compatibility, retain records and customer configuration, apply version only on explicit authority.",
+    "rollback": "Only a compatible retained release; schema compatibility and data migration evidence required.",
+    "disable": "Stops ordinary access and scheduled jobs; retains records and audit history.",
+    "uninstall": "Logical status; retains records, definitions, history and required Core evidence.",
+    "export": "Business-scoped authorized export; never another customer's data."
+  },
+  "distribution": {
+    "officialCatalogue": "Economic Systems approved release visible to eligible Studio businesses.",
+    "privateGrant": "Named business grant without public catalogue publication.",
+    "customerPublication": "Governed publication or selected sharing controlled by the owning customer.",
+    "grants": ["catalogue", "private", "customer"],
+    "dataPolicy": "No customer records, credentials, attachments, private configuration or confidential commercial information in a reusable catalogue release.",
+    "publisherIdentity": "Retained on every release and distribution record.",
+    "retirement": "Retain release and installation history; do not delete posted Core records or audit evidence."
+  },
+  "backendRequirements": {
+    "postgresql": "Definition, release, installation, grant, configuration, migration and audit records with exact version and tenant isolation.",
+    "objectStorage": "Definition bundles, documents and attachments authorized per business; never public catalogue leakage.",
+    "jobs": "Idempotent installation, upgrade, migration, rollback and retirement jobs with cancellation and evidence.",
+    "concurrency": "Version conflict detection and controlled upgrade locks.",
+    "recovery": "Installation-level restore and release compatibility evidence."
+  }
+}

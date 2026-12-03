@@ -1453,3 +1453,57 @@ every commission/WIP permutation. No supervisor or owner acceptance is claimed.
 Remaining boundaries are unchanged: live FBR/PRA, R2, Workers AI/OpenRouter, PostgreSQL
 migration/cutover and durable custom-field/register-preference storage need authority or backend
 work. Independent supervisor and owner acceptance are not claimed.
+
+### Expanded platform: Core, Studio, Publisher, AI and Ops — 3 December 2026
+
+- Recorded the owner's expanded product mandate and replaced the deferred-Studio framing. Core,
+  Studio, Publisher, AI and Integrations are independently entitled capabilities in one shared
+  platform. Studio may operate without Core, a chart of accounts or accounting configuration.
+- Added the shared platform store: businesses, identities, memberships, product entitlements, named
+  AI seats, Studio roles and platform audit. Three preview contexts share identity and state:
+  `/` Core, `/studio/` Studio/Publisher and `/operator/` Ops. `/subscriptions/` is a legacy Ops alias.
+- Added a versioned Studio application-definition contract (entities, typed/reference/calculated
+  fields, relationships, forms, registers, workflows, permissions, validations, documents and
+  canonical Core mappings) and a functional runtime with isolated records, registers, forms,
+  workflow transitions, reports, documents, logical deletion and retained history.
+- Added a visual Studio builder for data model, forms, registers, workflows, permissions,
+  validations, Core mappings and publication, plus a Publisher workspace for releases, private
+  grants, official catalogue, distribution history, installation isolation and controlled upgrades.
+- Applications can be disabled/re-enabled/uninstalled without deleting records or history. Two
+  businesses installing the same release receive independent record stores and configuration.
+- Added five representative applications through the shared runtime: recruitment, school fees,
+  construction progress, lease accounting support and shareholder/dividend management. Cedar
+  Workshop operates the recruitment application without Core.
+- Studio-to-Core integration uses canonical commands. School fee bills and certified construction
+  claims create Core invoice drafts; lease proposals prepare Core journal drafts. Core entitlement,
+  permission, period, approval, tax and reconciliation remain authoritative.
+- AI is native to Core and Studio, absent from Ops, and independent of the Integrations add-on.
+  Core tools now cover invoices, trial balance, parties, stock, assets, restricted payroll status,
+  approvals, correction explanation, journal preparation and payment reminders. Studio AI searches
+  the catalogue first, proposes reuse or an inspectable definition, validates it and applies only to
+  a private draft after confirmation.
+- Ops administers businesses/products, Core entitlements, Studio publications/installations, AI seat
+  allowances, commercial records, support, recovery, operator authority and log exports without an
+  AI interface or duplicated application builder.
+- Expanded Core form customization to ten forms (Journal entry, Sales invoice, Purchase bill,
+  Receipt/payment, Party, Item, Cash/bank sub-account, Asset, Project, Employee) with standard-field
+  visibility/order/defaults/required/read-only/conditional/permission rules and typed custom fields
+  with stable identities, references, header/line scope, accounting dimensions, register/report
+  exposure, versioning, rename/archive history, preview and restore. Invoice/purchase lines accept
+  line-level custom fields.
+- Added sessionStorage continuity across the three product URLs for the design fixture, including
+  Set-aware serialization. This is preview continuity, not production persistence.
+- Added platform contracts: portal/identity/entitlement, Studio application schema, Publisher
+  distribution/installation, AI tool registry, capability catalogue v3, commercial model v2 and
+  frontend command contract v31. Backend handover defines PostgreSQL, RLS, idempotency, upgrades,
+  jobs, object storage, AI and isolation requirements.
+- Verification after the final correction: **174 design tests**, **47/47 browser journeys**,
+  **219 business routes / 1,314 checks** at 1440/768/390 light/dark in each of three complete
+  cycles, **102 portal routes**, `npm run check`, plan validation and capability-catalog check all
+  pass.
+
+Remaining boundaries: no production PostgreSQL persistence/enforcement, durable Studio
+definitions/installations/records, object storage, scheduled jobs, migration/rollback/concurrency
+evidence, live FBR/PRA, R2, Workers AI/OpenRouter, commercial activation, independent supervisor
+review or owner acceptance. Tax and POS configuration editors are not yet in the custom-field
+editor set. Studio pricing/application-seat packaging remain owner decisions.

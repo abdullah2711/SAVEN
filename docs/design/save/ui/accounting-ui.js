@@ -185,7 +185,7 @@ export function createAccountingUI({render,navigate,notify,dirty,getCompany}){
          </details>
        </div>
      </div>
-     <form id="accounting-journal" class="panel-body">
+     <form id="accounting-journal" data-form-def="Journal entry" class="panel-body">
        ${draft.locked?`<div class="callout wide" role="status"><strong>${draft.state==='cancelled'?'Cancelled entry':'Posted entry'}.</strong> ${draft.state==='cancelled'?'It has no ledger effect and stays in the register until deleted. Its number is never reused.':'The content is read-only. Cancel removes its ledger effect but keeps it in the register; duplicate it to prepare a correction.'}</div>`:''}
        <div class="form-tabs" role="tablist"><button type="button" role="tab" data-form-tab="entry" aria-selected="${formTab==='entry'}">Entry</button><button type="button" role="tab" data-form-tab="more" aria-selected="${formTab==='more'}">More info</button></div>
        <div class="form-grid" ${formTab==='entry'?'':'hidden'}>
@@ -481,5 +481,5 @@ break;case 'open-group':navigate({module:'accounting',tab:'coa',mode:'editor',fo
  function itemDefaults(){return screens.itemDefaults();}
  function taxPage(tab){return screens.taxPage(tab);}
  function reportPage(tab){return screens.reportPage(tab);}
- return {addPosSale:screens.addPosSale,addPosReturn:screens.addPosReturn,abortPosSale:screens.abortPosSale,addInvoiceFromOrder:screens.addInvoiceFromOrder,addImportedInvoice:screens.addImportedInvoice,importContext,approvalsView:screens.approvalsView,approvalDetail:screens.approvalDetail,bindApprovals:screens.bindApprovals,approvalRequests:screens.approvalRequests,invoiceEditor:screens.invoiceEditor,returnEditor:screens.returnEditor,invoices:screens.invoices,view,editor,itemDefaults,taxPage,reportPage,newLabel,formMeta,prepareNew,invoiceRows:screens.invoiceRows,returns:screens.returns,journalDocs:screens.journalDocsForLedger,accounts:()=>accounts.map(a=>({...a})),bind,settings:page=>screens.settings(page),settingsEditor:(form,code)=>screens.settingsEditor(form,code)};
+ return {addPosSale:screens.addPosSale,addPosReturn:screens.addPosReturn,abortPosSale:screens.abortPosSale,addInvoiceFromOrder:screens.addInvoiceFromOrder,addImportedInvoice:screens.addImportedInvoice,addJournalDoc:screens.addJournalDoc,importContext,approvalsView:screens.approvalsView,approvalDetail:screens.approvalDetail,bindApprovals:screens.bindApprovals,approvalRequests:screens.approvalRequests,invoiceEditor:screens.invoiceEditor,returnEditor:screens.returnEditor,invoices:screens.invoices,view,editor,itemDefaults,taxPage,reportPage,newLabel,formMeta,prepareNew,invoiceRows:screens.invoiceRows,returns:screens.returns,journalDocs:screens.journalDocsForLedger,accounts:()=>accounts.map(a=>({...a})),bind,settings:page=>screens.settings(page),settingsEditor:(form,code)=>screens.settingsEditor(form,code)};
 }

@@ -6,8 +6,8 @@ import {registerArray} from './transaction.js';
 
 registerArray(CUSTOM_FIELDS, 'custom-fields');
 
-export const CUSTOM_FIELD_FORMS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt / payment', 'Party', 'Item', 'Cash / bank sub-account'];
-const TYPES = ['Text', 'Number', 'Date', 'Yes / no', 'Choice'];
+export const CUSTOM_FIELD_FORMS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt / payment', 'Party', 'Item', 'Cash / bank sub-account', 'Asset', 'Project', 'Employee'];
+const TYPES = ['Text', 'Number', 'Date', 'Yes / no', 'Choice', 'Reference'];
 
 const escape = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const slug = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'field';
@@ -20,6 +20,18 @@ function normalize(field, index) {
   if (!Array.isArray(field.history)) field.history = [{at: field.createdAt || '2026-11-30', action: 'Created', by: field.createdBy || 'A. Rehman', version: field.version}];
   if (field.type === 'Yes / no' && !Array.isArray(field.options)) field.options = ['yes', 'no'];
   if (field.type === 'Choice' && typeof field.options === 'string') field.options = field.options.split(',').map((x) => x.trim()).filter(Boolean);
+  if (field.section === undefined) field.section = 'Custom fields';
+  if (field.order === undefined) field.order = 0;
+  if (field.readOnly === undefined) field.readOnly = false;
+  if (field.defaultValue === undefined) field.defaultValue = '';
+  if (field.conditionField === undefined) field.conditionField = '';
+  if (field.conditionValue === undefined) field.conditionValue = '';
+  if (field.permission === undefined) field.permission = '';
+  if (field.scope === undefined) field.scope = 'header';
+  if (field.dimension === undefined) field.dimension = '';
+  if (field.register === undefined) field.register = true;
+  if (field.report === undefined) field.report = true;
+  if (field.referenceEntity === undefined) field.referenceEntity = '';
   return field;
 }
 
@@ -27,8 +39,8 @@ export function allCustomFields() {
   return CUSTOM_FIELDS.map(normalize);
 }
 
-export function activeFields(form) {
-  return allCustomFields().filter((field) => field.form === form && field.active !== false);
+export function activeFields(form, scope = '') {
+  return allCustomFields().filter((field) => field.form === form && field.active !== false && (!scope || (field.scope || 'header') === scope)).sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
 }
 
 export function fieldKey(name) { return 'custom_' + slug(name); }
@@ -38,9 +50,12 @@ export function customValues(record = {}, form = '') {
   for (const field of activeFields(form)) {
     const names = [field.name, ...(field.previousNames || [])];
     let value;
-    for (const name of names) {
-      if (record.custom && Object.prototype.hasOwnProperty.call(record.custom, name)) { value = record.custom[name]; break; }
-      if (record[fieldKey(name)] !== undefined) { value = record[fieldKey(name)]; break; }
+    if (record.custom && Object.prototype.hasOwnProperty.call(record.custom, field.id)) value = record.custom[field.id];
+    if (value === undefined) {
+      for (const name of names) {
+        if (record.custom && Object.prototype.hasOwnProperty.call(record.custom, name)) { value = record.custom[name]; break; }
+        if (record[fieldKey(name)] !== undefined) { value = record[fieldKey(name)]; break; }
+      }
     }
     out[field.name] = value !== undefined ? value : '';
     out[fieldKey(field.name)] = out[field.name];
@@ -48,22 +63,31 @@ export function customValues(record = {}, form = '') {
   return out;
 }
 
-export function customFieldInputs(form, record = {}, {className = ''} = {}) {
-  const fields = activeFields(form);
+export function customFieldInputs(form, record = {}, {className = '', scope = 'header'} = {}) {
+  const fields = activeFields(form, scope);
   if (!fields.length) return '';
   const values = customValues(record, form);
-  return fields.map((field) => {
-    const name = fieldKey(field.name);
-    const value = values[field.name] ?? '';
-    const required = field.required ? 'required' : '';
-    const help = field.help ? `<small class="secondary">${escape(field.help)}</small>` : '';
-    let control;
-    if (field.type === 'Number') control = `<input name="${name}" inputmode="decimal" value="${escape(value)}" ${required}>`;
-    else if (field.type === 'Date') control = `<input name="${name}" type="date" value="${escape(value)}" ${required}>`;
-    else if (field.type === 'Yes / no') control = `<select name="${name}" ${required}><option value="">—</option><option value="yes" ${value === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${value === 'no' ? 'selected' : ''}>No</option></select>`;
-    else if (field.type === 'Choice') control = `<select name="${name}" ${required}><option value="">Choose</option>${(field.options || []).map((option) => `<option value="${escape(option)}" ${String(value) === String(option) ? 'selected' : ''}>${escape(option)}</option>`).join('')}</select>`;
-    else control = `<input name="${name}" maxlength="160" value="${escape(value)}" ${required}>`;
-    return `<label class="${className}" data-custom-field="${escape(field.id)}">${escape(field.name)}${field.required ? ' *' : ''}${control}${help}</label>`;
+  const allowed = (key) => !key || typeof globalThis.__SAVEN_CAN_FIELD__ !== 'function' || globalThis.__SAVEN_CAN_FIELD__(key);
+  const sections = [...new Set(fields.filter((f) => allowed(f.permission)).map((f) => f.section || 'Custom fields'))];
+  return sections.map((section) => {
+    const rows = fields.filter((f) => (f.section || 'Custom fields') === section && allowed(f.permission));
+    if (!rows.length) return '';
+    return `<div class="wide" data-custom-section="${escape(section)}"><div class="section-title">${escape(section)}</div><div class="form-grid">${rows.map((field) => {
+      const name = fieldKey(field.name);
+      const value = values[field.name] ?? field.defaultValue ?? '';
+      const required = field.required ? 'required' : '';
+      const readOnly = field.readOnly ? 'readonly' : '';
+      const help = field.help ? `<small class="secondary">${escape(field.help)}</small>` : '';
+      const condition = field.conditionField ? `data-condition-field="${escape(field.conditionField)}" data-condition-value="${escape(field.conditionValue)}"` : '';
+      let control;
+      if (field.type === 'Number') control = `<input name="${name}" inputmode="decimal" value="${escape(value)}" ${required} ${readOnly}>`;
+      else if (field.type === 'Date') control = `<input name="${name}" type="date" value="${escape(value)}" ${required} ${readOnly}>`;
+      else if (field.type === 'Yes / no') control = `<select name="${name}" ${required} ${field.readOnly ? 'disabled' : ''}><option value="">—</option><option value="yes" ${value === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${value === 'no' ? 'selected' : ''}>No</option></select>`;
+      else if (field.type === 'Choice') control = `<select name="${name}" ${required} ${field.readOnly ? 'disabled' : ''}><option value="">Choose</option>${(field.options || []).map((option) => `<option value="${escape(option)}" ${String(value) === String(option) ? 'selected' : ''}>${escape(option)}</option>`).join('')}</select>`;
+      else if (field.type === 'Reference') control = `<input name="${name}" value="${escape(value)}" placeholder="${escape(field.referenceEntity || 'Reference')}" ${required} ${readOnly}>`;
+      else control = `<input name="${name}" maxlength="160" value="${escape(value)}" ${required} ${readOnly}>`;
+      return `<label class="${className}" data-custom-field="${escape(field.id)}" data-custom-version="${field.version}" ${condition}>${escape(field.name)}${field.required ? ' *' : ''}${control}${help}${field.dimension ? `<small class="secondary">Accounting dimension · ${escape(field.dimension)}</small>` : ''}</label>`;
+    }).join('')}</div></div>`;
   }).join('');
 }
 
@@ -72,14 +96,15 @@ export function readCustomFields(source, form, existing = {}) {
   const out = {...(existing || {})};
   for (const field of activeFields(form)) {
     const key = fieldKey(field.name);
-    if (data.has(key)) out[field.name] = String(data.get(key) ?? '');
-    else if (out[field.name] === undefined) out[field.name] = '';
+    const value = data.has(key) ? String(data.get(key) ?? '') : (out[field.id] ?? out[field.name] ?? '');
+    out[field.id] = value;
+    out[field.name] = value;
   }
   return out;
 }
 
 export function customFieldColumns(form) {
-  return activeFields(form).map((field) => ({key: fieldKey(field.name), label: field.name, field}));
+  return activeFields(form).filter((field) => field.register !== false).map((field) => ({key: fieldKey(field.name), label: field.name, field}));
 }
 
 export function customFieldCell(record, field) {
@@ -91,7 +116,7 @@ export function customFieldCell(record, field) {
   return escape(value);
 }
 
-export function addCustomField({form, name, type = 'Text', required = false, help = '', options = [], actor = 'A. Rehman', at = '2026-11-30'} = {}) {
+export function addCustomField({form, name, type = 'Text', required = false, help = '', options = [], section = 'Custom fields', order = 0, readOnly = false, defaultValue = '', conditionField = '', conditionValue = '', permission = '', scope = 'header', dimension = '', register = true, report = true, referenceEntity = '', actor = 'A. Rehman', at = '2026-11-30'} = {}) {
   if (!CUSTOM_FIELD_FORMS.includes(form)) return {ok: false, reason: 'Choose a supported form.'};
   const label = String(name || '').trim();
   if (!label) return {ok: false, reason: 'A field label is required.'};
@@ -102,6 +127,7 @@ export function addCustomField({form, name, type = 'Text', required = false, hel
   const field = normalize({
     id: 'CF-' + String(CUSTOM_FIELDS.length + 1).padStart(3, '0'),
     form, name: label, type, required: Boolean(required), help: String(help || ''), options: type === 'Choice' ? parsedOptions : type === 'Yes / no' ? ['yes', 'no'] : [],
+    section: section || 'Custom fields', order: Number(order) || 0, readOnly: Boolean(readOnly), defaultValue: String(defaultValue ?? ''), conditionField: String(conditionField || ''), conditionValue: String(conditionValue || ''), permission: String(permission || ''), scope: scope || 'header', dimension: String(dimension || ''), register: register !== false, report: report !== false, referenceEntity: String(referenceEntity || ''),
     active: true, version: 1, createdAt: at, updatedAt: at, createdBy: actor, updatedBy: actor,
     history: [{at, action: 'Created', by: actor, version: 1}],
   }, CUSTOM_FIELDS.length);
@@ -122,7 +148,7 @@ export function updateCustomField(id, patch = {}, {actor = 'A. Rehman', at = '20
     ? (Array.isArray(patch.options) ? patch.options : String(patch.options ?? (field.options || []).join(',')).split(',')).map((x) => String(x).trim()).filter(Boolean)
     : nextType === 'Yes / no' ? ['yes', 'no'] : [];
   if (nextType === 'Choice' && !nextOptions.length) return {ok: false, reason: 'A choice field needs at least one option.'};
-  const changed = nextName !== field.name || nextType !== field.type || Boolean(patch.required) !== Boolean(field.required) || String(patch.help ?? field.help) !== String(field.help) || nextOptions.join('|') !== (field.options || []).join('|');
+  const changed = nextName !== field.name || nextType !== field.type || Boolean(patch.required) !== Boolean(field.required) || String(patch.help ?? field.help) !== String(field.help) || nextOptions.join('|') !== (field.options || []).join('|') || (patch.section !== undefined && String(patch.section) !== String(field.section)) || (patch.order !== undefined && Number(patch.order) !== Number(field.order)) || (patch.readOnly !== undefined && Boolean(patch.readOnly) !== Boolean(field.readOnly)) || (patch.defaultValue !== undefined && String(patch.defaultValue) !== String(field.defaultValue)) || (patch.conditionField !== undefined && String(patch.conditionField) !== String(field.conditionField)) || (patch.conditionValue !== undefined && String(patch.conditionValue) !== String(field.conditionValue)) || (patch.permission !== undefined && String(patch.permission) !== String(field.permission)) || (patch.scope !== undefined && String(patch.scope) !== String(field.scope)) || (patch.dimension !== undefined && String(patch.dimension) !== String(field.dimension)) || (patch.referenceEntity !== undefined && String(patch.referenceEntity) !== String(field.referenceEntity));
   if (!changed) return {ok: true, field, unchanged: true};
   if (nextName !== field.name) field.previousNames = [...new Set([...(field.previousNames || []), field.name])];
   Object.assign(field, {
@@ -131,6 +157,18 @@ export function updateCustomField(id, patch = {}, {actor = 'A. Rehman', at = '20
     required: patch.required !== undefined ? Boolean(patch.required) : field.required,
     help: patch.help !== undefined ? String(patch.help) : field.help,
     options: nextOptions,
+    section: patch.section !== undefined ? String(patch.section) : field.section,
+    order: patch.order !== undefined ? Number(patch.order) || 0 : field.order,
+    readOnly: patch.readOnly !== undefined ? Boolean(patch.readOnly) : field.readOnly,
+    defaultValue: patch.defaultValue !== undefined ? String(patch.defaultValue) : field.defaultValue,
+    conditionField: patch.conditionField !== undefined ? String(patch.conditionField) : field.conditionField,
+    conditionValue: patch.conditionValue !== undefined ? String(patch.conditionValue) : field.conditionValue,
+    permission: patch.permission !== undefined ? String(patch.permission) : field.permission,
+    scope: patch.scope !== undefined ? String(patch.scope) : field.scope,
+    dimension: patch.dimension !== undefined ? String(patch.dimension) : field.dimension,
+    register: patch.register !== undefined ? Boolean(patch.register) : field.register,
+    report: patch.report !== undefined ? Boolean(patch.report) : field.report,
+    referenceEntity: patch.referenceEntity !== undefined ? String(patch.referenceEntity) : field.referenceEntity,
     version: Number(field.version || 1) + 1,
     updatedAt: at,
     updatedBy: actor,
@@ -160,6 +198,22 @@ export function restoreCustomField(id, {actor = 'A. Rehman', at = '2026-11-30'} 
   field.restoredBy = actor;
   field.history = [...(field.history || []), {at, action: 'Restored', by: actor, version: field.version}];
   return {ok: true, field};
+}
+
+export function bindCustomFieldConditions(root) {
+  root.querySelectorAll('[data-custom-field][data-condition-field]').forEach((label) => {
+    const key = label.dataset.conditionField;
+    const source = root.querySelector(`[name="${key}"]`) || root.querySelector(`[name="custom_${key}"]`);
+    if (!source) return;
+    const apply = () => {
+      const wanted = String(label.dataset.conditionValue || '').split(',').map((x) => x.trim()).filter(Boolean);
+      const value = String(source.value || '');
+      label.hidden = wanted.length ? !wanted.includes(value) : !value;
+    };
+    source.addEventListener('change', apply);
+    source.addEventListener('input', apply);
+    apply();
+  });
 }
 
 export function customFieldTypeOptions(selected = 'Text') {
