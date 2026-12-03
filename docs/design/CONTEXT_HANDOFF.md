@@ -36,8 +36,8 @@ specification. Completed corrections:
   releases while a third is developed and published.
 - **Genuine Studio AI.** AI now produces materially different fleet, clinic, field-service,
   membership, volunteer and generic operational blueprints; reuses matching catalogue applications;
-  proposes concrete field/workflow extensions; validates definitions; and applies only to private
-  drafts. The `studio-ai-app` journey builds, extends, publishes, installs and operates a fleet
+  proposes concrete field/workflow extensions; reviews an existing application for structural
+  gaps; validates definitions; and applies only to private drafts. The `studio-ai-app` journey builds, extends, publishes, installs and operates a fleet
   maintenance application entirely through AI and the builder.
 - **Application-level UI.** Operational runtime pages use business labels, human record labels,
   registers, forms, workflow, print/export and Core action previews. Builder controls, definition
@@ -54,7 +54,7 @@ specification. Completed corrections:
   denial, reference resolution, payments/advances, returns, inventory/WIP/assets, manufacturing and
   payroll/tax drafts, release isolation/upgrade/rollback, AI domain diversity and an operational
   AI-built application.
-- Verification after the corrective work: **212 design tests**, **48/48 browser journeys**,
+- Verification after the corrective work: **213 design tests**, **48/48 browser journeys**,
   **220 business routes / 1,320 checks** at 1440/768/390 light/dark, **102 portal routes**,
   `npm run check`, plan validation and capability-catalog check. Three complete cycles were run
   after the final correction before handover, each with the same counts.

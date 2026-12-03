@@ -1890,6 +1890,15 @@ async function studioScenario() {
   await sleep(700);
   assert((await exec(`return document.querySelector('h1')?.innerText||''`)).includes('Recruitment and hiring'), 'Studio AI reuse did not open the existing builder');
 
+  await navStudio('module=studio&tab=ai');
+  await exec(`const f=document.querySelector('[data-studio-ai-form]'); f.querySelector('[name=prompt]').value='Review recruitment for missing capabilities and inconsistencies'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  const review = await exec(`return document.body.innerText`);
+  assert(review.includes('Review findings') && review.includes('scheduled or event-driven'), 'Studio AI review did not return concrete application findings');
+  await exec(`document.querySelector('[data-studio-ai-apply]').click(); return true;`);
+  await sleep(650);
+  assert((await exec(`return document.querySelector('h1')?.innerText||''`)).includes('Recruitment and hiring'), 'Studio AI review did not open the application for correction');
+
   await navStudio('module=studio&tab=settings');
   await sleep(500);
   await exec(`const f=document.querySelector('[data-studio-business-form]'); f.querySelector('[name=business]').value='BIZ-CEDAR'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);

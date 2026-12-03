@@ -1603,8 +1603,8 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Outcome-based tests: `tests/design-business-commands.test.mjs`,
   `tests/design-studio-releases.test.mjs`, `tests/design-studio-ai.test.mjs`, and expanded
   `design-form-definitions`, `design-custom-registers`, `design-studio` and browser journeys.
-- Added record-level application authority, conditional fields, scheduled/event-driven actions, outbound integration mappings, application document preview/print and per-user application role assignment. Every configuration has a runtime effect and retained event/export evidence; no external provider is contacted.
-- Verification after the corrective work: **212 design tests**, **48/48 browser journeys**,
+- Added Studio AI review of existing applications with concrete structural findings, plus record-level application authority, conditional fields, scheduled/event-driven actions, outbound integration mappings, application document preview/print and per-user application role assignment. Every configuration has a runtime effect and retained event/export evidence; no external provider is contacted.
+- Verification after the corrective work: **213 design tests**, **48/48 browser journeys**,
   **220 business routes / 1,320 checks** at 1440/768/390 light/dark, **102 portal routes**,
   `npm run check`, plan validation and capability-catalog check. Three complete cycles were run
   after the final correction. Implementation commits `236540d` and `d8b8ef0`.

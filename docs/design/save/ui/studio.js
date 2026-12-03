@@ -431,11 +431,12 @@ function aiProposalView(proposal) {
   return `<section class="panel"><div class="panel-head"><h2>${e(proposal.id)} · ${proposal.mode === 'reuse' ? 'Catalogue reuse proposal' : 'New application proposal'}</h2><div class="related">${badge(proposal.status, statusKind(proposal.status))}${badge(proposal.mode === 'reuse' ? 'Reuse existing' : 'Draft generation')}</div></div><div class="panel-body">
     <div class="record-summary"><div><small>Request</small>${e(proposal.prompt)}</div><div><small>Catalogue match</small>${e(app ? app.name + ' v' + app.version : 'No exact match')}</div><div><small>Core mapping</small>${e(proposal.definition?.coreCommands?.length ? 'Optional Core commands' : 'Standalone')}</div></div>
     ${app ? `<div class="callout"><strong>Reuse before regeneration.</strong> ${e(app.name)} already covers ${e(app.entities.map((x) => x.name).join(', '))}. Configure or extend this definition rather than creating an overlapping application.</div>` : ''}
+    ${proposal.findings?.length ? `<div class="section-title">Review findings</div><ul class="contract-list">${proposal.findings.map((finding) => `<li>${e(finding)}</li>`).join('')}</ul>` : ''}
     ${proposal.extensions?.length ? `<div class="section-title">Proposed changes</div><div class="table-scroll"><table><thead><tr><th>Entity</th><th>Field</th><th>Type</th><th>Options</th></tr></thead><tbody>${proposal.extensions.map((x) => `<tr><td>${e(x.entityKey)}</td><td>${e(x.label)}</td><td>${e(x.type)}</td><td class="secondary">${e((x.options || []).join(', ') || '—')}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${proposal.definition ? `<div class="stats">${stat('Entities', String(proposal.definition.entities.length), 'Proposed records')}${stat('Fields', String(proposal.definition.entities.reduce((n, e) => n + e.fields.length, 0)), 'Typed fields')}${stat('Workflows', String(proposal.definition.workflows.length), 'Governed states')}${stat('Valid', proposal.validation?.ok ? 'Yes' : 'Review', 'Schema validation')}</div><div class="section-title">Proposed entities</div><div class="table-scroll"><table><thead><tr><th>Entity</th><th>Fields</th><th>Relationship</th></tr></thead><tbody>${proposal.definition.entities.map((entity) => `<tr><td>${e(entity.name)}</td><td>${e(entity.fields.map((f) => f.label).join(', '))}</td><td>${e(entity.relationships.map((r) => r.type).join(', ') || '—')}</td></tr>`).join('')}</tbody></table></div>` : ''}
     <div class="section-title" style="margin-top:20px">Test scenarios</div><ul class="task-list">${(proposal.tests || []).map((t) => `<li><span>${e(t)}</span>${badge('Retained', 'good')}</li>`).join('')}</ul>
-    <div class="related"><button type="button" class="button primary" data-studio-ai-apply="${e(proposal.id)}" ${proposal.status === 'applied' || (proposal.mode === 'new' && !proposal.definition) ? 'disabled' : ''}>${proposal.status === 'applied' ? 'Applied' : proposal.mode === 'extend' ? 'Apply changes to draft' : 'Create editable draft'}</button>${app ? routeButton({tab: 'builder', code: app.id}, 'Open existing builder', '', 'button') : ''}<button type="button" class="button" data-studio-nav="${e(nav({module: 'studio', tab: 'ai'}))}">New request</button></div>
-    <p class="form-note">${proposal.mode === 'reuse' ? 'Applying the reuse proposal opens the existing definition for configuration; it does not clone customer records.' : proposal.mode === 'extend' ? 'Applying adds the proposed fields and workflow changes to the existing draft. Nothing is published or installed automatically.' : 'Applying creates a new private draft owned by this business. Nothing is published or installed automatically.'}</p>
+    <div class="related"><button type="button" class="button primary" data-studio-ai-apply="${e(proposal.id)}" ${proposal.status === 'applied' || (proposal.mode === 'new' && !proposal.definition) ? 'disabled' : ''}>${proposal.status === 'applied' ? 'Applied' : proposal.mode === 'review' ? 'Open reviewed application' : proposal.mode === 'extend' ? 'Apply changes to draft' : 'Create editable draft'}</button>${app ? routeButton({tab: 'builder', code: app.id}, 'Open existing builder', '', 'button') : ''}<button type="button" class="button" data-studio-nav="${e(nav({module: 'studio', tab: 'ai'}))}">New request</button></div>
+    <p class="form-note">${proposal.mode === 'review' ? 'The review identifies structural gaps; it does not change the definition. Applying opens the existing application for correction and publication preparation.' : proposal.mode === 'reuse' ? 'Applying the reuse proposal opens the existing definition for configuration; it does not clone customer records.' : proposal.mode === 'extend' ? 'Applying adds the proposed fields and workflow changes to the existing draft. Nothing is published or installed automatically.' : 'Applying creates a new private draft owned by this business. Nothing is published or installed automatically.'}</p>
   </div></section>`;
 }
 
@@ -859,7 +860,7 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     const result = applyStudioProposal(proposal);
     if (!result.ok) { notify(result.reason); return; }
     proposal.status = 'applied';
-    notify(result.extended ? `${result.app.name} draft updated with the proposed changes.` : `${result.app.name} created as an editable private draft.`);
+    notify(result.reviewed ? `${result.app.name} opened for review. Correct the findings in the builder.` : result.extended ? `${result.app.name} draft updated with the proposed changes.` : `${result.app.name} created as an editable private draft.`);
     go({tab: 'builder', code: result.app.id, form: 'data'});
   }));
   document.querySelector('[data-studio-filter]')?.addEventListener('input', (ev) => {
@@ -1054,6 +1055,33 @@ export function generateStudioProposal(prompt, templateId) {
     platformAudit('Studio AI proposal', `${proposal.id} · extend ${app.id}`);
     return proposal;
   }
+  const reviewIntent = /\b(review|missing|inconsisten|validate|audit|gap)\b/.test(text);
+  if (matches.length && reviewIntent && !explicit) {
+    const app = matches[0];
+    const findings = [];
+    for (const entity of app.entities) {
+      if (!(app.forms || []).some((form) => form.entityId === entity.id)) findings.push(`${entity.name} has no record form.`);
+      if (!(app.registers || []).some((reg) => reg.entityId === entity.id)) findings.push(`${entity.name} has no register.`);
+      if (!(app.workflows || []).some((wf) => wf.entityId === entity.id) && entity.fields.some((f) => f.key === 'status')) findings.push(`${entity.name} has a status field but no workflow.`);
+      const reg = (app.registers || []).find((item) => item.entityId === entity.id);
+      if (reg && reg.columns.length < Math.min(3, entity.fields.length)) findings.push(`${entity.name} exposes only ${reg.columns.length} register column(s).`);
+    }
+    for (const grant of app.permissions || []) {
+      for (const entityId of grant.entities || []) if (!app.entities.some((entity) => entity.id === entityId)) findings.push(`Role ${grant.role} targets a missing entity.`);
+    }
+    if (!(app.documents || []).length) findings.push('No document format is configured.');
+    if (!(app.automations || []).length) findings.push('No scheduled or event-driven action is configured.');
+    if (!findings.length) findings.push('No structural gap was detected. Review data quality, permissions and operational acceptance before publication.');
+    const proposal = {
+      id: proposalId, at: stamp, prompt, mode: 'review', appId: app.id,
+      definition: null, findings, validation: validateApp(app), status: 'preview',
+      tests: [`Open ${app.name}`, 'Confirm each finding against the intended business process', 'Correct the definition in the builder', 'Re-run validation and preview one register and record', 'Publish only after the release checks pass'],
+    };
+    STUDIO_AI_PROPOSALS.push(proposal);
+    STUDIO_AI_RUNS.push({id: 'SAR-' + String(STUDIO_AI_RUNS.length + 1).padStart(4, '0'), at: proposal.at, seat: 'Named Studio AI seat', prompt, mode: 'review', status: 'answered', units: Math.max(1, Math.ceil(prompt.length / 40))});
+    platformAudit('Studio AI proposal', `${proposal.id} · review ${app.id}`);
+    return proposal;
+  }
   if (matches.length) {
     const app = matches[0];
     const proposal = {
@@ -1089,6 +1117,10 @@ export function applyStudioProposal(proposal) {
   if (proposal.mode === 'reuse') {
     const app = appById(proposal.appId);
     return app ? {ok: true, app, reused: true} : {ok: false, reason: 'Existing application not found.'};
+  }
+  if (proposal.mode === 'review') {
+    const app = appById(proposal.appId);
+    return app ? {ok: true, app, reviewed: true} : {ok: false, reason: 'Existing application not found.'};
   }
   if (proposal.mode === 'extend') {
     const app = appById(proposal.appId);

@@ -2874,7 +2874,9 @@
       "automations": "Scheduled date-based, record-created and workflow-transition actions record idempotent application events. No external provider is contacted by this fixture.",
       "integrations": "Outbound external field mappings prepare an inspectable payload from authorized application records, retain idempotent export events and never contact an endpoint in this fixture.",
       "documents": "Configured document formats preview and print application records with a non-statutory label.",
-      "releaseIsolation": "Published releases are immutable snapshots; installations execute their installed release."
+      "releaseIsolation": "Published releases are immutable snapshots; installations execute their installed release.",
+      "aiReview": "Studio AI can review an existing application for missing forms, registers, workflows, documents, automations and invalid role targets, return concrete findings and open the application for correction without mutating it.",
+      "aiExtension": "Studio AI can propose concrete fields/workflow extensions to an existing draft and apply only after human confirmation."
     }
   },
   "ai": {

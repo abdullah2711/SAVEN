@@ -38,6 +38,8 @@ Status: retained self-verification. This is not independent supervisor or owner 
 | 33 | Conditional application fields | A field shown only for a matching value is hidden and not validated otherwise; it becomes required when visible | `design-studio-automation.test.mjs`; builder field form | Pass |
 | 34 | Scheduled and event-driven application actions | A date-based action records once when due and not again on rerun; create and transition actions record events; future tasks do not run early | `design-studio-automation.test.mjs`; `studio-ai-app` journey | Pass |
 | 35 | External integration mapping | An outbound field mapping prepares an inspectable payload from authorized records, resolves display values, retains an export event and replays idempotently without contacting an endpoint | `design-studio-automation.test.mjs`; `studio-ai-app` journey | Pass |
+| 36 | AI review of an existing application | A review request returns concrete findings for missing workflows, documents, automations or register coverage and opens the existing application for correction without changing it | `design-studio-ai.test.mjs`; `studio` journey | Pass |
+ An outbound field mapping prepares an inspectable payload from authorized records, resolves display values, retains an export event and replays idempotently without contacting an endpoint | `design-studio-automation.test.mjs`; `studio-ai-app` journey | Pass |
 | 31 | Core AI operational assistance | Core AI answers import, onboarding/configuration and reconciliation-exception questions from typed tools and authorized context; it cannot change settings, import or correct records without a confirmed proposal | `assistant` journey; `contracts/ai-tool-registry-v1.json` v2 | Pass |
 
 ## Failure, refusal and recovery coverage
@@ -69,5 +71,5 @@ Status: retained self-verification. This is not independent supervisor or owner 
 - `node tools/build-capability-catalog.mjs --check`
 
 Exact pass counts are recorded in `docs/BUILD_STATE.md` and the continuation handoff after the
-final three cycles. The retained counts at this checkpoint are 212 design tests, 48 browser
+final three cycles. The retained counts at this checkpoint are 213 design tests, 48 browser
 journeys, 220 business routes / 1,320 checks at 1440/768/390 light/dark and 102 portal routes.

@@ -116,7 +116,7 @@ Remaining frontend gaps, not silently omitted:
 - Independent project-supervisor visual/usability review and owner acceptance are not claimed.
 
 Three complete self-audit cycles were run after the supervisor corrective completion. Each
-cycle passed **212 design tests**, **48/48 browser journeys**, the **220-route / 1,320-check** Core
+cycle passed **213 design tests**, **48/48 browser journeys**, the **220-route / 1,320-check** Core
 visual audit at 1440/768/390 light/dark, the **102 portal routes** across Core, Studio and Ops,
 `npm run check`, plan validation and the capability-catalog check. Results are recorded in `docs/BUILD_STATE.md` and the continuation
 handoff.
@@ -169,7 +169,7 @@ mandate. The following defects were corrected and retained as tests:
 | Record-level authority | Application roles grant entity/action authority and may be scoped to records the identity owns. Ownership is stamped on creation; lists, edits, transitions and Core actions enforce it. Administrators assign application roles per user inside the installation | `design-studio-automation.test.mjs`; `studio` journey; schema v2 |
 | Conditional fields | A field may declare a `field=value` condition. Hidden fields are disabled in the form and are not required or validated until the condition matches | `design-studio-automation.test.mjs`; builder field form |
 | Scheduled, event-driven actions and mappings | Scheduled date actions, record-created and transition actions record idempotent application events; outbound external mappings prepare inspectable payloads and retain idempotent export events. No external provider is contacted | `design-studio-automation.test.mjs`; `studio-ai-app` journey; schema v2 |
-| Outcome-based verification | Tests assert ledger/stock/asset/WIP/payment/return outcomes, idempotent replay, conflict refusal, version isolation, own-record scope, conditional-field validation, scheduled-event idempotency and integration payloads rather than only route rendering | 212 design tests; 48 browser journeys |
+| Outcome-based verification | Tests assert ledger/stock/asset/WIP/payment/return outcomes, idempotent replay, conflict refusal, version isolation, own-record scope, conditional-field validation, scheduled-event idempotency and integration payloads rather than only route rendering | 213 design tests; 48 browser journeys |
 
 Remaining boundaries, not silently omitted:
 

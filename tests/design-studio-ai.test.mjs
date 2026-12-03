@@ -47,3 +47,14 @@ test('applying a new AI definition creates a private editable draft and does not
   assert.equal(applied.app.entities.length, 3);
   assert.ok(applied.app.entities.some((e) => e.name === 'Vehicle'));
 });
+
+test('the AI reviews an existing application and returns concrete validation findings', () => {
+  const proposal = generateStudioProposal('Review recruitment for missing capabilities and inconsistencies');
+  assert.equal(proposal.mode, 'review');
+  assert.equal(proposal.appId, 'APP-RECRUIT');
+  assert.ok(proposal.findings.length >= 1);
+  assert.ok(proposal.findings.some((finding) => /scheduled or event-driven/i.test(finding)));
+  const applied = applyStudioProposal(proposal);
+  assert.equal(applied.ok, true, applied.reason);
+  assert.equal(applied.reviewed, true);
+});
