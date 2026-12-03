@@ -16,6 +16,7 @@ const fieldAllowed = (key) => (globalThis.__SAVEN_CAN_FIELD__ || (() => true))(k
 const actionAllowed = (module, page, action) => (globalThis.__SAVEN_CAN__ || (() => true))(module, page, action);
 const today = '2026-11-30';
 const AUDIT = [];
+registerArray(AUDIT, 'hrm-audit');
 const audit = (action, id, detail = '') => AUDIT.push({at: new Date().toISOString(), action, id, detail, actor: 'A. Rehman'});
 const F = {q: '', status: '', tab: 'employees'};
 let COMMISSION_PAGE = 1;

@@ -190,3 +190,19 @@ Still outstanding: live external/statutory connectors and credentials, complete 
 customisation beyond the implemented column controls, pagination for the remaining specialist
 registers and production PostgreSQL concurrency, bounded-processing and migration evidence.
 These are not claimed complete.
+
+## Studio-originated transactions and release migration (4 December 2026)
+
+- A Studio record that has produced a Core transaction retains the Core reference and locks the
+  mapped financial fields and their calculated dependencies. The lock is visible in the record form
+  and enforced by record updates, workflow transitions and deletion.
+- Corrections must use the Core cancellation, return, reversal or replacement path. The Studio record
+  remains historically traceable; issuing a replacement Studio record is a separate action.
+- A command preview must use the same authoritative operation and be revalidated after any material
+  state change. Settlement allocations are checked collectively.
+- Release upgrades validate existing records against the target definition. Incompatible mandatory
+  fields, types, uniqueness, references, workflow states or roles block activation until an explicit
+  migration mapping is supplied. Refusal preserves the prior release and operational data.
+- Automation actions create retained notifications or queue integration payloads. Failed actions
+  retain attempts and may be retried idempotently; production scheduling and external delivery remain
+  backend responsibilities.

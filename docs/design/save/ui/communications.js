@@ -3,6 +3,7 @@
 // a local simulation that records what a real adapter would have to do.
 import {escape as e} from './model.js';
 import {PARTIES} from './accounting-model.js';
+import {registerArray, registerValue} from './transaction.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
@@ -30,8 +31,11 @@ export const COMM_CONSENT = [
   {party: 'Harbour Textiles', channel: 'WhatsApp', status: 'Withdrawn', basis: 'Customer request', source: 'Support request SR-2026-014', at: '2026-11-22'},
   {party: 'Meridian Clinic', channel: 'WhatsApp', status: 'Granted', basis: 'Existing customer — collection reminder', source: 'Counter confirmation', at: '2026-11-02'},
 ];
+registerArray(COMM_LOG, 'communication-log');
+registerArray(COMM_CONSENT, 'communication-consent');
 
 let seq = 4;
+registerValue(() => seq, (value) => { seq = Number(value) || 4; }, 'communication-sequence');
 const nextId = () => 'MSG-2026-' + String(seq++).padStart(4, '0');
 const consentOf = (party, channel) => (COMM_CONSENT.filter((c) => c.party === party && c.channel === channel).at(-1) || {}).status || 'Not recorded';
 const badge = (status) => {

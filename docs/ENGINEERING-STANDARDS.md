@@ -330,3 +330,23 @@ reversal, amendment, settlement and dependent recalculation behaviour. Read
   runs atomically from the earliest affected date under period/policy controls.
 - Financial corrections require exact arithmetic, reconciliation, impact preview and retained
   before/after evidence. Status-only changes are not completion.
+
+## Authoritative command preview, lifecycle and release migration
+
+- A command preview must execute the same authoritative business operation as execution inside a
+  transaction or savepoint that is rolled back before returning. It must show the resolved party,
+  accounts, tax, discount, valuation, settlement and approval effect, not an independently
+  reimplemented estimate.
+- A preview confirmation must become stale when the payload, authority, balances, configuration,
+  source records or other material state changes. Execution must refuse stale confirmation.
+- Settlement allocations must be validated collectively against each document's outstanding balance.
+- A Studio record that has produced a Core transaction must lock the mapped financial fields and
+  their calculated dependencies. Workflow changes and deletion must not leave unsupported Core
+  invoices, payments, stock, assets or liabilities; correction must use the linked Core lifecycle.
+- An application upgrade must validate existing records against required fields, types, uniqueness,
+  references, workflow states and assigned roles before activation. Incompatible changes require an
+  explicit, validated migration mapping. Refusal must preserve the previously valid release and data.
+- AI, native forms, Studio and external integrations must submit the same canonical business
+  operations. AI confirmation may prepare a draft but may not bypass posting authority.
+- Tests must assert independently calculated outcomes, failure rollback and retained history, not
+  only successful responses or rendered routes.

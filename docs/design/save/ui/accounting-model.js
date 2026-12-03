@@ -1,5 +1,6 @@
 // Independent synthetic UI fixtures. No business storage or posting endpoint.
 import {cents,decimal} from './model.js';
+import {registerArray, registerObject} from './transaction.js';
 export const chart = [
   ['101001', 'Cash', 'asset', 'Cash and bank', 'cash', 'cash'],
   ['101002', 'Operating bank', 'asset', 'Cash and bank', 'bank', 'bank'],
@@ -287,3 +288,16 @@ export function trial(data,{from='2026-11-01',to='2026-11-30'}={},books=chart){l
 export function statements(data,range={},books=chart){const period=trial(data,range,books),all=trial(data,{from:'1900-01-01',to:range.to||'2026-11-30'},books),value=a=>cents(a.closingDebit)-cents(a.closingCredit),sum=(rows,type)=>rows.filter(a=>a.type===type).reduce((n,a)=>n+value(a),0n),income=period.filter(a=>a.type==='income').reduce((n,a)=>n+cents(a.credit)-cents(a.debit),0n),expenses=period.filter(a=>a.type==='expense').reduce((n,a)=>n+cents(a.debit)-cents(a.credit),0n),profit=income-expenses,accumulatedProfit=-sum(all,'income')-sum(all,'expense'),assets=sum(all,'asset'),liabilities=-sum(all,'liability'),capital=-sum(all,'equity');return {income:decimal(income),expenses:decimal(expenses),profit:decimal(profit),assets:decimal(assets),liabilities:decimal(liabilities),capital:decimal(capital),accumulatedProfit:decimal(accumulatedProfit),equity:decimal(capital+accumulatedProfit),balanced:assets===liabilities+capital+accumulatedProfit,accounts:all};}
 export function reviewJournal(draft,accounts=chart){if(!validDate(draft.date))throw Error('Choose a valid posting date.');if(!draft.reference?.trim()||draft.reference.length>60||!draft.narrative?.trim())throw Error('Reference and narrative are required.');if(!Array.isArray(draft.lines)||draft.lines.length<2||draft.lines.length>40)throw Error('Use 2 to 40 lines.');let debit=0n,credit=0n;const lines=draft.lines.map(l=>{if(!accounts.some(a=>a.code===l.account&&a.active))throw Error('Choose an active account.');const ctl=accounts.find(a=>a.code===l.account&&a.control);if(ctl&&!(l.party||'').trim())throw Error(ctl.code+' '+ctl.name+' is a control account: every line needs a party or sub-account, with no exception.');const dr=cents(l.debit||'0'),cr=cents(l.credit||'0');if(!((dr>0n&&cr===0n)||(cr>0n&&dr===0n)))throw Error('Each line needs one positive debit or credit.');debit+=dr;credit+=cr;return {...l,debit:decimal(dr),credit:decimal(cr)};});if(debit!==credit||debit===0n)throw Error('Debits and credits must balance before review.');return {lines,debit:decimal(debit),credit:decimal(credit),decision:draft.decision==='review'?'Independent review':'Authorized direct post',posted:false};}
 export function csv(rows){return rows.map(row=>row.map(value=>{let s=String(value??'');if(!/^-?\d+(?:\.\d+)?$/.test(s)&&/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}).join(',')).join('\r\n');}
+
+// Master data participates in the same transaction boundary as documents.
+registerArray(chart, 'chart-of-accounts');
+registerArray(PROJECTS, 'projects');
+registerArray(LOCATIONS, 'locations');
+registerArray(CASH_BANK, 'cash-bank');
+registerArray(TAX_RULES, 'tax-rules');
+registerArray(CUSTOM_FIELDS, 'custom-fields');
+registerArray(PARTIES, 'parties');
+registerArray(COST_CENTRES, 'cost-centres');
+registerArray(ADVANCES_SEED, 'advance-seed');
+registerArray(EXTRA_JOURNALS, 'extra-journals');
+registerObject(CURRENCIES, 'currencies');

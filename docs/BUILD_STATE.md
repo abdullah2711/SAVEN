@@ -1613,3 +1613,32 @@ Studio pricing/application-seat packaging remain owner decisions.
   concurrency evidence, live FBR/PRA, R2, Workers AI/OpenRouter, commercial activation, independent
   supervisor review and owner acceptance. Form/custom-field definitions and command idempotency
   state are session-only in the fixture.
+
+### Final integrity and frontend acceptance correction — commit `TO_BE_FILLED`, 4 December 2026
+
+- Replaced approximate command previews with authoritative previews: the same Core adapter runs
+  inside a rolled-back transaction snapshot, and the preview token includes the authoritative effect
+  plus registered business state. Execution refuses a stale preview.
+- Submission/posting/approval limits now use the authoritative transaction value. Collective
+  settlement allocations are summed per document and refused above the outstanding balance.
+- Studio records lock mapped financial fields and their calculated dependencies after a Core link;
+  workflow changes and logical deletion are refused until the Core transaction is corrected. The
+  lock is visible in the record form.
+- Release upgrades validate mandatory fields, value types, uniqueness, references, workflow states
+  and assigned roles against existing records. Explicit default/value/state migration mappings are
+  required for incompatible changes; refusal preserves the prior release and data. Settings exposes
+  a migration preview/apply workflow.
+- Confirmed Core AI journal proposals use the canonical command and produce a draft; posting remains
+  a separate Core action.
+- Automation actions create retained application notifications or queue integration payloads, keep
+  failures/attempts and support idempotent retry. Register search fields, filters, sort direction,
+  paging, reference labels, currency formatting and direct application tabs are enforced.
+- Added `design-studio-lifecycle.test.mjs`, `design-studio-upgrade.test.mjs`, expanded command,
+  automation and browser coverage, and the `studio-upgrade` journey.
+- Verification: **221 design tests**, **49/49 browser journeys**, **220 business routes / 1,320
+  checks** at 1440/768/390 light/dark, **102 portal routes**, `npm run check`, plan validation,
+  capability-catalog, print and statutory evidence. Three complete cycles were run after the final
+  correction.
+- Remaining boundaries: production PostgreSQL persistence/enforcement, durable definitions,
+  releases, records, scheduled jobs and external delivery, real provider credentials, production
+  migration/cutover, independent supervisor review and owner acceptance.

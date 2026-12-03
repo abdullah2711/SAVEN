@@ -1,7 +1,7 @@
 {
-  "version": 34,
+  "version": 35,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
-  "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance. Supervisor corrective mandate 3 December 2026: typed mapping, immutable releases, 30 connected commands and expanded Core form customisation.",
+  "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance. Supervisor corrective mandate 3 December 2026: typed mapping, immutable releases, 30 connected commands and expanded Core form customisation. Final integrity correction 4 December 2026: authoritative previews, lifecycle locks, migration validation and runtime completion.",
   "common": {
     "money": "decimal string, 2 places; integer minor units in storage",
     "quantity": "decimal string, up to 6 places; integer scaled in storage",
@@ -2876,7 +2876,13 @@
       "documents": "Configured document formats preview and print application records with a non-statutory label.",
       "releaseIsolation": "Published releases are immutable snapshots; installations execute their installed release.",
       "aiReview": "Studio AI can review an existing application for missing forms, registers, workflows, documents, automations and invalid role targets, return concrete findings and open the application for correction without mutating it.",
-      "aiExtension": "Studio AI can propose concrete fields/workflow extensions to an existing draft and apply only after human confirmation."
+      "aiExtension": "Studio AI can propose concrete fields/workflow extensions to an existing draft and apply only after human confirmation.",
+      "authoritativePreview": "Every command preview runs the same Core adapter inside a rolled-back transaction snapshot and hashes the payload, authoritative totals and registered business state. Execution refuses a changed preview.",
+      "lifecycleLocks": "Mapped financial fields and calculated dependencies lock after a record has produced a Core transaction; workflow-set changes to them are refused and deletion is blocked until the Core transaction is corrected.",
+      "upgradeIntegrity": "Upgrades validate required fields, value types, uniqueness, references, workflow states and assigned roles against existing records. Explicit default, value and state mappings are required when an incompatible change is found; failed activation preserves the prior release.",
+      "registerRuntime": "Configured search fields, filters, ascending/descending sort, paging and human-readable reference labels are enforced. Calculated monetary fields use the configured currency format.",
+      "automationActions": "Automations create retained in-application notifications or queue integration payloads. Failed events retain attempts and can be retried after correction.",
+      "aiCanonical": "Confirmed Core AI journal proposals use the canonical accounting.journal.prepare command and produce a draft with no ledger effect; posting remains a separate Core action."
     }
   },
   "ai": {

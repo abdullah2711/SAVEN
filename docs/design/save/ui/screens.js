@@ -340,6 +340,8 @@ const TAX_SAMPLE_ADJUSTMENTS = [
 const TAX_OPENING_DELETED = new Set();
 const TAX_AUDIT = [];
 const DOC_AUDIT = [];
+registerArray(TAX_AUDIT, 'tax-audit');
+registerArray(DOC_AUDIT, 'document-audit');
 const TAX_ADJUSTMENTS = [...TAX_SAMPLE_ADJUSTMENTS];
 let TAX_ADJUSTMENT_SEQ = TAX_SAMPLE_ADJUSTMENTS.length + 1;
 const TAX_SETTLEMENTS = [];
@@ -8396,6 +8398,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!cash || !['cash', 'bank'].includes(cash.kind)) commandProblem('Choose an existing cash or bank sub-account.');
     if (!resourceAllowed('cashBank', cash.code)) commandProblem('The cash account is outside the current resource scope.');
     const kind = isReceipt ? 'sales' : 'purchase';
+    const requested = new Map();
+    for (const allocation of payload.allocations || []) requested.set(allocation.document, round2((requested.get(allocation.document) || 0) + (Number(allocation.amount) || 0)));
     const allocations = (payload.allocations || []).map((allocation) => {
       const invoice = invoiceRows(kind).find((r) => r.id === allocation.document);
       if (!invoice) commandProblem(`Unknown ${isReceipt ? 'sales invoice' : 'purchase bill'} ${allocation.document}.`);
@@ -8404,8 +8408,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (['draft', 'pending'].includes(invoice.state)) commandProblem(`${allocation.document} is ${invoice.state}; post it before allocating a settlement.`);
       const amount = round2(allocation.amount);
       if (!(amount > 0)) commandProblem('Allocation amount must be greater than zero.');
-      if (amount > invoice.balance + 0.005) commandProblem(`Allocation ${amount} exceeds the ${invoice.balance} balance on ${invoice.id}.`);
-      return {doc: invoice.id, amount, method: cash.kind, account: cash.name};
+      const totalForDocument = requested.get(allocation.document);
+      if (totalForDocument > invoice.balance + 0.005) commandProblem(`Allocations totalling ${totalForDocument} exceed the ${invoice.balance} balance on ${invoice.id}.`);
+      return {doc: invoice.id, id: invoice.id, documentId: invoice.id, docType: isReceipt ? 'sales-invoice' : 'purchase-bill', amount, method: cash.kind, account: cash.name};
     });
     if (!allocations.length) commandProblem('At least one allocation is required.');
     const total = round2(allocations.reduce((n, a) => n + a.amount, 0));

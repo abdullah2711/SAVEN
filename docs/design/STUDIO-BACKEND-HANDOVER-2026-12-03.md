@@ -116,7 +116,7 @@ workarounds.
 
 ## 5. Canonical command registry
 
-The full command contract is `contracts/canonical-business-commands-v1.json` v4. It defines 30
+The full command contract is `contracts/canonical-business-commands-v1.json` v5. It defines 30
 connected commands covering invoices, bills, journals, receipts, payments, advances, inventory
 issue/receipt/transfer, WIP cost/release, asset acquisition/depreciation, manufacturing planning,
 payroll drafts, tax-entry preparation, master data, quotations, orders, returns, cancellation,
@@ -124,8 +124,10 @@ reversal, approvals, communications and authorized reads. Each command has a typ
 required/default fields, authority, preview, idempotency, source attribution, effects and result
 reconciliation. The browser fixture connects every command to a Core adapter; production must
 recompute the same identity, membership, entitlement, permission, resource/field scope, period,
-approval and lifecycle state on the server. A Studio application may expose only a connected
-command whose mapping validates.
+approval and lifecycle state on the server. Preview must run the same authoritative business
+operation in a transaction that is rolled back before returning, then require a fresh preview after
+any material state change. Settlement allocations must be summed per document before acceptance.
+A Studio application may expose only a connected command whose mapping validates.
 
 ## 6. Core form-definition and customization
 
@@ -163,6 +165,12 @@ must be regenerated from the active definition, not from a cached label.
 - Studio AI searches the authorized catalogue first, proposes reuse or a new definition, validates
   it and applies only to a private draft after confirmation.
 - Ops has no AI interface.
+- Studio records lock mapped financial fields and calculated dependencies after a Core link; the
+  server must reject financial changes, workflow-set changes and deletion until the linked Core
+  transaction is corrected, while retaining the Studio record and links.
+- Upgrade activation must validate due mandatory/type/unique/reference/workflow/role constraints and
+  require explicit migration mappings where incompatible. A failed activation must leave the prior
+  release, records and configuration intact.
 - Application permissions are checked per entity/action and may be scoped to records owned by the
   current identity. Record ownership is stamped on creation. Administrators assign application roles
   per user within the installation.

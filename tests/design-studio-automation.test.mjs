@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  newApp, addEntity, addField, addAutomation, addIntegration, addPermissionGrant,
+  newApp, addEntity, addField, addAutomation, addIntegration, addPermissionGrant, retryAutomationEvent,
   publishApp, installFromCatalogue, installedDefinition, createRecord, updateRecord,
   validateValues, runAutomations, integrationPayload, visibleRecordsFor, appAccess,
   installationById, appById, validateApp,
@@ -84,7 +84,8 @@ test('scheduled and event-driven actions run once, retain events and respect off
   const firstRun = runAutomations(installation, definition, {today: '2026-12-03'});
   assert.equal(firstRun.ok, true, firstRun.reason);
   assert.equal(firstRun.ran, 1);
-  assert.ok(firstRun.events[0].message.includes('Task is due'));
+  assert.equal(firstRun.events[0].status, 'completed');
+  assert.ok((installation.notifications || []).some((notification) => notification.message === 'Task is due'));
   const secondRun = runAutomations(installation, definition, {today: '2026-12-03'});
   assert.equal(secondRun.ok, true, secondRun.reason);
   assert.equal(secondRun.ran, 0, 'the same scheduled event must not be recorded twice');
@@ -121,4 +122,34 @@ test('external mappings prepare an inspectable payload and retain an idempotent 
   assert.equal(replay.ok, true);
   assert.equal(replay.replayed, true);
   assert.equal(installation.integrationLog.length, 1);
+});
+
+test('a failed automation retains its reason and can be retried after the mapping is corrected', () => {
+  const created = newApp({name: 'Automation retry probe', key: 'automation_retry_probe'});
+  assert.equal(created.ok, true, created.reason);
+  const app = created.app;
+  assert.equal(addEntity(app, {name: 'Dispatch', plural: 'Dispatches'}).ok, true);
+  const entity = app.entities[0];
+  assert.equal(addAutomation(app, {name: 'Queue dispatch', entityId: entity.id, trigger: 'create', action: 'integration', message: 'Dispatch payload'}).ok, true);
+  assert.equal(publishApp(app, {visibility: 'official', notes: 'Retry release'}).ok, true);
+  const installed = installFromCatalogue(app.id, 'BIZ-NORTH');
+  assert.equal(installed.ok, true, installed.reason);
+  const installation = installed.installation;
+  const record = createRecord({installation, app: installedDefinition(installation), entityId: entity.id, values: {name: 'Dispatch one'}});
+  assert.equal(record.ok, true, record.reason);
+  const failed = installation.events.find((event) => event.automation === 'Queue dispatch');
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.message, /integration mapping/i);
+  const retryFailed = retryAutomationEvent(installation, installedDefinition(installation), failed.id);
+  assert.equal(retryFailed.ok, true);
+  assert.equal(retryFailed.event.status, 'failed');
+  assert.equal(retryFailed.event.attempts, 2);
+  const mapping = addIntegration(app, {name: 'Dispatch export', entityId: entity.id, fields: 'dispatch_name: name'});
+  assert.equal(mapping.ok, true, mapping.reason);
+  const retried = retryAutomationEvent(installation, app, failed.id);
+  assert.equal(retried.ok, true, retried.reason);
+  assert.equal(retried.event.status, 'completed');
+  assert.equal(retried.event.attempts, 3);
+  assert.ok(installation.integrationLog.some((entry) => entry.integration === 'Dispatch export'));
+  assert.equal(retryAutomationEvent(installation, app, failed.id).ok, false);
 });

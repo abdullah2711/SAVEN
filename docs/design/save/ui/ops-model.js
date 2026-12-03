@@ -2,7 +2,7 @@
 // Every balance is derived from movements; nothing is stored twice.
 import {ITEMS, COST_CENTRES, PROJECTS, LOCATIONS, PARTIES, chart} from './accounting-model.js';
 import {postJournal} from './ledger-store.js';
-import {registerArray} from './transaction.js';
+import {registerArray, registerValue} from './transaction.js';
 import {BUSINESS_TODAY} from './periods.js';
 
 export const WAREHOUSES = [
@@ -52,6 +52,7 @@ export const STOCK_MOVES = (() => {
 // Authoritative event sequencing. The counter is assigned when a movement is
 // created and never inferred from a date or a textual identifier.
 let movementSequence = STOCK_MOVES.length;
+registerValue(() => movementSequence, (value) => { movementSequence = Number(value) || 0; }, 'stock-movement-sequence');
 STOCK_MOVES.forEach((movement, index) => { if (movement.sequence === undefined) movement.sequence = index + 1; });
 export function nextMovementSequence() { movementSequence += 1; return movementSequence; }
 export function registerStockMovement(movement) {
@@ -103,6 +104,7 @@ export function itemValue(item) { return r2(averageCost(item) * stockOf(item)); 
    Existing stock is captured once as an opening batch when tracking is enabled. */
 export const BATCHES = [];
 let batchSeq = 1;
+registerValue(() => batchSeq, (value) => { batchSeq = Number(value) || 1; }, 'batch-sequence');
 export const batchId = () => 'BAT-' + String(7001 + batchSeq++);
 
 export function batchPolicyOf(item) {

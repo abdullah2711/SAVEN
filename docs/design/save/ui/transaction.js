@@ -72,6 +72,19 @@ export function runTransaction(fn, label = 'operation') {
   }
 }
 
+
+export function previewTransaction(fn) {
+  if (depth > 0) return fn();
+  const snapshots = [...stores].map((store) => ({store, value: store.snapshot()}));
+  depth += 1;
+  let result;
+  let error = null;
+  try { result = fn(); } catch (caught) { error = caught; }
+  depth -= 1;
+  for (let i = snapshots.length - 1; i >= 0; i -= 1) snapshots[i].store.restore(snapshots[i].value);
+  if (error) throw error;
+  return result;
+}
 export function transactionStoreCount() { return stores.size; }
 
 // Browser-session handoff between the separate product URLs (Core, Studio,

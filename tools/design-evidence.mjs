@@ -239,6 +239,9 @@ try {
   await exec(`document.querySelector('table')?.scrollIntoView({block:'center'}); return true;`);
   await sleep(200);
   await shot('2026-12-03-immutable-release-checksums', false);
+  await request('POST', `/session/${session}/url`, {url: 'http://savenuitest.localhost:8795/studio/#module=studio&tab=applications&code=INST-102&screen=ENT-SCHOOL-FEEBILL&form=register'});
+  await sleep(600);
+  await shot('2026-12-03-application-register-navigation');
   await request('POST', `/session/${session}/url`, {url: 'http://savenuitest.localhost:8795/studio/#module=studio&tab=applications&code=INST-106'});
   await sleep(600);
   await shot('2026-12-03-application-access-roles');

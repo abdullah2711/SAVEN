@@ -1,7 +1,7 @@
 {
-  "version": 4,
+  "version": 5,
   "status": "DESIGN_AND_FRONTEND_FIXTURE_IMPLEMENTED",
-  "authority": "Owner expanded MVP mandate and supervisor corrective mandate, 3 December 2026",
+  "authority": "Owner expanded MVP mandate and supervisor final integrity correction, 4 December 2026",
   "envelope": {
     "required": [
       "identityId",
@@ -31,7 +31,7 @@
       "A canonical command is the only supported way for Studio or AI to request a Core financial effect.",
       "Studio never writes Core accounting tables directly."
     ],
-    "preview": "The service computes a preview version from command, version, business and payload. Execution refuses a stale preview.",
+    "preview": "The preview executes the same Core adapter against an isolated transaction snapshot, then hashes the payload, authoritative effect and registered business state. Execution refuses a stale preview.",
     "sourceAttribution": "Every result and audit entry retains source type, application, installation, release, record, command, actor, correlation and idempotency key."
   },
   "commands": [
@@ -1539,7 +1539,7 @@
       "id": "search.read",
       "version": 1,
       "product": "core",
-      "permission": "home.workspace.view",
+      "permission": "accounting.journals.view",
       "summary": "Search authorized documents and master data with resource-scope filtering.",
       "payload": {
         "query": {
@@ -1600,7 +1600,7 @@
       "search.read"
     ],
     "definedNotConnected": [],
-    "rule": "A Studio application may expose a canonical command only when its payload mapping validates and a Core adapter is connected."
+    "rule": "Every connected command has an authoritative dry-run preview and a single Core adapter; Studio, AI and native Core forms invoke the same operations."
   },
   "ai": {
     "sameAuthorityAsRequester": true,

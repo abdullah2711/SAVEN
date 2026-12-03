@@ -140,7 +140,7 @@ Studio does not contain a second accounting engine. It submits typed canonical c
   reviewed and posted in Core.
 
 The full envelope, authority and idempotency rules are in
-`contracts/canonical-business-commands-v1.json` v4. The registry defines 30 connected commands
+`contracts/canonical-business-commands-v1.json` v5. The registry defines 30 connected commands
 covering invoices, bills, journals, receipts, payments, advances, inventory issue/receipt/transfer,
 WIP cost/release, asset acquisition/depreciation, manufacturing planning, payroll drafts, tax-entry
 preparation, master data, quotations, orders, returns, cancellation, reversal, approvals,
@@ -241,7 +241,7 @@ Retained evidence includes:
 - `tools/design-regression.mjs` — `studio`, `studio-ai-app`, `studio-core`, `ops`, `forms` and the
   retained Core journeys, including custom-field register columns and the custom-field report.
 - Contract files: platform portals, Studio schema, Publisher/distribution, AI tool registry,
-  capability catalogue v3, commercial model v2, frontend command contract v34 and canonical
+  capability catalogue v3, commercial model v2, frontend command contract v35 and canonical
   business commands v1.
 
 Not claimed: production PostgreSQL enforcement, live FBR/PRA, live R2, live Workers AI/OpenRouter,

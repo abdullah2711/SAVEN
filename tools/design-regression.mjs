@@ -730,9 +730,9 @@ async function assistantScenario() {
   await exec(`document.querySelector('[data-ai-confirm]').click(); return true;`);
   await sleep(650);
   const confirmed = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
-  assert(confirmed.toast.includes('GL-AI-') && confirmed.body.includes('posted journal'), `Proposal was not confirmed into a journal: ${confirmed.toast}`);
+  assert(confirmed.toast.includes('canonical journal command') && confirmed.body.includes('posting remains a separate') && confirmed.body.includes('draft journal'), `Proposal was not confirmed through the canonical journal command: ${confirmed.toast}`);
   await go('module=accounting&tab=journals');
-  assert((await exec(`return document.body.innerText.includes('GL-AI-AIP-2026-0001')`)), 'Confirmed assistant journal is missing from the journal register');
+  assert((await exec(`return document.body.innerText.includes('Accrued electricity for November')`)), 'Confirmed assistant draft journal is missing from the journal register');
   await go('module=reports&tab=trial');
   assert((await exec(`return document.body.innerText.includes('Full ledger reconciles')`)), 'Assistant journal left the trial balance unreconciled');
   await go('module=assistant&tab=actions');
@@ -2042,6 +2042,22 @@ async function studioAiAppScenario() {
   await sleep(450);
   const recordView = await exec(`return document.querySelector('main')?.innerText||''`);
   assert(recordView.includes('FLT-001') && !recordView.includes('Calculated from the definition'), 'Operational record still reads like a developer definition');
+  await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-FLEET_MAINTENANCE-VEHICLE&form=register`);
+  await sleep(450);
+  const registerNav = await exec(`return document.querySelector('main')?.innerText||''`);
+  assert(registerNav.includes('Vehicles') && registerNav.includes('Maintenance jobs') && registerNav.includes('Reports & documents'), 'Installed application did not expose direct application-specific navigation');
+  await exec(`const f=document.querySelector('[data-studio-filter]'); const s=f.querySelector('[name=status]'); if(!s) throw new Error('status filter missing'); s.value='Workshop'; s.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(450);
+  assert((await exec(`return document.querySelector('main')?.innerText||''`)).includes('No vehicles match'), 'Configured register filter did not filter the application register');
+  await exec(`document.querySelector('[data-studio-reset]').click(); return true;`);
+  await sleep(400);
+  await exec(`const f=document.querySelector('[data-studio-filter]'); const q=f.querySelector('[name=q]'); q.value='Volvo'; q.dispatchEvent(new Event('input',{bubbles:true})); return true;`);
+  await sleep(450);
+  assert((await exec(`return document.querySelector('main')?.innerText||''`)).includes('FLT-001'), 'Configured register search did not find the record');
+  await exec(`document.querySelector('[data-studio-reset]').click(); return true;`);
+  await sleep(350);
+  await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-FLEET_MAINTENANCE-VEHICLE&mode=${vehicleId}`);
+  await sleep(450);
   await exec(`document.querySelector('[data-studio-integration]')?.click(); return true;`);
   await sleep(500);
   const integration = await exec(`return {body:document.querySelector('main')?.innerText||'', count:document.querySelector('[data-studio-record-form]')?.dataset.studioIntegrations||'', buttons:[...document.querySelectorAll('[data-studio-integration]')].length, toast:document.querySelector('#toast')?.textContent||''}`);
@@ -2064,6 +2080,59 @@ async function studioAiAppScenario() {
   await sleep(500);
   const automation = await exec(`return document.querySelector('main')?.innerText||''`);
   assert(automation.includes('Job due reminder') && automation.includes('Maintenance job is due'), 'Scheduled application action did not record its event');
+  assert(automation.includes('Application notifications') && automation.includes('queued in the application inbox'), 'Scheduled automation did not create the supported notification action');
+}
+
+async function studioUpgradeScenario() {
+  await navStudio('module=studio&tab=settings');
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-business-form]'); f.querySelector('[name=business]').value='BIZ-NORTH'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  await navStudio('module=studio&tab=builder');
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-app-form]'); f.querySelector('[name=name]').value='Upgrade browser probe'; f.querySelector('[name=key]').value='upgrade_browser'; f.querySelector('[name=description]').value='Release migration acceptance'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  const appId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')||''`);
+  assert(appId, 'Upgrade scenario did not create an application');
+  await exec(`const f=document.querySelector('[data-studio-entity-form]'); f.querySelector('[name=name]').value='Record'; f.querySelector('[name=plural]').value='Records'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  await navStudio(`module=studio&tab=builder&code=${appId}&form=publish`);
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-publish-form]'); f.querySelector('[name=visibility]').value='official'; f.querySelector('[name=notes]').value='Upgrade base release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  await navStudio(`module=studio&tab=catalogue&code=${appId}`);
+  await sleep(450);
+  await exec(`document.querySelector('[data-studio-install-form]')?.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  const installationId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')||''`);
+  assert(installationId, 'Upgrade scenario did not install the base release');
+  await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-UPGRADE_BROWSER-RECORD&form=new`);
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-record-form]'); f.querySelector('[name=field_name]').value='Existing record'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  await navStudio(`module=studio&tab=builder&code=${appId}&form=data`);
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-field-form]'); f.querySelector('[name=label]').value='Required code'; f.querySelector('[name=key]').value='requiredCode'; f.querySelector('[name=type]').value='text'; f.querySelector('[name=required]').value='yes'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  await navStudio(`module=studio&tab=builder&code=${appId}&form=publish`);
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-publish-form]'); f.querySelector('[name=visibility]').value='official'; f.querySelector('[name=notes]').value='Upgrade migration release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  await navStudio('module=studio&tab=settings');
+  await sleep(500);
+  const row = await exec(`const button=[...document.querySelectorAll('[data-studio-upgrade]')].find((b)=>b.closest('tr')?.innerText.includes('Upgrade browser probe')); button?.click(); return true;`);
+  await sleep(550);
+  const migration = await exec(`return {body:document.querySelector('main')?.innerText||'', form:!!document.querySelector('[data-studio-migration]'), apply:!!document.querySelector('[data-studio-upgrade-apply]')}`);
+  assert(migration.form && migration.apply && migration.body.includes('Release migration preview'), `Upgrade preview did not expose the migration workflow: ${JSON.stringify(migration).slice(0,1500)}`);
+  assert(migration.body.includes('Required code'), 'Upgrade preview did not identify the missing mandatory field');
+  await exec(`const t=document.querySelector('[data-studio-migration]'); t.value='{"defaults":{"ENT-UPGRADE_BROWSER-RECORD.requiredcode":"AUTO-1"}}'; return true;`);
+  await exec(`document.querySelector('[data-studio-upgrade-apply]').click(); return true;`);
+  await sleep(800);
+  const upgraded = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.querySelector('main')?.innerText||''}`);
+  assert(upgraded.toast.includes('upgraded to v2'), `Validated upgrade did not complete: ${upgraded.toast}`);
+  await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-UPGRADE_BROWSER-RECORD&form=register`);
+  await sleep(400);
+  assert((await exec(`return document.querySelector('main')?.innerText||''`)).includes('Records'), 'Upgraded installation did not retain its record register');
 }
 
 async function studioCoreScenario() {
@@ -2076,7 +2145,8 @@ async function studioCoreScenario() {
   await sleep(450);
   assert((await exec(`return document.querySelector('main')?.innerText||''`)).includes('17500'), 'Core command preview did not show the invoice total');
   await exec(`document.querySelector('[data-studio-core]').click(); return true;`);
-  await sleep(1100);
+  await sleep(800);
+
   const invoice = await exec(`return {path:location.pathname,hash:location.hash,h1:document.querySelector('h1')?.innerText||'',description:document.querySelector('[name=description]')?.value||''}`);
   assert(invoice.path === '/' && invoice.h1 === 'Sales invoice' && invoice.description.includes('School fees and students') && invoice.hash.includes('code=SI-'), `Studio school invoice did not enter canonical Core: ${JSON.stringify(invoice)}`);
   await navStudio('module=studio&tab=applications&code=INST-102&screen=ENT-SCHOOL-FEEBILL&mode=FEE-002');
@@ -2135,7 +2205,7 @@ async function studioCoreScenario() {
 }
 
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['studio-ai-app', studioAiAppScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['studio-ai-app', studioAiAppScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario], ['studio-upgrade', studioUpgradeScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

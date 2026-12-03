@@ -2,8 +2,7 @@
 // model service is called, no prompt or record leaves the browser, and every
 // write is a typed proposal that requires an explicit human confirmation.
 import {escape as e} from './model.js';
-import {postJournal} from './ledger-store.js';
-import {runTransaction} from './transaction.js';
+import {commandEnvelope} from './core-command-service.js';
 import {postingProblem} from './periods.js';
 import {currentUser, can, withinLimit, limitFor} from './access-store.js';
 import {COMM_CONSENT} from './communications.js';
@@ -200,8 +199,8 @@ function proposalPreview(p) {
     ${['draft_accrual_journal','prepare_accrual_journal'].includes(p.tool) ? `<div class="table-scroll" style="margin-top:18px"><table><thead><tr><th>Account</th><th>Description</th><th class="numeric">Debit</th><th class="numeric">Credit</th></tr></thead><tbody>${p.lines.map((l) => `<tr><td class="mono">${e(l.account)}</td><td>${e(l.description || p.narrative)}</td><td class="numeric">${l.debit ? money(l.debit) : ''}</td><td class="numeric">${l.credit ? money(l.credit) : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="2">Balance check</td><td class="numeric">${money(p.lines.reduce((n, l) => n + Number(l.debit || 0), 0))}</td><td class="numeric">${money(p.lines.reduce((n, l) => n + Number(l.credit || 0), 0))}</td></tr></tfoot></table></div>` : `<p><strong>Recipient:</strong> ${e(p.recipient)}<br><strong>Channel:</strong> ${e(p.channel)}<br><strong>Message:</strong> ${e(p.message)}</p>`}
     <div class="section-title" style="margin-top:22px">Checks performed</div><ul class="task-list">${(p.checks || []).map((c) => `<li><span>${e(c.label)}</span>${badge(c.ok ? 'Pass' : 'Blocked', c.ok ? 'good' : 'warn')}</li>`).join('')}</ul>
     ${p.reason ? `<p class="error" role="alert">${e(p.reason)}</p>` : ''}
-    ${p.status === 'preview' ? `<div class="related"><button type="button" class="button primary" data-ai-confirm="${e(p.id)}">Confirm and ${['draft_accrual_journal','prepare_accrual_journal'].includes(p.tool) ? 'post journal' : 'approve draft'}</button><button type="button" class="button" data-ai-cancel="${e(p.id)}">Cancel proposal</button></div><p class="form-note">Confirmation rechecks consent, the user’s permission, period, amount limit and account state. A posting proposal creates one balanced journal or nothing; a reminder proposal records an approved draft and does not send it.</p>` : ''}
-    ${p.status === 'confirmed' ? `<p class="form-note">Confirmed ${e(p.confirmedAt)}${p.journalId ? ' · posted journal ' + e(p.journalId) : ' · no message was sent'}. The audit run and proposal remain retained.</p>` : ''}
+    ${p.status === 'preview' ? `<div class="related"><button type="button" class="button primary" data-ai-confirm="${e(p.id)}">Confirm and ${['draft_accrual_journal','prepare_accrual_journal'].includes(p.tool) ? 'prepare draft journal' : 'approve draft'}</button><button type="button" class="button" data-ai-cancel="${e(p.id)}">Cancel proposal</button></div><p class="form-note">Confirmation rechecks consent, the user’s permission, period, amount limit and account state, then submits the same canonical Core journal command used by native forms. The result is a draft journal; posting remains a separate authorized Core action. A reminder proposal records an approved draft and does not send it.</p>` : ''}
+    ${p.status === 'confirmed' ? `<p class="form-note">Confirmed ${e(p.confirmedAt)}${p.journalId ? ' · draft journal ' + e(p.journalId) + ' prepared through the canonical Core command; posting remains a separate Core action' : ' · no message was sent'}. The audit run and proposal remain retained.</p>` : ''}
   </div></section>`;
 }
 
@@ -322,7 +321,7 @@ function buildReminder(notify, rerender, ctx) {
   rerender();
 }
 
-function confirmProposal(id, notify, rerender) {
+function confirmProposal(id, notify, rerender, ctx = {}) {
   const p = AI_PROPOSALS.find((x) => x.id === id);
   if (!p || p.status !== 'preview') { notify('This proposal is no longer awaiting confirmation.'); return; }
   if (!consentOn()) { p.status = 'exception'; p.reason = 'Company AI processing was disabled after the preview.'; recordRun({kind: 'proposal', tool: p.tool, question: p.narrative || p.source, status: 'exception', citations: [], tokens: 0, cost: 0}); notify('Confirmation refused: AI processing consent is disabled.'); rerender(); return; }
@@ -338,20 +337,31 @@ function confirmProposal(id, notify, rerender) {
       rerender();
       return;
     }
+    if (!ctx?.core?.commands) {
+      p.status = 'exception';
+      p.reason = 'The canonical Core command service is unavailable.';
+      notify('Confirmation refused: the canonical Core command service is unavailable.');
+      rerender();
+      return;
+    }
     try {
-      const journalId = 'GL-AI-' + p.id;
-      runTransaction(() => {
-        postJournal({id: journalId, date: p.date, narrative: p.narrative, party: '', source: 'Assistant proposal', subtype: 'Accrual', lines: p.lines, reference: p.id, project: '', location: ''});
-        p.journalId = journalId;
-        p.status = 'confirmed';
-        p.confirmedAt = now();
-        recordRun({kind: 'proposal', tool: p.tool, question: p.narrative, status: 'confirmed', citations: [journalId], tokens: 0, cost: 0});
-      }, 'assistant-proposal');
-      notify(`Proposal confirmed. Balanced journal ${journalId} was posted; the proposal and audit run are retained.`);
+      const payload = {date: p.date, narrative: p.narrative, reference: p.id, source: 'AI assistant proposal', subtype: 'Accrual', location: 'HQ', lines: p.lines.map((line) => ({account: line.account, debit: line.debit, credit: line.credit}))};
+      const envelope = commandEnvelope({command: 'accounting.journal.prepare', payload, source: {type: 'ai', proposalId: p.id}, identityId: ctx.core.identityId, businessId: ctx.core.businessId, membershipId: ctx.core.membershipId, idempotencyKey: `ai-proposal:${p.id}`, correlationId: `AI-${p.id}`});
+      const preview = ctx.core.commands.previewEnvelope(envelope);
+      if (!preview.ok) throw new Error(preview.reason || (preview.blockers || []).join(' '));
+      const result = ctx.core.commands.executeEnvelope({...envelope, expectedPreview: preview.previewVersion});
+      if (!result.ok) throw new Error(result.reason || 'The canonical journal command was refused.');
+      const journalId = result.documents?.[0]?.id || '';
+      p.journalId = journalId;
+      p.status = 'confirmed';
+      p.confirmedAt = now();
+      p.canonical = {command: 'accounting.journal.prepare', status: result.status, correlationId: envelope.correlationId, idempotencyKey: envelope.idempotencyKey};
+      recordRun({kind: 'proposal', tool: p.tool, question: p.narrative, status: 'confirmed', citations: [journalId], tokens: 0, cost: 0});
+      notify(`Proposal confirmed through the canonical journal command. Draft ${journalId} is retained; Core posting remains a separate authorized action.`);
     } catch (error) {
       p.status = 'exception';
       p.reason = error.message;
-      notify(`The proposal was not posted: ${error.message}`);
+      notify(`The proposal was not prepared: ${error.message}`);
     }
     rerender();
     return;
@@ -405,7 +415,7 @@ export function bind(render, notify, navigate, ctx = {}) {
     FORM = {...FORM, invoice: v.invoice, channel: v.channel};
     buildReminder(notify, render, ctx);
   });
-  document.querySelectorAll('[data-ai-confirm]').forEach((b) => b.addEventListener('click', () => confirmProposal(b.dataset.aiConfirm, notify, render)));
+  document.querySelectorAll('[data-ai-confirm]').forEach((b) => b.addEventListener('click', () => confirmProposal(b.dataset.aiConfirm, notify, render, ctx)));
   document.querySelectorAll('[data-ai-cancel]').forEach((b) => b.addEventListener('click', () => {
     const p = AI_PROPOSALS.find((x) => x.id === b.dataset.aiCancel);
     if (p && p.status === 'preview') { p.status = 'cancelled'; p.reason = 'Cancelled by the requesting user before confirmation.'; recordRun({kind: 'proposal', tool: p.tool, question: p.narrative || p.source, status: 'cancelled', citations: [], tokens: 0, cost: 0}); notify('Proposal cancelled. Nothing was posted or sent.'); render(); }

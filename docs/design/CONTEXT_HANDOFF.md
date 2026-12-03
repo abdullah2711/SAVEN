@@ -7,7 +7,51 @@
 > domain, TLS, tunnel, session or service change is authorized by the frontend assignment.
 > Core and Studio share business identity but use separate host-only sessions; Ops uses the
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
-## Current continuation checkpoint — supervisor corrective completion — 3 December 2026
+## Current continuation checkpoint — final integrity and frontend acceptance correction — 4 December 2026
+
+Implementation commit: `TO_BE_FILLED` on `opencode/design-theme-v1`. This is the corrective
+submission for the supervisor's final integrity review of `5d12aee`. Read
+`docs/design/COMPLETION-REGISTER-2026-12-01.md`,
+`docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`,
+`docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`, `contracts/canonical-business-commands-v1.json`
+v5, `contracts/frontend-command-contract-v1.json` v35 and `contracts/studio-application-v1.schema.json`
+v3 before continuing.
+
+Completed corrections:
+
+- **Authoritative command previews.** Every preview executes the same Core adapter inside a
+  rolled-back transaction snapshot, returns the real totals/blockers, and hashes the authoritative
+  effect plus registered business state. Execution refuses a stale preview after a material change.
+- **Authoritative value and settlement checks.** Submission/posting/approval limits use the
+  authoritative gross, settlement, journal, stock or cost value. Split allocations to one document
+  are summed and refused above its outstanding balance.
+- **Studio lifecycle locks.** Mapped financial fields and their calculated dependencies lock after a
+  Core link. Workflow-set changes and logical deletion are refused; the field shows the lock.
+- **Release migration integrity.** Upgrades validate mandatory fields, types, uniqueness,
+  references, workflow states and assigned roles against existing records. Explicit default, value
+  and state mappings are required for incompatible changes; refusal preserves the prior release,
+  records and configuration. A migration preview/apply workflow is available in Settings.
+- **AI through the canonical command.** Confirmed AI journal proposals now execute
+  `accounting.journal.prepare` and produce a draft; posting remains a separate Core action.
+- **Automation actions.** Scheduled and event actions create retained notifications or queue
+  integration payloads, retain failures/attempts and support idempotent retry.
+- **Runtime completion.** Configured search fields, filters, ascending/descending sort, paging,
+  human-readable reference labels, calculated currency formatting and direct application tabs are
+  enforced. Builder, Catalogue, Publisher and AI tabs are authority-aware.
+- **Additional tests and journey.** `design-business-commands`, `design-studio-lifecycle`,
+  `design-studio-upgrade`, `design-studio-automation` and the `studio-upgrade` browser journey.
+
+Verification: **221 design tests**, **49/49 browser journeys**, **220 business routes / 1,320
+checks** at 1440/768/390 light/dark, **102 portal routes**, `npm run check`, plan validation,
+capability-catalog, print and statutory evidence. Three complete cycles were run after the final
+correction. Counts are recorded in `docs/BUILD_STATE.md`.
+
+Exact next action: independent project-supervisor review of `TO_BE_FILLED`. Do not claim production
+persistence, live providers, migration/cutover, supervisor or owner acceptance. Form definitions,
+records, command idempotency and automation execution remain session-fixture state; production
+scheduling and external delivery remain backend responsibilities.
+
+## Previous continuation checkpoint — supervisor corrective completion — 3 December 2026
 
 Implementation commits: `236540d` (typed commands, immutable releases, domain AI, 34-form customisation), `d8b8ef0` (application authority, conditional fields, scheduled/event actions, integrations and document print) and `91bd95c` (AI review and final acceptance) on `opencode/design-theme-v1`. The independent supervisor rejected the earlier `e718112`; the current branch head is the corrective submission.
 Read `docs/design/COMPLETION-REGISTER-2026-12-01.md`,

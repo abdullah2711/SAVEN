@@ -26,7 +26,7 @@ const screens = createScreens({
   trialView: () => '',
 });
 
-const service = createCoreCommandService({
+const adapterMap = {
   ...(screens.commands || {}),
   'inventory.receipt': inventory.commandStockReceipt,
   'inventory.issue': inventory.commandStockIssue,
@@ -41,7 +41,8 @@ const service = createCoreCommandService({
   'manufacturing.order.create': manufacturing.commandWorkOrder,
   'payroll.run.create': hrm.commandPayrollRun,
   'communication.send': commandCommunication,
-});
+};
+const service = createCoreCommandService(adapterMap);
 
 const base = {businessId: 'BIZ-NORTH', identityId: 'u-owner', membershipId: 'MEM-001', source: {type: 'test'}};
 let seq = 0;
@@ -78,7 +79,10 @@ test('a mapped sales invoice creates a draft with source attribution, no posting
   const envelope = commandEnvelope({...base, command: command.command, payload, source: {type: 'studio', applicationId: app.id, installationId: installation.id, recordId: record.id, commandId: command.id}, idempotencyKey: 'school-same-key', correlationId: 'SCHOOL-1'});
   const preview = service.previewEnvelope(envelope);
   assert.equal(preview.ok, true, preview.reason);
-  assert.deepEqual(preview.totals, {net: 17500, tax: 0, gross: 17500, lines: 1});
+  assert.equal(preview.totals.net, 17500);
+  assert.equal(preview.totals.tax, 0);
+  assert.equal(preview.totals.gross, 17500);
+  assert.equal(preview.totals.discount, 0);
   const first = service.executeEnvelope({...envelope, expectedPreview: preview.previewVersion});
   assert.equal(first.ok, true, first.reason);
   assert.equal(first.status, 'draft');
@@ -132,6 +136,9 @@ test('receipt and payment commands allocate to open posted documents and refuse 
   invoice.state = 'posted';
   const over = run('payments.receipt.allocate', {party: 'Atlas Studio', date: '2026-11-30', cashAccount: 'CB-0001', allocations: [{document: id, amount: 2000}]});
   assert.equal(over.result.ok, false);
+  const splitOver = run('payments.receipt.allocate', {party: 'Atlas Studio', date: '2026-11-30', cashAccount: 'CB-0001', allocations: [{document: id, amount: 600}, {document: id, amount: 600}]});
+  assert.equal(splitOver.result.ok, false, 'collective allocations must not exceed the document balance');
+  assert.match(splitOver.result.reason, /Allocations totalling/);
   const receipt = run('payments.receipt.allocate', {party: 'Atlas Studio', date: '2026-11-30', cashAccount: 'CB-0001', allocations: [{document: id, amount: 400}]});
   assert.equal(receipt.result.ok, true, receipt.result.reason);
   assert.equal(receipt.result.status, 'posted');
@@ -275,6 +282,52 @@ test('the machine-readable command contract and frontend contract match the runt
   assert.deepEqual(contract.commands.map((c) => c.id).sort(), runtime);
   assert.deepEqual(frontend.studio.coreCommands.sort(), runtime);
   assert.deepEqual(frontend.studio.connectedCoreCommands.sort(), runtime);
-  assert.equal(frontend.version, 34);
-  assert.equal(contract.version, 4);
+  assert.equal(frontend.version, 35);
+  assert.equal(contract.version, 5);
+});
+
+test('preview uses the authoritative discount/tax calculation and refuses a stale effect', () => {
+  resetCommandState();
+  const envelope = env('sales.invoice.create', {party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', lines: [{item: 'SRV-CONSULT', qty: 2, price: 100, discountType: 'customPct', discountValue: 10, tax: 10}]});
+  const preview = service.previewEnvelope(envelope);
+  assert.equal(preview.ok, true, preview.reason);
+  assert.equal(preview.totals.net, 180);
+  assert.equal(preview.totals.tax, 18);
+  assert.equal(preview.totals.gross, 198);
+  // A material change after the preview invalidates the confirmation token.
+  const invoice = INVOICES.find((row) => row.kind === 'sales' && row.state === 'draft') || INVOICES[0];
+  invoice.reference = `changed-${Date.now()}`;
+  const stale = service.executeEnvelope({...envelope, expectedPreview: preview.previewVersion});
+  assert.equal(stale.ok, false);
+  assert.equal(stale.status, 'stale-preview');
+  const refreshed = service.previewEnvelope(envelope);
+  assert.equal(refreshed.ok, true, refreshed.reason);
+  assert.notEqual(refreshed.previewVersion, preview.previewVersion);
+  const executed = service.executeEnvelope({...envelope, expectedPreview: refreshed.previewVersion});
+  assert.equal(executed.ok, true, executed.reason);
+  assert.equal(executed.totals.gross, 198);
+});
+
+test('authorized report and search commands return live Core data without mutation', () => {
+  const report = run('report.read', {report: 'trial-balance', filters: {}, limit: 50});
+  assert.equal(report.result.ok, true, report.result.reason);
+  assert.equal(report.result.status, 'read');
+  assert.ok(report.result.totals.rows > 0);
+  assert.ok(Array.isArray(report.result.data));
+  const search = run('search.read', {query: 'Atlas', types: ['party', 'invoice'], limit: 20});
+  assert.equal(search.result.ok, true, search.result.reason);
+  assert.equal(search.result.status, 'read');
+  assert.ok(search.result.data.some((row) => row.label.includes('Atlas')));
+  const missing = run('report.read', {report: 'not-a-report', limit: 10});
+  assert.equal(missing.result.ok, false);
+});
+
+test('every canonical command has a connected Core adapter and fails closed without one', () => {
+  const missing = Object.keys(COMMAND_BY_ID).filter((id) => typeof adapterMap[id] !== 'function');
+  assert.deepEqual(missing, []);
+  const isolated = createCoreCommandService({});
+  const envelope = commandEnvelope({...base, command: 'sales.invoice.create', payload: {party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', lines: [{item: 'SRV-CONSULT', qty: 1, price: 10}]}, idempotencyKey: 'isolated', correlationId: 'ISO-1'});
+  const preview = isolated.previewEnvelope(envelope);
+  assert.equal(preview.ok, false);
+  assert.match(preview.reason, /No connected Core adapter/);
 });

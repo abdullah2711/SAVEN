@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://saven.economicsystems.cc/contracts/studio-application-v1.schema.json",
   "title": "SAVEN Studio application definition",
-  "version": 2,
+  "version": 3,
   "status": "DESIGN_CONTRACT_NOT_PRODUCTION_SCHEMA",
   "description": "Inspectable application definition used by Studio and Publisher. Records are stored per installation and execute the installed immutable release.",
   "type": "object",
@@ -310,6 +310,19 @@
             "value"
           ],
           "additionalProperties": false
+        },
+        "readOnlyIn": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "format": {
+          "enum": [
+            "",
+            "currency",
+            "decimal"
+          ]
         }
       }
     },
@@ -746,7 +759,10 @@
           "type": "integer"
         },
         "action": {
-          "type": "string"
+          "enum": [
+            "notification",
+            "integration"
+          ]
         },
         "message": {
           "type": "string",
@@ -754,6 +770,9 @@
         },
         "active": {
           "type": "boolean"
+        },
+        "integrationId": {
+          "type": "string"
         }
       }
     },

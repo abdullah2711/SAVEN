@@ -4,12 +4,36 @@ import {COMMAND_BY_ID, previewBusinessCommand, executeBusinessCommand} from './b
 import {businessById, membershipFor, entitlementFor} from './platform-store.js';
 import {can, withinLimit, currentUser, resourceAllowed} from './access-store.js';
 import {postingProblem} from './periods.js';
+import {previewTransaction} from './transaction.js';
 
 const permissionParts = (permission) => String(permission || '').split('.').filter(Boolean);
 const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 export function createCoreCommandService(adapters = {}) {
-  function authorityFor(envelope) {
+  function authoritativeAmount(totals = {}) {
+    const value = totals.gross ?? totals.amount ?? totals.cost ?? totals.charge ?? totals.value ?? totals.debit ?? 0;
+    return money(value);
+  }
+
+  function quote(envelope) {
+    const method = adapters[envelope.command];
+    if (typeof method !== 'function') return {ok: false, status: 'unavailable', totals: {}, blockers: [`No connected Core adapter exists for ${envelope.command}.`]};
+    try {
+      const result = previewTransaction(() => method(envelope.payload, envelope.source || {}, envelope));
+      const ok = Boolean(result && result.ok !== false && result.status !== 'failed' && result.status !== 'unavailable');
+      return {
+        ok,
+        status: result?.status || (ok ? 'preview' : 'failed'),
+        totals: result?.totals || {},
+        blockers: ok ? [] : [result?.reason || 'The authoritative Core preview was blocked.'],
+        result,
+      };
+    } catch (error) {
+      return {ok: false, status: 'failed', totals: {}, blockers: [error.message], result: {ok: false, reason: error.message}};
+    }
+  }
+
+  function authorityFor(envelope, authoritativeQuote = null) {
     const business = businessById(envelope.businessId);
     if (!business) return {ok: false, reason: 'Unknown business.'};
     const membership = membershipFor(envelope.identityId, envelope.businessId);
@@ -20,82 +44,25 @@ export function createCoreCommandService(adapters = {}) {
     if (!definition) return {ok: false, reason: `Unknown command ${envelope.command}.`};
     const [module, page, action] = permissionParts(definition.permission);
     if (module && page && action && !can(module, page, action)) return {ok: false, reason: `${currentUser().name} has no ${definition.permission} authority.`};
-    const amount = Number(envelope.payload?.amount || (envelope.payload?.lines || []).reduce((n, line) => n + (Number(line.amount ?? line.price) || 0), 0) || 0);
-    if (amount > 0 && !withinLimit('submit', amount)) return {ok: false, reason: `The amount ${money(amount)} is above the current submission authority.`};
-    return {ok: true, reason: `${definition.permission} granted to ${membership.id}; Core entitlement active.`, membership, business, entitlement};
+    const amount = authoritativeAmount(authoritativeQuote?.totals || {});
+    const limitAction = envelope.command === 'approval.decide' ? 'approve'
+      : /^(assets|inventory|wip|manufacturing|payroll|tax|document)/.test(envelope.command) ? 'post'
+      : 'submit';
+    if (amount > 0 && !withinLimit(limitAction, amount)) return {ok: false, reason: `The authoritative transaction value ${money(amount)} is above the current ${limitAction} authority.`};
+    return {ok: true, reason: `${definition.permission} granted to ${membership.id}; Core entitlement active; authoritative value ${money(amount)}.`, membership, business, entitlement, amount};
   }
 
-  function preview(envelope) {
+  function preview(envelope, authoritativeQuote = null) {
     const definition = COMMAND_BY_ID[envelope.command];
-    const payload = envelope.payload || {};
-    const warnings = [];
-    const blockers = [];
-    let totals = {};
-    if (['sales.invoice.create', 'purchasing.bill.create', 'sales.quote.create', 'sales.order.create', 'purchasing.order.create'].includes(envelope.command)) {
-      const lines = payload.lines || [];
-      let net = 0, tax = 0;
-      for (const line of lines) {
-        const qty = Number(line.qty) || 0;
-        const price = Number(line.price) || 0;
-        const discount = line.discountType === 'percent' ? qty * price * (Number(line.discountValue) || 0) / 100 : (line.discountType === 'amount' ? Number(line.discountValue) || 0 : 0);
-        const lineNet = Math.max(0, qty * price - discount);
-        net += lineNet;
-        tax += lineNet * (Number(line.tax) || 0) / 100;
+    if (authoritativeQuote) {
+      if (!authoritativeQuote.ok) {
+        return {ok: false, effect: definition?.summary || '', totals: authoritativeQuote.totals || {}, warnings: [], blockers: authoritativeQuote.blockers || ['The authoritative Core preview was blocked.'], reason: (authoritativeQuote.blockers || []).join(' ')};
       }
-      totals = {net: money(net), tax: money(tax), gross: money(net + tax), lines: lines.length};
-      if (!lines.length) blockers.push('At least one line is required.');
-      if (!payload.party) blockers.push('A resolved party or supplier is required.');
-      if (payload.date && postingProblem(payload.date)) blockers.push(postingProblem(payload.date));
-    } else if (envelope.command === 'accounting.journal.prepare') {
-      const debit = money((payload.lines || []).reduce((n, l) => n + (Number(l.debit) || 0), 0));
-      const credit = money((payload.lines || []).reduce((n, l) => n + (Number(l.credit) || 0), 0));
-      totals = {debit, credit, balanced: Math.abs(debit - credit) < 0.005};
-      if (!totals.balanced) blockers.push(`Journal is not balanced: debit ${debit}, credit ${credit}.`);
-      if (payload.date && postingProblem(payload.date)) blockers.push(postingProblem(payload.date));
-    } else if (envelope.command.startsWith('payments.advance')) {
-      totals = {amount: money(payload.amount)};
-      if (!(Number(payload.amount) > 0)) blockers.push('Advance amount must be greater than zero.');
-      if (payload.date && postingProblem(payload.date)) blockers.push(postingProblem(payload.date));
-    } else if (envelope.command.startsWith('payments.')) {
-      const amount = money((payload.allocations || []).reduce((n, a) => n + (Number(a.amount) || 0), 0));
-      totals = {amount, allocations: (payload.allocations || []).length};
-      if (!(amount > 0)) blockers.push('At least one positive allocation is required.');
-      if (payload.date && postingProblem(payload.date)) blockers.push(postingProblem(payload.date));
-    } else if (envelope.command.startsWith('inventory.')) {
-      const qty = Number(payload.qty) || 0;
-      const value = money(qty * (Number(payload.unitCost) || 0));
-      totals = {qty, value};
-      if (!(qty > 0)) blockers.push('Quantity must be greater than zero.');
-      if (payload.date && postingProblem(payload.date)) blockers.push(postingProblem(payload.date));
-    } else if (envelope.command.startsWith('wip.')) {
-      totals = {amount: money(payload.amount), costObject: payload.costObject || ''};
-      if (!(Number(payload.amount) > 0)) blockers.push('Amount must be greater than zero.');
-      if (payload.date && postingProblem(payload.date)) blockers.push(postingProblem(payload.date));
-    } else if (envelope.command === 'manufacturing.order.create') {
-      totals = {qty: Number(payload.qty) || 0, due: payload.due || ''};
-      if (!(Number(payload.qty) > 0)) blockers.push('Quantity must be greater than zero.');
-    } else if (envelope.command === 'payroll.run.create') {
-      totals = {period: payload.period || ''};
-      if (!/^\d{4}-\d{2}$/.test(String(payload.period || ''))) blockers.push('Payroll period must be YYYY-MM.');
-    } else if (envelope.command === 'tax.entry.prepare') {
-      totals = {amount: money(payload.amount), direction: payload.direction || ''};
-      if (!(Number(payload.amount) > 0)) blockers.push('Tax entry amount must be greater than zero.');
-    } else if (envelope.command.startsWith('assets.')) {
-      totals = {cost: money(payload.cost), date: payload.date || ''};
-      if (!(Number(payload.cost) > 0) && envelope.command === 'assets.acquire') blockers.push('Acquisition cost must be greater than zero.');
-      if (payload.date && postingProblem(payload.date)) blockers.push(postingProblem(payload.date));
-    } else {
-      totals = {records: (payload.lines || payload.allocations || []).length};
+      return {ok: true, effect: definition?.summary || '', totals: authoritativeQuote.totals || {}, warnings: [], blockers: [], previewStatus: authoritativeQuote.status, previewResult: authoritativeQuote.result};
     }
-    if (payload.party && typeof payload.party === 'string' && (envelope.command.startsWith('sales.') || envelope.command.startsWith('payments.receipt'))) {
-      if (!resourceAllowed('customers', payload.party)) warnings.push(`Customer resource scope will be rechecked by the Core adapter.`);
-    }
-    if (payload.party && typeof payload.party === 'string' && (envelope.command.startsWith('purchasing.') || envelope.command.startsWith('payments.payment'))) {
-      if (!resourceAllowed('suppliers', payload.party)) warnings.push(`Supplier resource scope will be rechecked by the Core adapter.`);
-    }
-    return {ok: blockers.length === 0, effect: definition?.summary || '', totals, warnings, blockers, reason: blockers.join(' ') || undefined};
+    // A command without a connected adapter must fail closed rather than display an invented total.
+    return {ok: false, effect: definition?.summary || '', totals: {}, warnings: [], blockers: [`No authoritative Core preview is available for ${envelope.command}.`], reason: `No authoritative Core preview is available for ${envelope.command}.`};
   }
-
   function execute(envelope) {
     const method = adapters[envelope.command];
     if (typeof method !== 'function') return {ok: false, status: 'unavailable', reason: `No connected Core adapter exists for ${envelope.command}.`};
@@ -110,10 +77,11 @@ export function createCoreCommandService(adapters = {}) {
 
   return {
     authorize: authorityFor,
+    quote,
     preview,
     execute,
-    previewEnvelope: (envelope) => previewBusinessCommand(envelope, {authorize: authorityFor, preview}),
-    executeEnvelope: (envelope) => executeBusinessCommand(envelope, {authorize: authorityFor, preview, execute}),
+    previewEnvelope: (envelope) => previewBusinessCommand(envelope, {authorize: authorityFor, preview, quote}),
+    executeEnvelope: (envelope) => executeBusinessCommand(envelope, {authorize: authorityFor, preview, quote, execute}),
   };
 }
 

@@ -8,6 +8,7 @@ import {postingProblem} from './periods.js';
 import {WAREHOUSES, STOCK_MOVES, BATCHES, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, averageCost, registerStockMovement} from './ops-model.js';
 import {itemAccountFor} from './item-accounts.js';
 import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
+import {registerArray, registerValue} from './transaction.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -20,6 +21,7 @@ const today = '2026-11-30';
 const AUDIT = [];
 const audit = (action, id, detail = '') => AUDIT.push({at: new Date().toISOString(), action, id, detail, actor: 'A. Rehman'});
 const SEQ = new Map();
+registerValue(() => new Map(SEQ), (value) => { SEQ.clear(); for (const [key, entry] of value) SEQ.set(key, entry); }, 'order-sequences');
 const nextId = (prefix, rows) => {
   if (!SEQ.has(prefix)) SEQ.set(prefix, rows.reduce((n, r) => Math.max(n, Number(String(r.id || '').split('-').pop()) || 0), 1000));
   const next = SEQ.get(prefix) + 1;
@@ -102,6 +104,12 @@ export const ORDERS = [
   {id: 'PO-2026-1001', docType: 'order', module: 'purchases', party: 'Willow Supplies', date: '2026-11-10', due: '2026-12-10', reference: 'Carton restock', description: 'Purchase order for cartons.', status: 'confirmed', warehouse: 'WH-KHI', quote: 'RFQ-2026-1001', lines: [{item: 'ITM-PACK', account: '502001', qty: '300', price: '24', discountType: '', discountValue: '', tax: 10, fulfilled: 0, invoiced: 0}], invoiceId: '', invoiceIds: [], billed: [], source: 'rfq'},
 ];
 export const FULFILMENTS = [];
+registerArray(QUOTES, 'quotations');
+registerArray(RFQS, 'rfqs');
+registerArray(RFQ_RESPONSES, 'rfq-responses');
+registerArray(ORDERS, 'orders');
+registerArray(FULFILMENTS, 'fulfilments');
+registerArray(AUDIT, 'order-audit');
 
 const F = {q: '', status: '', module: 'sales', tab: 'dashboard'};
 

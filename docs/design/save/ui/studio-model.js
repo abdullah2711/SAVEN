@@ -110,6 +110,8 @@ const fld = (appKey, entityKey, key, label, type = 'text', extra = {}) => ({
   report: extra.report !== false,
   scope: extra.scope || 'header',
   visibleWhen: extra.visibleWhen || null,
+  readOnlyIn: extra.readOnlyIn || [],
+  format: extra.format || '',
   dimension: extra.dimension || '',
 });
 
@@ -253,13 +255,14 @@ const schoolEntities = [
   entity('school', 'feebill', 'Fee bill', 'Fee bills', [
     fld('school', 'feebill', 'student', 'Student', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-STUDENT', labelField: 'name'}, section: 'Bill'}),
     fld('school', 'feebill', 'guardian', 'Guardian', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-GUARDIAN', labelField: 'name'}, section: 'Bill'}),
-    fld('school', 'feebill', 'revenueItem', 'Revenue item', 'text', {defaultValue: 'SRV-CONSULT', section: 'Bill'}),
+    fld('school', 'feebill', 'revenueItem', 'Revenue item', 'choice', {options: ['Consulting hour', 'Implementation service'], defaultValue: 'Consulting hour', section: 'Bill'}),
     fld('school', 'feebill', 'plan', 'Fee plan', 'reference', {required: true, reference: {entityId: 'ENT-SCHOOL-FEEPLAN', labelField: 'name'}, section: 'Bill'}),
     fld('school', 'feebill', 'period', 'Period', 'text', {required: true, section: 'Bill'}),
     fld('school', 'feebill', 'amount', 'Amount', 'currency', {required: true, section: 'Bill'}),
     fld('school', 'feebill', 'concession', 'Concession', 'currency', {section: 'Bill'}),
-    fld('school', 'feebill', 'net', 'Net payable', 'calculated', {formula: 'amount - concession', section: 'Bill'}),
+    fld('school', 'feebill', 'net', 'Net payable', 'calculated', {formula: 'amount - concession', format: 'currency', section: 'Bill'}),
     fld('school', 'feebill', 'dueDate', 'Due date', 'date', {required: true, section: 'Bill'}),
+    fld('school', 'feebill', 'internalNote', 'Internal note', 'text', {section: 'Bill'}),
     fld('school', 'feebill', 'coreInvoice', 'Core invoice', 'text', {readOnly: true, section: 'Accounting'}),
   ]),
   entity('school', 'payment', 'Fee payment', 'Fee payments', [
@@ -268,6 +271,8 @@ const schoolEntities = [
     fld('school', 'payment', 'amount', 'Amount', 'currency', {required: true, section: 'Payment'}),
     fld('school', 'payment', 'method', 'Method', 'choice', {options: ['Cash', 'Bank transfer', 'Card'], section: 'Payment'}),
     fld('school', 'payment', 'receivedOn', 'Received on', 'date', {required: true, section: 'Payment'}),
+    fld('school', 'payment', 'guardianName', 'Guardian for receipt', 'text', {required: true, defaultValue: 'Imran Yousuf', section: 'Accounting'}),
+    fld('school', 'payment', 'coreReceipt', 'Core receipt', 'text', {readOnly: true, section: 'Accounting'}),
   ]),
 ];
 const schoolApp = {
@@ -288,7 +293,7 @@ const schoolApp = {
     {id: 'VAL-SCHOOL-2', entityId: 'ENT-SCHOOL-STUDENT', field: 'admissionNo', type: 'unique', message: 'Admission number must be unique.'},
   ],
   documents: [{id: 'DOC-SCHOOL-BILL', entityId: 'ENT-SCHOOL-FEEBILL', name: 'Fee bill', format: 'A4', fields: ['student', 'period', 'amount', 'concession', 'net', 'dueDate']}],
-  coreCommands: [{id: 'CMD-SCHOOL-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-SCHOOL-FEEBILL', outputField: 'coreInvoice', mapping: {party: {reference: 'guardian', property: 'name'}, date: {today: true}, due: {field: 'dueDate'}, description: {field: 'period'}, reference: {source: 'record'}, lines: [{item: {field: 'revenueItem'}, qty: {literal: 1}, price: {field: 'net'}, tax: {literal: 0}}]}, requiresCore: true}],
+  coreCommands: [{id: 'CMD-SCHOOL-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-SCHOOL-FEEBILL', outputField: 'coreInvoice', mapping: {party: {reference: 'guardian', property: 'name'}, date: {today: true}, due: {field: 'dueDate'}, description: {field: 'period'}, reference: {source: 'record'}, lines: [{item: {field: 'revenueItem'}, qty: {literal: 1}, price: {field: 'net'}, tax: {literal: 0}}]}, requiresCore: true}, {id: 'CMD-SCHOOL-RECEIPT', label: 'Record Core fee receipt', command: 'payments.receipt.allocate', entityId: 'ENT-SCHOOL-PAYMENT', outputField: 'coreReceipt', mapping: {party: {field: 'guardianName'}, date: {field: 'receivedOn'}, cashAccount: {literal: 'CB-0001'}, reference: {source: 'record'}, allocations: [{document: {reference: 'bill', property: 'coreInvoice'}, amount: {field: 'amount'}}]}, requiresCore: true}],
   versions: [{version: 1, at: '2026-11-12', status: 'Published', summary: 'Initial fee billing and collections'}],
   createdAt: '2026-11-12', updatedAt: '2026-11-12',
 };
@@ -319,7 +324,7 @@ const constructionEntities = [
     fld('build', 'claim', 'measuredValue', 'Measured work', 'currency', {required: true, section: 'Claim'}),
     fld('build', 'claim', 'materials', 'Materials on site', 'currency', {section: 'Claim'}),
     fld('build', 'claim', 'retention', 'Retention', 'currency', {section: 'Claim'}),
-    fld('build', 'claim', 'netClaim', 'Net claim', 'calculated', {formula: 'measuredValue + materials - retention', section: 'Claim'}),
+    fld('build', 'claim', 'netClaim', 'Net claim', 'calculated', {formula: 'measuredValue + materials - retention', format: 'currency', section: 'Claim'}),
     fld('build', 'claim', 'coreInvoice', 'Core invoice', 'text', {readOnly: true, section: 'Accounting'}),
   ]),
   entity('build', 'certification', 'Certification', 'Certifications', [
@@ -422,7 +427,7 @@ const shareEntities = [
     fld('share', 'dividend', 'period', 'Period', 'text', {required: true, section: 'Dividend'}),
     fld('share', 'dividend', 'class', 'Share class', 'reference', {required: true, reference: {entityId: 'ENT-SHARE-CLASS', labelField: 'name'}, section: 'Dividend'}),
     fld('share', 'dividend', 'ratePerShare', 'Rate per share', 'currency', {required: true, section: 'Dividend'}),
-    fld('share', 'dividend', 'totalAmount', 'Total amount', 'calculated', {formula: 'ratePerShare * shares', section: 'Dividend'}),
+    fld('share', 'dividend', 'totalAmount', 'Total amount', 'calculated', {formula: 'ratePerShare * shares', format: 'currency', section: 'Dividend'}),
     fld('share', 'dividend', 'shares', 'Eligible shares', 'integer', {required: true, section: 'Dividend'}),
     fld('share', 'dividend', 'paymentDate', 'Payment date', 'date', {section: 'Dividend'}),
     fld('share', 'dividend', 'debitAccount', 'Debit account', 'text', {defaultValue: '302001', section: 'Accounting'}),
@@ -452,7 +457,7 @@ function linkRelations(app, specs) {
     if (!from || !to) continue;
     const target = to.fields.find((f) => f.key === field);
     if (!target) continue;
-    target.reference = {entityId: from.id, labelField: from.labelField || from.fields[0]?.key || 'name'};
+    target.reference = {entityId: from.id, labelField: target.reference?.labelField || from.labelField || from.fields[0]?.key || 'name'};
     from.relationships = [...(from.relationships || []), {id: `REL-${app.key}-${from.key}-${to.key}-${field}`.toUpperCase(), type, fromEntityId: from.id, toEntityId: to.id, field, label: label || to.plural, required: false, onDelete: 'retain'}];
     to.relationships = [...(to.relationships || []), {id: `REL-${app.key}-${to.key}-${from.key}-${field}-UP`.toUpperCase(), type: 'many-to-one', fromEntityId: to.id, toEntityId: from.id, field, label: from.name, required: false, onDelete: 'restrict'}];
   }
@@ -497,11 +502,11 @@ function seedNorthstar() {
       rec('SCHOOL-FEEPLAN', 'FPL-002', {name: 'Grade 2 · Term 2', className: 'Grade 2', term: 'Term 2', tuition: 15000, transport: 2500, dueDay: 10}, 'Active'),
     ],
     'ENT-SCHOOL-FEEBILL': [
-      rec('SCHOOL-FEEBILL', 'FEE-001', {student: 'STU-001', guardian: 'GRD-002', revenueItem: 'SRV-CONSULT', plan: 'FPL-001', period: 'Term 2 2026', amount: 21000, concession: 2100, net: 18900, dueDate: '2026-12-10', coreInvoice: 'SI-2026-301'}, 'Issued'),
-      rec('SCHOOL-FEEBILL', 'FEE-002', {student: 'STU-002', guardian: 'GRD-001', revenueItem: 'SRV-CONSULT', plan: 'FPL-002', period: 'Term 2 2026', amount: 17500, concession: 0, net: 17500, dueDate: '2026-12-10', coreInvoice: ''}, 'Draft'),
+      rec('SCHOOL-FEEBILL', 'FEE-001', {student: 'STU-001', guardian: 'GRD-002', revenueItem: 'Consulting hour', plan: 'FPL-001', period: 'Term 2 2026', amount: 21000, concession: 2100, net: 18900, dueDate: '2026-12-10', internalNote: 'Scholarship approved', coreInvoice: 'SI-2026-301'}, 'Issued'),
+      rec('SCHOOL-FEEBILL', 'FEE-002', {student: 'STU-002', guardian: 'GRD-001', revenueItem: 'Consulting hour', plan: 'FPL-002', period: 'Term 2 2026', amount: 17500, concession: 0, net: 17500, dueDate: '2026-12-10', internalNote: '', coreInvoice: ''}, 'Draft'),
     ],
     'ENT-SCHOOL-PAYMENT': [
-      rec('SCHOOL-PAYMENT', 'FPAY-001', {student: 'STU-001', bill: 'FEE-001', amount: 10000, method: 'Bank transfer', receivedOn: '2026-11-28'}, 'Paid'),
+      rec('SCHOOL-PAYMENT', 'FPAY-001', {student: 'STU-001', bill: 'FEE-001', amount: 10000, method: 'Bank transfer', receivedOn: '2026-11-28', guardianName: 'Imran Yousuf', coreReceipt: 'RCPT-11-2026-0001'}, 'Paid'),
     ],
     'ENT-BUILD-CONTRACT': [
       rec('BUILD-CONTRACT', 'CON-001', {code: 'CTR-2026-01', project: 'Atlas warehouse fit-out', client: 'Atlas Studio', contractValue: 12500000, startDate: '2026-09-01', endDate: '2027-03-31', retentionPct: 5}, 'Active'),
@@ -569,7 +574,7 @@ function install(app, businessId, {status = 'Active', data = null, installedBy =
     id, appId: app.id, appVersion: published.version, releaseId: published.id, releaseChecksum: published.checksum, businessId, businessName: business?.name || businessId,
     status, installedAt: '2026-11-30', installedBy, config: {brand: business?.name || '', ...config},
     data: data || Object.fromEntries(definition.entities.map((e) => [e.id, []])),
-    history: [{at: '2026-11-30', action: 'Installed', by: installedBy, version: published.version, releaseId: published.id}], jobs: [], events: [], integrationLog: [],
+    history: [{at: '2026-11-30', action: 'Installed', by: installedBy, version: published.version, releaseId: published.id}], jobs: [], events: [], notifications: [], integrationLog: [],
   };
   STUDIO_INSTALLATIONS.push(installation);
   return installation;
@@ -752,12 +757,55 @@ export function createRecord({installation, app, entityId, values, actor = curre
   return {ok: true, record, events};
 }
 
+function mappingFieldKeys(entry, keys = new Set()) {
+  if (entry === undefined || entry === null) return keys;
+  if (typeof entry === 'string') { if (!entry.startsWith('literal:')) keys.add(entry); return keys; }
+  if (Array.isArray(entry)) { for (const item of entry) mappingFieldKeys(item, keys); return keys; }
+  if (typeof entry !== 'object') return keys;
+  if (entry.field) keys.add(entry.field);
+  if (entry.reference) keys.add(entry.reference);
+  for (const value of Object.values(entry)) mappingFieldKeys(value, keys);
+  return keys;
+}
+
+function coreGovernedFields(app, entityId, record) {
+  const governed = new Set();
+  for (const command of (app.coreCommands || []).filter((item) => item.entityId === entityId)) {
+    if (command.outputField) governed.add(command.outputField);
+    if (command.outputField && record?.values?.[command.outputField]) mappingFieldKeys(command.mapping || {}, governed);
+  }
+  const entity = entityById(app, entityId);
+  let expanded = true;
+  while (expanded && entity) {
+    expanded = false;
+    for (const field of entity.fields) {
+      if (field.type !== 'calculated' || !governed.has(field.key)) continue;
+      for (const token of String(field.formula || '').match(/[A-Za-z_][A-Za-z0-9_]*/g) || []) {
+        if (!governed.has(token)) { governed.add(token); expanded = true; }
+      }
+    }
+  }
+  return governed;
+}
+
+export function coreLockedFields(app, entityId, record) {
+  return [...coreGovernedFields(app, entityId, record)];
+}
+
 export function updateRecord({installation, app, entityId, recordId, values, actor = currentPlatformIdentity().name}) {
   const entity = entityById(app, entityId);
   const record = recordsFor(installation, entityId).find((r) => r.id === recordId && !r.deleted);
   if (!entity || !record) return {ok: false, reason: 'Record not found.'};
   const access = appAccess(app, installation, entityId, 'edit', record);
   if (!access.allowed) return {ok: false, reason: access.reason};
+  const changed = Object.keys(values || {}).filter((key) => String(values[key] ?? '') !== String(record.values?.[key] ?? ''));
+  const stateLocked = changed.filter((key) => (fieldByKey(entity, key)?.readOnlyIn || []).includes(record.state));
+  if (stateLocked.length) return {ok: false, reason: `The current state ${record.state} does not allow changing ${stateLocked.map((key) => fieldByKey(entity, key)?.label || key).join(', ')}.`};
+  const linked = [...coreGovernedFields(app, entityId, record)].filter((key) => values[key] !== undefined && String(values[key]) !== String(record.values?.[key] ?? ''));
+  if (linked.length) {
+    const labels = linked.map((key) => fieldByKey(entity, key)?.label || key);
+    return {ok: false, reason: `This record has produced a Core transaction. ${labels.join(', ')} cannot be changed; use the Core cancellation, return, reversal or correction path and issue a replacement Studio record.`};
+  }
   const validation = validateValues(app, entity, {...record.values, ...values}, {installation, recordId});
   if (!validation.ok) return {ok: false, reason: validation.errors.join(' '), errors: validation.errors};
   record.values = validation.values;
@@ -780,6 +828,9 @@ export function transitionRecord({installation, app, entityId, recordId, transit
   if (!permission.allowed) return {ok: false, reason: permission.reason};
   const missing = (tr.requires || []).filter((key) => record.values[key] === '' || record.values[key] === undefined);
   if (missing.length) return {ok: false, reason: `Complete required fields first: ${missing.join(', ')}.`};
+  const governed = coreGovernedFields(app, entityId, record);
+  const lockedSet = Object.keys(tr.set || {}).filter((key) => governed.has(key));
+  if (lockedSet.length) return {ok: false, reason: `The workflow cannot change Core-linked field(s): ${lockedSet.join(', ')}.`};
   record.values = {...record.values, ...(tr.set || {})};
   record.state = tr.to;
   record.updatedAt = nowStamp();
@@ -902,6 +953,38 @@ export function addCoreCommand(app, {label, command, entityId, mapping = {}, out
   return {ok: true, command: cmd};
 }
 
+export function addWorkflow(app, {entityId, name, initial, states = []} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const entity = entityById(app, entityId);
+  if (!entity) return {ok: false, reason: 'Entity not found.'};
+  const clean = [...new Set((Array.isArray(states) ? states : String(states).split(',')).map((state) => String(state).trim()).filter(Boolean))];
+  if (!clean.length) return {ok: false, reason: 'List at least one workflow state.'};
+  if (!clean.includes(initial || clean[0])) return {ok: false, reason: 'The initial state must be one of the listed states.'};
+  if ((app.workflows || []).some((wf) => wf.entityId === entityId)) return {ok: false, reason: 'This entity already has a workflow.'};
+  const workflow = {id: `WF-${app.id}-${(app.workflows || []).length + 1}`.toUpperCase(), entityId, name: name || `${entity.name} workflow`, initial: initial || clean[0], states: clean, transitions: []};
+  app.workflows = [...(app.workflows || []), workflow];
+  app.updatedAt = '2026-12-03';
+  auditStudio('Application workflow added', `${app.name} · ${entity.name} · ${clean.join(' → ')}`);
+  return {ok: true, workflow};
+}
+
+export function addWorkflowTransition(app, {workflowId, from, to, label, permission = 'submit', requires = [], set = {}, notification = ''} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const workflow = (app.workflows || []).find((wf) => wf.id === workflowId);
+  if (!workflow) return {ok: false, reason: 'Workflow not found.'};
+  if (!label) return {ok: false, reason: 'A transition label is required.'};
+  if (!workflow.states.includes(from) || !workflow.states.includes(to)) return {ok: false, reason: 'Choose states from the workflow.'};
+  const cleanRequires = Array.isArray(requires) ? requires : String(requires).split(',').map((item) => item.trim()).filter(Boolean);
+  const entity = entityById(app, workflow.entityId);
+  const missing = cleanRequires.filter((key) => !fieldByKey(entity, key));
+  if (missing.length) return {ok: false, reason: `Unknown required field(s): ${missing.join(', ')}.`};
+  const transition = {id: `TR-${workflow.id}-${(workflow.transitions || []).length + 1}`.toUpperCase(), from, to, label, permission: permission === 'approve' ? 'approve' : 'submit', requires: cleanRequires, set: set || {}, notification};
+  workflow.transitions = [...(workflow.transitions || []), transition];
+  app.updatedAt = '2026-12-03';
+  auditStudio('Application workflow transition added', `${app.name} · ${workflow.name} · ${from} → ${to}`);
+  return {ok: true, transition};
+}
+
 export function addPermissionGrant(app, {role, entityId, actions = [], scope = 'all'} = {}) {
   if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
   if (!role || !entityById(app, entityId)) return {ok: false, reason: 'A role and entity are required.'};
@@ -940,22 +1023,63 @@ const addDays = (date, days) => {
   return value.toISOString().slice(0, 10);
 };
 
+function automationAttempt(installation, app, automation, entity, record) {
+  try {
+    if (automation.action === 'integration') {
+      const integration = automation.integrationId
+        ? (app.integrations || []).find((item) => item.id === automation.integrationId)
+        : (app.integrations || []).find((item) => item.entityId === entity.id);
+      if (!integration) return {ok: false, detail: 'No integration mapping is configured for this entity.'};
+      const prepared = integrationPayload(installation, app, integration.id, record.id);
+      if (!prepared.ok) return {ok: false, detail: prepared.reason};
+      return {ok: true, detail: `${integration.name} payload queued as ${prepared.event.id}.`};
+    }
+    installation.notifications = installation.notifications || [];
+    const notification = {id: `NTF-${String(installation.notifications.length + 1).padStart(4, '0')}`, at: nowStamp(), automationId: automation.id, entityId: entity.id, recordId: record.id, message: automation.message || automation.name, channel: 'in-app', status: 'queued', attempts: 1};
+    installation.notifications.push(notification);
+    return {ok: true, detail: `Notification ${notification.id} queued in the application inbox.`};
+  } catch (error) {
+    return {ok: false, detail: error.message};
+  }
+}
+
 function automationEvent(installation, app, automation, entity, record, extra = {}) {
   installation.events = installation.events || [];
   const key = extra.key || `${automation.id}:${record.id}`;
   const prior = installation.events.find((event) => event.key === key);
   if (prior) return prior;
+  const attempt = automationAttempt(installation, app, automation, entity, record);
   const event = {
     id: `EVT-${String(installation.events.length + 1).padStart(4, '0')}`,
     key, at: nowStamp(), automationId: automation.id, automation: automation.name,
-    trigger: automation.trigger, action: automation.action, entityId: entity.id,
+    trigger: automation.trigger, action: automation.action || 'notification', entityId: entity.id,
     recordId: record.id, recordLabel: record.values?.[entity.labelField] || record.id,
-    message: automation.message || `${automation.name} applied to ${record.id}.`, status: 'recorded',
+    message: attempt.detail, status: attempt.ok ? 'completed' : 'failed', attempts: 1, lastAttemptAt: nowStamp(),
   };
   installation.events.push(event);
-  record.history = [...(record.history || []), {at: event.at, action: `Automation · ${automation.name}`, by: 'Studio automation', state: record.state, detail: event.message}];
-  auditStudio('Application automation recorded', `${app.name} · ${record.id} · ${automation.name}`);
+  record.history = [...(record.history || []), {at: event.at, action: `Automation · ${automation.name}`, by: 'Studio automation', state: record.state, detail: event.message, status: event.status}];
+  auditStudio('Application automation recorded', `${app.name} · ${record.id} · ${automation.name} · ${event.status}`);
   return event;
+}
+
+export function retryAutomationEvent(installation, app, eventId, actor = currentPlatformIdentity().name) {
+  if (!studioCan('app.configure').allowed) return {ok: false, reason: 'No application administration authority to retry automation.'};
+  const event = (installation.events || []).find((item) => item.id === eventId);
+  if (!event) return {ok: false, reason: 'Automation event not found.'};
+  if (event.status !== 'failed') return {ok: false, reason: 'Only a failed automation event can be retried.'};
+  const automation = (app.automations || []).find((item) => item.id === event.automationId);
+  const entity = automation ? entityById(app, automation.entityId) : null;
+  const record = entity ? recordsFor(installation, entity.id).find((row) => row.id === event.recordId && !row.deleted) : null;
+  if (!automation || !entity || !record) return {ok: false, reason: 'The automation, entity or record is no longer available.'};
+  const attempt = automationAttempt(installation, app, automation, entity, record);
+  event.attempts = Number(event.attempts || 1) + 1;
+  event.lastAttemptAt = nowStamp();
+  event.status = attempt.ok ? 'completed' : 'failed';
+  event.message = attempt.detail;
+  event.retriedBy = actor;
+  event.history = [...(event.history || []), {at: event.lastAttemptAt, by: actor, status: event.status, detail: event.message}];
+  auditStudio('Application automation retried', `${app.name} · ${event.id} · ${event.status}`);
+  return {ok: true, event};
 }
 
 function fireEventAutomations(installation, app, entity, trigger, record, transition = null) {
@@ -972,6 +1096,7 @@ export function runAutomations(installation, app, {today = '2026-12-03', actor =
   const scheduled = (app.automations || []).filter((item) => item.trigger === 'schedule' && item.active !== false);
   if (!scheduled.length) return {ok: true, ran: 0, events: [], message: 'No scheduled action is configured.'};
   let ran = 0;
+  let failed = 0;
   const events = [];
   runTransaction(() => {
     for (const automation of scheduled) {
@@ -983,15 +1108,15 @@ export function runAutomations(installation, app, {today = '2026-12-03', actor =
         if (!due || due > today) continue;
         const before = (installation.events || []).length;
         automationEvent(installation, app, automation, entity, record);
-        if ((installation.events || []).length > before) { ran += 1; events.push(installation.events.at(-1)); }
+        if ((installation.events || []).length > before) { ran += 1; const event = installation.events.at(-1); if (event.status === 'failed') failed += 1; events.push(event); }
       }
     }
   }, 'studio-automation-run');
   auditStudio('Scheduled application work run', `${app.name} · ${ran} event(s) as ${actor} for ${today}`);
-  return {ok: true, ran, events, message: ran ? `${ran} scheduled event${ran === 1 ? '' : 's'} recorded.` : 'No scheduled action is due.'};
+  return {ok: true, ran, failed, events, message: ran ? `${ran} scheduled event${ran === 1 ? '' : 's'} recorded${failed ? `; ${failed} failed and can be retried` : ''}.` : 'No scheduled action is due.'};
 }
 
-export function addAutomation(app, {name, entityId, trigger = 'schedule', field = '', offsetDays = 0, action = 'notification', message = ''} = {}) {
+export function addAutomation(app, {name, entityId, trigger = 'schedule', field = '', offsetDays = 0, action = 'notification', integrationId = '', message = ''} = {}) {
   if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
   const entity = entityById(app, entityId);
   if (!entity) return {ok: false, reason: 'Entity not found.'};
@@ -1001,7 +1126,9 @@ export function addAutomation(app, {name, entityId, trigger = 'schedule', field 
     const target = fieldByKey(entity, field);
     if (!target || target.type !== 'date') return {ok: false, reason: 'A scheduled automation needs a date field on the entity.'};
   }
-  const rule = {id: `AUT-${app.id}-${(app.automations || []).length + 1}`.toUpperCase(), name, entityId, trigger, field, offsetDays: Number(offsetDays) || 0, action, message: message || name, active: true};
+  if (!['notification', 'integration'].includes(action)) return {ok: false, reason: 'Choose a notification or integration action.'};
+  if (action === 'integration' && integrationId && !(app.integrations || []).some((item) => item.id === integrationId && item.entityId === entityId)) return {ok: false, reason: 'The integration mapping does not target this entity.'};
+  const rule = {id: `AUT-${app.id}-${(app.automations || []).length + 1}`.toUpperCase(), name, entityId, trigger, field, offsetDays: Number(offsetDays) || 0, action, integrationId, message: message || name, active: true};
   app.automations = [...(app.automations || []), rule];
   app.updatedAt = '2026-12-03';
   auditStudio('Application automation added', `${app.name} · ${name} · ${trigger}`);
@@ -1168,7 +1295,7 @@ export function addEntity(app, {name, plural = '', labelField = ''}) {
   return {ok: true, entity: entityDef};
 }
 
-export function addField(app, entityId, {key, label, type = 'text', required = false, options = [], referenceEntityId = '', formula = '', visibleWhen = null}) {
+export function addField(app, entityId, {key, label, type = 'text', required = false, options = [], referenceEntityId = '', formula = '', visibleWhen = null, readOnlyIn = [], format = ''}) {
   if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
   const entityDef = entityById(app, entityId);
   if (!entityDef) return {ok: false, reason: 'Entity not found.'};
@@ -1235,7 +1362,86 @@ export function installFromCatalogue(appId, businessId = currentPlatformBusiness
   return {ok: true, installation, release};
 }
 
-export function upgradePreview(installation, targetVersion = null) {
+function migrationValues(installation, entity, migration = {}) {
+  return recordsFor(installation, entity.id).filter((record) => !record.deleted).map((record) => {
+    const values = {...(record.values || {})};
+    for (const field of entity.fields) {
+      const key = `${entity.id}.${field.key}`;
+      const mapped = migration.values?.[key];
+      if (mapped && values[field.key] !== undefined && Object.prototype.hasOwnProperty.call(mapped, String(values[field.key]))) {
+        values[field.key] = mapped[String(values[field.key])];
+      }
+      if ((values[field.key] === undefined || values[field.key] === '') && migration.defaults?.[key] !== undefined) values[field.key] = migration.defaults[key];
+      if ((values[field.key] === undefined || values[field.key] === '') && field.defaultValue !== undefined && field.defaultValue !== '') values[field.key] = field.defaultValue;
+      if ((values[field.key] === undefined || values[field.key] === '') && field.type === 'boolean') values[field.key] = 'no';
+    }
+    return {record, values};
+  });
+}
+
+function targetValueProblem(installation, def, entity, field, value, values) {
+  if (!fieldVisible(field, values)) return '';
+  if (value === undefined || value === null || value === '') return field.required ? `${field.label} is required.` : '';
+  if (field.type === 'integer' && !Number.isInteger(Number(value))) return `${field.label} must be a whole number.`;
+  if (['decimal', 'currency'].includes(field.type) && !Number.isFinite(Number(value))) return `${field.label} must be a number.`;
+  if (field.type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(String(value)) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) return `${field.label} must be a valid date.`;
+  if (field.type === 'datetime' && Number.isNaN(Date.parse(String(value)))) return `${field.label} must be a valid date and time.`;
+  if (field.type === 'boolean' && !['yes', 'no', 'true', 'false'].includes(String(value))) return `${field.label} must be yes or no.`;
+  if (field.type === 'choice' && !(field.options || []).includes(String(value))) return `${field.label} must be one of ${(field.options || []).join(', ')}.`;
+  if (field.type === 'reference' && value) {
+    const target = entityById(def, field.reference?.entityId);
+    const linked = target ? recordsFor(installation, target.id).find((row) => row.id === value && !row.deleted) : null;
+    if (!linked) return `${field.label} references a record that is not available in the target release.`;
+  }
+  return '';
+}
+
+function upgradeIntegrity(installation, targetRelease, migration = {}) {
+  const def = targetRelease.definition;
+  const blockers = [];
+  const warnings = [];
+  for (const entity of def.entities) {
+    const rows = migrationValues(installation, entity, migration);
+    for (const field of entity.fields) {
+      const key = `${entity.id}.${field.key}`;
+      for (const row of rows) {
+        const problem = targetValueProblem(installation, def, entity, field, row.values[field.key], row.values);
+        if (problem) blockers.push(`${entity.name} · ${problem}${migration.values?.[key] || migration.defaults?.[key] !== undefined ? ' (migration applied)' : ' Supply a migration default or value mapping.'}`);
+      }
+      if (field.unique) {
+        const seen = new Map();
+        for (const row of rows) {
+          const value = row.values[field.key];
+          if (value === undefined || value === '') continue;
+          if (seen.has(String(value))) blockers.push(`${entity.name}.${field.label} duplicates '${value}' in ${seen.get(String(value))} and ${row.record.id}; map one value before upgrading.`);
+          else seen.set(String(value), row.record.id);
+        }
+      }
+    }
+    const wf = (def.workflows || []).find((item) => item.entityId === entity.id);
+    if (wf) {
+      for (const row of rows) {
+        const mappedState = migration.states?.[`${entity.id}.${row.record.state}`] || row.record.state;
+        if (!wf.states.includes(mappedState)) blockers.push(`${entity.name} ${row.record.id} is in state '${row.record.state}', which is not in the target workflow. Supply a state mapping.`);
+      }
+    }
+    for (const record of rows.map((row) => row.record)) {
+      const relationships = (entity.relationships || []).filter((rel) => rel.type === 'one-to-one');
+      for (const rel of relationships) {
+        const child = entityById(def, rel.toEntityId);
+        const linked = child ? recordsFor(installation, child.id).find((row) => !row.deleted && String(row.values?.[rel.field] || '') === record.id) : null;
+        if (linked && record.values?.id && String(linked.values?.[rel.field]) !== record.id && !(migration.values?.[`${entity.id}.id`] || {})[String(linked.values?.[rel.field])]) warnings.push(`One-to-one relationship ${rel.label || rel.id} may need reconciliation.`);
+      }
+    }
+  }
+  const configuredRoles = Object.values(installation.config?.appRoles || {});
+  for (const role of configuredRoles) {
+    if (role && role !== 'Administrator' && !(def.permissions || []).some((grant) => grant.role === role)) blockers.push(`Assigned application role '${role}' no longer exists in the target release. Map or reassign it before upgrading.`);
+  }
+  return {blockers, warnings};
+}
+
+export function upgradePreview(installation, targetVersion = null, migration = {}) {
   const app = appById(installation.appId);
   if (!app) return {ok: false, reason: 'Application not found.'};
   const current = Number(installation.appVersion);
@@ -1266,43 +1472,58 @@ export function upgradePreview(installation, targetVersion = null) {
     for (const id of currentEntities.keys()) if (!targetEntities.has(id)) changes.push(`Removed entity ${currentEntities.get(id).name} is retained as historical data`);
     if (rollback) changes.push(`Compatible rollback ${current} → ${target}; operational records remain and no destructive schema revert is performed`);
     if (!rollback && target > current) changes.push(`Upgrade ${current} → ${target}; existing records and customer configuration are retained`);
+    const integrity = upgradeIntegrity(installation, targetRelease, migration);
+    blockers.push(...integrity.blockers);
+    changes.push(...integrity.warnings);
   }
   return {
-    ok: true, app, draft: app, current, target, rollback,
+    ok: true, app, draft: app, current, target, rollback, migration,
     currentRelease, targetRelease, changes: changes.length ? changes : ['The installation is already on this release'],
     blockers,
   };
 }
 
-function migrateInstallation(installation, targetRelease) {
+function migrateInstallation(installation, targetRelease, migration = {}) {
   const definition = targetRelease.definition;
   const data = installation.data || (installation.data = {});
   for (const entity of definition.entities) {
     if (!Array.isArray(data[entity.id])) data[entity.id] = [];
     for (const record of data[entity.id]) {
       if (!record.values) record.values = {};
+      const before = {...record.values};
       for (const field of entity.fields) {
-        if (record.values[field.key] === undefined) record.values[field.key] = field.defaultValue !== undefined ? field.defaultValue : (field.type === 'boolean' ? 'no' : '');
+        const key = `${entity.id}.${field.key}`;
+        const mapped = migration.values?.[key];
+        if (mapped && record.values[field.key] !== undefined && Object.prototype.hasOwnProperty.call(mapped, String(record.values[field.key]))) {
+          record.values[field.key] = mapped[String(record.values[field.key])];
+        }
+        if ((record.values[field.key] === undefined || record.values[field.key] === '') && migration.defaults?.[key] !== undefined) record.values[field.key] = migration.defaults[key];
+        if (record.values[field.key] === undefined) record.values[field.key] = field.defaultValue !== undefined && field.defaultValue !== '' ? field.defaultValue : (field.type === 'boolean' ? 'no' : '');
       }
+      for (const field of entity.fields.filter((item) => item.type === 'calculated')) record.values[field.key] = evaluateFormula(field.formula, record.values);
+      const mappedState = migration.states?.[`${entity.id}.${record.state}`];
+      if (mappedState) record.state = mappedState;
+      record.fieldHistory = [...(record.fieldHistory || []), {at: nowStamp(), release: targetRelease.version, before, after: {...record.values}, migration}];
+      record.history = [...(record.history || []), {at: nowStamp(), action: `Upgraded to v${targetRelease.version}`, by: currentPlatformIdentity().name, state: record.state, detail: `Retained ${record.id} with migration evidence`}];
     }
   }
   installation.schemaVersion = targetRelease.schemaVersion || 1;
   installation.releaseChecksum = targetRelease.checksum;
 }
 
-export function upgradeInstallation(installation, targetVersion = null) {
+export function upgradeInstallation(installation, targetVersion = null, migration = {}) {
   if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio upgrade authority.'};
-  const preview = upgradePreview(installation, targetVersion);
+  const preview = upgradePreview(installation, targetVersion, migration);
   if (!preview.ok) return preview;
-  if (preview.blockers.length) return {ok: false, reason: preview.blockers.join(' ')};
+  if (preview.blockers.length) return {ok: false, reason: preview.blockers.join(' '), preview};
   if (preview.target === preview.current && installation.releaseId === preview.targetRelease?.id) return {ok: true, installation, preview, unchanged: true};
-  const prior = {appVersion: installation.appVersion, releaseId: installation.releaseId, releaseChecksum: installation.releaseChecksum};
+  const prior = {appVersion: installation.appVersion, releaseId: installation.releaseId, releaseChecksum: installation.releaseChecksum, data: deepClone(installation.data || {}), config: deepClone(installation.config || {})};
   try {
     runTransaction(() => {
-      migrateInstallation(installation, preview.targetRelease);
+      migrateInstallation(installation, preview.targetRelease, migration);
       installation.appVersion = preview.targetRelease.version;
       installation.releaseId = preview.targetRelease.id;
-      installation.history = [...(installation.history || []), {at: '2026-12-03', action: preview.rollback ? 'Compatible rollback' : 'Version upgraded', by: currentPlatformIdentity().name, from: prior.appVersion, to: preview.targetRelease.version, fromRelease: prior.releaseId, toRelease: preview.targetRelease.id, checksum: preview.targetRelease.checksum}];
+      installation.history = [...(installation.history || []), {at: '2026-12-03', action: preview.rollback ? 'Compatible rollback' : 'Version upgraded', by: currentPlatformIdentity().name, from: prior.appVersion, to: preview.targetRelease.version, fromRelease: prior.releaseId, toRelease: preview.targetRelease.id, checksum: preview.targetRelease.checksum, migration}];
     }, 'studio-upgrade');
   } catch (error) {
     Object.assign(installation, prior);

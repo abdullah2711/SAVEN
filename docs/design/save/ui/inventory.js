@@ -2,7 +2,7 @@
 // counts, adjustments, valuation, reorder and reports. Registers + form pages.
 import {setting} from './settings-store.js';
 import {itemAccountFor} from './item-accounts.js';
-import {runTransaction} from './transaction.js';
+import {registerArray, runTransaction} from './transaction.js';
 import {ITEMS, LOCATIONS, fixture} from './accounting-model.js';
 import {SESSION_JOURNALS, sessionLedgerDocs} from './ledger-store.js';
 import {WAREHOUSES, STOCK_MOVES, stockBalances, averageCost, stockOf, itemValue, BATCHES, addBatch, allocateBatches, ensureAllOpeningBatches, ensureOpeningBatches, openBatches, batchPolicyOf, batchValue, registerStockMovement} from './ops-model.js';
@@ -34,6 +34,7 @@ const BATCH_OPTIONAL_COLUMNS = [['expiry', 'Expiry'], ['source', 'Source'], ['re
 let BATCH_VISIBLE = new Set(['expiry', 'source', 'reference', 'unitCost', 'value']);
 const BF = {q: '', warehouse: '', status: ''};
 const STOCK_AUDIT = [];
+registerArray(STOCK_AUDIT, 'stock-audit');
 const auditStock = (action, reference, detail = '') => STOCK_AUDIT.push({at: new Date().toISOString(), action, reference, detail, actor: 'A. Rehman'});
 const availableAt = (item, warehouse) => round2(stockBalances().filter((r) => r.item === item && r.warehouse === warehouse).reduce((n, r) => n + r.qty, 0));
 function stockIssueBlocked(short, message, notify) {

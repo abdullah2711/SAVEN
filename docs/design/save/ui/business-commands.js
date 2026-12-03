@@ -6,6 +6,7 @@
 // production identity, database or message-bus implementation.
 
 import {BUSINESS_TODAY} from './periods.js';
+import {snapshotStores, serializeStoreSnapshot} from './transaction.js';
 
 export const COMMAND_SCHEMA_VERSION = 1;
 export const COMMAND_ENVELOPE_FIELDS = [
@@ -392,7 +393,7 @@ export const COMMAND_DEFINITIONS = [
     },
   },
   {
-    id: 'search.read', version: 1, product: 'core', permission: 'home.workspace.view',
+    id: 'search.read', version: 1, product: 'core', permission: 'accounting.journals.view',
     summary: 'Search authorized documents and master data with resource-scope filtering.',
     payload: {
       query: {type: 'string', required: true},
@@ -466,18 +467,28 @@ export function validateCommandEnvelope(envelope) {
   return {ok: !errors.length, errors, definition};
 }
 
-function previewVersion(envelope) {
-  return hash({command: envelope.command, version: envelope.commandVersion, businessId: envelope.businessId, payload: envelope.payload, source: envelope.source || {}});
+export function businessStateFingerprint() {
+  return hash(serializeStoreSnapshot(snapshotStores()));
+}
+
+function quoteShape(quote) {
+  if (!quote) return null;
+  return {ok: Boolean(quote.ok), status: quote.status || '', totals: quote.totals || {}, blockers: quote.blockers || []};
+}
+
+function previewVersion(envelope, quote = null) {
+  return hash({command: envelope.command, version: envelope.commandVersion, businessId: envelope.businessId, payload: envelope.payload, source: envelope.source || {}, state: businessStateFingerprint(), effect: quoteShape(quote)});
 }
 
 export function previewBusinessCommand(envelope, service) {
   const validation = validateCommandEnvelope(envelope);
   if (!validation.ok) return {ok: false, reason: validation.errors.join('; '), errors: validation.errors};
-  const authority = service.authorize ? service.authorize(envelope) : {ok: true};
+  const quote = service.quote ? service.quote(envelope) : null;
+  const authority = service.authorize ? service.authorize(envelope, quote) : {ok: true};
   if (!authority.ok) return {ok: false, reason: authority.reason, errors: [authority.reason]};
-  const preview = service.preview(envelope);
+  const preview = service.preview(envelope, quote);
   if (!preview.ok) return {...preview, errors: preview.errors || [preview.reason]};
-  return {...preview, ok: true, previewVersion: previewVersion(envelope), command: envelope.command, definition: validation.definition};
+  return {...preview, ok: true, previewVersion: previewVersion(envelope, quote), command: envelope.command, definition: validation.definition};
 }
 
 export function executeBusinessCommand(envelope, service) {
@@ -490,10 +501,11 @@ export function executeBusinessCommand(envelope, service) {
     if (prior.payloadHash !== payloadHash) return {ok: false, status: 'conflict', reason: 'Idempotency key was already used with a different payload.', correlationId: envelope.correlationId};
     return {...JSON_SAFE(prior.result), replayed: true, correlationId: envelope.correlationId};
   }
-  const authority = service.authorize ? service.authorize(envelope) : {ok: true};
+  const quote = service.quote ? service.quote(envelope) : null;
+  const authority = service.authorize ? service.authorize(envelope, quote) : {ok: true};
   if (!authority.ok) return {ok: false, status: 'denied', reason: authority.reason, correlationId: envelope.correlationId};
-  if (envelope.expectedPreview && envelope.expectedPreview !== previewVersion(envelope)) {
-    return {ok: false, status: 'stale-preview', reason: 'The command preview is stale. Review the current payload and confirm again.', correlationId: envelope.correlationId};
+  if (envelope.expectedPreview && envelope.expectedPreview !== previewVersion(envelope, quote)) {
+    return {ok: false, status: 'stale-preview', reason: 'The command preview is stale because the transaction, balances, configuration or authority changed. Review the current effect and confirm again.', correlationId: envelope.correlationId};
   }
   let result;
   try {
