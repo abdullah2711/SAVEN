@@ -1,8 +1,7 @@
 
 ## Current continuation checkpoint — expanded Core, Studio, Publisher, AI and Ops — 3 December 2026
 
-Latest pushed commit before this increment: `df702eb`; the expanded increment is in the working
-tree until the checkpoint commit. Read `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,
+Latest pushed commit: `06078ef`. Read `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,
 `docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`
 and the platform contracts before continuing.
 
