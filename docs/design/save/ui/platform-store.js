@@ -106,6 +106,49 @@ export function aiSeatAvailable(businessId = PLATFORM_SESSION.businessId, identi
   return {allowed: true, reason: `${ent.aiSeats} named Studio AI seat(s) available.`};
 }
 
+export function setProductEntitlement(businessId, product, enabled, {actor = currentPlatformIdentity().name, reason = ''} = {}) {
+  const business = businessById(businessId);
+  const ent = PLATFORM_ENTITLEMENTS[businessId];
+  if (!business || !ent) return {ok: false, reason: 'Business not found.'};
+  if (!['core', 'studio', 'publisher', 'catalogue', 'support'].includes(product)) return {ok: false, reason: 'Unknown product entitlement.'};
+  if (!String(reason || '').trim()) return {ok: false, reason: 'Record the reason for this entitlement change.'};
+  if (product === 'publisher' && enabled && !ent.studio) return {ok: false, reason: 'Publisher requires Studio.'};
+  if (product === 'studio' && !enabled && ent.publisher) return {ok: false, reason: 'Disable Publisher before disabling Studio.'};
+  ent[product] = Boolean(enabled);
+  if (product === 'studio') business.studio = Boolean(enabled);
+  if (product === 'core') business.core = Boolean(enabled);
+  if (product === 'publisher') business.publisher = Boolean(enabled);
+  if (product === 'studio' && !enabled) ent.aiSeats = 0;
+  platformAudit('Product entitlement changed', `${businessId} · ${product} → ${enabled ? 'enabled' : 'disabled'} · ${reason}`, {businessId, actor});
+  return {ok: true, business, entitlement: ent};
+}
+
+export function setAiSeats(businessId, seats, {actor = currentPlatformIdentity().name, reason = ''} = {}) {
+  const business = businessById(businessId);
+  const ent = PLATFORM_ENTITLEMENTS[businessId];
+  if (!business || !ent) return {ok: false, reason: 'Business not found.'};
+  const value = Number(seats);
+  if (!Number.isInteger(value) || value < 0 || value > 100) return {ok: false, reason: 'AI seats must be a whole number from 0 to 100.'};
+  if (!ent.studio && !ent.core) return {ok: false, reason: 'The business has no product that can use AI seats.'};
+  if (!String(reason || '').trim()) return {ok: false, reason: 'Record the reason for this AI seat change.'};
+  ent.aiSeats = value;
+  ent.aiBudget = Math.max(Number(ent.aiBudget || 0), value * 10);
+  platformAudit('AI seats changed', `${businessId} · ${value} named seat(s) · ${reason}`, {businessId, actor});
+  return {ok: true, business, entitlement: ent};
+}
+
+export function setApplicationSeats(businessId, seats, {actor = currentPlatformIdentity().name, reason = ''} = {}) {
+  const business = businessById(businessId);
+  const ent = PLATFORM_ENTITLEMENTS[businessId];
+  if (!business || !ent) return {ok: false, reason: 'Business not found.'};
+  const value = Number(seats);
+  if (!Number.isInteger(value) || value < 0 || value > 500) return {ok: false, reason: 'Application seats must be a whole number from 0 to 500.'};
+  if (!String(reason || '').trim()) return {ok: false, reason: 'Record the reason for this application-seat change.'};
+  ent.appSeats = value;
+  platformAudit('Application seats changed', `${businessId} · ${value} · ${reason}`, {businessId, actor});
+  return {ok: true, business, entitlement: ent};
+}
+
 export function platformSummary() {
   const activeBusinesses = PLATFORM_BUSINESSES.filter((b) => b.status === 'Active');
   return {

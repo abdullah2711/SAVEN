@@ -59,7 +59,8 @@ The versioned definition is specified by `contracts/studio-application-v1.schema
 - durable entity and field identities;
 - text, integer, decimal, currency, date, date/time, boolean, choice, reference, attachment and
   calculated fields;
-- one-to-one, one-to-many and many-to-many relationships;
+- one-to-one and one-to-many relationships, including linked child records and line tables;
+  many-to-many is represented by an explicit join entity with two one-to-many relationships;
 - required, unique, minimum/maximum and expression validations;
 - sections, field order, forms and record actions;
 - register columns, filters, search, sorting and pagination;
@@ -92,12 +93,14 @@ The Builder provides dedicated workspaces for:
 
 - overview and validation;
 - data model entities, fields and references;
-- forms and field placement;
-- registers and columns;
+- forms, sections and field placement;
+- relationships, child records and line tables;
+- registers, columns, filters, search, sorting and pagination;
 - workflows and transitions;
 - application roles;
 - validations;
-- canonical Core command mappings;
+- document formats;
+- canonical Core command mappings, with unconnected commands refused;
 - publication and grants.
 
 Application developers do not need to use Ops. Ordinary application users do not see Builder
@@ -124,6 +127,12 @@ Studio does not contain a second accounting engine. It submits typed canonical c
   receivables, period and permission rules still apply.
 - `accounting.journal.prepare` creates a linked Core journal draft; it has no ledger effect until
   reviewed and posted in Core.
+
+The full envelope, authority and idempotency rules are in
+`contracts/canonical-business-commands-v1.json`. The registry defines ten commands covering
+invoices, bills, journals, receipts, payments, inventory issue/receipt, WIP cost/release and asset
+acquisition. The fixture connects only the two commands above; the rest are specified and fail
+closed until Core adapters exist. A Studio application may expose only a connected command.
 
 A Studio application without Core commands operates standalone. Activating Core later adds
 authorized references and commands without deleting application records or requiring a separate
@@ -202,12 +211,15 @@ Retained evidence includes:
   restore/defaults, conditional fields and stable custom-field identities.
 - `tests/design-custom-fields.test.mjs` — typed fields, required rules, versioning, archive/restore,
   rename history and rendering.
+- `tests/design-custom-registers.test.mjs` — every Core form register exposes configured columns
+  and retained values; custom-field report exposure.
 - `tools/design-regression.mjs` — `studio`, `studio-core`, `ops`, `forms` and the retained Core
-  journeys.
+  journeys, including custom-field register columns and the custom-field report.
 - Contract files: platform portals, Studio schema, Publisher/distribution, AI tool registry,
-  capability catalogue v3, commercial model v2 and frontend command contract v31.
+  capability catalogue v3, commercial model v2, frontend command contract v32 and canonical
+  business commands v1.
 
 Not claimed: production PostgreSQL enforcement, live FBR/PRA, live R2, live Workers AI/OpenRouter,
-production billing/entitlement activation, independent supervisor or owner acceptance. Custom field
-and register-preference definitions are session-only in the fixture; the backend must persist and
-revalidate them.
+production billing/entitlement activation, independent supervisor or owner acceptance. Form layouts, custom-field
+definitions and register preferences are session-only in the fixture; the backend must persist,
+version and revalidate them.

@@ -9,10 +9,12 @@
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
 ## Current continuation checkpoint — expanded Core, Studio, Publisher, AI and Ops — 3 December 2026
 
-Latest pushed commit: `ff0475b`. Read `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`,
+Latest pushed commit: `ece5fdb`; the complete expanded increment described here is the current
+working tree on `opencode/design-theme-v1` and is committed immediately after the final acceptance
+cycles. Read `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`,
 `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,
-`docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`
-and the platform contracts before continuing.
+`docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`,
+`contracts/canonical-business-commands-v1.json` and the platform contracts before continuing.
 
 Completed in this increment:
 
@@ -23,35 +25,49 @@ Completed in this increment:
 - Cedar Workshop operates Studio-only without Core or a chart of accounts; Northstar holds both.
 - Added versioned Studio application definitions, runtime, visual builder, catalogue and Publisher.
   Definitions, releases, installations, customer configuration and records are distinct. Two
-  businesses installing one release receive isolated record stores. Upgrades retain data and
-  configuration; disable/uninstall retains history.
+  businesses installing one release receive isolated record stores. Upgrades and compatible
+  rollbacks retain data and configuration; disable/uninstall retains history.
 - Added five representative applications through the shared runtime: recruitment, school fees,
   construction progress, lease accounting support and shareholder/dividend management.
-- Studio-to-Core actions use canonical commands: school fee bill and construction claim create Core
-  invoice drafts; lease proposal prepares a Core journal draft. Core remains the accounting engine.
+- The Studio builder now covers relationships and child-record tables, one-to-one linked records,
+  form sections, register columns/filters/sort/search, document formats, permission grants,
+  validations and canonical Core commands. Many-to-many is represented by an explicit join entity
+  and is refused by the single-reference builder instead of creating a misleading link.
+  Publication validation rejects unknown relationship targets, register fields, document fields,
+  permission entities, validation fields and unconnected commands.
+- Expanded Core form customisation to fourteen forms: Journal entry, Sales invoice, Purchase bill,
+  Receipt/payment, Party, Item, Cash/bank sub-account, Asset, Project, Employee, Tax rule,
+  POS profile, Payment method and Discount rule. Standard visibility/order/defaults/required/
+  read-only/conditional/permission rules, typed custom fields, references, sections, accounting
+  dimensions, stable identities, versioning, rename/archive history, preview and restore are
+  included. Journal, Sales invoice and Purchase bill editors accept line-level custom fields.
+- Fields marked **Show in register** now render as columns in their actual registers; fields marked
+  **Expose in reports** appear in Reports → Custom fields. Line-scope fields stay on their line
+  editor and do not leak into header registers or the header report.
+- Studio-to-Core actions use canonical commands: school fee bill, construction claim and dividend
+  proposal create linked Core invoice/journal drafts; lease proposal prepares a Core journal
+  draft. The canonical registry defines ten commands; `sales.invoice.create` and
+  `accounting.journal.prepare` are connected, and the rest fail closed until Core adapters exist.
 - AI is native to Core and Studio, absent from Ops, and independent of the Integrations add-on.
   Core tools expanded; Studio AI reuses the catalogue first, proposes inspectable definitions,
   validates them and applies only to a private draft after confirmation.
 - Ops administers businesses/products, Core entitlements, Studio publications/installations, AI
-  seats, commercial records, support, recovery, operator authority and log exports without an AI
-  interface or duplicated builder.
-- Expanded Core form customization to ten forms plus invoice/purchase line-level custom fields:
-  standard visibility/order/defaults/required/read-only/conditional/permission rules, typed custom
-  fields, references, sections, accounting dimensions, register/report exposure, stable identities,
-  versioning, rename/archive history, preview and restore.
+  seats, application seats, commercial records, support, recovery, operator authority and log
+  exports without an AI interface or duplicated builder. Entitlement and seat changes require a
+  reason, enforce Publisher→Studio dependency and are retained in platform audit.
 - Added platform contracts and backend handover covering identity, entitlements, Studio schema,
   Publisher distribution, installation/versioning, canonical commands, AI tools, PostgreSQL/RLS,
   object storage, jobs, isolation and recovery.
-- Three complete acceptance cycles passed after the final correction: **174 design tests**,
-  **47/47 browser journeys**, **219 business routes / 1,314 checks** at 1440/768/390 light/dark,
-  **102 portal routes** across Core, Studio and Ops, `npm run check`, plan validation and
-  capability-catalog check.
+- Verification after the final correction: **184 design tests**, **47/47 browser journeys**,
+  **220 business routes / 1,320 checks** at 1440/768/390 light/dark, **102 portal routes** across
+  Core, Studio and Ops, `npm run check`, plan validation and capability-catalog check all pass.
+  Three complete cycles are run after the last correction before handover.
 
 Exact next action: commit and push this expanded increment, then hand over for independent
 project-supervisor visual/usability and functional review. Live FBR/PRA, R2, Workers
 AI/OpenRouter, production PostgreSQL persistence/enforcement, durable Studio definitions/
 installations, scheduled jobs, commercial activation and owner acceptance remain blocked,
-unauthorized or unclaimed. Tax and POS configuration editors remain outside the custom-field set.
+unauthorized or unclaimed. Form/custom-field definitions remain session-only in the fixture.
 
 ## Current continuation checkpoint — one commission entitlement ledger and frontend completion — 3 December 2026
 

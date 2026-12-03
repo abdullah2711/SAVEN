@@ -27,11 +27,15 @@ import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
-import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions} from './custom-fields.js';
+import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions, customFieldColumns, customFieldCell, customFieldValue, customFieldByKey, customReportFields} from './custom-fields.js';
 import {FORM_DEFINITIONS, layoutFor, setFormField, resetFormLayout, formDefinitionSummary, orderedStandardFields} from './form-definitions.js';
 
 
 const activeItems = () => ITEMS.filter((i) => (i.status || 'Active') !== 'Archived');
+const customHeadCells = (form) => customFieldColumns(form).map(({label}) => `<th>${e(label)}</th>`).join('');
+const customBodyCells = (record, form) => customFieldColumns(form).map(({field}) => `<td>${customFieldCell(record, field)}</td>`).join('');
+const customColumnCount = (form) => customFieldColumns(form).length;
+
 const ACCOUNT_CLASSES = [['asset', 'Assets'], ['liability', 'Liabilities'], ['equity', 'Equity'], ['income', 'Income'], ['expense', 'Expenses']];
 const ACCOUNT_GROUPS = [
   {id: 'asset-01', class: 'asset', code: '01', name: 'Cash and bank', description: 'Cash tills and bank accounts', active: true},
@@ -173,11 +177,12 @@ export function bindProjectBoq(rerender, notify) {
 }
 export function projectsScreen(company) {
   const rows = projectTotals(company);
+  const projectCustom = customFieldColumns('Project');
   return `<section class="panel">
     <div class="panel-head"><h2>Projects</h2><span class="badge">${rows.length} projects</span></div>
     <div class="table-scroll">
       <table>
-        <thead><tr><th>Code</th><th>Project</th><th>Manager</th><th>Status</th><th class="numeric">Accounts</th><th class="numeric">Postings</th><th class="numeric">Revenue</th><th class="numeric">Cost</th><th class="numeric">Net</th></tr></thead>
+        <thead><tr><th>Code</th><th>Project</th><th>Manager</th><th>Status</th><th class="numeric">Accounts</th><th class="numeric">Postings</th><th class="numeric">Revenue</th><th class="numeric">Cost</th><th class="numeric">Net</th>${projectCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}</tr></thead>
         <tbody>${rows.map((p) => `<tr>
           <td><span class="mono">${e(p.code)}</span></td>
           <td>${e(p.name)}</td>
@@ -188,8 +193,9 @@ export function projectsScreen(company) {
           <td class="numeric">${money(p.revenue)}</td>
           <td class="numeric">${money(p.cost)}</td>
           <td class="numeric">${money(p.net)}</td>
+          ${projectCustom.map(({field}) => `<td>${customFieldCell(p, field)}</td>`).join('')}
         </tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="6">Total</td><td class="numeric">${money(rows.reduce((n, p) => n + p.revenue, 0))}</td><td class="numeric">${money(rows.reduce((n, p) => n + p.cost, 0))}</td><td class="numeric">${money(rows.reduce((n, p) => n + p.net, 0))}</td></tr></tfoot>
+        <tfoot><tr><td colspan="6">Total</td><td class="numeric">${money(rows.reduce((n, p) => n + p.revenue, 0))}</td><td class="numeric">${money(rows.reduce((n, p) => n + p.cost, 0))}</td><td class="numeric">${money(rows.reduce((n, p) => n + p.net, 0))}</td><td colspan="${projectCustom.length}"></td></tr></tfoot>
       </table>
     </div>
     <div class="table-footer">Totals come from the ledger lines tagged with each project. Head office is a project, so company costs have a home.</div>
@@ -1501,7 +1507,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function journalColValue(r, key) {
-    if (key.startsWith('custom:')) return r.doc['custom_' + key.slice(7).toLowerCase().replace(/[^a-z0-9]+/g, '_')] || '';
+    const custom = key.startsWith('custom_') ? customFieldByKey(key) : null;
+    if (custom) return customFieldValue(r.doc, custom);
     const map = {date: r.date, voucher: r.id, description: r.narrative, debit: r.debit, credit: r.credit, state: r.state, type: r.doc.source, subtype: r.subtype, party: r.party, project: r.project, location: r.location, centre: r.centre};
     return map[key] !== undefined ? map[key] : r[key];
   }
@@ -1531,7 +1538,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const pageStart = (page - 1) * 50;
     const pageRows = sortedRows.slice(pageStart, pageStart + 50);
     const pager = `<div class="table-footer"><span>Showing ${sortedRows.length ? pageStart + 1 : 0}–${Math.min(pageStart + 50, sortedRows.length)} of ${sortedRows.length} entries · page ${page} of ${pageCount}</span><div class="related">${page > 1 ? '<button type="button" class="button" data-jr-page="prev">Previous</button>' : ''}${page < pageCount ? '<button type="button" class="button" data-jr-page="next">Next</button>' : ''}</div></div>`;
-    const customCols = CUSTOM_FIELDS.filter((f) => f.form === 'Journal entry').map((f) => [`custom:${f.name}`, f.name, (r) => e(r.doc['custom_' + f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')] || '—')]);
+    const customCols = customFieldColumns('Journal entry').map(({key, label, field}) => [key, label, (r) => customFieldCell(r.doc, field)]);
     const cols = [
       ['date', 'Date', (r) => e(r.date)],
       ['voucher', 'Voucher', (r) => `<button class="text-button" data-jr-open="${e(r.id)}">${e(r.id)}</button>`],
@@ -1908,7 +1915,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       projects: `<section class="panel">
         <div class="panel-head"><h2>Project register</h2><div class="related"><span class="badge">${PROJECTS.filter((p) => hit(FILTERS.projects.q, p.code, p.name, p.manager)).length} of ${PROJECTS.length} projects</span>${exportBtn}${newBtn('New project', 'project')}</div></div>
         <form class="filterbar" data-filter="projects">${filterInput('projects', FILTERS.projects.q, 'Code, project, manager')}<button class="button" type="button" data-filter-reset="projects">Reset</button></form>
-        <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Project</th><th>Manager</th><th>State</th><th>Start</th><th>End</th><th class="numeric">Budget</th><th></th></tr></thead><tbody>${PROJECTS.filter((p) => hit(FILTERS.projects.q, p.code, p.name, p.manager, p.status)).map((p) => `<tr class="row-link" ${editorLink('project', p.code)}><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td>${e(p.manager || '—')}</td><td>${badge(p.status, p.status === 'active' ? 'good' : 'warn')}</td><td>${e(p.start || '—')}</td><td>${e(p.end || '—')}</td><td class="numeric">${money(p.budget || 0)}</td><td class="row-go">›</td></tr>`).join('') || '<tr><td colspan="8">No projects yet.</td></tr>'}</tbody></table></div>
+        <div class="table-scroll" data-hscroll><table><thead><tr><th>Code</th><th>Project</th><th>Manager</th><th>State</th><th>Start</th><th>End</th><th class="numeric">Budget</th>${customFieldColumns('Project').map(({label}) => `<th>${e(label)}</th>`).join('')}<th></th></tr></thead><tbody>${PROJECTS.filter((p) => hit(FILTERS.projects.q, p.code, p.name, p.manager, p.status)).map((p) => `<tr class="row-link" ${editorLink('project', p.code)}><td class="mono">${e(p.code)}</td><td>${e(p.name)}</td><td>${e(p.manager || '—')}</td><td>${badge(p.status, p.status === 'active' ? 'good' : 'warn')}</td><td>${e(p.start || '—')}</td><td>${e(p.end || '—')}</td><td class="numeric">${money(p.budget || 0)}</td>${customFieldColumns('Project').map(({field}) => `<td>${customFieldCell(p, field)}</td>`).join('')}<td class="row-go">›</td></tr>`).join('') || `<tr><td colspan="${8 + customColumnCount('Project')}">No projects yet.</td></tr>`}</tbody></table></div>
         <div class="table-footer">Projects are a data field on transactions. They slice reports and never hold a balance.</div>
       </section>`,
       locations: `<section class="panel">
@@ -2039,6 +2046,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const cashRows = rows.slice(cashStart, cashStart + CASH_PAGE_SIZE);
     const cashPager = `<div class="table-footer"><span>Showing ${rows.length ? cashStart + 1 : 0}–${Math.min(cashStart + CASH_PAGE_SIZE, rows.length)} of ${rows.length} accounts · page ${cashPage} of ${cashPages}</span><div class="related">${cashPage > 1 ? '<button type="button" class="button" data-cash-page="prev">Previous</button>' : ''}${cashPage < cashPages ? '<button type="button" class="button" data-cash-page="next">Next</button>' : ''}</div></div>`;
     const cols = [['code', 'Code'], ['name', 'Account'], ['kind', 'Kind'], ['control', 'Control head'], ['status', 'Status'], ['postings', 'Postings', 'numeric'], ['balance', 'Balance', 'numeric'], ['projects', 'Projects'], ['locations', 'Locations']];
+    const cashCustom = customFieldColumns('Cash / bank sub-account');
     const cells = {
       code: (x) => `<td class="col col-code mono">${e(x.code)}</td>`,
       name: (x) => `<td class="col col-name">${e(x.name)}<small class="secondary">${e(x.reference || '')}</small></td>`,
@@ -2066,9 +2074,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-head"><button type="button" class="text-button" data-cashall="${key}">Select all</button><span class="ms-count">${cashColValues(key).length}</span><button type="button" class="text-button" data-cashnone="${key}">Clear</button></div>
               <div class="ms-list">${cashColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(cashColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-cashapply="${key}">Apply filter</button></div></div></th>`;
-          }).join('')}<th>Ledger</th></tr></thead>
-          <tbody>${cashRows.map((x) => `<tr class="row-link" data-edit="cash:${e(x.code)}">${cols.map(([key]) => cells[key](x)).join('')}<td><button class="text-button" data-cash-ledger="${e(x.name)}">Open</button></td></tr>`).join('') || `<tr><td colspan="10">No cash or bank sub-account matches these filters.</td></tr>`}</tbody>
-          <tfoot><tr><td colspan="6">Total shown · ${rows.length} of ${list.length}${asOf ? ` · as at ${e(asOf)}` : ' · current'}</td><td class="numeric">${money(round2(rows.reduce((n, x) => n + x.balance, 0)))}</td><td colspan="3"></td></tr></tfoot>
+          }).join('')}${cashCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}<th>Ledger</th></tr></thead>
+          <tbody>${cashRows.map((x) => `<tr class="row-link" data-edit="cash:${e(x.code)}">${cols.map(([key]) => cells[key](x)).join('')}${cashCustom.map(({field}) => `<td>${customFieldCell(x, field)}</td>`).join('')}<td><button class="text-button" data-cash-ledger="${e(x.name)}">Open</button></td></tr>`).join('') || `<tr><td colspan="${10 + cashCustom.length}">No cash or bank sub-account matches these filters.</td></tr>`}</tbody>
+          <tfoot><tr><td colspan="6">Total shown · ${rows.length} of ${list.length}${asOf ? ` · as at ${e(asOf)}` : ' · current'}</td><td class="numeric">${money(round2(rows.reduce((n, x) => n + x.balance, 0)))}</td><td colspan="${3 + cashCustom.length}"></td></tr></tfoot>
         </table></div>
         ${cashPager}<div class="table-footer">A sub-account is the party inside a control head. Any head flagged as a bank or cash control can hold sub-accounts. Click a row to open its form. Set a date to see the balance as it stood then; the small figure under it stays the current balance. Reset returns to current.</div>
       </section>`;
@@ -2557,6 +2565,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const partyPager = `<div class="table-footer"><span>Showing ${rows.length ? partyStart + 1 : 0}–${Math.min(partyStart + PARTY_PAGE_SIZE, rows.length)} of ${rows.length} parties · page ${partyPage} of ${partyPages}</span><div class="related">${partyPage > 1 ? '<button type="button" class="button" data-party-page="prev">Previous</button>' : ''}${partyPage < partyPages ? '<button type="button" class="button" data-party-page="next">Next</button>' : ''}</div></div>`;
     const allPartyCols = [['code', 'Code'], ['name', 'Name'], ['type', 'Type'], ['group', 'Group'], ['terms', 'Terms'], ['limit', 'Limit'], ['balance', 'Balance'], ['status', 'Status']];
     const partyCols = allPartyCols.filter(([key]) => PARTY_BASE_COLUMNS.includes(key) || PARTY_VISIBLE.has(key));
+    const partyCustom = customFieldColumns('Party');
+    const partyBalanceIndex = Math.max(0, partyCols.findIndex(([key]) => key === 'balance'));
+    const partyAfterBalance = Math.max(0, partyCols.length - partyBalanceIndex - 1);
     const partyCell = (p, key) => {
       if (key === 'code') return `<td class="mono col col-code">${e(p.code)}</td>`;
       if (key === 'name') return `<td class="col col-name">${e(p.name)}</td>`;
@@ -2586,9 +2597,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-head"><button type="button" class="text-button" data-partall="${key}">Select all</button><span class="ms-count">${partyColValues(key).length}</span><button type="button" class="text-button" data-partnone="${key}">Clear</button></div>
               <div class="ms-list">${partyColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(partyColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-partapply="${key}">Apply filter</button></div></div></th>`;
-          }).join('')}<th>Ledger</th></tr></thead>
-          <tbody>${partyRowsPage.map((p) => `<tr class="row-link" data-edit="party:${e(p.code)}">${partyCols.map(([key]) => partyCell(p, key)).join('')}<td><button class="text-button" data-party-ledger="${e(p.name)}">Open</button></td></tr>`).join('') || `<tr><td colspan="${partyCols.length + 1}">No parties match these filters.</td></tr>`}</tbody>
-          <tfoot><tr><td colspan="${Math.max(1, partyCols.length - 1)}">Totals shown · receivables ${money(receivable)} · payables ${money(payable)}</td><td class="numeric">${money(round2(rows.reduce((n, p) => n + p.balance, 0)))}</td><td></td></tr></tfoot>
+          }).join('')}${partyCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}<th>Ledger</th></tr></thead>
+          <tbody>${partyRowsPage.map((p) => `<tr class="row-link" data-edit="party:${e(p.code)}">${partyCols.map(([key]) => partyCell(p, key)).join('')}${partyCustom.map(({field}) => `<td>${customFieldCell(p, field)}</td>`).join('')}<td><button class="text-button" data-party-ledger="${e(p.name)}">Open</button></td></tr>`).join('') || `<tr><td colspan="${partyCols.length + partyCustom.length + 1}">No parties match these filters.</td></tr>`}</tbody>
+          <tfoot><tr><td colspan="${partyBalanceIndex}">Totals shown · receivables ${money(receivable)} · payables ${money(payable)}</td><td class="numeric">${money(round2(rows.reduce((n, p) => n + p.balance, 0)))}</td><td colspan="${partyAfterBalance + partyCustom.length}"></td><td></td></tr></tfoot>
         </table></div>
         ${partyPager}<div class="table-footer">Balance is the party's position on its control account, read at the chosen date or today. <strong>Open</strong> leads to the general ledger with that party already filtered, so you can set the dates yourself. Click the row to edit the party.</div>
       </section>`;
@@ -2788,7 +2799,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     return visiblePayments(PAYMENTS).concat(fromFixture).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   }
   function payColValue(r, key) {
-    if (key.startsWith('custom:')) return (r.custom || {})[key.slice(7)] || '';
+    const custom = key.startsWith('custom_') ? customFieldByKey(key) : null;
+    if (custom) return customFieldValue(r, custom);
     if (key === 'type') return r.direction === 'receive' ? 'receipt' : 'payment';
     if (key === 'state') return r.state === 'cancelled' ? 'Cancelled' : r.session ? 'Session' : 'Posted';
     if (key === 'method') return (r.tenders && r.tenders.length > 1) ? `${r.tenders.length} methods` : (r.method || '—');
@@ -2810,7 +2822,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function paymentsView() {
     const all = paymentRows();
     const f = FILTERS.payments;
-    const cols = [['date', 'Date'], ['id', 'Number'], ['type', 'Type'], ['party', 'Party'], ['method', 'Method'], ['account', 'Cash / bank'], ['against', 'Settled'], ['amount', 'Amount', 'numeric'], ['state', 'State'], ...CUSTOM_FIELDS.filter((f) => f.form === 'Receipt / payment').map((f) => [`custom:${f.name}`, f.name])];
+    const paymentCustom = customFieldColumns('Receipt / payment');
+    const cols = [['date', 'Date'], ['id', 'Number'], ['type', 'Type'], ['party', 'Party'], ['method', 'Method'], ['account', 'Cash / bank'], ['against', 'Settled'], ['amount', 'Amount', 'numeric'], ['state', 'State'], ...paymentCustom.map(({key, label}) => [key, label])];
     let rows = all.filter((r) => hit(f.q, r.id, r.party, r.account, r.against, r.reference)
       && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to)
       && Object.entries(f.cf || {}).every(([k, v]) => !v || !v.length || v.includes(String(payColValue(r, k)))));
@@ -2835,6 +2848,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       amount: (r) => `<td class="col col-amount numeric">${money(r.amount)}</td>`,
       state: (r) => `<td class="col col-state">${r.state === 'cancelled' ? badge('Cancelled', 'warn') : r.session ? badge('Session', 'plum') : badge('Posted', 'good')}</td>`,
     };
+    paymentCustom.forEach(({key, field}) => { cells[key] = (r) => `<td class="col col-custom">${customFieldCell(r, field)}</td>`; });
     return `<form class="filterbar" data-filter="payments" data-pay-filter>
         ${filterInput('payments', f.q, 'Reference, party, account, document')}
         <label>From<input type="date" name="from" value="${e(f.from || '')}"></label>
@@ -2853,8 +2867,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               <div class="ms-list">${payColValues(key).map((v) => `<label class="ms-row"><input class="check" type="checkbox" value="${e(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${e(payColLabel(key, v))}</span></label>`).join('') || '<div class="ms-empty">No values</div>'}</div>
               <div class="gl-applyrow"><button type="button" class="button primary" data-payapply="${key}">Apply filter</button></div></div></th>`;
           }).join('')}</tr></thead>
-          <tbody>${payRows.map((r) => `<tr class="row-link" data-pay-open="${e(r.id)}">${cols.map(([key]) => key.startsWith('custom:') ? `<td class="col col-custom">${e((r.custom || {})[key.slice(7)] || '—')}</td>` : cells[key](r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}">No payments match these filters.</td></tr>`}</tbody>
-          <tfoot><tr><td colspan="7">Total shown · ${rows.length} of ${all.length}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.amount, 0)))}</td><td></td></tr></tfoot>
+          <tbody>${payRows.map((r) => `<tr class="row-link" data-pay-open="${e(r.id)}">${cols.map(([key]) => cells[key](r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}">No payments match these filters.</td></tr>`}</tbody>
+          <tfoot><tr><td colspan="7">Total shown · ${rows.length} of ${all.length}</td><td class="numeric">${money(round2(rows.reduce((n, r) => n + r.amount, 0)))}</td><td colspan="${paymentCustom.length + 1}"></td></tr></tfoot>
         </table></div>
         <div class="table-footer">A receipt brings money in, a payment sends it out. The document may use more than one method — bank, cash or an existing advance — and the total is allocated across the party's open invoices, oldest first. Anything left is an advance.</div>${payPager}
       </section>`;
@@ -3583,7 +3597,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const source = code ? invoiceRows(kind).find((r) => r.id === code) : null;
     const locked = Boolean(source && (!source.session || ['posted', 'cancelled', 'pending'].includes(source.state)));
     const draft = source && source.session
-      ? {party: source.party, date: source.date, due: source.due, terms: source.terms || '30', reference: source.reference || '', location: source.location || 'HQ', description: source.description || '', lines: source.lines || [], withholding: source.withholding || [], advances: source.advances || [], taxAuthority: source.taxAuthority || ''}
+      ? {party: source.party, date: source.date, due: source.due, terms: source.terms || '30', reference: source.reference || '', location: source.location || 'HQ', description: source.description || '', lines: source.lines || [], withholding: source.withholding || [], advances: source.advances || [], taxAuthority: source.taxAuthority || '', custom: source.custom || {}}
       : source ? null : INV_DRAFT[invKey(kind)];
     const lines = draft ? draft.lines : [];
     const withholding = draft ? (draft.withholding || []) : [];
@@ -3764,7 +3778,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function statusText(label, kind = '') { return `<span class="status-text ${kind}"><i aria-hidden="true"></i>${e(label)}</span>`; }
   function invoiceStatus(r) { if (r.state === 'cancelled') return 'cancelled'; if (r.state === 'draft') return 'draft'; if (r.state === 'pending') return 'pending approval'; return r.returned >= r.gross && r.gross > 0 ? 'returned' : r.returned > 0 ? 'partly returned' : 'posted'; }
-  function invoiceColValue(r, key) { if (key === 'state') return invoiceStatus(r); if (key === 'payment') return invoicePaymentStatus(r); if (key === 'inventory') return invoiceInventoryStatus(r); return (r[key] ?? ''); }
+  function invoiceColValue(r, key) {
+    const custom = key.startsWith('custom_') ? customFieldByKey(key) : null;
+    if (custom) return customFieldValue(r, custom);
+    if (key === 'state') return invoiceStatus(r); if (key === 'payment') return invoicePaymentStatus(r); if (key === 'inventory') return invoiceInventoryStatus(r); return (r[key] ?? '');
+  }
   function invoiceColValues(kind, key) {
     const rows = invoiceRows(kind);
     const flat = key === 'project' ? rows.flatMap((r) => r.projects || []) : key === 'location' ? rows.flatMap((r) => r.locations || []) : rows.map((r) => invoiceColValue(r, key));
@@ -3834,7 +3852,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const f = FILTERS.invoices;
     const all = invoiceRows(kind);
     const allCols = [['date', 'Date'], ['id', 'Number'], ['party', isSales ? 'Customer' : 'Supplier'], ['project', 'Project'], ['due', 'Due'], ['net', 'Net', 'numeric'], ['tax', 'Tax', 'numeric'], ['gross', 'Gross', 'numeric'], ['returned', 'Returned', 'numeric'], ['paid', 'Paid', 'numeric'], ['balance', 'Balance', 'numeric'], ['state', 'Status'], ['payment', 'Payment'], ['inventory', 'Inventory status']];
-    const cols = allCols.filter(([key]) => INVOICE_BASE_COLUMNS.includes(key) || INVOICE_VISIBLE.has(key));
+    const invoiceCustom = customFieldColumns(isSales ? 'Sales invoice' : 'Purchase bill');
+    const cols = [...allCols.filter(([key]) => INVOICE_BASE_COLUMNS.includes(key) || INVOICE_VISIBLE.has(key)), ...invoiceCustom.map(({key, label}) => [key, label])];
     const visibleKeys = cols.map(([key]) => key);
     const netIndex = Math.max(0, visibleKeys.indexOf('net'));
     const balanceIndex = visibleKeys.indexOf('balance');
@@ -3865,6 +3884,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       payment: (r) => { const st = invoicePaymentStatus(r); return `<td class="col col-payment">${statusText(st, ['Paid', 'Settled'].includes(st) ? 'good' : st === 'Returned' || st === 'Cancelled' ? 'warn' : '')}</td>`; },
       inventory: (r) => { const st = invoiceInventoryStatus(r); return `<td class="col col-inventory">${statusText(st, st === 'N/A' ? '' : st === 'Fully received' || st === 'Fully issued' ? 'good' : 'warn')}</td>`; },
     };
+    invoiceCustom.forEach(({key, field}) => { cells[key] = (r) => `<td class="col col-custom">${customFieldCell(r, field)}</td>`; });
     return tabs + `<form class="filterbar" data-filter="invoices" data-inv-filter="main">
         ${filterInput('invoices', f.q, 'Number, party, date')}
         <label>From<input type="date" name="from" value="${e(f.from || '')}"></label>
@@ -4532,7 +4552,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         }
         if (editing) {
           const target = INVOICES.find((x) => x.id === editing);
-          if (target) Object.assign(target, {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', commissionPlan: draft.commissionPlan || '', commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: needsReview ? 'pending' : 'posted', session: true});
+          if (target) Object.assign(target, {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: needsReview ? 'pending' : 'posted', session: true});
           auditDoc('update', invId, needsReview ? 'Updated and resubmitted for review' : 'Document updated', kind);
           notify(needsReview ? `${invId} updated and resubmitted for approval.` : 'Document updated for this session.');
         } else {
@@ -4823,6 +4843,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const itemRows = rows.slice(itemStart, itemStart + ITEM_PAGE_SIZE);
     const itemPager = `<div class="table-footer"><span>Showing ${rows.length ? itemStart + 1 : 0}–${Math.min(itemStart + ITEM_PAGE_SIZE, rows.length)} of ${rows.length} items · page ${itemPage} of ${itemPages}</span><div class="related">${itemPage > 1 ? '<button type="button" class="button" data-item-page="prev">Previous</button>' : ''}${itemPage < itemPages ? '<button type="button" class="button" data-item-page="next">Next</button>' : ''}</div></div>`;
     const editingRow = editRecord('item', ITEMS) || {};
+    const itemCustom = customFieldColumns('Item');
     const v = (key, fallback = '') => (editingRow[key] !== undefined ? editingRow[key] : fallback);
     return `<form class="filterbar" data-filter="items">
         ${filterInput('items', f.q, 'Code, name, group, description')}
@@ -4834,8 +4855,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       <section class="panel">
         <div class="panel-head"><h2>Items</h2><div class="related"><span class="badge">${rows.length} of ${ITEMS.length}</span><button class="button" data-export-table>Export CSV</button></div></div>
         <div class="table-scroll" data-hscroll><table>
-          <thead><tr><th>Code</th><th>Barcode</th><th>Item</th><th>Group</th><th>Unit</th><th>Income head</th><th>Expense head</th><th>Sales tax</th><th>Purchase tax</th><th>Costing</th><th>Batches</th><th class="numeric">On hand</th><th>Stock</th><th></th></tr></thead>
-          <tbody>${itemRows.map((i) => `<tr class="row-link" data-edit="item:${e(i.code)}"><td class="mono">${e(i.code)}</td><td>${e(i.barcode || '—')}</td><td>${i.image ? `<img src="${e(i.image)}" alt="" width="28" height="28"> ` : ''}${e(i.name)}</td><td>${e(i.group || 'General')}</td><td>${e(i.unit)}</td><td>${e(i.income)} · ${e(accountName(i.income))}</td><td>${e(i.expense)} · ${e(accountName(i.expense))}</td><td>${e(ruleName(i.salesTax || i.tax))}</td><td>${e(ruleName(i.purchaseTax || i.tax))}</td><td>${e(i.costingPolicy === 'fifo' ? 'FIFO' : i.costingPolicy === 'specific' ? 'Specific' : 'Weighted avg')}</td><td>${i.batchPolicy === 'required' ? badge('Required') : i.batchPolicy === 'optional' ? badge('Optional') : 'Off'}</td><td class="numeric">${i.tracked ? stockOf(i.code) : 'N/A'}</td><td>${i.tracked ? badge('Tracked', 'good') : badge('Service / N/A')}</td><td class="row-go">›</td></tr>`).join('')}</tbody>
+          <thead><tr><th>Code</th><th>Barcode</th><th>Item</th><th>Group</th><th>Unit</th><th>Income head</th><th>Expense head</th><th>Sales tax</th><th>Purchase tax</th><th>Costing</th><th>Batches</th><th class="numeric">On hand</th><th>Stock</th>${itemCustom.map(({label}) => `<th>${e(label)}</th>`).join('')}<th></th></tr></thead>
+          <tbody>${itemRows.map((i) => `<tr class="row-link" data-edit="item:${e(i.code)}"><td class="mono">${e(i.code)}</td><td>${e(i.barcode || '—')}</td><td>${i.image ? `<img src="${e(i.image)}" alt="" width="28" height="28"> ` : ''}${e(i.name)}</td><td>${e(i.group || 'General')}</td><td>${e(i.unit)}</td><td>${e(i.income)} · ${e(accountName(i.income))}</td><td>${e(i.expense)} · ${e(accountName(i.expense))}</td><td>${e(ruleName(i.salesTax || i.tax))}</td><td>${e(ruleName(i.purchaseTax || i.tax))}</td><td>${e(i.costingPolicy === 'fifo' ? 'FIFO' : i.costingPolicy === 'specific' ? 'Specific' : 'Weighted avg')}</td><td>${i.batchPolicy === 'required' ? badge('Required') : i.batchPolicy === 'optional' ? badge('Optional') : 'Off'}</td><td class="numeric">${i.tracked ? stockOf(i.code) : 'N/A'}</td><td>${i.tracked ? badge('Tracked', 'good') : badge('Service / N/A')}</td>${itemCustom.map(({field}) => `<td>${customFieldCell(i, field)}</td>`).join('')}<td class="row-go">›</td></tr>`).join('') || `<tr><td colspan="${14 + itemCustom.length}">No items match these filters.</td></tr>`}</tbody>
         </table></div>
         ${itemPager}<div class="table-footer">The item master is shared with Inventory. Accounting stores the accounts and the tax default; Inventory owns quantity, valuation and movement. An item line appears in the ledger only when an invoice or bill is posted.</div>
       </section>
@@ -5136,6 +5157,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const searched = all.filter((r) => !f.q || (r.code + ' ' + r.name + ' ' + r.nature + ' ' + r.scopeLabel + ' ' + (r.description || '')).toLowerCase().includes(f.q.toLowerCase()));
     const rows = taxSortRows(taxFilterRows(searched, f), f);
     const cols = [['code', 'Rule no.', '', false], ['name', 'Rule'], ['nature', 'Nature'], ['rate', 'Rate', 'numeric', false], ['scopeLabel', 'Scope'], ['effective', 'Effective', '', false], ['statusLabel', 'Status']];
+    const taxCustom = customFieldColumns('Tax rule');
     return `<form class="filterbar" data-tax-rule-filter>
         <label>Search<input type="search" name="q" value="${e(f.q)}" placeholder="Rule number, name, nature, scope"></label>
         <button class="button" type="button" data-tax-rule-reset>Reset</button>
@@ -5143,8 +5165,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       <section class="panel">
       <div class="panel-head"><h2>Tax rules</h2><div class="related"><span class="badge">${rows.length} of ${TAX_RULES.length} rules</span><button class="button" data-export-table>Export CSV</button></div></div>
       <div class="table-scroll" data-hscroll><table class="tax-register">
-        ${taxTableHead('taxrule', f, cols, all)}
-        <tbody>${rows.map((r) => `<tr class="row-link" data-edit="tax:${e(r.code)}"><td class="mono">${e(r.code)}</td><td>${e(r.name)}${r.description ? `<small class="secondary">${e(r.description)}</small>` : ''}</td><td>${e(r.nature)}</td><td class="numeric">${r.rate}%</td><td>${e(r.scopeLabel)}</td><td>${e(r.effective)}</td><td>${badge(r.statusLabel, r.statusLabel === 'Active' ? 'good' : 'warn')}</td></tr>`).join('') || '<tr><td colspan="7">No tax rule matches these filters.</td></tr>'}</tbody>
+        ${taxTableHead('taxrule', f, cols, all).replace('</tr>', taxCustom.map(({label}) => `<th>${e(label)}</th>`).join('') + '</tr>')}
+        <tbody>${rows.map((r) => `<tr class="row-link" data-edit="tax:${e(r.code)}"><td class="mono">${e(r.code)}</td><td>${e(r.name)}${r.description ? `<small class="secondary">${e(r.description)}</small>` : ''}</td><td>${e(r.nature)}</td><td class="numeric">${r.rate}%</td><td>${e(r.scopeLabel)}</td><td>${e(r.effective)}</td><td>${badge(r.statusLabel, r.statusLabel === 'Active' ? 'good' : 'warn')}</td>${taxCustom.map(({field}) => `<td>${customFieldCell(r, field)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${7 + taxCustom.length}">No tax rule matches these filters.</td></tr>`}</tbody>
       </table></div>
       <div class="table-footer">A rule is a default. The number is assigned by the system; the name is yours. The authority is not part of the rule: it comes from Taxes → Default accounts, and a document can override it. Any document line may still override the rate or switch tax off.</div>
     </section>`;
@@ -5159,7 +5181,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const ruleNumber = editingRow.code || nextTaxRuleCode();
     return `<section class="panel">
       <div class="panel-head"><h2>${editingRow.code ? e(editingRow.name) : 'New tax rule'}</h2><span class="badge">${editingRow.code ? `Editing ${e(editingRow.code)}` : 'System numbered'}</span></div>
-      <form data-tax-form class="panel-body form-grid">
+      <form data-tax-form data-form-def="Tax rule" class="panel-body form-grid">
         <input type="hidden" name="editingCode" value="${e(editingRow.code || '')}">
         <label>Rule no. (system)<input name="code" readonly value="${e(ruleNumber)}"><small class="secondary">Assigned in order, TAX-0001, TAX-0002, …</small></label>
         <label>Name<input name="name" required maxlength="70" value="${e(v('name'))}" placeholder="Sales tax 10%"></label>
@@ -5177,6 +5199,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <label class="wide">Description<input name="description" maxlength="100" value="${e(v('description'))}" placeholder="What the rule covers and where it comes from"></label>
         ${ms('tax-projects', 'Allowed projects', PROJECTS.map((p) => [p.code, `${p.code} · ${p.name}`]), v('projects', []))}
         ${ms('tax-locations', 'Allowed locations', LOCATIONS.map((l) => [l.code, `${l.code} · ${l.name}`]), v('locations', []))}
+        ${customFieldInputs('Tax rule', editingRow)}
         <div class="related"><button class="button primary">${editingRow.code ? 'Save changes' : 'Add tax rule'}</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
       </form>
       <div class="panel-body"><p class="form-note">Scope narrows where the rule is offered; the effective dates decide when it applies. The rule number is generated and never reused. <strong>All items</strong> is the fallback; specific group or item rules must not overlap each other for the same nature and effective period. Rules never post on their own — they fill a document line, and the document posts the tax with its authority.</p></div>
@@ -5464,14 +5487,49 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <tfoot><tr><td>Total</td><td class="numeric">${partyList.reduce((n, r) => n + r.count, 0)}</td><td class="numeric">${money(net)}</td><td class="numeric">${money(tax)}</td><td class="numeric">${money(gross)}</td><td class="numeric">${money(round2(partyList.reduce((n, r) => n + r.paid, 0)))}</td><td class="numeric">${money(round2(partyList.reduce((n, r) => n + r.balance, 0)))}</td><td class="numeric">100%</td></tr></tfoot></table></div>
         <div class="table-footer">Net, tax and gross come from the invoice register; Paid and Balance follow receipts and returns. Fixture invoices are included by customer even though they carry no item codes.</div></section>`}`;
   }
+  function customReportRecords(form) {
+    const labelled = (rows, label) => rows.map((record) => ({id: record.code || record.id, label: label(record), record}));
+    if (form === 'Party') return labelled(PARTIES, (r) => `${r.code} · ${r.name}`);
+    if (form === 'Item') return labelled(ITEMS, (r) => `${r.code} · ${r.name}`);
+    if (form === 'Cash / bank sub-account') return labelled(CASH_BANK, (r) => `${r.code} · ${r.name}`);
+    if (form === 'Asset') return labelled(ASSETS, (r) => `${r.code} · ${r.name}`);
+    if (form === 'Project') return labelled(PROJECTS, (r) => `${r.code} · ${r.name}`);
+    if (form === 'Employee') return labelled(EMPLOYEES, (r) => `${r.code} · ${r.name}`);
+    if (form === 'Sales invoice') return labelled(invoiceRows('sales'), (r) => `${r.id} · ${r.party || '—'}`);
+    if (form === 'Purchase bill') return labelled(invoiceRows('purchase'), (r) => `${r.id} · ${r.party || '—'}`);
+    if (form === 'Receipt / payment') return labelled(paymentRows(), (r) => `${r.id} · ${r.party || '—'}`);
+    if (form === 'Journal entry') return labelled(journalDocs(), (r) => `${r.id} · ${r.narrative || r.description || 'Journal'}`);
+    if (form === 'Tax rule') return labelled(TAX_RULES, (r) => `${r.code} · ${r.name}`);
+    if (form === 'POS profile') return labelled(globalThis.__SAVEN_POS_PROFILES__ || [], (r) => `${r.code} · ${r.name}`);
+    if (form === 'Payment method') return labelled(globalThis.__SAVEN_POS_METHODS__ || [], (r) => `${r.id} · ${r.name}`);
+    if (form === 'Discount rule') return labelled(globalThis.__SAVEN_POS_DISCOUNTS__ || [], (r) => `${r.code} · ${r.name}`);
+    return [];
+  }
+  function customFieldsReport() {
+    const forms = CUSTOM_FIELD_FORMS.filter((form) => customReportFields(form).length);
+    const activeForm = forms.includes(CUSTOM_REPORT_FORM) ? CUSTOM_REPORT_FORM : (forms[0] || '');
+    const fields = customReportFields(activeForm);
+    const rows = activeForm ? customReportRecords(activeForm) : [];
+    const shown = rows.slice(0, 100);
+    return `<form class="filterbar" data-custom-report-form>
+        <label>Form<select name="form">${forms.map((form) => `<option value="${e(form)}" ${form === activeForm ? 'selected' : ''}>${e(form)}</option>`).join('')}</select></label>
+        <button class="button" type="button" data-export-table>Export CSV</button>
+      </form>
+      <section class="panel">
+        <div class="panel-head"><h2>Custom field report · ${e(activeForm || 'No fields')}</h2><div class="related"><span class="badge">${fields.length} reportable field${fields.length === 1 ? '' : 's'}</span><span class="badge">${rows.length} record${rows.length === 1 ? '' : 's'}</span><span class="badge">${shown.length === rows.length ? 'All shown' : `First ${shown.length}`}</span></div></div>
+        <div class="table-scroll" data-hscroll><table><thead><tr><th>Record</th>${fields.map((field) => `<th>${e(field.name)}</th>`).join('')}</tr></thead><tbody>${shown.map((row) => `<tr><td class="mono">${e(row.label)}</td>${fields.map((field) => `<td>${customFieldCell(row.record, field)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${fields.length + 1}">No records for this form in the current session.</td></tr>`}</tbody></table></div>
+        <div class="table-footer">Only active fields with <strong>Expose in reports</strong> enabled appear here. Values keep the field identity and version even after a rename. This report is operational metadata; it does not replace the authoritative ledger or statutory records.</div>
+      </section>`;
+  }
   function reportPage(id) {
-    if (id === 'library') { const items = [['Ageing','Open documents by party and age bucket','ageing'],['Trial balance','Opening, period and closing debit and credit by account','trial'],['Profit & loss','Income and expenses for the selected period','profit'],['Financial position','Assets, liabilities and equity at the end date','position'],['Cash flow','Opening cash, receipts, payments and closing cash','cashflow'],['Equity','Opening equity, result and movements','equity'],['Revenue','Invoice and item revenue with party detail','revenue'],['Tax ledger','Tax entries by nature, authority and period','taxes/entries'],['Stock balances','Item and warehouse quantity and value','inventory/balances'],['Asset register','Cost, accumulated depreciation and net book value','assets/register'],['Payroll cost','Gross, deductions and net by run','people/payroll']]; return `<section class="panel"><div class="panel-head"><h2>Reports</h2><span class="badge">${items.length} reports</span></div><div class="panel-body"><div class="grid">${items.map(([title, detail, target]) => `<button type="button" class="workflow-card report-card" data-report-open="${e(target)}"><h3>${e(title)}</h3><p>${e(detail)}</p><small>Open report ↗</small></button>`).join('')}</div></div></section>`; }
+    if (id === 'library') { const items = [['Ageing','Open documents by party and age bucket','ageing'],['Trial balance','Opening, period and closing debit and credit by account','trial'],['Profit & loss','Income and expenses for the selected period','profit'],['Financial position','Assets, liabilities and equity at the end date','position'],['Cash flow','Opening cash, receipts, payments and closing cash','cashflow'],['Equity','Opening equity, result and movements','equity'],['Revenue','Invoice and item revenue with party detail','revenue'],['Tax ledger','Tax entries by nature, authority and period','taxes/entries'],['Stock balances','Item and warehouse quantity and value','inventory/balances'],['Asset register','Cost, accumulated depreciation and net book value','assets/register'],['Payroll cost','Gross, deductions and net by run','people/payroll'],['Custom fields','Configured field values by form','custom']]; return `<section class="panel"><div class="panel-head"><h2>Reports</h2><span class="badge">${items.length} reports</span></div><div class="panel-body"><div class="grid">${items.map(([title, detail, target]) => `<button type="button" class="workflow-card report-card" data-report-open="${e(target)}"><h3>${e(title)}</h3><p>${e(detail)}</p><small>Open report ↗</small></button>`).join('')}</div></div></section>`; }
     if (id === 'revenue') return revenuePage();
     if (id === 'trial') return trialView ? trialView() : '';
     if (id === 'profit') return reportProfit();
     if (id === 'position') return reportPosition();
     if (id === 'cashflow') return reportCashflow();
     if (id === 'equity') return reportEquity();
+    if (id === 'custom') return customFieldsReport();
     return ageing();
   }
   function taxPage(id) {
@@ -6736,7 +6794,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (scopeType === 'groups' && !groups.length) { notify('Choose at least one item group, or use All items.'); return; }
       if (scopeType === 'items' && !items.length) { notify('Choose at least one item, or use All items.'); return; }
       const code = editingCode || nextTaxRuleCode();
-      const record = {code, name: v.name, kind: v.kind, rate, basis: 'exclusive', scopeType, groups: scopeType === 'groups' ? groups : [], group: scopeType === 'groups' ? (groups[0] || '') : '', items: scopeType === 'items' ? items : [], scope: scopeType, scopeValue: '', from: v.from, to: v.to || '', status: v.status || 'Active', override: v.override || 'yes', description: v.description || '', projects: box('tax-projects') ? picked(box('tax-projects')) : [], locations: box('tax-locations') ? picked(box('tax-locations')) : []};
+      const record = {code, name: v.name, kind: v.kind, rate, basis: 'exclusive', scopeType, groups: scopeType === 'groups' ? groups : [], group: scopeType === 'groups' ? (groups[0] || '') : '', items: scopeType === 'items' ? items : [], scope: scopeType, scopeValue: '', from: v.from, to: v.to || '', status: v.status || 'Active', override: v.override || 'yes', description: v.description || '', projects: box('tax-projects') ? picked(box('tax-projects')) : [], locations: box('tax-locations') ? picked(box('tax-locations')) : [], custom: readCustomFields(form, 'Tax rule', editingCode ? (TAX_RULES.find((r) => r.code === editingCode)?.custom || {}) : {})};
       const conflicts = taxRuleConflicts(record, editingCode);
       if (conflicts.length) {
         const message = ruleConflictMessage(conflicts);
@@ -6759,7 +6817,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   /* ------------------------------------------------------------ reports */
-  const REPORT_TABS = [['ageing', 'Ageing'], ['trial', 'Trial balance'], ['profit', 'Profit & loss'], ['position', 'Financial position'], ['cashflow', 'Cash flow'], ['equity', 'Equity']];
+  const REPORT_TABS = [['ageing', 'Ageing'], ['trial', 'Trial balance'], ['profit', 'Profit & loss'], ['position', 'Financial position'], ['cashflow', 'Cash flow'], ['equity', 'Equity'], ['custom', 'Custom fields']];
+  let CUSTOM_REPORT_FORM = '';
   const line = (label, value, cls = '') => `<div class="statement-line ${cls}"><span>${e(label)}</span><strong class="numeric">${value}</strong></div>`;
 
   function reportProfit() {
@@ -6891,6 +6950,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   function bindReports(rerender, navigate) {
     document.querySelectorAll('[data-report-open]').forEach((b) => b.addEventListener('click', () => { const parts = b.dataset.reportOpen.includes('/') ? b.dataset.reportOpen.split('/') : ['reports', b.dataset.reportOpen]; const module = parts[0] === 'taxes' ? 'tax' : parts[0]; navigate({module, tab: parts[1]}); }));
+    document.querySelectorAll('[data-custom-report-form] select[name=form]').forEach((select) => select.addEventListener('change', () => { CUSTOM_REPORT_FORM = select.value; rerender(); }));
     document.querySelectorAll('[data-report-tab]').forEach((b) => b.addEventListener('click', () => {
       REPORT_TAB = b.dataset.reportTab;
       rerender();

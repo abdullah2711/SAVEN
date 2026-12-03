@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "status": "DESIGN_AND_FRONTEND_FIXTURE_PARTIAL",
+  "authority": "Owner expanded MVP mandate, 3 December 2026",
+  "envelope": {
+    "required": ["identityId", "businessId", "membershipId", "product", "command", "commandVersion", "payload", "idempotencyKey", "correlationId", "requestedAt"],
+    "optional": ["installationId", "recordId", "sourceDocument", "previewVersion", "approvalContext", "externalReference"],
+    "rules": [
+      "The server recomputes identity, membership, product entitlement, permission, resource scope, field restrictions, limits, period, approval and lifecycle state.",
+      "Identical retries return the original result; conflicting reuse of an idempotency key is refused.",
+      "Unknown outcomes are reconciled before retry.",
+      "A canonical command is the only supported way for Studio or AI to request a Core financial effect.",
+      "Studio never writes Core accounting tables directly."
+    ]
+  },
+  "commands": [
+    {
+      "id": "sales.invoice.create",
+      "product": "core",
+      "implementedInFixture": true,
+      "effect": "Create one Core sales invoice draft or linked invoice. Core owns approval, posting, tax, receivable, stock/COGS, settlement and reconciliation.",
+      "payload": ["kind", "party", "date", "due", "reference", "description", "lines", "order"],
+      "permission": "sales.invoices.create",
+      "idempotent": true
+    },
+    {
+      "id": "purchasing.bill.create",
+      "product": "core",
+      "implementedInFixture": false,
+      "effect": "Create one Core purchase bill draft or linked bill. Core owns input tax, payable, stock/GRNI, matching and settlement.",
+      "payload": ["kind", "party", "date", "due", "reference", "description", "lines", "order"],
+      "permission": "purchases.bills.create",
+      "idempotent": true
+    },
+    {
+      "id": "accounting.journal.prepare",
+      "product": "core",
+      "implementedInFixture": true,
+      "effect": "Create one linked Core journal draft with no ledger effect until normal Core review/posting.",
+      "payload": ["date", "narrative", "reference", "lines", "source", "subtype"],
+      "permission": "accounting.journals.create",
+      "idempotent": true
+    },
+    {
+      "id": "payments.receipt.allocate",
+      "product": "core",
+      "implementedInFixture": false,
+      "effect": "Create or apply a customer receipt and dated allocations under Core payment, period, permission and unallocated-funds rules.",
+      "payload": ["party", "date", "cashAccount", "lines"],
+      "permission": "accounting.payments.create",
+      "idempotent": true
+    },
+    {
+      "id": "payments.payment.allocate",
+      "product": "core",
+      "implementedInFixture": false,
+      "effect": "Create or apply a supplier payment and dated allocations under Core payment, period, permission and unallocated-funds rules.",
+      "payload": ["party", "date", "cashAccount", "lines"],
+      "permission": "accounting.payments.create",
+      "idempotent": true
+    },
+    {
+      "id": "inventory.issue",
+      "product": "core",
+      "implementedInFixture": false,
+      "effect": "Create one inventory issue under the configured valuation policy, stock availability, destination account and correction/dependency rules.",
+      "payload": ["item", "warehouse", "qty", "date", "destinationAccount", "source"],
+      "permission": "inventory.movements.create",
+      "idempotent": true
+    },
+    {
+      "id": "inventory.receipt",
+      "product": "core",
+      "implementedInFixture": false,
+      "effect": "Create one inventory receipt under the configured valuation policy, batch/serial and clearing rules.",
+      "payload": ["item", "warehouse", "qty", "unitCost", "date", "source"],
+      "permission": "inventory.movements.create",
+      "idempotent": true
+    },
+    {
+      "id": "wip.cost.accumulate",
+      "product": "core",
+      "implementedInFixture": false,
+      "effect": "Accumulate a recorded source cost against an independent WIP cost object with remaining-source checks.",
+      "payload": ["costObject", "sourceDocument", "sourceLine", "amount", "date", "classification"],
+      "permission": "wip.costs.create",
+      "idempotent": true
+    },
+    {
+      "id": "wip.release",
+      "product": "core",
+      "implementedInFixture": false,
+      "effect": "Release available WIP to an authorized destination with downstream inventory/asset/COGS dependency recalculation.",
+      "payload": ["costObject", "amount", "date", "destinationAccount", "reference"],
+      "permission": "wip.release.create",
+      "idempotent": true
+    },
+    {
+      "id": "assets.acquire",
+      "product": "core",
+      "implementedInFixture": false,
+      "effect": "Create one asset acquisition with category, in-service date, cost, settlement and depreciation policy.",
+      "payload": ["asset", "date", "cost", "settleAccount", "registerOnly", "source"],
+      "permission": "assets.register.create",
+      "idempotent": true
+    }
+  ],
+  "studioRegistry": {
+    "implemented": ["sales.invoice.create", "accounting.journal.prepare"],
+    "definedNotConnected": ["purchasing.bill.create", "payments.receipt.allocate", "payments.payment.allocate", "inventory.issue", "inventory.receipt", "wip.cost.accumulate", "wip.release", "assets.acquire"],
+    "rule": "A Studio application may expose only a command with a connected canonical Core adapter. Defined-but-unconnected commands fail closed and are shown as unavailable."
+  },
+  "ai": {
+    "sameAuthorityAsRequester": true,
+    "writesAreProposals": true,
+    "confirmationUsesCanonicalCommand": true,
+    "cannotPostOrPublishFromModelResponse": true
+  }
+}

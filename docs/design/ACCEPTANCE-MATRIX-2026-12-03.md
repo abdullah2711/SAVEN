@@ -24,6 +24,9 @@ Status: retained self-verification. This is not independent supervisor or owner 
 | 18 | Ops user | No AI interface | `ops` journey asserts no AI chat/interface | Pass |
 | 19 | App disable/uninstall | Active access/jobs stop; required history remains | Studio disable/re-enable; `design-studio.test.mjs` uninstall retains data | Pass |
 | 20 | Shared app publication | No customer records or confidential information included | Release checks and definition-only distribution; isolation test | Pass |
+| 21 | Custom field register exposure | A field marked Show in register appears in the matching register with its retained value | `design-custom-registers.test.mjs`; `forms` journey; dated register evidence | Pass |
+| 22 | Custom field report exposure | A field marked Expose in reports appears in Reports → Custom fields | `design-custom-registers.test.mjs`; `forms` journey; dated report evidence | Pass |
+| 23 | Studio relationship/designer validation | Invalid relationships, register fields, document fields, permission entities and unconnected commands are refused at publish | `design-studio.test.mjs`; `studio` journey | Pass |
 
 ## Failure, refusal and recovery coverage
 
@@ -36,7 +39,9 @@ Status: retained self-verification. This is not independent supervisor or owner 
 - Invalid workflow state: transition refused.
 - Duplicate field/entity identity: build action refused.
 - Application disable/uninstall: access stops; records/history retained.
-- Upgrade: records and configuration retained; rollback is documented as requiring a compatible release.
+- Upgrade: records and configuration retained; compatible rollback is available only from a retained release.
+- Many-to-many Studio relationship: refused in the single-reference builder; an explicit join entity is required.
+- Custom field value on a line-scope field: stays on the line editor; not promoted to the header register or header report.
 
 ## Verification commands
 
@@ -48,4 +53,5 @@ Status: retained self-verification. This is not independent supervisor or owner 
 - `node tools/build-capability-catalog.mjs --check`
 
 Exact pass counts are recorded in `docs/BUILD_STATE.md` and the continuation handoff after the
-final three cycles.
+final three cycles. The retained counts at this checkpoint are 184 design tests, 47 browser
+journeys, 220 business routes / 1,320 checks at 1440/768/390 light/dark and 102 portal routes.

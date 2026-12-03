@@ -79,7 +79,7 @@
       "required": ["id", "type", "fromEntityId", "toEntityId"],
       "properties": {
         "id": {"type": "string"},
-        "type": {"enum": ["one-to-one", "one-to-many", "many-to-many"]},
+        "type": {"enum": ["one-to-one", "one-to-many", "many-to-one"]},
         "fromEntityId": {"type": "string"},
         "toEntityId": {"type": "string"},
         "label": {"type": "string"},

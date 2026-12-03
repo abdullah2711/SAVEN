@@ -2802,9 +2802,22 @@
     "sharing": "definitions and supported components only; no customer records, credentials, attachments or private configuration",
     "coreCommands": [
       "sales.invoice.create",
+      "purchasing.bill.create",
+      "accounting.journal.prepare",
+      "payments.receipt.allocate",
+      "payments.payment.allocate",
+      "inventory.issue",
+      "inventory.receipt",
+      "wip.cost.accumulate",
+      "wip.release",
+      "assets.acquire"
+    ],
+    "contract": "contracts/studio-application-v1.schema.json",
+    "connectedCoreCommands": [
+      "sales.invoice.create",
       "accounting.journal.prepare"
     ],
-    "contract": "contracts/studio-application-v1.schema.json"
+    "canonicalCommandContract": "contracts/canonical-business-commands-v1.json"
   },
   "ai": {
     "nativeProducts": [

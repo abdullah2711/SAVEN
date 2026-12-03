@@ -154,7 +154,7 @@ const recruitmentApp = {
     {id: 'VAL-RECRUIT-1', entityId: 'ENT-RECRUIT-APPLICANT', field: 'email', type: 'expression', expression: 'email includes @', message: 'A valid email address is required.'},
     {id: 'VAL-RECRUIT-2', entityId: 'ENT-RECRUIT-JOB', field: 'openings', type: 'min', value: 1, message: 'At least one opening is required.'},
   ],
-  documents: [{id: 'DOC-RECRUIT-OFFER', entityId: 'ENT-RECRUIT-APPLICANT', name: 'Offer letter', format: 'A4', fields: ['name', 'job', 'location']}],
+  documents: [{id: 'DOC-RECRUIT-OFFER', entityId: 'ENT-RECRUIT-APPLICANT', name: 'Offer letter', format: 'A4', fields: ['name', 'job']}],
   coreCommands: [],
   versions: [{version: 2, at: '2026-11-28', status: 'Published', summary: 'Interview scheduling and hiring outcomes'}, {version: 1, at: '2026-10-20', status: 'Published', summary: 'Initial jobs and applicants'}],
   createdAt: '2026-10-20', updatedAt: '2026-11-28',
@@ -356,6 +356,7 @@ const shareEntities = [
     fld('share', 'dividend', 'totalAmount', 'Total amount', 'calculated', {formula: 'ratePerShare * shares', section: 'Dividend'}),
     fld('share', 'dividend', 'shares', 'Eligible shares', 'integer', {required: true, section: 'Dividend'}),
     fld('share', 'dividend', 'paymentDate', 'Payment date', 'date', {section: 'Dividend'}),
+    fld('share', 'dividend', 'journalRef', 'Core journal', 'text', {readOnly: true, section: 'Accounting'}),
   ]),
 ];
 const shareholderApp = {
@@ -372,6 +373,24 @@ const shareholderApp = {
   versions: [{version: 1, at: '2026-11-25', status: 'Published', summary: 'Initial holdings and dividend proposals'}],
   createdAt: '2026-11-25', updatedAt: '2026-11-25',
 };
+
+function linkRelations(app, specs) {
+  for (const [fromKey, toKey, field, label, type = 'one-to-many'] of specs) {
+    const from = app.entities.find((x) => x.key === fromKey);
+    const to = app.entities.find((x) => x.key === toKey);
+    if (!from || !to) continue;
+    const target = to.fields.find((f) => f.key === field);
+    if (!target) continue;
+    target.reference = {entityId: from.id, labelField: from.labelField || from.fields[0]?.key || 'name'};
+    from.relationships = [...(from.relationships || []), {id: `REL-${app.key}-${from.key}-${to.key}-${field}`.toUpperCase(), type, fromEntityId: from.id, toEntityId: to.id, field, label: label || to.plural, required: false, onDelete: 'retain'}];
+    to.relationships = [...(to.relationships || []), {id: `REL-${app.key}-${to.key}-${from.key}-${field}-UP`.toUpperCase(), type: 'many-to-one', fromEntityId: to.id, toEntityId: from.id, field, label: from.name, required: false, onDelete: 'restrict'}];
+  }
+}
+linkRelations(recruitmentApp, [['job', 'applicant', 'job', 'Applicants'], ['applicant', 'interview', 'applicant', 'Interviews']]);
+linkRelations(schoolApp, [['guardian', 'student', 'guardian', 'Students'], ['student', 'feebill', 'student', 'Fee bills'], ['feeplan', 'feebill', 'plan', 'Fee bills']]);
+linkRelations(constructionApp, [['contract', 'boq', 'contract', 'BOQ lines'], ['contract', 'claim', 'contract', 'Progress claims'], ['claim', 'certification', 'claim', 'Certifications']]);
+linkRelations(leaseApp, [['lease', 'schedule', 'lease', 'Payment schedule'], ['lease', 'proposal', 'lease', 'Accounting proposals']]);
+linkRelations(shareholderApp, [['class', 'holding', 'class', 'Holdings'], ['holder', 'holding', 'holder', 'Holdings'], ['class', 'dividend', 'class', 'Dividend proposals']]);
 
 export const STUDIO_TEMPLATES = [recruitmentApp, schoolApp, constructionApp, leaseApp, shareholderApp];
 
@@ -684,6 +703,118 @@ export function deleteRecord({installation, app, entityId, recordId, actor = cur
   return {ok: true, record};
 }
 
+export function addRelationship(app, {fromEntityId, toEntityId, field, label = '', type = 'one-to-many'} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const from = entityById(app, fromEntityId);
+  const to = entityById(app, toEntityId);
+  if (!from || !to) return {ok: false, reason: 'Choose both relationship entities.'};
+  const target = fieldByKey(to, field);
+  if (!target) return {ok: false, reason: 'Choose a field on the child entity that references the parent.'};
+  if (from.id === to.id) return {ok: false, reason: 'Self-relationships need an explicit advanced definition.'};
+  if (!['one-to-many', 'one-to-one'].includes(type)) return {ok: false, reason: 'Many-to-many needs an explicit join entity with two one-to-many relationships.'};
+  const id = `REL-${app.key}-${from.key}-${to.key}-${field}`.toUpperCase();
+  if ((from.relationships || []).some((r) => r.id === id)) return {ok: false, reason: 'That relationship already exists.'};
+  target.reference = {entityId: from.id, labelField: from.labelField || from.fields[0]?.key || 'name'};
+  const child = {id, type, fromEntityId: from.id, toEntityId: to.id, field, label: label || to.plural, required: false, onDelete: 'retain'};
+  from.relationships = [...(from.relationships || []), child];
+  const parent = {id: id + '-UP', type: 'many-to-one', fromEntityId: to.id, toEntityId: from.id, field, label: from.name, required: false, onDelete: 'restrict'};
+  to.relationships = [...(to.relationships || []), parent];
+  app.updatedAt = '2026-12-03';
+  auditStudio('Relationship added', `${app.name} · ${from.name} → ${to.name}.${field}`);
+  return {ok: true, relationship: child};
+}
+
+export function addFormSection(app, entityId, {label, fields = []} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const formDef = formForEntity(app, entityId);
+  if (!formDef) return {ok: false, reason: 'Form not found.'};
+  if (!label) return {ok: false, reason: 'A section label is required.'};
+  const clean = (Array.isArray(fields) ? fields : String(fields).split(',')).map((x) => String(x).trim()).filter(Boolean);
+  const entity = entityById(app, entityId);
+  const missing = clean.filter((key) => !fieldByKey(entity, key));
+  if (missing.length) return {ok: false, reason: `Unknown fields: ${missing.join(', ')}.`};
+  const section = {id: `SEC-${app.id}-${formDef.sections.length + 1}`.toUpperCase(), label, fields: clean};
+  formDef.sections.push(section);
+  app.updatedAt = '2026-12-03';
+  auditStudio('Form section added', `${app.name} · ${formDef.name} · ${label}`);
+  return {ok: true, section};
+}
+
+export function updateRegister(app, entityId, {columns, filters = [], sortKey = '', sortDir = 'asc', pageSize = 20, searchFields = []} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const reg = registerForEntity(app, entityId);
+  if (!reg) return {ok: false, reason: 'Register not found.'};
+  const entity = entityById(app, entityId);
+  const cleanColumns = (Array.isArray(columns) ? columns : String(columns).split(',')).map((x) => String(x).trim()).filter(Boolean);
+  const missing = cleanColumns.filter((key) => !fieldByKey(entity, key));
+  if (missing.length) return {ok: false, reason: `Unknown columns: ${missing.join(', ')}.`};
+  reg.columns = cleanColumns.length ? cleanColumns : reg.columns;
+  reg.filters = (Array.isArray(filters) ? filters : String(filters).split(',')).map((x) => String(x).trim()).filter(Boolean);
+  reg.sort = {key: sortKey || reg.sort.key, dir: sortDir === 'desc' ? 'desc' : 'asc'};
+  reg.pageSize = Math.max(5, Math.min(200, Number(pageSize) || 20));
+  reg.searchFields = (Array.isArray(searchFields) ? searchFields : String(searchFields).split(',')).map((x) => String(x).trim()).filter(Boolean);
+  app.updatedAt = '2026-12-03';
+  auditStudio('Register definition updated', `${app.name} · ${reg.name}`);
+  return {ok: true, register: reg};
+}
+
+export function addDocument(app, {entityId, name, format = 'A4', fields = []} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const entity = entityById(app, entityId);
+  if (!entity) return {ok: false, reason: 'Entity not found.'};
+  if (!name) return {ok: false, reason: 'A document name is required.'};
+  const clean = (Array.isArray(fields) ? fields : String(fields).split(',')).map((x) => String(x).trim()).filter(Boolean);
+  const missing = clean.filter((key) => !fieldByKey(entity, key));
+  if (missing.length) return {ok: false, reason: `Unknown document fields: ${missing.join(', ')}.`};
+  const doc = {id: `DOC-${app.id}-${(app.documents || []).length + 1}`.toUpperCase(), entityId, name, format, fields: clean};
+  app.documents = [...(app.documents || []), doc];
+  app.updatedAt = '2026-12-03';
+  auditStudio('Application document added', `${app.name} · ${name}`);
+  return {ok: true, document: doc};
+}
+
+export function addCoreCommand(app, {label, command, entityId, mapping = {}} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  if (!entityById(app, entityId)) return {ok: false, reason: 'Entity not found.'};
+  if (!label || !command) return {ok: false, reason: 'A label and canonical command are required.'};
+  const allowed = ['sales.invoice.create', 'accounting.journal.prepare'];
+  if (!allowed.includes(command)) return {ok: false, reason: `Unsupported canonical command ${command}.`};
+  const cmd = {id: `CMD-${app.id}-${(app.coreCommands || []).length + 1}`.toUpperCase(), label, command, entityId, mapping, requiresCore: true};
+  app.coreCommands = [...(app.coreCommands || []), cmd];
+  app.updatedAt = '2026-12-03';
+  auditStudio('Core command mapped', `${app.name} · ${command}`);
+  return {ok: true, command: cmd};
+}
+
+export function addPermissionGrant(app, {role, entityId, actions = []} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  if (!role || !entityById(app, entityId)) return {ok: false, reason: 'A role and entity are required.'};
+  const clean = (Array.isArray(actions) ? actions : String(actions).split(',')).map((x) => String(x).trim()).filter(Boolean);
+  const existing = (app.permissions || []).find((p) => p.role === role);
+  if (existing) {
+    existing.entities = [...new Set([...existing.entities, entityId])];
+    existing.actions = [...new Set([...existing.actions, ...clean])];
+  } else {
+    app.permissions = [...(app.permissions || []), {role, entities: [entityId], actions: clean}];
+  }
+  app.updatedAt = '2026-12-03';
+  auditStudio('Application role grant', `${app.name} · ${role} · ${entityId}`);
+  return {ok: true, permissions: app.permissions};
+}
+
+export function addValidationRule(app, {entityId, field, type = 'min', value = '', message = ''} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const entity = entityById(app, entityId);
+  if (!entity) return {ok: false, reason: 'Entity not found.'};
+  if (!fieldByKey(entity, field)) return {ok: false, reason: 'Field not found on the entity.'};
+  if (!message) return {ok: false, reason: 'A validation message is required.'};
+  const rule = {id: `VAL-${app.id}-${(app.validations || []).length + 1}`.toUpperCase(), entityId, field, type, value, message};
+  app.validations = [...(app.validations || []), rule];
+  app.updatedAt = '2026-12-03';
+  auditStudio('Validation added', `${app.name} · ${field} ${type}`);
+  return {ok: true, validation: rule};
+}
+
 export function validateApp(app) {
   const errors = [];
   const warnings = [];
@@ -701,20 +832,48 @@ export function validateApp(app) {
       if (field.type === 'calculated' && !field.formula) errors.push(`${entityDef.name}.${field.label} has no formula.`);
     }
   }
+  for (const entityDef of app.entities) {
+    for (const rel of entityDef.relationships || []) {
+      const target = entityById(app, rel.toEntityId);
+      if (!target) errors.push(`${entityDef.name} relationship ${rel.label || rel.id} targets an unknown entity.`);
+      if (!['one-to-one', 'one-to-many', 'many-to-one'].includes(rel.type)) errors.push(`${entityDef.name} relationship ${rel.label || rel.id} has unsupported type ${rel.type}.`);
+      if (rel.field && !fieldByKey(entityDef, rel.field) && !fieldByKey(target, rel.field)) errors.push(`${entityDef.name} relationship ${rel.label || rel.id} references an unknown field ${rel.field}.`);
+    }
+  }
   for (const formDef of app.forms) {
     if (!entityIds.has(formDef.entityId)) errors.push(`Form ${formDef.name} targets an unknown entity.`);
     for (const section of formDef.sections) for (const key of section.fields) if (!fieldByKey(entityById(app, formDef.entityId), key)) errors.push(`Form ${formDef.name} references field ${key}.`);
   }
   for (const reg of app.registers) {
     if (!entityIds.has(reg.entityId)) errors.push(`Register ${reg.name} targets an unknown entity.`);
-    for (const key of reg.columns) if (!fieldByKey(entityById(app, reg.entityId), key)) errors.push(`Register ${reg.name} references field ${key}.`);
+    const target = entityById(app, reg.entityId);
+    for (const key of reg.columns) if (!fieldByKey(target, key)) errors.push(`Register ${reg.name} references field ${key}.`);
+    for (const key of [...(reg.filters || []), ...(reg.searchFields || [])]) if (!fieldByKey(target, key)) errors.push(`Register ${reg.name} filters on unknown field ${key}.`);
+    if (reg.sort?.key && !fieldByKey(target, reg.sort.key)) errors.push(`Register ${reg.name} sorts on unknown field ${reg.sort.key}.`);
   }
   for (const wf of app.workflows) {
     if (!entityIds.has(wf.entityId)) errors.push(`Workflow ${wf.name} targets an unknown entity.`);
     if (!wf.states.includes(wf.initial)) errors.push(`Workflow ${wf.name} initial state is not listed.`);
     for (const tr of wf.transitions) if (!wf.states.includes(tr.from) || !wf.states.includes(tr.to)) errors.push(`Workflow ${wf.name} transition ${tr.label} uses an unknown state.`);
   }
-  for (const cmd of app.coreCommands || []) if (!cmd.command) errors.push(`${cmd.label || 'Core command'} has no canonical command.`);
+  for (const cmd of app.coreCommands || []) {
+    if (!cmd.command) errors.push(`${cmd.label || 'Core command'} has no canonical command.`);
+    if (cmd.entityId && !entityIds.has(cmd.entityId)) errors.push(`${cmd.label || 'Core command'} targets an unknown entity.`);
+    if (cmd.command && !['sales.invoice.create', 'accounting.journal.prepare'].includes(cmd.command)) errors.push(`${cmd.label || 'Core command'} uses an unconnected command ${cmd.command}.`);
+  }
+  for (const doc of app.documents || []) {
+    const target = entityById(app, doc.entityId);
+    if (!target) errors.push(`Document ${doc.name || doc.id} targets an unknown entity.`);
+    for (const key of doc.fields || []) if (!fieldByKey(target, key)) errors.push(`Document ${doc.name || doc.id} references field ${key}.`);
+  }
+  for (const grant of app.permissions || []) {
+    for (const entityId of grant.entities || []) if (!entityIds.has(entityId)) errors.push(`Role ${grant.role || 'Unnamed'} grants an unknown entity ${entityId}.`);
+  }
+  for (const rule of app.validations || []) {
+    const target = entityById(app, rule.entityId);
+    if (!target) errors.push(`Validation ${rule.id || rule.message} targets an unknown entity.`);
+    else if (!fieldByKey(target, rule.field)) errors.push(`Validation ${rule.id || rule.message} targets an unknown field ${rule.field}.`);
+  }
   if (!app.permissions?.length) warnings.push('No application roles are configured.');
   if (!app.workflows?.length) warnings.push('No workflow is configured; records stay in their initial state.');
   return {ok: !errors.length, errors, warnings};
@@ -821,10 +980,11 @@ export function upgradePreview(installation, targetVersion = null) {
   if (!app) return {ok: false, reason: 'Application not found.'};
   const target = Number(targetVersion || app.version);
   const current = Number(installation.appVersion);
+  const retained = (app.versions || []).some((v) => Number(v.version) === target) || STUDIO_RELEASES.some((r) => r.appId === app.id && Number(r.version) === target);
   return {
-    ok: true, app, current, target,
-    changes: target > current ? [`Definition ${current} → ${target}`, 'Existing records retained', 'Business configuration retained', 'New fields receive defaults or null'] : ['No newer version is available'],
-    blockers: target < current ? ['Rollback requires a compatible retained release'] : [],
+    ok: true, app, current, target, rollback: target < current,
+    changes: target === current ? ['The installation is already on this version'] : target > current ? [`Definition ${current} → ${target}`, 'Existing records retained', 'Business configuration retained', 'New fields receive defaults or null'] : [`Compatible rollback ${current} → ${target}`, 'Existing records retained', 'Business configuration retained', 'No destructive schema revert is implied'],
+    blockers: target < current && !retained ? ['Rollback requires a compatible retained release'] : [],
   };
 }
 
@@ -832,10 +992,11 @@ export function upgradeInstallation(installation, targetVersion = null) {
   if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio upgrade authority.'};
   const preview = upgradePreview(installation, targetVersion);
   if (!preview.ok) return preview;
-  if (preview.target <= preview.current && preview.target !== preview.current) return {ok: false, reason: 'Rollback is not available for this fixture release.'};
+  if (preview.blockers.length) return {ok: false, reason: preview.blockers.join(' ')};
+  if (preview.target === preview.current) return {ok: true, installation, preview, unchanged: true};
   installation.appVersion = preview.target;
-  installation.history = [...(installation.history || []), {at: '2026-12-03', action: 'Version upgraded', by: currentPlatformIdentity().name, from: preview.current, to: preview.target}];
-  auditStudio('Application upgraded', `${installation.appId} · ${preview.current} → ${preview.target} · ${installation.businessId}`);
+  installation.history = [...(installation.history || []), {at: '2026-12-03', action: preview.rollback ? 'Compatible rollback' : 'Version upgraded', by: currentPlatformIdentity().name, from: preview.current, to: preview.target}];
+  auditStudio(preview.rollback ? 'Application rolled back' : 'Application upgraded', `${installation.appId} · ${preview.current} → ${preview.target} · ${installation.businessId}`);
   return {ok: true, installation, preview};
 }
 

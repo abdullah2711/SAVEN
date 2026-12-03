@@ -10,7 +10,8 @@ Read alongside:
 - `contracts/studio-application-v1.schema.json`
 - `contracts/publisher-distribution-v1.json`
 - `contracts/ai-tool-registry-v1.json`
-- `contracts/frontend-command-contract-v1.json` version 31
+- `contracts/frontend-command-contract-v1.json` version 32
+- `contracts/canonical-business-commands-v1.json`
 - `docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md`
 
 ## 1. Product and authority model
@@ -72,7 +73,7 @@ storage should use:
 |---|---|
 | `studio_entity` | Durable entity identity and definition version |
 | `studio_field` | Durable field identity, type, constraints, reference target, formula, scope and permissions |
-| `studio_relationship` | One-to-one/one-to-many/many-to-many relationship and delete policy |
+| `studio_relationship` | One-to-one/one-to-many/many-to-one relationship, child reference field and delete policy. Many-to-many uses an explicit join entity. |
 | `studio_form` / `studio_form_section` | Form layout and field placement |
 | `studio_register` | Register columns, filters, sort, page size and search fields |
 | `studio_workflow` / `studio_transition` | States, transitions, authority, required fields and notifications |
@@ -109,7 +110,15 @@ The application command must not create a second accounting engine or write Core
 Missing capabilities should be added as canonical commands rather than application-specific
 workarounds.
 
-## 5. Core form-definition and customization
+## 5. Canonical command registry
+
+The full command contract is `contracts/canonical-business-commands-v1.json`. It defines invoice, bill,
+journal, receipt, payment, inventory issue/receipt, WIP cost/release and asset acquisition commands,
+including payload, authority, effects and idempotency. The frontend fixture currently connects
+`sales.invoice.create` and `accounting.journal.prepare`; other commands are specified but fail closed
+until Core adapters exist. A Studio application may expose only a connected command.
+
+## 6. Core form-definition and customization
 
 | Table | Purpose |
 |---|---|
@@ -126,7 +135,12 @@ Conditional visibility and permissions must be rechecked server-side. Formal acc
 are distinct from ordinary informational custom fields. Historical values remain readable after
 rename, archive or reconfiguration.
 
-## 6. AI
+Fields marked **Show in register** become columns in the corresponding form register; fields marked
+**Expose in reports** appear in the custom-field report. Line-scope fields remain on their line
+editor and are not silently promoted to the header register. Register columns and report output
+must be regenerated from the active definition, not from a cached label.
+
+## 7. AI
 
 - Named seat, business consent, permission, budget and provider policy are checked before every run.
 - AI tools are typed, allow-listed and scoped. Retrieval excludes credentials, full database dumps
@@ -142,7 +156,7 @@ rename, archive or reconfiguration.
 Required tables: `ai_run`, `ai_proposal`, `ai_usage`, `ai_consent`, `ai_tool_call`,
 `ai_provider_policy`.
 
-## 7. Reporting and documents
+## 8. Reporting and documents
 
 - Studio reports read application-owned records and must label operational calculations separately
   from authoritative Core accounting balances.
@@ -151,7 +165,7 @@ Required tables: `ai_run`, `ai_proposal`, `ai_usage`, `ai_consent`, `ai_tool_cal
   real authority acknowledgement.
 - Export is permission-, field- and resource-scoped and never includes another customer’s data.
 
-## 8. Security, isolation and operations
+## 9. Security, isolation and operations
 
 - Row-level/tenant isolation on every Studio/Publisher/installation/record/attachment/AI table.
 - PostgreSQL authoritative transaction boundaries, exact decimal arithmetic, optimistic/pessimistic
@@ -164,7 +178,7 @@ Required tables: `ai_run`, `ai_proposal`, `ai_usage`, `ai_consent`, `ai_tool_cal
 - No active customer application is a separately maintained server or private fork of the financial
   kernel. Shared runtime/infrastructure with tenant isolation is required.
 
-## 9. Not implemented by the frontend fixture
+## 10. Not implemented by the frontend fixture
 
 - Production PostgreSQL schema/RLS/migrations/backups/concurrency.
 - Live identity provider, object storage, scheduled worker, FBR/PRA, R2 or model inference.

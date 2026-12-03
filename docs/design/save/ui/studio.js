@@ -13,7 +13,7 @@ import {
   appById, installationById, appsForBusiness, catalogueApps, entityById, fieldByKey,
   registerForEntity, formForEntity, workflowForEntity, recordsFor, auditStudio,
   validateValues, createRecord, updateRecord, transitionRecord, deleteRecord, validateApp,
-  newApp, addEntity, addField, publishApp, shareApp, installFromCatalogue, upgradePreview,
+  newApp, addEntity, addField, addRelationship, addFormSection, updateRegister, addDocument, addCoreCommand, addPermissionGrant, addValidationRule, publishApp, shareApp, installFromCatalogue, upgradePreview,
   upgradeInstallation, setInstallationStatus, appUsage, studioSummary, evaluateFormula,
 } from './studio-model.js';
 
@@ -57,10 +57,10 @@ function appBadge(app) { return badge(app.status === 'published' ? `Published v$
 function installFor(appId, businessId = currentBusiness().id) { return STUDIO_INSTALLATIONS.find((i) => i.appId === appId && i.businessId === businessId && i.status !== 'Uninstalled') || null; }
 function entityName(app, id) { return entityById(app, id)?.name || id; }
 function recordLabel(app, entity, record) { const field = entity?.labelField || 'id'; return record?.values?.[field] || record?.id || '(record)'; }
-function referenceOptions(app, installation, field) {
+function referenceOptions(app, installation, field, selected = '') {
   const target = entityById(app, field.reference?.entityId);
   if (!target || !installation) return '';
-  return recordsFor(installation, target.id).filter((r) => !r.deleted).map((r) => `<option value="${e(r.id)}">${e(recordLabel(app, target, r))}</option>`).join('');
+  return recordsFor(installation, target.id).filter((r) => !r.deleted).map((r) => `<option value="${e(r.id)}" ${String(selected) === String(r.id) ? 'selected' : ''}>${e(recordLabel(app, target, r))}</option>`).join('');
 }
 
 /* ------------------------------------------------------------------ layout */
@@ -166,33 +166,55 @@ function cellValue(record, field) {
 }
 
 function recordFormView(installation, app, entity, route, ctx) {
-  const editing = route.mode && route.mode !== 'new' ? recordsFor(installation, entity.id).find((r) => r.id === route.mode) : null;
-  if (route.mode && !editing) return emptyPanel('Record not found', 'The record may have been logically deleted.', routeButton({tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}, 'Back to register'));
+  const childRelation = route.form && route.form.startsWith('new-child:') ? app.entities.flatMap((e) => e.relationships || []).find((r) => r.id === route.form.slice(10)) : null;
+  const parent = childRelation ? recordsFor(installation, childRelation.fromEntityId).find((r) => r.id === route.mode && !r.deleted) : null;
+  const editing = !childRelation && route.mode && route.mode !== 'new' ? recordsFor(installation, entity.id).find((r) => r.id === route.mode) : null;
+  if ((route.mode && route.mode !== 'new' && !editing && !childRelation) || (childRelation && !parent)) return emptyPanel('Record not found', 'The record may have been logically deleted.', routeButton({tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}, 'Back to register'));
   const formDef = formForEntity(app, entity.id);
   const fields = formDef ? formDef.sections.flatMap((section) => section.fields.map((key) => ({section, field: fieldByKey(entity, key)})).filter((x) => x.field)) : entity.fields.map((field) => ({section: {label: 'Details'}, field}));
   const wf = workflowForEntity(app, entity.id);
   const transitions = wf && editing ? wf.transitions.filter((t) => t.from === editing.state) : [];
   const coreCommands = (app.coreCommands || []).filter((cmd) => cmd.entityId === entity.id);
-  return `<div class="panel-head"><div><div class="eyebrow">${e(app.name)} · ${e(entity.name)}</div><h2>${editing ? e(recordLabel(app, entity, editing)) : `New ${e(entity.name.toLowerCase())}`}</h2></div><div class="related">${editing ? badge(editing.state, statusKind(editing.state)) : badge('New', '')}${routeButton({tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}, 'Back to register')}</div></div>
+  return `<div class="panel-head"><div><div class="eyebrow">${e(app.name)} · ${e(entity.name)}</div><h2>${editing ? e(recordLabel(app, entity, editing)) : `New ${e(entity.name.toLowerCase())}${parent ? ' · ' + e(recordLabel(app, entityById(app, childRelation.fromEntityId), parent)) : ''}`}</h2></div><div class="related">${editing ? badge(editing.state, statusKind(editing.state)) : badge('New', '')}${routeButton({tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}, 'Back to register')}</div></div>
   <section class="panel"><div class="panel-head"><h2>${editing ? e(editing.id) : 'Record details'}</h2><div class="related">${editing ? badge('Updated ' + editing.updatedAt, '') : badge('Draft')}${editing ? `<button class="button" data-studio-print>Print</button>` : ''}</div></div>
   <form data-studio-record-form="${e(entity.id)}" data-studio-install="${e(installation.id)}" data-studio-record="${e(editing?.id || '')}" class="panel-body form-grid">
-    ${[...new Set(fields.map((x) => x.section.label))].map((sectionLabel) => `<div class="wide"><div class="section-title">${e(sectionLabel)}</div><div class="form-grid">${fields.filter((x) => x.section.label === sectionLabel).map(({field}) => fieldInput(app, installation, field, editing)).join('')}</div></div>`).join('')}
+    ${[...new Set(fields.map((x) => x.section.label))].map((sectionLabel) => `<div class="wide"><div class="section-title">${e(sectionLabel)}</div><div class="form-grid">${fields.filter((x) => x.section.label === sectionLabel).map(({field}) => fieldInput(app, installation, field, editing, childRelation && field.key === childRelation.field ? parent?.id : '')).join('')}</div></div>`).join('')}
     <div class="related wide"><button class="button primary" type="submit">${editing ? 'Save record' : 'Create record'}</button><button class="button" type="button" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}))}">Cancel</button></div>
   </form></section>
+  ${editing ? relatedRecordsView(installation, app, entity, editing) : ''}
   ${editing ? `<div class="two-column"><section class="panel"><div class="panel-head"><h2>Workflow</h2><span class="badge">${e(editing.state)}</span></div><div class="panel-body">${transitions.length ? `<div class="related">${transitions.map((t) => `<button type="button" class="button primary" data-studio-transition="${e(t.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}">${e(t.label)}</button>`).join('')}</div><p class="form-note">Transitions recheck the configured permission, current state and required fields. Notifications are recorded as retained events; no external message is sent by this fixture.</p>` : `<p class="form-note">No transition is available from ${e(editing.state)}. ${wf ? 'A later step or an authorized correction is required.' : 'This entity has no workflow.'}</p>`}</div></section>
   <section class="panel"><div class="panel-head"><h2>History</h2></div><div class="table-scroll"><table><thead><tr><th>At</th><th>Action</th><th>By</th><th>State</th></tr></thead><tbody>${(editing.history || []).slice().reverse().map((h) => `<tr><td>${e(h.at)}</td><td>${e(h.action)}</td><td>${e(h.by)}</td><td>${e(h.state || '')}</td></tr>`).join('')}</tbody></table></div></section></div>` : ''}
   ${coreCommands.length ? `<section class="panel"><div class="panel-head"><h2>Core actions</h2>${badge(currentEnt().core ? 'Core available' : 'Core not entitled', currentEnt().core ? 'good' : 'warn')}</div><div class="table-scroll"><table><thead><tr><th>Action</th><th>Canonical command</th><th>Expected effect</th><th></th></tr></thead><tbody>${coreCommands.map((cmd) => `<tr><td>${e(cmd.label)}</td><td class="mono">${e(cmd.command)}</td><td class="secondary">${e(coreEffect(cmd))}</td><td>${editing ? `<button type="button" class="button ${currentEnt().core ? 'primary' : ''}" data-studio-core="${e(cmd.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}" ${currentEnt().core ? '' : 'disabled'}>${currentEnt().core ? 'Run command' : 'Core not entitled'}</button>` : 'Save the record first'}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">A Studio command does not implement accounting locally. It submits a canonical Core request; Core rechecks authority, period, approval, limits, valuation and reconciliation.</div></section>` : ''}
   ${editing && canBuild() ? `<div class="panel-body"><button type="button" class="text-button" data-studio-delete="${e(editing.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}">Logically delete this record</button><p class="form-note">Deletion requires build authority, hides the record from ordinary registers and retains its identity and history.</p></div>` : ''}`;
 }
 
-function fieldInput(app, installation, field, record) {
-  const value = record?.values?.[field.key] ?? field.defaultValue ?? '';
+function relatedRecordsView(installation, app, entity, record) {
+  const relationships = (entity.relationships || []).filter((r) => ['one-to-many', 'one-to-one'].includes(r.type));
+  if (!relationships.length) return '';
+  const singles = relationships.filter((r) => r.type === 'one-to-one').map((rel) => {
+    const child = entityById(app, rel.toEntityId);
+    if (!child) return '';
+    const row = recordsFor(installation, child.id).find((r) => !r.deleted && String(r.values[rel.field] || '') === record.id);
+    const shown = child.fields.filter((f) => f.register).slice(0, 4);
+    return `<section class="panel"><div class="panel-head"><h2>${e(rel.label || child.name)}</h2><div class="related">${badge(row ? 'Linked record' : 'Not linked')}${row ? routeButton({tab: 'applications', code: installation.id, screen: child.id, mode: row.id}, 'Open ' + child.name.toLowerCase()) : routeButton({tab: 'applications', code: installation.id, screen: child.id, form: 'new-child:' + rel.id, mode: record.id}, 'Add ' + child.name.toLowerCase())}</div></div><div class="panel-body">${row ? `<div class="record-summary"><div><small>Record</small>${e(recordLabel(app, child, row))}</div><div><small>State</small>${badge(row.state, statusKind(row.state))}</div>${shown.map((f) => `<div><small>${e(f.label)}</small>${cellValue(row, f)}</div>`).join('')}</div>` : `<p class="form-note">No ${e(child.name.toLowerCase())} is linked yet. A one-to-one relationship permits one linked record; add it without leaving this ${e(entity.name.toLowerCase())}.</p>`}</div></section>`;
+  }).join('');
+  return singles + relationships.filter((r) => r.type === 'one-to-many').map((rel) => {
+    const child = entityById(app, rel.toEntityId);
+    if (!child) return '';
+    const rows = recordsFor(installation, child.id).filter((r) => !r.deleted && String(r.values[rel.field] || '') === record.id);
+    const cols = child.fields.filter((f) => f.register).slice(0, 4);
+    return `<section class="panel"><div class="panel-head"><h2>${e(rel.label || child.plural)}</h2><div class="related">${badge(rows.length + ' linked')}${routeButton({tab: 'applications', code: installation.id, screen: child.id, form: 'new-child:' + rel.id, mode: record.id}, 'Add ' + child.name.toLowerCase())}</div></div><div class="table-scroll"><table><thead><tr><th>Record</th>${cols.map((f) => `<th>${e(f.label)}</th>`).join('')}<th>State</th></tr></thead><tbody>${rows.map((row) => `<tr class="row-link" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: child.id, mode: row.id}))}"><td class="mono">${e(row.id)}</td>${cols.map((f) => `<td>${cellValue(row, f)}</td>`).join('')}<td>${badge(row.state, statusKind(row.state))}</td></tr>`).join('') || `<tr><td colspan="${cols.length + 2}">No linked ${e(child.plural.toLowerCase())} yet.</td></tr>`}</tbody></table></div><div class="table-footer">Child records are retained independently and reference this ${e(entity.name.toLowerCase())}; add or open them without leaving the application runtime.</div></section>`;
+  }).join('');
+}
+
+function fieldInput(app, installation, field, record, preselect = '') {
+  const value = preselect || (record?.values?.[field.key] ?? field.defaultValue ?? '');
   const required = field.required ? 'required' : '';
   const readOnly = field.readOnly || field.type === 'calculated' ? 'readonly' : '';
   const name = `field_${field.key}`;
   if (field.type === 'choice') return `<label>${e(field.label)}${field.required ? ' *' : ''}<select name="${name}" ${required}>${field.options.map((o) => `<option ${String(value) === String(o) ? 'selected' : ''}>${e(o)}</option>`).join('')}</select>${field.help ? `<small class="secondary">${e(field.help)}</small>` : ''}</label>`;
   if (field.type === 'boolean') return `<label>${e(field.label)}<select name="${name}"><option value="yes" ${value === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${value !== 'yes' ? 'selected' : ''}>No</option></select></label>`;
-  if (field.type === 'reference') return `<label>${e(field.label)}${field.required ? ' *' : ''}<select name="${name}" ${required}><option value="">Choose ${e(entityById(app, field.reference?.entityId)?.name || 'record')}</option>${referenceOptions(app, installation, field).replace(`value="${e(value)}"`, `value="${e(value)}" selected`)}</select></label>`;
+  if (field.type === 'reference') return `<label>${e(field.label)}${field.required ? ' *' : ''}<select name="${name}" ${required}><option value="">Choose ${e(entityById(app, field.reference?.entityId)?.name || 'record')}</option>${referenceOptions(app, installation, field, value)}</select></label>`;
   if (field.type === 'attachment') return `<label>${e(field.label)}<input name="${name}" value="${e(value)}" placeholder="Attachment reference"></label>`;
   return `<label>${e(field.label)}${field.required ? ' *' : ''}<input name="${name}" type="${field.type === 'date' ? 'date' : field.type === 'datetime' ? 'datetime-local' : ['integer', 'decimal', 'currency'].includes(field.type) ? 'number' : 'text'}" step="${field.type === 'integer' ? '1' : '0.01'}" value="${e(value)}" ${required} ${readOnly}>${field.type === 'calculated' ? '<small class="secondary">Calculated from the definition</small>' : field.help ? `<small class="secondary">${e(field.help)}</small>` : ''}</label>`;
 }
@@ -215,10 +237,10 @@ function builderView(route, ctx) {
   }
   const formName = route.form || 'overview';
   const validation = validateApp(app);
-  const tabs = [['overview', 'Overview'], ['data', 'Data model'], ['forms', 'Forms'], ['registers', 'Registers'], ['workflows', 'Workflows'], ['permissions', 'Permissions'], ['validation', 'Validation'], ['core', 'Core commands'], ['publish', 'Publish']];
+  const tabs = [['overview', 'Overview'], ['data', 'Data model'], ['forms', 'Forms'], ['registers', 'Registers'], ['workflows', 'Workflows'], ['permissions', 'Permissions'], ['validation', 'Validation'], ['documents', 'Documents'], ['core', 'Core commands'], ['publish', 'Publish']];
   return `<div class="panel-head"><div><div class="eyebrow">${e(app.ownerType === 'publisher' ? 'Publisher library' : currentBusiness().name)} · ${e(app.id)}</div><h1>${e(app.name)}</h1><p>${e(app.description)}</p></div><div class="related">${appBadge(app)}${badge(validation.ok ? 'Definition valid' : validation.errors.length + ' errors', validation.ok ? 'good' : 'warn')}${routeButton({tab: 'builder'}, 'All applications')}${app.status === 'published' ? routeButton({tab: 'catalogue', code: app.id}, 'Preview catalogue') : ''}</div></div>
   <div class="tabs" role="tablist">${tabs.map(([id, label]) => `<button role="tab" aria-selected="${formName === id}" data-studio-nav="${e(nav({module: 'studio', tab: 'builder', code: app.id, form: id}))}">${label}</button>`).join('')}</div>
-  ${formName === 'overview' ? builderOverview(app, validation) : formName === 'data' ? builderData(app, route) : formName === 'forms' ? builderForms(app, route) : formName === 'registers' ? builderRegisters(app, route) : formName === 'workflows' ? builderWorkflows(app, route) : formName === 'permissions' ? builderPermissions(app) : formName === 'validation' ? builderValidation(app) : formName === 'core' ? builderCore(app) : builderPublish(app, validation)}`;
+  ${formName === 'overview' ? builderOverview(app, validation) : formName === 'data' ? builderData(app, route) : formName === 'forms' ? builderForms(app, route) : formName === 'registers' ? builderRegisters(app, route) : formName === 'workflows' ? builderWorkflows(app, route) : formName === 'permissions' ? builderPermissions(app) : formName === 'validation' ? builderValidation(app) : formName === 'documents' ? builderDocuments(app, route) : formName === 'core' ? builderCore(app) : builderPublish(app, validation)}`;
 }
 
 function builderOverview(app, validation) {
@@ -231,8 +253,9 @@ function builderOverview(app, validation) {
 function builderData(app, route) {
   const selected = route.screen || UI.builderEntity || app.entities[0]?.id || '';
   const entity = entityById(app, selected);
+  const relationshipPanel = panel('Relationships and child records', `<div class="table-scroll"><table><thead><tr><th>Parent</th><th>Child</th><th>Reference field</th><th>Type</th><th>Label</th></tr></thead><tbody>${app.entities.flatMap((x) => (x.relationships || []).filter((r) => r.type !== 'many-to-one').map((r) => `<tr><td>${e(x.name)}</td><td>${e(entityName(app, r.toEntityId))}</td><td class="mono">${e(r.field)}</td><td>${e(r.type)}</td><td>${e(r.label)}</td></tr>`)).join('') || '<tr><td colspan="5">No relationship. Child records and line tables need an explicit parent/child reference.</td></tr>'}</tbody></table></div><form class="panel-body form-grid" data-studio-relationship-form="${e(app.id)}"><label>Parent entity<select name="from">${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label>Child entity<select name="to">${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label>Child reference field<input name="field" required placeholder="job"></label><label>Label<input name="label" placeholder="Applicants"></label><label>Type<select name="type"><option value="one-to-many">One to many / line table</option><option value="one-to-one">One to one</option></select></label><div class="related"><button class="button primary">Add relationship</button></div><p class="form-note wide">The child field must already exist as a reference field. A one-to-many relationship appears as a linked child table; one-to-one appears as a single linked record. Many-to-many is represented by an explicit join entity with two one-to-many relationships.</p></form>`);
   return `<div class="two-column"><section class="panel"><div class="panel-head"><h2>Entities</h2><span class="badge">${app.entities.length}</span></div><div class="panel-body">${app.entities.map((eDef) => `<div class="quiet-row"><div><strong>${e(eDef.name)}</strong><small>${e(eDef.id)} · ${eDef.fields.length} fields · ${eDef.relationships.length} relationships</small></div><button type="button" class="text-button" data-studio-nav="${e(nav({module: 'studio', tab: 'builder', code: app.id, form: 'data', screen: eDef.id}))}">Edit</button></div>`).join('')}</div><form class="panel-body form-grid" data-studio-entity-form="${e(app.id)}"><label>Entity name<input name="name" required maxlength="40" placeholder="Vehicle"></label><label>Plural<input name="plural" maxlength="40" placeholder="Vehicles"></label><div class="related"><button class="button primary">Add entity</button></div></form></section>
-  <section class="panel"><div class="panel-head"><h2>${entity ? 'Fields · ' + e(entity.name) : 'Choose an entity'}</h2>${entity ? badge(entity.id, '') : ''}</div>${entity ? `<div class="table-scroll"><table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Reference</th><th>Formula</th></tr></thead><tbody>${entity.fields.map((f) => `<tr><td><strong>${e(f.label)}</strong><small class="secondary mono">${e(f.key)}</small></td><td>${e(f.type)}</td><td>${f.required ? 'Yes' : 'No'}</td><td>${e(f.reference?.entityId || '—')}</td><td class="mono">${e(f.formula || '—')}</td></tr>`).join('')}</tbody></table></div><form class="panel-body form-grid" data-studio-field-form="${e(app.id)}" data-studio-entity="${e(entity.id)}"><label>Field label<input name="label" required maxlength="40"></label><label>Key<input name="key" maxlength="30"></label><label>Type<select name="type">${FIELD_TYPES.map((t) => `<option>${t}</option>`).join('')}</select></label><label>Required<select name="required"><option value="no">Optional</option><option value="yes">Required</option></select></label><label>Choice options<input name="options" placeholder="Open, Closed"></label><label>Reference entity<select name="reference"><option value="">None</option>${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label>Formula<input name="formula" placeholder="qty * rate"></label><div class="related"><button class="button primary">Add field</button></div><p class="form-note wide">Stable field keys are stored on records. Labels may change without changing stored values.</p></form>` : '<div class="panel-body"><p class="form-note">Choose an entity to inspect its fields.</p></div>'}</section></div>`;
+  <section class="panel"><div class="panel-head"><h2>${entity ? 'Fields · ' + e(entity.name) : 'Choose an entity'}</h2>${entity ? badge(entity.id, '') : ''}</div>${entity ? `<div class="table-scroll"><table><thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Reference</th><th>Formula</th></tr></thead><tbody>${entity.fields.map((f) => `<tr><td><strong>${e(f.label)}</strong><small class="secondary mono">${e(f.key)}</small></td><td>${e(f.type)}</td><td>${f.required ? 'Yes' : 'No'}</td><td>${e(f.reference?.entityId || '—')}</td><td class="mono">${e(f.formula || '—')}</td></tr>`).join('')}</tbody></table></div><form class="panel-body form-grid" data-studio-field-form="${e(app.id)}" data-studio-entity="${e(entity.id)}"><label>Field label<input name="label" required maxlength="40"></label><label>Key<input name="key" maxlength="30"></label><label>Type<select name="type">${FIELD_TYPES.map((t) => `<option>${t}</option>`).join('')}</select></label><label>Required<select name="required"><option value="no">Optional</option><option value="yes">Required</option></select></label><label>Choice options<input name="options" placeholder="Open, Closed"></label><label>Reference entity<select name="reference"><option value="">None</option>${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label>Formula<input name="formula" placeholder="qty * rate"></label><div class="related"><button class="button primary">Add field</button></div><p class="form-note wide">Stable field keys are stored on records. Labels may change without changing stored values.</p></form>` : '<div class="panel-body"><p class="form-note">Choose an entity to inspect its fields.</p></div>'}</section></div>${relationshipPanel}`;
 }
 
 function builderForms(app, route) {
@@ -241,14 +264,15 @@ function builderForms(app, route) {
   return `<div class="panel-head"><h2>Forms</h2><div class="related">${entity ? `<select data-studio-entity-picker="${e(app.id)}">${app.entities.map((x) => `<option value="${e(x.id)}" ${x.id === entity.id ? 'selected' : ''}>${e(x.name)}</option>`).join('')}</select>` : ''}${badge(formDef ? `${formDef.sections.length} sections` : 'No form')}</div></div>
   <div class="two-column"><section class="panel"><div class="panel-head"><h2>${formDef ? e(formDef.name) : 'Form'}</h2></div><div class="panel-body">${formDef ? formDef.sections.map((section) => `<div class="section-title">${e(section.label)}</div><ul class="task-list">${section.fields.map((key) => { const f = fieldByKey(entity, key); return `<li><span>${e(f?.label || key)}${f?.required ? ' *' : ''}</span>${badge(f?.type || 'missing', f ? '' : 'warn')}</li>`; }).join('')}</ul>`).join('') : '<p>Choose an entity with a form.</p>'}<p class="form-note">Forms use the shared SAVEN form grid, validation, reference selectors, required markers and action placement. Standard accounting fields cannot be hidden by an application definition.</p></div></section>
   <section class="panel"><div class="panel-head"><h2>Field placement</h2></div><div class="panel-body">${entity && formDef ? `<form data-studio-form-fields="${e(app.id)}" data-studio-entity="${e(entity.id)}"><div class="form-grid">${entity.fields.map((f) => { const included = formDef.sections.some((s) => s.fields.includes(f.key)); return `<label class="check-inline"><input type="checkbox" name="field_${e(f.key)}" ${included ? 'checked' : ''}> ${e(f.label)}</label>`; }).join('')}</div><div class="related"><button class="button primary">Save form fields</button></div></form>` : '<p>Choose an entity.</p>'}</div></section></div>
-  ${panel('Form preview', entity ? `<div class="panel-body form-grid">${(formDef?.sections || []).flatMap((s) => s.fields).map((key) => fieldByKey(entity, key)).filter(Boolean).map((f) => `<label>${e(f.label)}${f.required ? ' *' : ''}<input placeholder="${e(f.type)}" ${f.required ? 'required' : ''}></label>`).join('')}</div>` : '')}`;
+  ${panel('Form preview', entity ? `<div class="panel-body form-grid">${(formDef?.sections || []).flatMap((s) => s.fields).map((key) => fieldByKey(entity, key)).filter(Boolean).map((f) => `<label>${e(f.label)}${f.required ? ' *' : ''}<input placeholder="${e(f.type)}" ${f.required ? 'required' : ''}></label>`).join('')}</div>` : '')}
+  ${panel('Add form section', entity && formDef ? `<form class="panel-body form-grid" data-studio-section-form="${e(app.id)}" data-studio-entity="${e(entity.id)}"><label>Section label<input name="label" required maxlength="40" placeholder="Commercial terms"></label><label>Fields<input name="fields" placeholder="field_one, field_two"><small class="secondary">Comma-separated stable field keys.</small></label><div class="related"><button class="button primary">Add section</button></div></form>` : '<div class="panel-body"><p class="form-note">Choose an entity with a form.</p></div>')}`;
 }
 
 function builderRegisters(app, route) {
   const entity = entityById(app, route.screen) || app.entities[0];
   const reg = entity ? registerForEntity(app, entity.id) : null;
   return `<div class="panel-head"><h2>Registers</h2><div class="related">${entity ? `<select data-studio-entity-picker="${e(app.id)}">${app.entities.map((x) => `<option value="${e(x.id)}" ${x.id === entity.id ? 'selected' : ''}>${e(x.name)}</option>`).join('')}</select>` : ''}${badge(reg ? `${reg.columns.length} columns` : 'No register')}</div></div>
-  <div class="two-column"><section class="panel"><div class="panel-head"><h2>${reg ? e(reg.name) : 'Register'}</h2></div><div class="panel-body">${reg ? `<form data-studio-register-form="${e(app.id)}" data-studio-entity="${e(entity.id)}"><div class="form-grid">${entity.fields.map((f) => `<label class="check-inline"><input type="checkbox" name="col_${e(f.key)}" ${reg.columns.includes(f.key) ? 'checked' : ''}> ${e(f.label)}</label>`).join('')}</div><label>Rows per page<input name="pageSize" type="number" min="5" max="100" value="${reg.pageSize}"></label><div class="related"><button class="button primary">Save register</button></div></form>` : '<p>Choose an entity.</p>'}<p class="form-note">Registers support search, filters, sorting, pagination, configured columns and authorized export.</p></div></section>
+  <div class="two-column"><section class="panel"><div class="panel-head"><h2>${reg ? e(reg.name) : 'Register'}</h2></div><div class="panel-body">${reg ? `<form data-studio-register-form="${e(app.id)}" data-studio-entity="${e(entity.id)}"><div class="form-grid">${entity.fields.map((f) => `<label class="check-inline"><input type="checkbox" name="col_${e(f.key)}" ${reg.columns.includes(f.key) ? 'checked' : ''}> ${e(f.label)}</label>`).join('')}</div><div class="form-grid"><label>Filter fields<input name="filters" value="${e((reg.filters || []).join(', '))}" placeholder="status, category"></label><label>Search fields<input name="searchFields" value="${e((reg.searchFields || []).join(', '))}" placeholder="name, reference"></label><label>Sort field<input name="sortKey" value="${e(reg.sort?.key || '')}"></label><label>Direction<select name="sortDir"><option value="asc" ${reg.sort?.dir !== 'desc' ? 'selected' : ''}>Ascending</option><option value="desc" ${reg.sort?.dir === 'desc' ? 'selected' : ''}>Descending</option></select></label><label>Rows per page<input name="pageSize" type="number" min="5" max="200" value="${reg.pageSize}"></label></div><div class="related"><button class="button primary">Save register</button></div></form>` : '<p>Choose an entity.</p>'}<p class="form-note">Registers support search, filters, sorting, pagination, configured columns and authorized export.</p></div></section>
   <section class="panel"><div class="panel-head"><h2>Preview</h2></div><div class="panel-body"><div class="table-scroll"><table><thead><tr>${(reg?.columns || []).map((key) => `<th>${e(fieldByKey(entity, key)?.label || key)}</th>`).join('')}</tr></thead><tbody><tr>${(reg?.columns || []).map((key) => `<td class="secondary">${e(fieldByKey(entity, key)?.type || '—')}</td>`).join('')}</tr></tbody></table></div><div class="table-footer">Row example · sorted by ${e(reg?.sort.key || 'record')} · ${reg?.pageSize || 20} per page</div></div></section></div>`;
 }
 
@@ -270,8 +294,12 @@ function builderValidation(app) {
   <div class="callout"><strong>Core cannot be weakened by an application rule.</strong> Application validations add operational constraints; they do not replace Core authorization, period, tax, approval, valuation or reconciliation rules.</div>`;
 }
 
+function builderDocuments(app, route) {
+  return panel('Application documents', `<div class="table-scroll"><table><thead><tr><th>Document</th><th>Entity</th><th>Format</th><th>Visible fields</th></tr></thead><tbody>${(app.documents || []).map((doc) => `<tr><td>${e(doc.name)}</td><td>${e(entityName(app, doc.entityId))}</td><td>${e(doc.format)}</td><td class="secondary">${e((doc.fields || []).join(', ') || '—')}</td></tr>`).join('') || '<tr><td colspan="4">No document format.</td></tr>'}</tbody></table></div><form class="panel-body form-grid" data-studio-document-form="${e(app.id)}"><label>Entity<select name="entity">${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label>Document name<input name="name" required maxlength="60" placeholder="Fee bill"></label><label>Format<select name="format"><option>A4</option><option>A5</option><option>80 mm</option></select></label><label>Visible fields<input name="fields" placeholder="name, total, dueDate"></label><div class="related"><button class="button primary">Add document</button></div><p class="form-note wide">Documents use the shared SAVEN print shell. Official statutory references and QR codes appear only after a real authority acknowledgement.</p></form>`, `<span class="badge">${(app.documents || []).length} formats</span>`);
+}
+
 function builderCore(app) {
-  return `${panel('Canonical Core commands', `<div class="table-scroll"><table><thead><tr><th>Action</th><th>Command</th><th>Entity</th><th>Mapping</th><th>Core required</th></tr></thead><tbody>${(app.coreCommands || []).map((cmd) => `<tr><td>${e(cmd.label)}</td><td class="mono">${e(cmd.command)}</td><td>${e(entityName(app, cmd.entityId))}</td><td class="secondary">${e(Object.entries(cmd.mapping || {}).map(([k, v]) => `${k} ← ${v}`).join(' · '))}</td><td>${cmd.requiresCore ? badge('Yes', 'warn') : badge('No')}</td></tr>`).join('') || '<tr><td colspan="5">No Core command. The application remains standalone.</td></tr>'}</tbody></table></div><div class="panel-body"><p class="form-note">Studio applications submit typed canonical commands. They never post journals, alter balances or calculate authoritative accounting values themselves. A Core command is unavailable when the business has no enabled Core entitlement.</p></div>`, `<span class="badge">${(app.coreCommands || []).length} mappings</span>`)}
+  return `${panel('Canonical Core commands', `<div class="table-scroll"><table><thead><tr><th>Action</th><th>Command</th><th>Entity</th><th>Mapping</th><th>Core required</th></tr></thead><tbody>${(app.coreCommands || []).map((cmd) => `<tr><td>${e(cmd.label)}</td><td class="mono">${e(cmd.command)}</td><td>${e(entityName(app, cmd.entityId))}</td><td class="secondary">${e(Object.entries(cmd.mapping || {}).map(([k, v]) => `${k} ← ${v}`).join(' · '))}</td><td>${cmd.requiresCore ? badge('Yes', 'warn') : badge('No')}</td></tr>`).join('') || '<tr><td colspan="5">No Core command. The application remains standalone.</td></tr>'}</tbody></table></div><form class="panel-body form-grid" data-studio-command-form="${e(app.id)}"><label>Action label<input name="label" required maxlength="60" placeholder="Create sales invoice"></label><label>Canonical command<select name="command"><option value="sales.invoice.create">sales.invoice.create</option><option value="accounting.journal.prepare">accounting.journal.prepare</option></select></label><label>Source entity<select name="entity">${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label class="wide">Mapping<input name="mapping" placeholder="party: customer, amount: total, description: period"><small class="secondary">Comma-separated target: source field pairs.</small></label><div class="related"><button class="button primary">Add Core command</button></div></form><div class="panel-body"><p class="form-note">Studio applications submit typed canonical commands. They never post journals, alter balances or calculate authoritative accounting values themselves. A Core command is unavailable when the business has no enabled Core entitlement.</p></div>`, `<span class="badge">${(app.coreCommands || []).length} mappings</span>`)}
   ${panel('Standalone operation', '<div class="panel-body"><p>Applications without Core commands operate entirely on application-owned records. Activating Core later adds authorized references and commands without deleting application data or requiring a manually configured external connector.</p></div>')}`;
 }
 
@@ -418,12 +446,54 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     ev.preventDefault();
     const form = ev.target;
     const app = appById(form.dataset.studioRegisterForm);
-    const reg = registerForEntity(app, form.dataset.studioEntity);
-    if (!reg) return;
-    reg.columns = [...form.querySelectorAll('input[type=checkbox]:checked')].map((x) => x.name.replace(/^col_/, ''));
-    reg.pageSize = Math.max(5, Math.min(100, Number(form.querySelector('[name=pageSize]').value) || 20));
-    auditStudio('Register definition updated', `${app.name} · ${reg.name} · ${reg.columns.length} columns`);
+    const v = Object.fromEntries(new FormData(form));
+    const result = updateRegister(app, form.dataset.studioEntity, {
+      columns: [...form.querySelectorAll('input[type=checkbox]:checked')].map((x) => x.name.replace(/^col_/, '')),
+      filters: v.filters, sortKey: v.sortKey, sortDir: v.sortDir, pageSize: v.pageSize, searchFields: v.searchFields,
+    });
+    if (!result.ok) { notify(result.reason); return; }
     notify('Register configuration saved for this draft.');
+    render();
+  });
+  document.querySelector('[data-studio-relationship-form]')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    const app = appById(form.dataset.studioRelationshipForm);
+    const v = Object.fromEntries(new FormData(form));
+    const result = addRelationship(app, {fromEntityId: v.from, toEntityId: v.to, field: v.field, label: v.label, type: v.type});
+    if (!result.ok) { notify(result.reason); return; }
+    notify('Relationship added. The child table is available in the parent runtime.');
+    render();
+  });
+  document.querySelector('[data-studio-section-form]')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    const app = appById(form.dataset.studioSectionForm);
+    const v = Object.fromEntries(new FormData(form));
+    const result = addFormSection(app, form.dataset.studioEntity, {label: v.label, fields: v.fields});
+    if (!result.ok) { notify(result.reason); return; }
+    notify('Form section added.');
+    render();
+  });
+  document.querySelector('[data-studio-document-form]')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    const app = appById(form.dataset.studioDocumentForm);
+    const v = Object.fromEntries(new FormData(form));
+    const result = addDocument(app, {entityId: v.entity, name: v.name, format: v.format, fields: v.fields});
+    if (!result.ok) { notify(result.reason); return; }
+    notify('Application document added.');
+    render();
+  });
+  document.querySelector('[data-studio-command-form]')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    const app = appById(form.dataset.studioCommandForm);
+    const v = Object.fromEntries(new FormData(form));
+    const mapping = Object.fromEntries(String(v.mapping || '').split(',').map((part) => part.split(':').map((x) => x.trim())).filter((x) => x[0] && x[1]));
+    const result = addCoreCommand(app, {label: v.label, command: v.command, entityId: v.entity, mapping});
+    if (!result.ok) { notify(result.reason); return; }
+    notify('Core command mapped to the application entity.');
     render();
   });
   document.querySelector('[data-studio-workflow-form]')?.addEventListener('submit', (ev) => {
@@ -443,7 +513,8 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     const form = ev.target;
     const app = appById(form.dataset.studioPermissionForm);
     const v = Object.fromEntries(new FormData(form));
-    app.permissions = [...(app.permissions || []), {role: v.role, entities: [v.entity], actions: String(v.actions).split(',').map((x) => x.trim()).filter(Boolean)}];
+    const result = addPermissionGrant(app, {role: v.role, entityId: v.entity, actions: v.actions});
+    if (!result.ok) { notify(result.reason); return; }
     auditStudio('Application role added', `${app.name} · ${v.role}`);
     notify('Application role added.');
     render();
@@ -453,7 +524,8 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     const form = ev.target;
     const app = appById(form.dataset.studioValidationForm);
     const v = Object.fromEntries(new FormData(form));
-    app.validations = [...(app.validations || []), {id: 'VAL-' + String((app.validations || []).length + 1), entityId: v.entity, field: v.field, type: v.type, value: v.value, message: v.message}];
+    const result = addValidationRule(app, {entityId: v.entity, field: v.field, type: v.type, value: v.value, message: v.message});
+    if (!result.ok) { notify(result.reason); return; }
     auditStudio('Validation added', `${app.name} · ${v.field} ${v.type}`);
     notify('Validation rule added.');
     render();
@@ -510,6 +582,9 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
       if (input) values[field.key] = input.value;
     }
     const recordId = form.dataset.studioRecord;
+    const relId = route.form && route.form.startsWith('new-child:') ? route.form.slice(10) : '';
+    const relationship = relId ? app.entities.flatMap((x) => x.relationships || []).find((r) => r.id === relId) : null;
+    if (relationship && route.mode) values[relationship.field] = route.mode;
     const result = recordId
       ? updateRecord({installation, app, entityId, recordId, values})
       : createRecord({installation, app, entityId, values});

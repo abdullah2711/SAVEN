@@ -161,6 +161,7 @@ export const PAGE_MAP = {
     ['position', 'Financial position', 'Assets, liabilities and equity with the balance check.', 'built'],
     ['cashflow', 'Cash flow', 'Direct cash movement from the cash and bank accounts.', 'built'],
     ['equity', 'Equity', 'Capital and accumulated result.', 'built'],
+    ['custom', 'Custom fields', 'Configured operational field values by form.', 'built'],
     ['library', 'Report library', 'All implemented reports with direct drill-through to their registers and schedules.', 'built'],
   ],
   drive: [

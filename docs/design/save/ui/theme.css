@@ -806,14 +806,21 @@ html{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 22%,trans
 @media(max-width:720px){.gl-totals{grid-template-columns:1fr 1fr}}
 
 .forms-register{table-layout:fixed}
-.forms-register th:nth-child(1){width:34%}
-.forms-register th:nth-child(2){width:14%}
-.forms-register th:nth-child(3){width:34%}
-.forms-register th:nth-child(4){width:18%}
-.forms-register td{white-space:normal;overflow-wrap:anywhere}
+.forms-register th:nth-child(1){width:26%}
+.forms-register th:nth-child(2){width:11%}
+.forms-register th:nth-child(3){width:10%}
+.forms-register th:nth-child(4){width:10%}
+.forms-register th:nth-child(5){width:11%}
+.forms-register th:nth-child(6){width:16%}
+.forms-register th:nth-child(7){width:16%}
+.forms-register td{white-space:normal;overflow-wrap:anywhere;vertical-align:middle}
+.forms-register td:nth-child(n+2):nth-child(-n+5){white-space:nowrap}
 
 .statement-line.total + .section-title{margin-top:26px}
 
+.pos-register{font-size:12px}
+.pos-register th,.pos-register td{padding:8px 9px}
+.pos-register th{font-size:9px;letter-spacing:.2px}
 .discount-register{font-size:12px}
 .discount-register th,.discount-register td{padding:8px 10px}
 .discount-register th{font-size:9px;letter-spacing:.2px}

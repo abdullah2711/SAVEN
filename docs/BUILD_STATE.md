@@ -1512,8 +1512,9 @@ work. Independent supervisor and owner acceptance are not claimed.
 Remaining boundaries: no production PostgreSQL persistence/enforcement, durable Studio
 definitions/installations/records, object storage, scheduled jobs, migration/rollback/concurrency
 evidence, live FBR/PRA, R2, Workers AI/OpenRouter, commercial activation, independent supervisor
-review or owner acceptance. Tax and POS configuration editors are not yet in the custom-field
-editor set. Studio pricing/application-seat packaging remain owner decisions.
+review or owner acceptance. At that checkpoint Tax and POS configuration editors were not yet in
+the custom-field editor set; the 3 December completion section below supersedes that boundary.
+Studio pricing/application-seat packaging remain owner decisions.
 
 ### Binding three-portal target domains and retained current deployment — 3 December 2026
 
@@ -1536,3 +1537,38 @@ editor set. Studio pricing/application-seat packaging remain owner decisions.
   deployed endpoints and the testing origin remain preserved. Migration requires explicit owner
   authorization, three-origin verification, session re-authentication, backup/restore and rollback
   evidence, and independent acceptance.
+
+### Expanded MVP frontend completion — form customisation, Studio designers and canonical commands — 3 December 2026
+
+- Closed the previous boundary: Core form customisation now covers fourteen forms — Journal entry,
+  Sales invoice, Purchase bill, Receipt/payment, Party, Item, Cash/bank sub-account, Asset, Project,
+  Employee, Tax rule, POS profile, Payment method and Discount rule. Journal, Sales invoice and
+  Purchase bill editors support line-level custom fields.
+- Fields marked Show in register render in the actual Party, Item, Cash/bank, Asset, Project,
+  Employee, Tax rule, POS profile, Payment method, Discount rule, Sales invoice, Purchase bill,
+  Receipt/payment and Journal registers. Fields marked Expose in reports appear in
+  Reports → Custom fields. Line-scope fields do not leak into header registers.
+- Studio builder additions: relationship and child-record designer, one-to-one linked-record
+  runtime, form-section designer, register filters/search/sort/page-size designer, document-format
+  designer, Core-command mapping designer and stronger publication validation. Many-to-many is
+  represented by an explicit join entity and refused by the single-reference builder.
+- Canonical Studio-to-Core command registry defines ten commands with envelope, authority,
+  effects and idempotency. `sales.invoice.create` and `accounting.journal.prepare` are connected;
+  eight defined commands fail closed until Core adapters exist.
+- Ops now includes reasoned product-entitlement and AI/application-seat workflows with dependency
+  rules and retained platform audit. AI remains absent from Ops.
+- Fixed the Forms register column-width regression found in visual review (the table had seven
+  columns but four legacy widths, producing oversized rows). Added an audit guard for forms-rule
+  row height and compacted the POS registers.
+- Retained tests: `tests/design-studio.test.mjs`, `tests/design-platform-controls.test.mjs`,
+  `tests/design-custom-registers.test.mjs`, the `forms`, `studio`, `studio-core` and `ops` browser
+  journeys, and the route audit.
+- Verification after the final correction: **184 design tests**, **47/47 browser journeys**,
+  **220 business routes / 1,320 checks** at 1440/768/390 light/dark, **102 portal routes**,
+  `npm run check`, plan validation and capability-catalog check all pass. Three complete cycles
+  are run after the last correction before handover.
+- Remaining boundaries: production PostgreSQL persistence/enforcement, durable Studio definitions/
+  installations/records, object storage, scheduled jobs, migration/rollback/concurrency evidence,
+  live FBR/PRA, R2, Workers AI/OpenRouter, commercial activation, independent supervisor review
+  and owner acceptance. Form/custom-field/register definitions are session-only in the fixture.
+  Studio pricing and application-seat packaging remain owner decisions.

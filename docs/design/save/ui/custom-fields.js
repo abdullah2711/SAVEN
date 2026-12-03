@@ -6,7 +6,7 @@ import {registerArray} from './transaction.js';
 
 registerArray(CUSTOM_FIELDS, 'custom-fields');
 
-export const CUSTOM_FIELD_FORMS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt / payment', 'Party', 'Item', 'Cash / bank sub-account', 'Asset', 'Project', 'Employee'];
+export const CUSTOM_FIELD_FORMS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Receipt / payment', 'Party', 'Item', 'Cash / bank sub-account', 'Asset', 'Project', 'Employee', 'Tax rule', 'POS profile', 'Payment method', 'Discount rule'];
 const TYPES = ['Text', 'Number', 'Date', 'Yes / no', 'Choice', 'Reference'];
 
 const escape = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -103,14 +103,29 @@ export function readCustomFields(source, form, existing = {}) {
   return out;
 }
 
-export function customFieldColumns(form) {
-  return activeFields(form).filter((field) => field.register !== false).map((field) => ({key: fieldKey(field.name), label: field.name, field}));
+export function customFieldColumns(form, scope = 'header') {
+  return activeFields(form).filter((field) => (scope === 'all' || (field.scope || 'header') === scope) && field.register !== false).map((field) => ({key: fieldKey(field.name), label: field.name, field}));
+}
+
+export function customFieldByKey(key) {
+  return allCustomFields().find((field) => field.active !== false && fieldKey(field.name) === key) || null;
+}
+
+export function customFieldValue(record, field) {
+  const values = customValues(record, field.form);
+  const value = values[field.name];
+  return value === undefined ? '' : value;
+}
+
+export function customReportFields(form, scope = 'header') {
+  return activeFields(form)
+    .filter((field) => (scope === 'all' || (field.scope || 'header') === scope) && field.report !== false)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
 }
 
 export function customFieldCell(record, field) {
-  const values = customValues(record, field.form);
-  const value = values[field.name];
-  if (value === undefined || value === '') return '—';
+  const value = customFieldValue(record, field);
+  if (value === '') return '—';
   if (field.type === 'Number' && Number.isFinite(Number(value))) return money(Number(value));
   if (field.type === 'Yes / no') return value === 'yes' ? 'Yes' : value === 'no' ? 'No' : '—';
   return escape(value);
