@@ -1614,7 +1614,7 @@ Studio pricing/application-seat packaging remain owner decisions.
   supervisor review and owner acceptance. Form/custom-field definitions and command idempotency
   state are session-only in the fixture.
 
-### Final integrity and frontend acceptance correction — commit `TO_BE_FILLED`, 4 December 2026
+### Final integrity and frontend acceptance correction — commit `e7f2d98`, 4 December 2026
 
 - Replaced approximate command previews with authoritative previews: the same Core adapter runs
   inside a rolled-back transaction snapshot, and the preview token includes the authoritative effect

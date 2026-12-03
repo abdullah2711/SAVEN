@@ -9,7 +9,7 @@
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
 ## Current continuation checkpoint — final integrity and frontend acceptance correction — 4 December 2026
 
-Implementation commit: `TO_BE_FILLED` on `opencode/design-theme-v1`. This is the corrective
+Implementation commit: `e7f2d98` on `opencode/design-theme-v1`. This is the corrective
 submission for the supervisor's final integrity review of `5d12aee`. Read
 `docs/design/COMPLETION-REGISTER-2026-12-01.md`,
 `docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`,
@@ -46,7 +46,7 @@ checks** at 1440/768/390 light/dark, **102 portal routes**, `npm run check`, pla
 capability-catalog, print and statutory evidence. Three complete cycles were run after the final
 correction. Counts are recorded in `docs/BUILD_STATE.md`.
 
-Exact next action: independent project-supervisor review of `TO_BE_FILLED`. Do not claim production
+Exact next action: independent project-supervisor review of `e7f2d98`. Do not claim production
 persistence, live providers, migration/cutover, supervisor or owner acceptance. Form definitions,
 records, command idempotency and automation execution remain session-fixture state; production
 scheduling and external delivery remain backend responsibilities.
