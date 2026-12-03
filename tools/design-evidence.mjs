@@ -216,7 +216,14 @@ try {
   await shot('2026-12-03-studio-ai-fleet-proposal', false);
   await exec(`document.querySelector('[data-studio-ai-apply]').click(); return true;`);
   await sleep(700);
+  const fleetApp = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')||''`);
   await shot('2026-12-03-studio-ai-fleet-builder');
+  await request('POST', `/session/${session}/url`, {url: `http://savenuitest.localhost:8795/studio/#module=studio&tab=builder&code=${fleetApp}&form=automation`});
+  await sleep(600);
+  await shot('2026-12-03-studio-automation-designer');
+  await request('POST', `/session/${session}/url`, {url: `http://savenuitest.localhost:8795/studio/#module=studio&tab=builder&code=${fleetApp}&form=integrations`});
+  await sleep(600);
+  await shot('2026-12-03-studio-integration-mapping');
   await request('POST', `/session/${session}/url`, {url: 'http://savenuitest.localhost:8795/studio/#module=studio&tab=applications&code=INST-102&screen=ENT-SCHOOL-FEEBILL&mode=FEE-002'});
   await sleep(600);
   await exec(`document.querySelector('[data-studio-core-preview]')?.click(); return true;`);
@@ -232,6 +239,9 @@ try {
   await exec(`document.querySelector('table')?.scrollIntoView({block:'center'}); return true;`);
   await sleep(200);
   await shot('2026-12-03-immutable-release-checksums', false);
+  await request('POST', `/session/${session}/url`, {url: 'http://savenuitest.localhost:8795/studio/#module=studio&tab=applications&code=INST-106'});
+  await sleep(600);
+  await shot('2026-12-03-application-access-roles');
   await request('POST', `/session/${session}/url`, {url: 'http://savenuitest.localhost:8795/operator/#module=operator&tab=ai-seats'});
   await sleep(600);
   await shot('2026-12-03-ops-ai-seat-administration');

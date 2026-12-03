@@ -14,7 +14,7 @@ Read `docs/design/COMPLETION-REGISTER-2026-12-01.md`,
 `docs/design/EXPANDED-PLATFORM-2026-12-03.md`,
 `docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md`,
 `contracts/canonical-business-commands-v1.json` v4 and `contracts/frontend-command-contract-v1.json`
-v33 before continuing.
+v34 and the Studio application schema v2 before continuing.
 
 The independent supervisor rejected `e718112`. The corrective mandate is now the governing
 specification. Completed corrections:
@@ -49,11 +49,12 @@ specification. Completed corrections:
   order, tax authority, account group, payroll run, attendance and commission. The forms include standard-field layout, typed custom fields, register columns, report
   exposure, stable identities, history and archive/restore. Journal, sales invoice and purchase
   bill retain line-level fields.
+- **Application engine completion.** Record-level role grants hide and refuse other owners' records and permit own-record work; conditional fields are hidden and not validated until visible; scheduled, create and transition automations record idempotent events; outbound integration mappings prepare inspectable payloads and retain export events; configured documents preview and print; administrators assign per-user application roles.
 - **Outcome-based tests.** New suites prove command outcomes, idempotent replay/conflict, authority
   denial, reference resolution, payments/advances, returns, inventory/WIP/assets, manufacturing and
   payroll/tax drafts, release isolation/upgrade/rollback, AI domain diversity and an operational
   AI-built application.
-- Verification after the corrective work: **208 design tests**, **48/48 browser journeys**,
+- Verification after the corrective work: **212 design tests**, **48/48 browser journeys**,
   **220 business routes / 1,320 checks** at 1440/768/390 light/dark, **102 portal routes**,
   `npm run check`, plan validation and capability-catalog check. Three complete cycles are run
   after the final correction before handover.

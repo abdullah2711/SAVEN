@@ -241,7 +241,7 @@ Retained evidence includes:
 - `tools/design-regression.mjs` — `studio`, `studio-ai-app`, `studio-core`, `ops`, `forms` and the
   retained Core journeys, including custom-field register columns and the custom-field report.
 - Contract files: platform portals, Studio schema, Publisher/distribution, AI tool registry,
-  capability catalogue v3, commercial model v2, frontend command contract v33 and canonical
+  capability catalogue v3, commercial model v2, frontend command contract v34 and canonical
   business commands v1.
 
 Not claimed: production PostgreSQL enforcement, live FBR/PRA, live R2, live Workers AI/OpenRouter,

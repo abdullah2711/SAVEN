@@ -163,6 +163,12 @@ must be regenerated from the active definition, not from a cached label.
 - Studio AI searches the authorized catalogue first, proposes reuse or a new definition, validates
   it and applies only to a private draft after confirmation.
 - Ops has no AI interface.
+- Application permissions are checked per entity/action and may be scoped to records owned by the
+  current identity. Record ownership is stamped on creation. Administrators assign application roles
+  per user within the installation.
+- Scheduled, record-created and transition actions produce idempotent retained events. Outbound
+  mappings produce inspectable payloads and idempotent export events. The fixture never contacts an
+  external endpoint; production must own connector authentication, delivery, retry and reconciliation.
 - Installed application runtime separates development/administration from daily operation; ordinary
   users do not see builder controls, definition versions or canonical command identifiers.
 - Provider routing must support substitution, usage reconciliation, retention, evaluation and

@@ -2,7 +2,7 @@
 // Definitions are versioned and inspectable. Application records live inside
 // isolated business installations; no Core accounting table is mutated here.
 import {registerArray, runTransaction} from './transaction.js';
-import {businessById, entitlementFor, platformAudit, currentPlatformBusiness, currentPlatformIdentity, studioCan} from './platform-store.js';
+import {businessById, entitlementFor, platformAudit, currentPlatformBusiness, currentPlatformIdentity, studioCan, studioRoles, membershipFor} from './platform-store.js';
 import {COMMAND_BY_ID} from './business-commands.js';
 
 const round = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -34,6 +34,57 @@ const deepFreeze = (value) => { if (value && typeof value === 'object' && !Objec
 const checksum = (value) => { let h = 2166136261; const text = JSON.stringify(value); for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return ('00000000' + (h >>> 0).toString(16)).slice(-8); };
 export function releaseForVersion(appId, version) { return STUDIO_RELEASES.find((r) => r.appId === appId && Number(r.version) === Number(version) && r.status === 'Published') || null; }
 export function latestRelease(appId) { return STUDIO_RELEASES.filter((r) => r.appId === appId && r.status === 'Published').sort((a, b) => Number(b.version) - Number(a.version))[0] || null; }
+
+function appGrant(app, role, entityId) {
+  return (app.permissions || []).find((p) => p.role === role && (p.entities || []).includes(entityId)) || null;
+}
+
+export function appRoleFor(app, installation, identityId = currentPlatformIdentity().id) {
+  const assigned = installation?.config?.appRoles?.[identityId];
+  if (assigned && (app.permissions || []).some((p) => p.role === assigned)) return assigned;
+  if (studioCan('studio.build').allowed) return 'Administrator';
+  return '';
+}
+
+export function appAccess(app, installation, entityId, action, record = null) {
+  if (studioCan('app.configure').allowed) return {allowed: true, role: 'Administrator', reason: 'Application administration authority.'};
+  if (!studioCan('app.view').allowed) return {allowed: false, role: '', reason: 'This identity has no Studio application access.'};
+  const role = appRoleFor(app, installation);
+  if (!role) return {allowed: false, role: '', reason: 'No application role is assigned to this identity.'};
+  const grant = appGrant(app, role, entityId);
+  if (!grant) return {allowed: false, role, reason: `The ${role} role has no access to this entity.`};
+  if (!(grant.actions || []).includes(action)) return {allowed: false, role, reason: `The ${role} role cannot ${action} this entity.`};
+  if (grant.scope === 'own' && record && record.ownerId && record.ownerId !== currentPlatformIdentity().id) {
+    return {allowed: false, role, reason: `The ${role} role may only change records it owns.`};
+  }
+  return {allowed: true, role, reason: `${role} · ${action} grant${grant.scope === 'own' ? ' (own records)' : ''}.`};
+}
+
+export function assignAppRole(installation, app, identityId, role) {
+  if (!studioCan('app.configure').allowed) return {ok: false, reason: 'No application administration authority.'};
+  if (!membershipFor(identityId, installation.businessId)) return {ok: false, reason: 'The identity has no membership in this business.'};
+  if (role && !(app.permissions || []).some((grant) => grant.role === role)) return {ok: false, reason: 'Choose a role configured on this application.'};
+  installation.config = installation.config || {};
+  installation.config.appRoles = {...(installation.config.appRoles || {})};
+  if (role) installation.config.appRoles[identityId] = role;
+  else delete installation.config.appRoles[identityId];
+  auditStudio('Application role assigned', `${app.name} · ${identityId} · ${role || 'No application role'}`);
+  return {ok: true, roles: installation.config.appRoles};
+}
+
+export function visibleRecordsFor(installation, app, entityId) {
+  const rows = recordsFor(installation, entityId).filter((r) => !r.deleted);
+  if (studioCan('app.configure').allowed) return rows;
+  const access = appAccess(app, installation, entityId, 'view');
+  if (!access.allowed) return [];
+  const grant = appGrant(app, access.role, entityId);
+  return grant?.scope === 'own' ? rows.filter((r) => r.ownerId === currentPlatformIdentity().id) : rows;
+}
+
+export function fieldVisible(field, values = {}) {
+  if (!field?.visibleWhen?.field) return true;
+  return String(values?.[field.visibleWhen.field] ?? '') === String(field.visibleWhen.value ?? '');
+}
 export function installedDefinition(installation) {
   if (!installation) return null;
   const release = installation.releaseId ? STUDIO_RELEASES.find((r) => r.id === installation.releaseId) : releaseForVersion(installation.appId, installation.appVersion);
@@ -58,6 +109,7 @@ const fld = (appKey, entityKey, key, label, type = 'text', extra = {}) => ({
   register: extra.register !== false,
   report: extra.report !== false,
   scope: extra.scope || 'header',
+  visibleWhen: extra.visibleWhen || null,
   dimension: extra.dimension || '',
 });
 
@@ -161,6 +213,7 @@ const recruitmentApp = {
     {role: 'Recruiter', actions: ['view', 'create', 'edit', 'submit', 'export'], entities: ['ENT-RECRUIT-JOB', 'ENT-RECRUIT-APPLICANT', 'ENT-RECRUIT-INTERVIEW']},
     {role: 'Hiring manager', actions: ['view', 'approve', 'export'], entities: ['ENT-RECRUIT-JOB', 'ENT-RECRUIT-APPLICANT']},
     {role: 'Interviewer', actions: ['view', 'edit'], entities: ['ENT-RECRUIT-INTERVIEW']},
+    {role: 'Applicant', actions: ['view', 'create', 'edit'], entities: ['ENT-RECRUIT-APPLICANT'], scope: 'own'},
   ],
   validations: [
     {id: 'VAL-RECRUIT-1', entityId: 'ENT-RECRUIT-APPLICANT', field: 'email', type: 'expression', expression: 'email includes @', message: 'A valid email address is required.'},
@@ -516,7 +569,7 @@ function install(app, businessId, {status = 'Active', data = null, installedBy =
     id, appId: app.id, appVersion: published.version, releaseId: published.id, releaseChecksum: published.checksum, businessId, businessName: business?.name || businessId,
     status, installedAt: '2026-11-30', installedBy, config: {brand: business?.name || '', ...config},
     data: data || Object.fromEntries(definition.entities.map((e) => [e.id, []])),
-    history: [{at: '2026-11-30', action: 'Installed', by: installedBy, version: published.version, releaseId: published.id}], jobs: [],
+    history: [{at: '2026-11-30', action: 'Installed', by: installedBy, version: published.version, releaseId: published.id}], jobs: [], events: [], integrationLog: [],
   };
   STUDIO_INSTALLATIONS.push(installation);
   return installation;
@@ -550,7 +603,7 @@ const northSchool = install(STUDIO_APPS.find((a) => a.id === 'APP-SCHOOL'), 'BIZ
 const northBuild = install(STUDIO_APPS.find((a) => a.id === 'APP-BUILD'), 'BIZ-NORTH');
 const northLease = install(STUDIO_APPS.find((a) => a.id === 'APP-LEASE'), 'BIZ-NORTH');
 const northShare = install(STUDIO_APPS.find((a) => a.id === 'APP-SHARE'), 'BIZ-NORTH');
-const cedarRecruit = install(STUDIO_APPS.find((a) => a.id === 'APP-RECRUIT'), 'BIZ-CEDAR', {installedBy: 'M. Cedar', release: releaseForVersion('APP-RECRUIT', 1)});
+const cedarRecruit = install(STUDIO_APPS.find((a) => a.id === 'APP-RECRUIT'), 'BIZ-CEDAR', {installedBy: 'M. Cedar', release: releaseForVersion('APP-RECRUIT', 1), config: {appRoles: {'u-cedar': 'Administrator', 'u-applicant': 'Applicant'}}});
 for (const [id, seed] of [[northRecruit.id, seedNorthstar()], [cedarRecruit.id, seedCedar()]]) pushSeed(id, seed);
 // School/build/lease/share installations share the Northstar demonstration data.
 for (const inst of [northSchool, northBuild, northLease, northShare]) {
@@ -645,6 +698,7 @@ export function validateValues(app, entity, values, {installation = null, record
   const prepared = {...values};
   for (const field of entity.fields) {
     if (prepared[field.key] === undefined || prepared[field.key] === '') prepared[field.key] = defaultValueFor(field);
+    if (!fieldVisible(field, prepared)) continue;
     const value = prepared[field.key];
     if (field.required && (value === '' || value === undefined || value === null)) errors.push(`${field.label} is required.`);
     if (field.type === 'integer' && value !== '' && !Number.isInteger(Number(value))) errors.push(`${field.label} must be a whole number.`);
@@ -661,6 +715,8 @@ export function validateValues(app, entity, values, {installation = null, record
     }
   }
   for (const rule of (app.validations || []).filter((v) => v.entityId === entity.id)) {
+    const ruleField = fieldByKey(entity, rule.field);
+    if (ruleField && !fieldVisible(ruleField, prepared)) continue;
     const value = prepared[rule.field];
     if (rule.type === 'min' && Number(value) < Number(rule.value)) errors.push(rule.message);
     if (rule.type === 'max' && Number(value) > Number(rule.value)) errors.push(rule.message);
@@ -674,9 +730,10 @@ export function validateValues(app, entity, values, {installation = null, record
 }
 
 export function createRecord({installation, app, entityId, values, actor = currentPlatformIdentity().name, state = null}) {
-  if (!studioCan('app.record', installation.businessId).allowed) return {ok: false, reason: 'No Studio record permission.'};
   const entity = entityById(app, entityId);
   if (!entity) return {ok: false, reason: 'Entity not found.'};
+  const access = appAccess(app, installation, entityId, 'create');
+  if (!access.allowed) return {ok: false, reason: access.reason};
   const validation = validateValues(app, entity, values, {installation});
   if (!validation.ok) return {ok: false, reason: validation.errors.join(' '), errors: validation.errors};
   const wf = workflowForEntity(app, entityId);
@@ -684,19 +741,23 @@ export function createRecord({installation, app, entityId, values, actor = curre
     id: `REC-${entity.key.toUpperCase()}-${++RECORD_SEQ}`,
     entityId, state: state || wf?.initial || 'Active',
     values: validation.values,
+    ownerId: currentPlatformIdentity().id,
+    ownerName: currentPlatformIdentity().name,
     history: [{at: nowStamp(), action: 'Created', by: actor, state: state || wf?.initial || 'Active'}],
     createdAt: nowStamp(), createdBy: actor, updatedAt: nowStamp(),
   };
   installation.data[entityId] = [...(installation.data[entityId] || []), record];
+  const events = fireEventAutomations(installation, app, entity, 'create', record);
   auditStudio('Application record created', `${app.name} · ${entity.name} · ${record.id}`, actor);
-  return {ok: true, record};
+  return {ok: true, record, events};
 }
 
 export function updateRecord({installation, app, entityId, recordId, values, actor = currentPlatformIdentity().name}) {
-  if (!studioCan('app.record', installation.businessId).allowed) return {ok: false, reason: 'No Studio record permission.'};
   const entity = entityById(app, entityId);
   const record = recordsFor(installation, entityId).find((r) => r.id === recordId && !r.deleted);
   if (!entity || !record) return {ok: false, reason: 'Record not found.'};
+  const access = appAccess(app, installation, entityId, 'edit', record);
+  if (!access.allowed) return {ok: false, reason: access.reason};
   const validation = validateValues(app, entity, {...record.values, ...values}, {installation, recordId});
   if (!validation.ok) return {ok: false, reason: validation.errors.join(' '), errors: validation.errors};
   record.values = validation.values;
@@ -715,7 +776,7 @@ export function transitionRecord({installation, app, entityId, recordId, transit
   const tr = wf.transitions.find((t) => t.id === transitionId);
   if (!tr) return {ok: false, reason: 'Workflow transition not found.'};
   if (tr.from !== record.state) return {ok: false, reason: `Transition requires state ${tr.from}; record is ${record.state}.`};
-  const permission = studioCan(tr.permission === 'approve' ? 'app.approve' : 'app.record', installation.businessId);
+  const permission = appAccess(app, installation, entityId, tr.permission === 'approve' ? 'approve' : 'submit', record);
   if (!permission.allowed) return {ok: false, reason: permission.reason};
   const missing = (tr.requires || []).filter((key) => record.values[key] === '' || record.values[key] === undefined);
   if (missing.length) return {ok: false, reason: `Complete required fields first: ${missing.join(', ')}.`};
@@ -724,8 +785,9 @@ export function transitionRecord({installation, app, entityId, recordId, transit
   record.updatedAt = nowStamp();
   record.updatedBy = actor;
   record.history = [...(record.history || []), {at: nowStamp(), action: tr.label, by: actor, state: tr.to, notification: tr.notification}];
+  const events = fireEventAutomations(installation, app, entity, 'transition', record, tr);
   auditStudio('Application workflow transition', `${app.name} · ${record.id} · ${tr.from} → ${tr.to}${tr.notification ? ' · ' + tr.notification : ''}`, actor);
-  return {ok: true, record, transition: tr};
+  return {ok: true, record, transition: tr, events};
 }
 
 export function deleteRecord({installation, app, entityId, recordId, actor = currentPlatformIdentity().name}) {
@@ -840,7 +902,7 @@ export function addCoreCommand(app, {label, command, entityId, mapping = {}, out
   return {ok: true, command: cmd};
 }
 
-export function addPermissionGrant(app, {role, entityId, actions = []} = {}) {
+export function addPermissionGrant(app, {role, entityId, actions = [], scope = 'all'} = {}) {
   if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
   if (!role || !entityById(app, entityId)) return {ok: false, reason: 'A role and entity are required.'};
   const clean = (Array.isArray(actions) ? actions : String(actions).split(',')).map((x) => String(x).trim()).filter(Boolean);
@@ -848,8 +910,9 @@ export function addPermissionGrant(app, {role, entityId, actions = []} = {}) {
   if (existing) {
     existing.entities = [...new Set([...existing.entities, entityId])];
     existing.actions = [...new Set([...existing.actions, ...clean])];
+    if (scope === 'own') existing.scope = 'own';
   } else {
-    app.permissions = [...(app.permissions || []), {role, entities: [entityId], actions: clean}];
+    app.permissions = [...(app.permissions || []), {role, entities: [entityId], actions: clean, scope: scope === 'own' ? 'own' : 'all'}];
   }
   app.updatedAt = '2026-12-03';
   auditStudio('Application role grant', `${app.name} · ${role} · ${entityId}`);
@@ -869,6 +932,128 @@ export function addValidationRule(app, {entityId, field, type = 'min', value = '
   return {ok: true, validation: rule};
 }
 
+
+const addDays = (date, days) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return '';
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + Number(days || 0));
+  return value.toISOString().slice(0, 10);
+};
+
+function automationEvent(installation, app, automation, entity, record, extra = {}) {
+  installation.events = installation.events || [];
+  const key = extra.key || `${automation.id}:${record.id}`;
+  const prior = installation.events.find((event) => event.key === key);
+  if (prior) return prior;
+  const event = {
+    id: `EVT-${String(installation.events.length + 1).padStart(4, '0')}`,
+    key, at: nowStamp(), automationId: automation.id, automation: automation.name,
+    trigger: automation.trigger, action: automation.action, entityId: entity.id,
+    recordId: record.id, recordLabel: record.values?.[entity.labelField] || record.id,
+    message: automation.message || `${automation.name} applied to ${record.id}.`, status: 'recorded',
+  };
+  installation.events.push(event);
+  record.history = [...(record.history || []), {at: event.at, action: `Automation · ${automation.name}`, by: 'Studio automation', state: record.state, detail: event.message}];
+  auditStudio('Application automation recorded', `${app.name} · ${record.id} · ${automation.name}`);
+  return event;
+}
+
+function fireEventAutomations(installation, app, entity, trigger, record, transition = null) {
+  const events = [];
+  for (const automation of (app.automations || []).filter((item) => item.trigger === trigger && item.entityId === entity.id && item.active !== false)) {
+    const key = transition ? `${automation.id}:${record.id}:${transition.id}:${record.history?.length || 0}` : `${automation.id}:${record.id}:create`;
+    events.push(automationEvent(installation, app, automation, entity, record, {key}));
+  }
+  return events;
+}
+
+export function runAutomations(installation, app, {today = '2026-12-03', actor = currentPlatformIdentity().name} = {}) {
+  if (!studioCan('app.configure').allowed) return {ok: false, reason: 'No application administration authority to run scheduled work.'};
+  const scheduled = (app.automations || []).filter((item) => item.trigger === 'schedule' && item.active !== false);
+  if (!scheduled.length) return {ok: true, ran: 0, events: [], message: 'No scheduled action is configured.'};
+  let ran = 0;
+  const events = [];
+  runTransaction(() => {
+    for (const automation of scheduled) {
+      const entity = entityById(app, automation.entityId);
+      if (!entity || !automation.field) continue;
+      for (const record of recordsFor(installation, entity.id).filter((row) => !row.deleted)) {
+        const base = String(record.values?.[automation.field] || '').slice(0, 10);
+        const due = addDays(base, automation.offsetDays || 0);
+        if (!due || due > today) continue;
+        const before = (installation.events || []).length;
+        automationEvent(installation, app, automation, entity, record);
+        if ((installation.events || []).length > before) { ran += 1; events.push(installation.events.at(-1)); }
+      }
+    }
+  }, 'studio-automation-run');
+  auditStudio('Scheduled application work run', `${app.name} · ${ran} event(s) as ${actor} for ${today}`);
+  return {ok: true, ran, events, message: ran ? `${ran} scheduled event${ran === 1 ? '' : 's'} recorded.` : 'No scheduled action is due.'};
+}
+
+export function addAutomation(app, {name, entityId, trigger = 'schedule', field = '', offsetDays = 0, action = 'notification', message = ''} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const entity = entityById(app, entityId);
+  if (!entity) return {ok: false, reason: 'Entity not found.'};
+  if (!name) return {ok: false, reason: 'An automation name is required.'};
+  if (!['schedule', 'create', 'transition'].includes(trigger)) return {ok: false, reason: 'Choose a schedule, record creation or workflow transition trigger.'};
+  if (trigger === 'schedule') {
+    const target = fieldByKey(entity, field);
+    if (!target || target.type !== 'date') return {ok: false, reason: 'A scheduled automation needs a date field on the entity.'};
+  }
+  const rule = {id: `AUT-${app.id}-${(app.automations || []).length + 1}`.toUpperCase(), name, entityId, trigger, field, offsetDays: Number(offsetDays) || 0, action, message: message || name, active: true};
+  app.automations = [...(app.automations || []), rule];
+  app.updatedAt = '2026-12-03';
+  auditStudio('Application automation added', `${app.name} · ${name} · ${trigger}`);
+  return {ok: true, automation: rule};
+}
+
+export function addIntegration(app, {name, entityId, target = '', fields = {}} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const entity = entityById(app, entityId);
+  if (!entity) return {ok: false, reason: 'Entity not found.'};
+  if (!name) return {ok: false, reason: 'An integration name is required.'};
+  const mapping = typeof fields === 'string' ? Object.fromEntries(String(fields).split(',').map((part) => part.split(':').map((x) => x.trim())).filter((x) => x[0] && x[1])) : fields;
+  if (!Object.keys(mapping).length) return {ok: false, reason: 'Map at least one external property to an application field.'};
+  const missing = Object.values(mapping).filter((key) => !fieldByKey(entity, key));
+  if (missing.length) return {ok: false, reason: `Unknown application field(s): ${missing.join(', ')}.`};
+  const integration = {id: `INT-${app.id}-${(app.integrations || []).length + 1}`.toUpperCase(), name, entityId, direction: 'outbound', target: target || 'Authorized connector', fields: mapping, active: true};
+  app.integrations = [...(app.integrations || []), integration];
+  app.updatedAt = '2026-12-03';
+  auditStudio('Application integration mapping added', `${app.name} · ${name} · ${entity.name}`);
+  return {ok: true, integration};
+}
+
+export function integrationPayload(installation, app, integrationId, recordId) {
+  const integration = (app.integrations || []).find((item) => item.id === integrationId);
+  if (!integration) return {ok: false, reason: 'Integration mapping not found.'};
+  const entity = entityById(app, integration.entityId);
+  const record = recordsFor(installation, integration.entityId).find((row) => row.id === recordId && !row.deleted);
+  if (!entity || !record) return {ok: false, reason: 'Record not found for this integration.'};
+  const access = appAccess(app, installation, entity.id, 'view', record);
+  if (!access.allowed) return {ok: false, reason: access.reason};
+  const payload = {};
+  for (const [externalKey, fieldKey] of Object.entries(integration.fields)) {
+    const field = fieldByKey(entity, fieldKey);
+    if (!field) return {ok: false, reason: `Mapped field ${fieldKey} is no longer available.`};
+    let value = record.values?.[fieldKey] ?? '';
+    if (field.type === 'reference' && value) {
+      const target = entityById(app, field.reference?.entityId);
+      const linked = recordsFor(installation, field.reference?.entityId).find((row) => row.id === value && !row.deleted);
+      value = linked && target ? linked.values?.[field.reference?.labelField || target.labelField] || linked.id : value;
+    }
+    payload[externalKey] = value;
+  }
+  installation.integrationLog = installation.integrationLog || [];
+  const key = `${integration.id}:${record.id}:${record.updatedAt || ''}`;
+  const prior = installation.integrationLog.find((entry) => entry.key === key);
+  if (prior) return {ok: true, payload: prior.payload, event: prior, replayed: true, message: `${integration.name} payload was already prepared for this record version.`};
+  const event = {id: `EXP-${String(installation.integrationLog.length + 1).padStart(4, '0')}`, key, at: nowStamp(), integrationId: integration.id, integration: integration.name, target: integration.target, entityId: entity.id, recordId: record.id, payload, status: 'prepared'};
+  installation.integrationLog.push(event);
+  auditStudio('Application integration payload prepared', `${app.name} · ${integration.name} · ${record.id}`);
+  return {ok: true, payload, event, message: `${integration.name} payload prepared. No external endpoint was contacted.`};
+}
+
 export function validateApp(app) {
   const errors = [];
   const warnings = [];
@@ -883,6 +1068,7 @@ export function validateApp(app) {
       keys.add(field.key);
       if (field.type === 'choice' && !field.options.length) errors.push(`${entityDef.name}.${field.label} is a choice field with no options.`);
       if (field.type === 'reference' && !entityIds.has(field.reference?.entityId)) errors.push(`${entityDef.name}.${field.label} references an unknown entity.`);
+      if (field.visibleWhen && (!fieldByKey(entityDef, field.visibleWhen.field) || field.visibleWhen.field === field.key)) errors.push(`${entityDef.name}.${field.label} has an invalid visibility condition.`);
       if (field.type === 'calculated' && !field.formula) errors.push(`${entityDef.name}.${field.label} has no formula.`);
     }
   }
@@ -913,7 +1099,7 @@ export function validateApp(app) {
   for (const cmd of app.coreCommands || []) {
     if (!cmd.command) errors.push(`${cmd.label || 'Core command'} has no canonical command.`);
     if (cmd.entityId && !entityIds.has(cmd.entityId)) errors.push(`${cmd.label || 'Core command'} targets an unknown entity.`);
-    if (cmd.command && !['sales.invoice.create', 'accounting.journal.prepare'].includes(cmd.command)) errors.push(`${cmd.label || 'Core command'} uses an unconnected command ${cmd.command}.`);
+    if (cmd.command && !COMMAND_BY_ID[cmd.command]) errors.push(`${cmd.label || 'Core command'} uses an unconnected command ${cmd.command}.`);
   }
   for (const doc of app.documents || []) {
     const target = entityById(app, doc.entityId);
@@ -922,6 +1108,16 @@ export function validateApp(app) {
   }
   for (const grant of app.permissions || []) {
     for (const entityId of grant.entities || []) if (!entityIds.has(entityId)) errors.push(`Role ${grant.role || 'Unnamed'} grants an unknown entity ${entityId}.`);
+  }
+  for (const automation of app.automations || []) {
+    const target = entityById(app, automation.entityId);
+    if (!target) errors.push(`Automation ${automation.name || automation.id} targets an unknown entity.`);
+    if (automation.trigger === 'schedule' && (!automation.field || !fieldByKey(target, automation.field))) errors.push(`Automation ${automation.name || automation.id} needs a date field.`);
+  }
+  for (const integration of app.integrations || []) {
+    const target = entityById(app, integration.entityId);
+    if (!target) errors.push(`Integration ${integration.name || integration.id} targets an unknown entity.`);
+    for (const [external, key] of Object.entries(integration.fields || {})) if (!fieldByKey(target, key)) errors.push(`Integration ${integration.name || integration.id} maps ${external} to unknown field ${key}.`);
   }
   for (const rule of app.validations || []) {
     const target = entityById(app, rule.entityId);
@@ -942,7 +1138,7 @@ export function newApp({name, key, description = '', ownerBusinessId = currentPl
     id, key: key || 'application', name: name || 'Untitled application', description,
     ownerType, ownerBusinessId, publisherName: ownerType === 'publisher' ? businessById(ownerBusinessId)?.name || 'Economic Systems' : businessById(ownerBusinessId)?.name || 'Customer',
     visibility: 'private', status: 'draft', version: 1, template: '',
-    entities: [], forms: [], registers: [], workflows: [], permissions: [], validations: [], documents: [], coreCommands: [],
+    entities: [], forms: [], registers: [], workflows: [], permissions: [], validations: [], documents: [], coreCommands: [], automations: [], integrations: [],
     versions: [{version: 1, at: '2026-12-03', status: 'Draft', summary: 'Initial draft'}], createdAt: '2026-12-03', updatedAt: '2026-12-03',
   };
   STUDIO_APPS.push(app);
@@ -972,14 +1168,15 @@ export function addEntity(app, {name, plural = '', labelField = ''}) {
   return {ok: true, entity: entityDef};
 }
 
-export function addField(app, entityId, {key, label, type = 'text', required = false, options = [], referenceEntityId = '', formula = ''}) {
+export function addField(app, entityId, {key, label, type = 'text', required = false, options = [], referenceEntityId = '', formula = '', visibleWhen = null}) {
   if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
   const entityDef = entityById(app, entityId);
   if (!entityDef) return {ok: false, reason: 'Entity not found.'};
   const cleanKey = String(key || label || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
   if (!cleanKey) return {ok: false, reason: 'A field key is required.'};
   if (entityDef.fields.some((f) => f.key === cleanKey)) return {ok: false, reason: 'That field key already exists on the entity.'};
-  const field = fld(app.key, entityDef.key, cleanKey, label || cleanKey, type, {required, options: Array.isArray(options) ? options : String(options).split(',').map((x) => x.trim()).filter(Boolean), reference: referenceEntityId ? {entityId: referenceEntityId, labelField: entityById(app, referenceEntityId)?.fields[0]?.key || 'name'} : null, formula});
+  const condition = visibleWhen && fieldByKey(entityDef, visibleWhen.field) ? {field: visibleWhen.field, value: visibleWhen.value} : null;
+  const field = fld(app.key, entityDef.key, cleanKey, label || cleanKey, type, {required, options: Array.isArray(options) ? options : String(options).split(',').map((x) => x.trim()).filter(Boolean), reference: referenceEntityId ? {entityId: referenceEntityId, labelField: entityById(app, referenceEntityId)?.fields[0]?.key || 'name'} : null, formula, visibleWhen: condition});
   entityDef.fields.push(field);
   const formDef = formForEntity(app, entityId);
   if (formDef) {

@@ -1834,7 +1834,7 @@ async function studioScenario() {
   assert((await exec(`return document.body.innerText`)).includes('Recruitment and hiring'), 'Studio application did not re-enable');
 
   await navStudio('module=studio&tab=builder');
-  await exec(`const f=document.querySelector('[data-studio-app-form]'); f.querySelector('[name=name]').value='Fleet maintenance'; f.querySelector('[name=key]').value='fleet_browser'; f.querySelector('[name=description]').value='Vehicles and maintenance jobs'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await exec(`const f=document.querySelector('[data-studio-app-form]'); f.querySelector('[name=name]').value='Plant register'; f.querySelector('[name=key]').value='plant_browser'; f.querySelector('[name=description]').value='Site plant and vehicle plates'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(650);
   const appId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
   assert(appId, 'Studio builder did not create an application draft');
@@ -1879,7 +1879,7 @@ async function studioScenario() {
   await navStudio('module=studio&tab=publisher');
   await sleep(500);
   const publisher = await exec(`return document.body.innerText`);
-  assert(publisher.includes('Fleet maintenance') && publisher.includes('Distribution history') && publisher.includes('Data isolation'), 'Publisher workspace did not retain the new release and isolation contract');
+  assert(publisher.includes('Plant register') && publisher.includes('Distribution history') && publisher.includes('Data isolation'), 'Publisher workspace did not retain the new release and isolation contract');
 
   await navStudio('module=studio&tab=ai');
   await exec(`const f=document.querySelector('[data-studio-ai-form]'); f.querySelector('[name=prompt]').value='recruitment jobs applicants interview hiring'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
@@ -1900,6 +1900,34 @@ async function studioScenario() {
   await sleep(500);
   const cedarSettings = await exec(`return document.body.innerText`);
   assert(cedarSettings.includes('Core') && cedarSettings.includes('Not entitled') && /without a chart of accounts/i.test(cedarSettings), 'Studio-only settings did not preserve the no-Core boundary');
+  await exec(`const f=document.querySelector('[data-studio-business-form]'); f.querySelector('[name=identity]').value='u-cedar'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  await navStudio('module=studio&tab=applications&code=INST-106');
+  await sleep(450);
+  assert(await exec(`return Boolean(document.querySelector('[data-studio-role-form]'))`), 'Application access administration was not available to the administrator');
+  await exec(`const f=document.querySelector('[data-studio-role-form]'); f.querySelector('[name=identity]').value='u-applicant'; f.querySelector('[name=role]').value='Applicant'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('role assigned'), 'Application role assignment did not complete');
+  await navStudio('module=studio&tab=settings');
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-business-form]'); f.querySelector('[name=identity]').value='u-applicant'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(650);
+  await navStudio('module=studio&tab=applications&code=INST-106&screen=ENT-RECRUIT-APPLICANT&form=register');
+  await sleep(450);
+  const ownScope = await exec(`return {body:document.querySelector('main')?.innerText||'', create:!!document.querySelector('[data-studio-nav*="form=new"]')}`);
+  assert(ownScope.body.includes('No applicants match') && ownScope.create, 'Own-record scope did not hide other owners while retaining create authority');
+  await navStudio('module=studio&tab=applications&code=INST-106&screen=ENT-RECRUIT-APPLICANT&form=new');
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-record-form]'); const set=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); if(!el) throw new Error('missing '+n); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; set('field_name','Applicant Own Record'); set('field_email','own.record@example.test'); set('field_phone','0300-9998887'); set('field_job','JOB-101'); set('field_appliedOn','2026-12-03'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(700);
+  await navStudio('module=studio&tab=applications&code=INST-106&screen=ENT-RECRUIT-APPLICANT&form=register');
+  await sleep(450);
+  const ownRecord = await exec(`return document.querySelector('main')?.innerText||''`);
+  assert(ownRecord.includes('Applicant Own Record'), 'Own-record scope hid the record the applicant just created');
+  await navStudio('module=studio&tab=settings');
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-business-form]'); f.querySelector('[name=identity]').value='u-owner'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(600);
 }
 
 async function opsScenario() {
@@ -1964,11 +1992,26 @@ async function studioAiAppScenario() {
   assert(appId, 'Applied Studio AI draft did not open in the builder');
   await exec(`const f=document.querySelector('[data-studio-field-form]'); if(!f) throw new Error('field form missing'); f.querySelector('[name=label]').value='Insurance expiry'; f.querySelector('[name=key]').value='insuranceExpiry'; f.querySelector('[name=type]').value='date'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(550);
+  await navStudio(`module=studio&tab=builder&code=${appId}&form=automation`);
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-automation-form]'); f.querySelector('[name=name]').value='Job due reminder'; f.querySelector('[name=entity]').value='ENT-FLEET_MAINTENANCE-JOB'; f.querySelector('[name=trigger]').value='schedule'; f.querySelector('[name=field]').value='scheduled'; f.querySelector('[name=offsetDays]').value='0'; f.querySelector('[name=message]').value='Maintenance job is due'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  assert((await exec(`return document.body.innerText`)).includes('Job due reminder'), 'Studio automation designer did not retain the scheduled action');
+  await navStudio(`module=studio&tab=builder&code=${appId}&form=integrations`);
+  await sleep(450);
+  await exec(`const f=document.querySelector('[data-studio-integration-form]'); f.querySelector('[name=name]').value='Workshop export'; f.querySelector('[name=entity]').value='ENT-FLEET_MAINTENANCE-VEHICLE'; f.querySelector('[name=target]').value='Authorized workshop connector'; f.querySelector('[name=fields]').value='registration: registration, make: make'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(550);
+  const integrationBuilder = await exec(`return {toast:document.querySelector('#toast')?.textContent||'', count:document.querySelector('[data-studio-integration-form]')?.dataset.studioAppIntegrations||'', body:document.body.innerText.slice(0,500)}`);
+  assert((await exec(`return document.body.innerText`)).includes('Workshop export') && integrationBuilder.count !== '0', `Studio integration designer did not retain the field mapping: ${JSON.stringify(integrationBuilder)}`);
   await navStudio(`module=studio&tab=builder&code=${appId}&form=publish`);
   await sleep(500);
   await exec(`const f=document.querySelector('[data-studio-publish-form]'); f.querySelector('[name=visibility]').value='official'; f.querySelector('[name=notes]').value='Fleet AI acceptance release'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
   await sleep(700);
   assert((await exec(`return document.body.innerText`)).includes('Fleet AI acceptance release'), 'AI-built application was not published as an immutable release');
+  await navStudio(`module=studio&tab=builder&code=${appId}&form=publish`);
+  await sleep(450);
+  const releaseIntegrations = await exec(`const f=document.querySelector('[data-studio-publish-form]'); return {release:f?.dataset.studioReleaseIntegrations||'', app:f?.dataset.studioAppIntegrations||'', id:f?.dataset.studioPublishForm||''}`);
+  assert(releaseIntegrations.release !== '0' && releaseIntegrations.app !== '0', `Published release did not retain the integration mapping: ${JSON.stringify(releaseIntegrations)} route ${appId}`);
   await navStudio(`module=studio&tab=catalogue&code=${appId}`);
   await sleep(500);
   assert(await exec(`return Boolean(document.querySelector('[data-studio-install-form]'))`), 'Published AI-built application is not installable from the catalogue');
@@ -1990,18 +2033,28 @@ async function studioAiAppScenario() {
   await sleep(450);
   const recordView = await exec(`return document.querySelector('main')?.innerText||''`);
   assert(recordView.includes('FLT-001') && !recordView.includes('Calculated from the definition'), 'Operational record still reads like a developer definition');
+  await exec(`document.querySelector('[data-studio-integration]')?.click(); return true;`);
+  await sleep(500);
+  const integration = await exec(`return {body:document.querySelector('main')?.innerText||'', count:document.querySelector('[data-studio-record-form]')?.dataset.studioIntegrations||'', buttons:[...document.querySelectorAll('[data-studio-integration]')].length, toast:document.querySelector('#toast')?.textContent||''}`);
+  assert(integration.body.includes('FLT-001') && integration.body.includes('Volvo') && integration.body.includes('Workshop export'), `Application integration payload did not retain mapped values: ${JSON.stringify(integration).slice(0,1200)}`);
   await exec(`document.querySelector('[data-studio-transition]')?.click(); return true;`);
   await sleep(550);
   assert((await exec(`return document.querySelector('main')?.innerText||''`)).includes('Scheduled'), 'AI-built application workflow did not advance');
   await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-FLEET_MAINTENANCE-JOB&form=new`);
   await sleep(450);
-  await exec(`const f=document.querySelector('[data-studio-record-form]'); const set=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); if(!el) throw new Error('missing '+n); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; set('field_vehicle',arguments[0]); set('field_scheduled','2026-12-05'); set('field_serviceType','Preventive'); set('field_technician','Workshop team'); set('field_cost','15000'); set('field_status','Draft'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [vehicleId]);
+  await exec(`const f=document.querySelector('[data-studio-record-form]'); const set=(n,v)=>{const el=f.querySelector('[name="'+n+'"]'); if(!el) throw new Error('missing '+n); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));}; set('field_vehicle',arguments[0]); set('field_scheduled','2026-12-02'); set('field_serviceType','Preventive'); set('field_technician','Workshop team'); set('field_cost','15000'); set('field_status','Draft'); f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`, [vehicleId]);
   await sleep(700);
   await navStudio(`module=studio&tab=applications&code=${installationId}&screen=ENT-FLEET_MAINTENANCE-JOB&form=register`);
   await sleep(400);
   const jobRegister = await exec(`return document.querySelector('main')?.innerText||''`);
   assert(jobRegister.includes('FLT-001') || jobRegister.includes('Preventive'), 'Maintenance job did not appear in its application register');
   assert(jobRegister.includes('Export CSV'), 'Application register has no human-facing export action');
+  await navStudio(`module=studio&tab=applications&code=${installationId}&form=reports`);
+  await sleep(500);
+  await exec(`document.querySelector('[data-studio-run-automations]')?.click(); return true;`);
+  await sleep(500);
+  const automation = await exec(`return document.querySelector('main')?.innerText||''`);
+  assert(automation.includes('Job due reminder') && automation.includes('Maintenance job is due'), 'Scheduled application action did not record its event');
 }
 
 async function studioCoreScenario() {

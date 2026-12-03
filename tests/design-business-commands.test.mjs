@@ -275,6 +275,6 @@ test('the machine-readable command contract and frontend contract match the runt
   assert.deepEqual(contract.commands.map((c) => c.id).sort(), runtime);
   assert.deepEqual(frontend.studio.coreCommands.sort(), runtime);
   assert.deepEqual(frontend.studio.connectedCoreCommands.sort(), runtime);
-  assert.equal(frontend.version, 33);
+  assert.equal(frontend.version, 34);
   assert.equal(contract.version, 4);
 });
