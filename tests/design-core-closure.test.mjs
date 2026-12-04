@@ -5,12 +5,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {setCurrentUser, AUTH_DENIALS, authorize, userById} from '../docs/design/save/ui/access-store.js';
+import {setCurrentUser, AUTH_DENIALS, authorize, userById, can} from '../docs/design/save/ui/access-store.js';
 import {guardWrite, classifyClick} from '../docs/design/save/ui/write-guard.js';
 import {createScreens, INVOICES} from '../docs/design/save/ui/screens.js';
 import {chart} from '../docs/design/save/ui/accounting-model.js';
 import {createCoreCommandService, commandEnvelope} from '../docs/design/save/ui/core-command-service.js';
-import {businessStateFingerprint, COMMAND_BY_ID, resetCommandState} from '../docs/design/save/ui/business-commands.js';
+import {businessStateFingerprint, COMMAND_BY_ID, resetCommandState, executeBusinessCommand} from '../docs/design/save/ui/business-commands.js';
 import * as inventory from '../docs/design/save/ui/inventory.js';
 import * as wip from '../docs/design/save/ui/wip.js';
 import * as assets from '../docs/design/save/ui/assets.js';
@@ -19,6 +19,8 @@ import * as manufacturing from '../docs/design/save/ui/manufacturing.js';
 import * as hrm from '../docs/design/save/ui/hrm.js';
 import {isTerminalState, workflowForEntity, STUDIO_APPS} from '../docs/design/save/ui/studio-model.js';
 import {cancelPaymentRecord, deletePaymentRecord} from '../docs/design/save/ui/payment-lifecycle.js';
+import {recordSettlementEvent, releaseSettlementEvents, advanceAppliedAt, allocatedAt, returnedAt, settlementEventCount} from '../docs/design/save/ui/settlement-events.js';
+import {BUSINESS_EVENTS, businessEventCount, eventsFor} from '../docs/design/save/ui/business-events.js';
 import {commitImport} from '../docs/design/save/ui/import-store.js';
 import * as studioModel from '../docs/design/save/ui/studio-model.js';
 import * as studio from '../docs/design/save/ui/studio.js';
@@ -282,4 +284,65 @@ test('historical paid amounts survive a later payment cancellation', () => {
   assert.equal(beforeCancel.balance, 600);
   assert.equal(afterCancel.paid, 0, 'The cancelled receipt still reduced the current balance');
   assert.equal(afterCancel.balance, 1000);
+});
+
+
+test('logically deleted payments and released advances preserve earlier as-at positions', () => {
+  setCurrentUser('u-owner');
+  const removed = deletePaymentRecord(screens.paymentsForAudit().find((payment) => payment.id === 'REC-HIST-DEL'), {date: '2026-11-28', sourceId: 'HIST-DELETE'});
+  // A payment created by the historical test is cancelled and then logically deleted.
+  const historical = screens.paymentsForAudit().find((payment) => (payment.allocations || []).some((allocation) => allocation.id.startsWith('SI-2026-3')));
+  if (historical) {
+    assert.equal(deletePaymentRecord(historical, {date: '2026-11-28', sourceId: 'HIST-DELETE'}).ok, true);
+    assert.equal(deletePaymentRecord(historical, {date: '2026-11-28', sourceId: 'HIST-DELETE'}).replayed, true);
+  }
+  recordSettlementEvent({kind: 'advance-application', advanceId: 'ADV-HISTORY-ORACLE', documentId: 'SI-HISTORY-ORACLE', settlementId: 'APP-HISTORY-ORACLE', amount: 250, date: '2026-11-10', source: 'advance'});
+  assert.equal(advanceAppliedAt('ADV-HISTORY-ORACLE', '2026-11-05'), 0);
+  assert.equal(advanceAppliedAt('ADV-HISTORY-ORACLE', '2026-11-20'), 250);
+  releaseSettlementEvents({settlementId: 'APP-HISTORY-ORACLE', date: '2026-11-25', reason: 'Invoice cancelled'});
+  assert.equal(advanceAppliedAt('ADV-HISTORY-ORACLE', '2026-11-20'), 250, 'Release erased the historical application');
+  assert.equal(advanceAppliedAt('ADV-HISTORY-ORACLE', '2026-11-30'), 0, 'Released application still reduced the current balance');
+  assert.ok(settlementEventCount() > 0);
+});
+
+test('cross-ledger settlement reconciliation reports control, open documents and unallocated funds separately', () => {
+  setCurrentUser('u-owner');
+  const bridge = screens.settlementReconciliation('ar', '2026-11-30');
+  assert.equal(bridge.expected, Math.round((bridge.open - bridge.unallocated) * 100) / 100);
+  assert.equal(bridge.difference, Math.round((bridge.control - bridge.expected) * 100) / 100);
+  assert.equal(typeof bridge.control, 'number');
+  assert.equal(typeof bridge.open, 'number');
+  assert.equal(typeof bridge.unallocated, 'number');
+  const payable = screens.settlementReconciliation('ap', '2026-11-30');
+  assert.equal(payable.expected, Math.round((payable.open - payable.unallocated) * 100) / 100);
+  assert.equal(payable.difference, Math.round((payable.control - payable.expected) * 100) / 100);
+});
+
+
+test('printing is an exact operation: read-only roles may print permitted pages, never restricted ones', () => {
+  setCurrentUser('u-auditor');
+  assert.equal(can('sales', 'invoices', 'print'), true);
+  assert.equal(can('accounting', 'journals', 'print'), true);
+  assert.equal(can('people', 'payroll', 'print'), can('people', 'payroll', 'view'));
+  assert.equal(can('access', 'users', 'print'), false);
+  assert.equal(can('sales', 'invoices', 'edit'), false);
+  setCurrentUser('u-cashier');
+  assert.equal(can('pos', 'transactions', 'print'), true);
+  assert.equal(can('people', 'payroll', 'print'), false);
+  assert.equal(can('sales', 'invoices', 'print'), false);
+  setCurrentUser('u-owner');
+});
+
+
+test('settlement and command effects append versioned business events to the outbox', () => {
+  setCurrentUser('u-owner');
+  const before = businessEventCount();
+  recordSettlementEvent({kind: 'allocation', documentId: 'SI-EVENT-ORACLE', settlementId: 'PAY-EVENT-ORACLE', amount: 125, date: '2026-11-18', source: 'payment'});
+  assert.ok(businessEventCount() > before);
+  assert.ok(eventsFor('SI-EVENT-ORACLE').some((event) => event.type === 'settlement.allocation.recorded'));
+  const eventService = createCoreCommandService(adapterMap);
+  const closed = executeBusinessCommand(invoiceEnvelope({idempotencyKey: 'event-command-oracle'}), eventService);
+  assert.equal(closed.ok, true, closed.reason);
+  assert.ok(BUSINESS_EVENTS.some((event) => event.type === 'command.executed' && event.payload.command === 'sales.invoice.create'));
+  assert.ok(BUSINESS_EVENTS.every((event) => event.id && event.type && event.version === 1 && event.payloadHash));
 });

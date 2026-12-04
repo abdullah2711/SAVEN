@@ -3,11 +3,42 @@
 // The browser fixture generates print HTML and uses the browser's own print/PDF
 // dialog. Production PDF/scheduler delivery belongs to the PostgreSQL backend.
 import {escape as e} from './model.js';
-import {currentUser, canField, fieldDenials} from './access-store.js';
+import {currentUser, canField, fieldDenials, authorize} from './access-store.js';
 import {registerArray} from './transaction.js';
 import {SETTINGS_STATE} from './settings-store.js';
 import {CASH_BANK} from './accounting-model.js';
+import {lineBase, lineDiscount as mathLineDiscount, lineNet, lineTax, lineGross, invoiceTotals} from './invoice-math.js';
 
+const PRINT_PERMISSION = {
+  'sales-invoice': {module: 'sales', page: 'invoices'},
+  'purchase-bill': {module: 'purchases', page: 'bills'},
+  'pos-receipt': {module: 'pos', page: 'transactions'},
+  'receipt': {module: 'accounting', page: 'payments'},
+  'payment': {module: 'accounting', page: 'payments'},
+  'journal': {module: 'accounting', page: 'journals'},
+  'quotation': {module: 'sales', page: 'quotations'},
+  'sales-order': {module: 'sales', page: 'orders'},
+  'purchase-order': {module: 'purchases', page: 'orders'},
+  'goods-receipt': {module: 'inventory', page: 'receipts'},
+  'delivery-note': {module: 'inventory', page: 'delivery'},
+  'stock-transfer': {module: 'inventory', page: 'transfers'},
+  'stock-adjustment': {module: 'inventory', page: 'adjustments'},
+  'stock-count': {module: 'inventory', page: 'counts'},
+  'production': {module: 'manufacturing', page: 'orders'},
+  'material-consumption': {module: 'manufacturing', page: 'production'},
+  'asset-acquisition': {module: 'assets', page: 'register'},
+  'asset-disposal': {module: 'assets', page: 'register'},
+  'asset-movement': {module: 'assets', page: 'register'},
+  'asset-register': {module: 'assets', page: 'register'},
+  'depreciation-schedule': {module: 'assets', page: 'depreciation'},
+  'payslip': {module: 'people', page: 'payslips'},
+  'payroll-register': {module: 'people', page: 'payroll'},
+  'party-statement': {module: 'reports', page: 'ageing'},
+  'trial-balance': {module: 'reports', page: 'trial'},
+  'financial-statements': {module: 'reports', page: 'position'},
+  'report': {module: 'reports', page: 'trial'},
+  'studio-document': {module: 'studio', page: 'applications'},
+};
 const money = (value) => Number(value || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
 const nowStamp = () => '2026-11-30';
@@ -118,20 +149,12 @@ export function formatsFor(documentType, {audience = ''} = {}) {
   return PRINT_FORMATS.filter((format) => format.documentType === documentType && format.status === 'active' && (!audience || format.audience === audience || format.audience === 'internal'));
 }
 
-function lineDiscount(gross, line) {
-  const type = String(line.discountType ?? line.discount?.type ?? '');
-  const value = Number(line.discountValue ?? line.discount?.value ?? line.discount ?? 0);
-  if (/^\d+(\.\d+)?$/.test(type)) return gross * Number(type) / 100;
-  if (type === 'percent' || type === 'customPct') return gross * value / 100;
-  if (type === 'amount' || type === 'customAmt') return value;
-  return 0;
-}
 function safeLines(snapshot) {
   return (snapshot.lines || []).map((line, index) => {
     const qty = Number(line.qty ?? 0);
     const rate = Number(line.rate ?? line.price ?? 0);
     const gross = qty * rate;
-    const discount = Number(line.discount ?? lineDiscount(gross, line) ?? 0);
+    const discount = Number(line.discount ?? mathLineDiscount(line) ?? 0);
     const net = Number(line.net ?? (gross - discount));
     const tax = Number(line.taxAmount ?? line.tax ?? 0);
     return {
@@ -151,30 +174,23 @@ function safeLines(snapshot) {
 
 export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', documentType = ''} = {}) {
   const isPurchase = kind === 'purchase';
-  const lines = safeLines({lines: (invoice.lines || []).map((line) => {
-    const qty = Number(line.qty || 0);
-    const price = Number(line.price || 0);
-    const gross = qty * price;
-    const discount = round2(lineDiscount(gross, line));
-    const net = round2(gross - discount);
-    const taxRate = Number(line.tax || 0);
-    const tax = round2(net * taxRate / 100);
-    return {
-      description: line.description || line.item || line.account || 'Line item',
-      item: line.item,
-      account: line.account,
-      qty,
-      price,
-      discount,
-      net,
-      tax,
-      total: round2(net + tax),
-    };
-  })});
-  const gross = Number(invoice.gross ?? lines.reduce((sum, line) => sum + line.total, 0));
-  const net = Number(invoice.net ?? lines.reduce((sum, line) => sum + line.net, 0));
-  const tax = Number(invoice.tax ?? round2(lines.reduce((sum, line) => sum + line.tax, 0)));
-  const discount = round2(lines.reduce((sum, line) => sum + line.discount, 0));
+  const computed = (invoice.lines || []).map((line) => ({
+    description: line.description || line.item || line.account || 'Line item',
+    item: line.item,
+    account: line.account,
+    qty: Number(line.qty || 0),
+    price: Number(line.price || 0),
+    discount: mathLineDiscount(line),
+    net: lineNet(line),
+    tax: lineTax(line),
+    total: lineGross(line),
+  }));
+  const authoritative = invoiceTotals(invoice.lines || []);
+  const lines = safeLines({lines: computed});
+  const gross = Number(invoice.gross ?? authoritative.gross);
+  const net = Number(invoice.net ?? authoritative.net);
+  const tax = Number(invoice.tax ?? authoritative.tax);
+  const discount = Number(invoice.discount ?? authoritative.discount);
   return {
     documentType: documentType || (isPurchase ? 'purchase-bill' : 'sales-invoice'),
     documentId: invoice.id,
@@ -268,15 +284,11 @@ export function buildPaymentSnapshot(payment, kind = 'receipt') {
 
 export function buildOrderSnapshot(order) {
   const type = order.docType === 'quotation' ? 'quotation' : order.module === 'purchases' ? (order.docType === 'rfq' ? 'purchase-order' : 'purchase-order') : 'sales-order';
-  const lines = (order.lines || []).map((line, index) => {
-    const qty = Number(line.qty || 0);
-    const price = Number(line.price || 0);
-    const gross = qty * price;
-    const discount = round2(lineDiscount(gross, line));
-    const net = round2(gross - discount);
-    const tax = round2(net * Number(line.tax || 0) / 100);
-    return {description: line.description || line.item || 'Line', item: line.item, qty, rate: price, discount, net, tax, total: round2(net + tax), key: `L${index + 1}`};
-  });
+  const lines = (order.lines || []).map((line, index) => ({
+    description: line.description || line.item || 'Line', item: line.item,
+    qty: Number(line.qty || 0), rate: Number(line.price || 0),
+    discount: mathLineDiscount(line), net: lineNet(line), tax: lineTax(line), total: lineGross(line), key: `L${index + 1}`,
+  }));
   const net = round2(lines.reduce((sum, line) => sum + line.net, 0));
   const tax = round2(lines.reduce((sum, line) => sum + line.tax, 0));
   return buildSimpleSnapshot({
@@ -457,9 +469,14 @@ export function recordPrintOutput({snapshot, format, mode}) {
   return output;
 }
 
-export function openPrintDialog({snapshot, defaultAudience = 'party', onNotify = null, format = null} = {}) {
+export function openPrintDialog({snapshot, defaultAudience = 'party', onNotify = null, format = null, permission = null} = {}) {
   const dialog = document.querySelector('#detail-dialog');
   if (!dialog) return;
+  const target = permission || PRINT_PERMISSION[snapshot.documentType];
+  if (target) {
+    const decision = authorize({module: target.module, page: target.page, action: 'print', state: snapshot.state || ''});
+    if (!decision.allowed) { onNotify?.(`${decision.reason} Printing was refused; no document was generated.`); return; }
+  }
   const override = format ? {...format, id: format.id || 'PF-ADHOC', version: format.version || 1} : null;
   let formats = override ? [override] : formatsFor(snapshot.documentType, {audience: defaultAudience});
   if (!formats.length) formats = override ? [override] : formatsFor(snapshot.documentType);

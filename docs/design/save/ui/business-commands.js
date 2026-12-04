@@ -7,6 +7,7 @@
 
 import {BUSINESS_TODAY} from './periods.js';
 import {snapshotStores, serializeStoreSnapshot} from './transaction.js';
+import {emitBusinessEvent} from './business-events.js';
 
 export const COMMAND_SCHEMA_VERSION = 1;
 export const COMMAND_ENVELOPE_FIELDS = [
@@ -468,7 +469,9 @@ export function validateCommandEnvelope(envelope) {
 }
 
 export function businessStateFingerprint() {
-  return hash(serializeStoreSnapshot(snapshotStores()));
+  // Append-only audit/outbox stores do not constitute business-state changes
+  // for preview freshness or denial rollback checks.
+  return hash(serializeStoreSnapshot(snapshotStores().filter((store) => !['business-events', 'authorization-denials'].includes(store.label))));
 }
 
 function quoteShape(quote) {
@@ -517,6 +520,7 @@ export function executeBusinessCommand(envelope, service) {
       correlationId: envelope.correlationId, idempotencyKey: envelope.idempotencyKey,
       source: envelope.source || {}, payloadHash, result: {reason: authority.reason},
     });
+    emitBusinessEvent({type: 'command.denied', aggregateId: envelope.command, aggregateType: 'command', actor: envelope.identityId, origin: envelope.origin || envelope.source?.type || 'ui', correlationId: envelope.correlationId, payload: {command: envelope.command, reason: authority.reason}});
     return {ok: false, status: 'denied', reason: authority.reason, correlationId: envelope.correlationId};
   }
   const quote = service.quote ? service.quote(envelope) : null;
@@ -549,6 +553,7 @@ export function executeBusinessCommand(envelope, service) {
     executedAt: now(),
     authority: authority.reason || 'Authorized',
   };
+  emitBusinessEvent({type: result.ok ? 'command.executed' : 'command.failed', aggregateId: envelope.command, aggregateType: 'command', actor: envelope.identityId, origin: envelope.origin || envelope.source?.type || 'ui', source: envelope.source || {}, correlationId: envelope.correlationId, payload: {command: envelope.command, status: result.status || (result.ok ? 'completed' : 'failed'), documents: (result.documents || []).map((document) => document.id || document), reason: result.reason || ''}});
   COMMAND_AUDIT.push({
     at: now(), identityId: envelope.identityId, businessId: envelope.businessId, membershipId: envelope.membershipId,
     command: envelope.command, status: result.ok ? (result.status || 'completed') : 'failed',

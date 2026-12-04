@@ -1463,3 +1463,15 @@ Next exact actions, in order:
 4. Extend service-level authorization to every exported mutation, read, export and print path.
 5. Complete the Rust/PostgreSQL handover implementation once separately authorized; then run three
    new cycles and submit the exact commit for independent review.
+
+## 5 December 2026 — settlement event ledger and print authorization
+
+Added the shared dated `settlement-events.js` ledger, cross-ledger `settlementReconciliation()`,
+shared `invoice-math.js`, exact print authorization, and the versioned `business-events.js` outbox.
+Payment deletion, cancellation and advance release preserve earlier as-at positions. Verification:
+263 design tests, 54 browser journeys, 220 business routes/1,320 checks, 102 portal routes, 10 print
+renderings.
+
+Next: explicit unallocation/write-off events, complete command/read catalogue, remaining document
+print actions and the format-first designer screen, then the Rust/PostgreSQL implementation under
+separate authorization and three fresh audit cycles.

@@ -131,7 +131,7 @@ test('statutory integration permissions are separate from configuration and regi
 });
 
 test('page action matrix excludes unsupported actions and approval pages expose approve', () => {
-  assert.deepEqual(pageActions('reports', 'trial'), ['view', 'export']);
+  assert.deepEqual(pageActions('reports', 'trial'), ['view', 'print', 'export']);
   assert.ok(pageActions('sales', 'invoices').includes('approve'));
   assert.equal(pageActions('inventory', 'balances').includes('create'), false);
   assert.ok(pageActions('pos', 'checkout').includes('create'));

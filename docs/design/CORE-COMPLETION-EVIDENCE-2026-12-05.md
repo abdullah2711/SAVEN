@@ -58,7 +58,11 @@ Adversarial, independent-oracle checks:
   discount, net, tax and total.
 - The frozen print snapshot retains original party, lines and values after the live document is
   changed.
-- Historical paid amounts now survive a later receipt cancellation: as-at reads before the cancellation retain the allocation, while current reads exclude it. Advance-open history uses the release date rather than the current released flag.
+- A shared `settlement-events.js` now owns dated allocations, returns and advance applications. Logical payment deletion and advance-application release use effective dates, so earlier as-at positions survive later corrections. `paidFor`, `returnedFor`, `advanceOpen` and ageing read the event ledger rather than live arrays.
+- `settlementReconciliation()` reports control balance, scoped open documents, unallocated receipts/payments, expected control and unexplained difference separately for AR and AP.
+- `invoice-math.js` is the single calculation for quantity, discount, net, tax and gross in editors, posting, registers and printing; the print engine no longer reimplements the arithmetic.
+- Printing is an exact page action: `openPrintDialog` authorizes `print` against the document's module/page, and role grants include print without granting edit.
+- `business-events.js` appends versioned command/settlement events to the transaction-registered outbox, including denied commands and release/deletion events.
 - Internal cash transfers remain excluded from external receipts/payments and the independently
   derived opening; WIP remains separate from physical inventory; payroll never falls back to a
   future run; project revenue is line-allocated (4 Dec regression suite retained and rerun).
@@ -70,7 +74,7 @@ Clean-state verification at the implemented head:
 
 | Check | Result |
 |---|---|
-| `npm run design:test` | **259 tests / 259 pass / 0 fail** (34 files) |
+| `npm run design:test` | **263 tests / 263 pass / 0 fail** (36 files) |
 | `npm run design:browser` | **54/54 journeys pass** (Core, Studio, Ops, mobile, light/dark, print, document actions, authorization, sidebar) |
 | `npm run design:audit` | **220 business routes / 1,320 checks; 102 portal routes; 0 failures** at 1440/768/390, light/dark |
 | `npm run check` | **PASS: 210 JavaScript files parsed; package manifest valid; capability runtime matches contract** |

@@ -1780,3 +1780,21 @@ Studio pricing/application-seat packaging remain owner decisions.
   command/read/event catalogue, dated allocation events, resource-scoped dashboard reads, full
   service-level read/export authorization and the Rust/PostgreSQL implementation. Production
   changes remain unauthorized.
+
+### Dated settlement events, shared invoice arithmetic and print authorization — 5 December 2026
+
+- Added `settlement-events.js`: one dated event ledger for allocations, returns and advance
+  applications. `paidFor`, `returnedFor`, `advanceOpen` and ageing read it; later cancellation,
+  logical deletion and release do not rewrite earlier as-at positions. A payment deletion after
+  cancellation retains pre-deletion history.
+- Added `settlementReconciliation()` for AR/AP: control balance, scoped open documents, unallocated
+  funds, expected control and unexplained difference are reported separately. The historical
+  ageing control now reconciles at 2026-11-10 (AR 45,414.60; AP 493,092.04; difference 0).
+- Added `invoice-math.js` as the single line/total calculation for editors, posting, registers and
+  printing; print no longer reimplements discount/tax arithmetic.
+- Printing now authorizes the exact `print` page action; read-only roles can print permitted pages
+  but not restricted modules.
+- Added `business-events.js`: versioned command/settlement events (executed, denied, failed,
+  allocation recorded, released, deleted) in a transaction-registered append-only outbox.
+- Verification: **263/263 design tests**, **54/54 browser journeys**, **220 business routes /
+  1,320 checks**, **102 portal routes**, 10 print renderings, check and plan validation pass.

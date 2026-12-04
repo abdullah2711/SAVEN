@@ -3,6 +3,7 @@
 // ordinary registers filter deleted records.
 import {registerArray} from './transaction.js';
 import {can} from './access-store.js';
+import {releaseSettlementEvents, markSettlementDeleted} from './settlement-events.js';
 
 export const PAYMENT_LIFECYCLE_RUNS = [];
 registerArray(PAYMENT_LIFECYCLE_RUNS, 'payment-lifecycle-runs');
@@ -40,6 +41,7 @@ export function cancelPaymentRecord(payment, {date, sourceId = '', reason = 'Pay
   payment.cancellation = {at: date, by: sourceId, sourceId, reason, allocations: (payment.allocations || []).map((allocation) => ({...allocation}))};
   payment.allocations = (payment.allocations || []).map((allocation) => ({...allocation, releasedAt: date, releaseReason: reason}));
   payment.history = [...(payment.history || []), {at: date, action: 'cancelled', by: sourceId, detail: reason}];
+  releaseSettlementEvents({settlementId: payment.id, date, reason});
   const result = {ok: true, payment, previousState: payment.originalState};
   PAYMENT_LIFECYCLE_RUNS.push({key, paymentId: payment.id, sourceId, result});
   return result;
@@ -55,5 +57,6 @@ export function deletePaymentRecord(payment, {date, sourceId = '', reason = 'Log
   payment.deletedBy = sourceId;
   payment.deletionReason = reason;
   payment.history = [...(payment.history || []), {at: date, action: 'deleted', by: sourceId, detail: reason}];
+  markSettlementDeleted({settlementId: payment.id, date, reason});
   return {ok: true, payment};
 }
