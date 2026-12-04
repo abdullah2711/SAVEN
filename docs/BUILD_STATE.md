@@ -1644,7 +1644,7 @@ Studio pricing/application-seat packaging remain owner decisions.
   releases, records, scheduled jobs and external delivery, real provider credentials, production
   migration/cutover, independent supervisor review and owner acceptance.
 
-### Final cross-system integrity correction — commit `TO_BE_FILLED`, 4 December 2026
+### Final cross-system integrity correction — commit `46eebb5`, 4 December 2026
 
 - Unified native and canonical invoice cancellation through one allocation-release helper. All
   allocations against a cancelled document are summed and released, with the full amount retained

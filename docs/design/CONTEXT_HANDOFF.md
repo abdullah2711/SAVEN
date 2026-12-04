@@ -9,7 +9,7 @@
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
 ## Current continuation checkpoint — final cross-system integrity correction — 4 December 2026
 
-Implementation commit: `TO_BE_FILLED` on `opencode/design-theme-v1`. This is the corrective
+Implementation commit: `46eebb5` on `opencode/design-theme-v1`. This is the corrective
 submission for the supervisor's review of `2755f59`. Read the completion register, acceptance
 matrix, backend handover, canonical commands v6, frontend contract v36 and Studio application
 schema v4 before continuing.
@@ -38,7 +38,7 @@ Verification: **225 design tests**, **49/49 browser journeys**, **220 business r
 checks**, **102 portal routes**, check, plan validation, capability catalog, print and statutory
 evidence. Three complete cycles were run after the final correction.
 
-Exact next action: independent supervisor review of `TO_BE_FILLED`. Do not claim production
+Exact next action: independent supervisor review of `46eebb5`. Do not claim production
 persistence, live providers, migration/cutover or owner acceptance. Durable records, releases,
 scheduled work and external delivery remain backend responsibilities.
 
