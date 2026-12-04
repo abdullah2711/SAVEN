@@ -1097,7 +1097,7 @@ td .text-button + .text-button{margin-left:12px}
 .sidebar{overscroll-behavior:contain}
 .sidebar-collapsed .nav-caret{display:none}
 .sidebar-collapsed .nav-item{justify-content:center;padding:10px 0;gap:0}
-.sidebar-collapsed .nav-item.nav-module-current,.nav-item.nav-module-current{background:#ffffff16;box-shadow:inset 3px 0 0 var(--rail-ink)}
+.sidebar-collapsed .nav-item.nav-module-current,.nav-item.nav-module-current{background:#ffffff16}
 .nav-item:hover{background:#ffffff12}
 .nav-item:focus-visible,.nav-child:focus-visible,.brand-mark:focus-visible,.sidebar-arrow:focus-visible,.sidebar-close:focus-visible{outline:2px solid var(--rail-ink);outline-offset:-2px}
 .sidebar-hidden-group{display:none}
@@ -1108,5 +1108,4 @@ td .text-button + .text-button{margin-left:12px}
   .menu-open .sidebar-scrim{display:block;position:fixed;inset:0;z-index:24;border:0;background:#00000066;cursor:pointer}
   html.drawer-open{overflow:hidden}
   .menu-open .sidebar{height:100dvh}
-  .sidebar-collapsed .nav-item.nav-module-current{box-shadow:inset 3px 0 0 var(--rail-ink)}
 }
