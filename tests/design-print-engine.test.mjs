@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {setCurrentUser} from '../docs/design/save/ui/access-store.js';
 import {
   PRINT_FORMATS, PRINT_DOCUMENT_TYPES, resolvePrintFormat, formatsFor,
-  buildInvoiceSnapshot, buildPosSnapshot, buildSimpleSnapshot, renderPrintHtml,
+  buildInvoiceSnapshot, buildPosSnapshot, buildSimpleSnapshot, buildJournalSnapshot, renderPrintHtml,
 } from '../docs/design/save/ui/print-engine.js';
 
 const invoice = {
@@ -98,4 +98,43 @@ test('simple snapshots render journals and reports with no invented authority re
   assert.match(html, /Internal voucher/);
   assert.match(html, /JV-1/);
   assert.doesNotMatch(html, /SIMULATED AUTHORITY ACKNOWLEDGEMENT/);
+});
+
+
+test('discounted invoice lines print the actual discount, net, tax and total', () => {
+  setCurrentUser('u-owner');
+  const discounted = {
+    id: 'SI-DISCOUNT-1', party: 'Atlas Studio', date: '2026-11-20', due: '2026-12-20', state: 'posted',
+    net: 90, tax: 9, gross: 99, paid: 0, returned: 0,
+    lines: [{item: 'ITM-PACK', description: 'Discounted packaging', qty: 1, price: 100, discountType: '10', discountValue: '', tax: 10}],
+  };
+  const snapshot = buildInvoiceSnapshot(discounted, {kind: 'sales'});
+  assert.equal(snapshot.lines[0].discount, 10);
+  assert.equal(snapshot.lines[0].net, 90);
+  assert.equal(snapshot.lines[0].tax, 9);
+  assert.equal(snapshot.lines[0].total, 99);
+  assert.equal(snapshot.totals.discount, 10);
+  const html = renderPrintHtml(snapshot, resolvePrintFormat('sales-invoice'));
+  assert.match(html, /Discounted packaging/);
+  assert.match(html, /10\.00/);
+  assert.match(html, /90\.00/);
+  assert.match(html, /9\.00/);
+  assert.match(html, /99\.00/);
+});
+
+test('journal vouchers print debit and credit lines, not sales columns', () => {
+  setCurrentUser('u-owner');
+  const snapshot = buildJournalSnapshot({
+    number: 'JV-2026-900', date: '2026-11-24', narrative: 'Accrual', reference: 'JV-2026-900', state: 'posted', locked: true,
+    lines: [
+      {account: '502001', description: 'Office expenses', debit: '12500.00', credit: '0.00', party: '', project: ''},
+      {account: '205001', description: 'Accrued liability', debit: '0.00', credit: '12500.00', party: '', project: ''},
+    ],
+  });
+  const html = renderPrintHtml(snapshot, resolvePrintFormat('journal', {audience: 'internal'}));
+  assert.match(html, /Total debit/);
+  assert.match(html, /Total credit/);
+  assert.match(html, /12,500\.00/);
+  assert.doesNotMatch(html, />Qty</);
+  assert.doesNotMatch(html, />Rate</);
 });

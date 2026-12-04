@@ -4,9 +4,13 @@
 // or production-backend step; the manifest states that explicitly.
 import {writeFile, mkdir, readFile, copyFile} from 'node:fs/promises';
 import {
-  buildInvoiceSnapshot, buildPosSnapshot, buildSimpleSnapshot,
+  buildInvoiceSnapshot, buildPosSnapshot, buildSimpleSnapshot, buildPaymentSnapshot, buildJournalSnapshot,
+  buildOrderSnapshot, buildAssetSnapshot, buildPayrollSnapshot,
   resolvePrintFormat, renderPrintHtml,
 } from '../docs/design/save/ui/print-engine.js';
+import {ASSETS} from '../docs/design/save/ui/ops-model.js';
+import {ORDERS} from '../docs/design/save/ui/orders.js';
+import {PAYROLL_RUNS} from '../docs/design/save/ui/hrm.js';
 import {setCurrentUser} from '../docs/design/save/ui/access-store.js';
 
 const WD = 'http://127.0.0.1:4444';
@@ -43,7 +47,11 @@ const documents = {
   'cancelled-invoice': {documentType: 'sales-invoice', snapshot: buildInvoiceSnapshot(invoice([{item: 'ITM-PACK', description: 'Packaging box', qty: 2, price: 60, tax: 10}], 'cancelled'), {kind: 'sales'})},
   'purchase-bill': {documentType: 'purchase-bill', snapshot: buildInvoiceSnapshot(invoice([{item: 'ITM-INK', description: 'Printing ink', qty: 4, price: 80, tax: 10}]), {kind: 'purchase'})},
   'thermal-receipt': {documentType: 'pos-receipt', snapshot: buildPosSnapshot({id: 'POS-2026-1180', date: '2026-11-24', customer: 'Walk-in customer', net: 420, tax: 42, gross: 462, paid: 500, change: 38, lines: [{item: 'ITM-PACK', description: 'Packaging box', qty: 2, price: 60}, {item: 'ITM-INK', description: 'Printing ink', qty: 3, price: 100}]})},
-  'journal-voucher': {documentType: 'journal', snapshot: buildSimpleSnapshot({documentType: 'journal', documentId: 'JV-2026-014', documentNumber: 'JV-2026-014', state: 'posted', date: '2026-11-24', party: 'Owner', reference: 'Accrual', lines: [{description: 'Office expenses', qty: 1, price: 12500}, {description: 'Accrued liability', qty: 1, price: 12500}], totals: {subtotal: 12500, net: 12500, gross: 12500}, notes: 'Internal voucher. Posted journal remains immutable; corrections use a linked reversal.'})},
+  'journal-voucher': {documentType: 'journal', snapshot: buildJournalSnapshot({number: 'JV-2026-014', date: '2026-11-24', narrative: 'Accrual', reference: 'Accrual', state: 'posted', locked: true, lines: [{account: '502001', description: 'Office expenses', debit: '12500.00', credit: '0.00'}, {account: '205001', description: 'Accrued liability', debit: '0.00', credit: '12500.00'}]})},
+  'customer-receipt': {documentType: 'receipt', snapshot: buildPaymentSnapshot({id: 'REC-2026-0412', date: '2026-11-24', party: 'Atlas Studio', direction: 'receive', amount: 462, method: 'Bank transfer', allocations: [{id: 'SI-2026-0601', amount: 462, method: 'bank', account: 'Main bank'}], notes: 'Settlement of SI-2026-0601'}, 'receipt')},
+  'sales-order': {documentType: 'sales-order', snapshot: buildOrderSnapshot(ORDERS.find((order) => order.module === 'sales') || {id: 'SO-2026-1001', module: 'sales', party: 'Atlas Studio', date: '2026-11-24', due: '2026-12-24', status: 'confirmed', lines: [{item: 'ITM-PACK', qty: 10, price: 42, tax: 10}]})},
+  'asset-acquisition': {documentType: 'asset-acquisition', snapshot: buildAssetSnapshot(ASSETS[0])},
+  'payslip': {documentType: 'payslip', snapshot: (() => { const run = PAYROLL_RUNS.find((entry) => (entry.payslips || []).length) || PAYROLL_RUNS[0]; return buildPayrollSnapshot(run, (run.payslips || [])[0]); })()},
 };
 
 await mkdir(SERVE, {recursive: true});

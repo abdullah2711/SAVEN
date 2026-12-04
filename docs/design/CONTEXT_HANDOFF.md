@@ -1441,3 +1441,25 @@ Next exact actions, in order:
    and read contracts. Production enforcement and migration remain separately authorized.
 5. Run three fresh cycles after the next correction and submit the exact commit for independent
    supervisor review. Do not claim owner acceptance, production persistence or provider activation.
+
+## 5 December 2026 — Core completion and document/printing consolidation
+
+Governing records: `docs/design/MANDATE-2026-12-05.md`,
+`docs/design/CORE-COMPLETION-REGISTER-2026-12-05.md`,
+`docs/design/CORE-COMPLETION-EVIDENCE-2026-12-05.md`,
+`docs/design/BACKEND-HANDOVER-2026-12-05.md`.
+
+Implemented: journal print icon now prints a governed journal voucher; journal/advance/payment/
+ledger/ageing/trial/order/stock/asset/tax/payroll/POS print actions use the shared engine; invoice
+discounts and discounts' tax are correct; legacy designer saves synchronise engine formats; direct
+service-level authorization for journal, invoice, payment, payroll/commission/leave and import;
+document actions browser-tested.
+
+Next exact actions, in order:
+1. Wire all remaining document types to the engine and replace the legacy designer screen with a
+   format-first editor; generate PDF/thermal evidence where a print runtime exists.
+2. Complete the command/read/event catalogue and generated conformance tests.
+3. Add dated allocation/credit events and historical AR/AP reconciliation.
+4. Extend service-level authorization to every exported mutation, read, export and print path.
+5. Complete the Rust/PostgreSQL handover implementation once separately authorized; then run three
+   new cycles and submit the exact commit for independent review.

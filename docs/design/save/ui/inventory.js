@@ -3,6 +3,7 @@
 import {setting} from './settings-store.js';
 import {itemAccountFor} from './item-accounts.js';
 import {registerArray, runTransaction} from './transaction.js';
+import {openPrintDialog, buildStockSnapshot} from './print-engine.js';
 import {ITEMS, LOCATIONS, fixture} from './accounting-model.js';
 import {SESSION_JOURNALS, sessionLedgerDocs} from './ledger-store.js';
 import {WAREHOUSES, STOCK_MOVES, stockBalances, averageCost, stockOf, itemValue, BATCHES, addBatch, allocateBatches, ensureAllOpeningBatches, ensureOpeningBatches, openBatches, batchPolicyOf, batchValue, registerStockMovement} from './ops-model.js';
@@ -422,7 +423,7 @@ export function editor(form, code, invoiceRows) {
   if (form === 'movement') {
     const m = STOCK_MOVES.find((x) => x.id === code);
     if (!m) return `<section class="panel"><div class="panel-body"><p>Movement not found.</p><div class="related"><button class="button" data-ops-cancel>Back to ledger</button></div></div></section>`;
-    return `<section class="panel"><div class="panel-head"><h2>${esc(m.id)}</h2><span class="badge">Inventory movement</span></div><div class="panel-body form-grid"><label>Date<input readonly value="${esc(m.date)}"></label><label>Type<input readonly value="${esc(m.type)}"></label><label>Item<input readonly value="${esc(m.item)} · ${esc(itemName(m.item))}"></label><label>Warehouse<input readonly value="${esc(whName(m.warehouse))}"></label><label>Batch<input readonly value="${esc(m.batch || '—')}"></label><label>Quantity<input readonly value="${esc(m.qty)}"></label>${showCost() ? `<label>Unit cost<input readonly value="${money(m.unitCost)}"></label>` : ''}${showValue() ? `<label>Value<input readonly value="${money(m.value)}"></label>` : ''}<label>Source<input readonly value="${esc(m.source || '')}"></label><label>Reference<input readonly value="${esc(m.reference || '')}"></label><label>Project<input readonly value="${esc(m.project || '—')}"></label><label>Reason<input readonly value="${esc(m.reason || '—')}"></label></div><div class="related"><button class="button" data-ops-cancel>Back to ledger</button></div></section>`;
+    return `<section class="panel"><div class="panel-head"><h2>${esc(m.id)}</h2><div class="related"><span class="badge">Inventory movement</span><button type="button" class="button" data-inv-print-doc>Print</button></div></div><div class="panel-body form-grid"><label>Date<input readonly value="${esc(m.date)}"></label><label>Type<input readonly value="${esc(m.type)}"></label><label>Item<input readonly value="${esc(m.item)} · ${esc(itemName(m.item))}"></label><label>Warehouse<input readonly value="${esc(whName(m.warehouse))}"></label><label>Batch<input readonly value="${esc(m.batch || '—')}"></label><label>Quantity<input readonly value="${esc(m.qty)}"></label>${showCost() ? `<label>Unit cost<input readonly value="${money(m.unitCost)}"></label>` : ''}${showValue() ? `<label>Value<input readonly value="${money(m.value)}"></label>` : ''}<label>Source<input readonly value="${esc(m.source || '')}"></label><label>Reference<input readonly value="${esc(m.reference || '')}"></label><label>Project<input readonly value="${esc(m.project || '—')}"></label><label>Reason<input readonly value="${esc(m.reason || '—')}"></label></div><div class="related"><button class="button" data-ops-cancel>Back to ledger</button></div></section>`;
   }
   if (form && form.startsWith('invoice-stock-')) return invoiceStockEditor(form, code, invoiceRows);
   if (form === 'warehouse') {
@@ -476,6 +477,13 @@ export function editor(form, code, invoiceRows) {
 
 /* --------------------------------------------------------------- binds */
 export function bind(render, notify, navigate, invoiceRows) {
+  document.querySelector('[data-inv-print-doc]')?.addEventListener('click', () => {
+    const code = new URLSearchParams(location.hash.slice(1)).get('code');
+    const movement = STOCK_MOVES.find((entry) => entry.id === code);
+    if (!movement) { notify('Open a saved stock movement before printing.'); return; }
+    const kind = movement.type === 'issue' ? 'delivery-note' : movement.type === 'receipt' ? 'goods-receipt' : 'stock-transfer';
+    openPrintDialog({snapshot: buildStockSnapshot(movement, kind), defaultAudience: 'party', onNotify: notify});
+  });
   document.querySelectorAll('[data-inv-filter]').forEach((form) => {
     form.querySelector('[name="q"]')?.addEventListener('input', (ev) => {
       F.q = ev.target.value; MOVE_PAGE = 1; const pos = ev.target.selectionStart; render();

@@ -13,6 +13,7 @@ import {registerArray, registerValue, runTransaction} from './transaction.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell, customFieldSummary} from './custom-fields.js';
 import {can as accessCan, currentUser} from './access-store.js';
+import {openPrintDialog, buildAssetSnapshot} from './print-engine.js';
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -245,7 +246,7 @@ function assetDetail(code) {
   } else {
     body = `${history(a, at)}<div class="panel-body"><div class="record-summary"><div><small>Supplier</small>${esc(a.supplier || '—')}</div><div><small>Source document</small>${esc(a.invoiceRef || '—')}</div><div><small>Serial</small>${esc(a.serial || '—')}</div><div><small>Condition</small>${esc(a.condition || '—')}</div><div><small>Notes</small>${esc(a.notes || '—')}</div></div><p class="form-note">Every movement retains its source and reference. Posted history is not edited; corrections are separate movements.</p></div>`;
   }
-  return `<section class="panel"><div class="panel-head"><h2>${esc(a.code)} · ${esc(a.name)}</h2><div class="related">${badge(f.status, f.status === 'disposed' ? 'warn' : 'good')}${badge('As at ' + at)}<button class="button" data-as-edit="asset-edit:${esc(a.code)}">Edit asset</button></div></div>
+  return `<section class="panel"><div class="panel-head"><h2>${esc(a.code)} · ${esc(a.name)}</h2><div class="related">${badge(f.status, f.status === 'disposed' ? 'warn' : 'good')}${badge('As at ' + at)}<button type="button" class="button" data-as-print-doc>Print</button><button class="button" data-as-edit="asset-edit:${esc(a.code)}">Edit asset</button></div></div>
     <div class="tabs" role="tablist" aria-label="Asset detail">${DETAIL_TABS.map(([id, label]) => `<button type="button" role="tab" aria-selected="${tab === id}" data-as-detail-tab="${id}">${esc(label)}</button>`).join('')}</div>
     ${body}</section>`;
 }
@@ -301,6 +302,12 @@ export function bind(render, notify, navigate, dirty) {
   document.querySelectorAll('[data-as-edit]').forEach((tr) => tr.addEventListener('click', () => { const [form, code] = tr.dataset.asEdit.split(':'); if (form === 'asset') AS_TAB = 'overview'; navigate({module: 'assets', tab: tabFor(form), mode: 'editor', form, code}); }));
   document.querySelector('[data-as-cancel]')?.addEventListener('click', () => navigate({module: 'assets', tab: 'register'}));
   document.querySelectorAll('[data-as-form]').forEach((form) => form.addEventListener('input', () => { if (dirty) dirty(true); }));
+  document.querySelector('[data-as-print-doc]')?.addEventListener('click', () => {
+    const code = new URLSearchParams(location.hash.slice(1)).get('code');
+    const asset = ASSETS.find((entry) => entry.code === code);
+    if (!asset) { notify('Open a saved asset before printing.'); return; }
+    openPrintDialog({snapshot: buildAssetSnapshot(asset), defaultAudience: 'internal', onNotify: notify});
+  });
   document.querySelectorAll('[data-as-form]').forEach((form) => form.addEventListener('submit', (ev) => {
     ev.preventDefault(); if (!form.reportValidity()) return;
     try {

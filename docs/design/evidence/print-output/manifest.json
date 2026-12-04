@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-04T16:43:54.288Z",
+  "at": "2026-12-04T19:58:22.633Z",
   "engine": "docs/design/save/ui/print-engine.js",
   "note": "Standalone governed document renderings. PNG files are browser renderings of these documents, not screenshots of the application. PDF generation requires the browser print dialog or the production backend and is not claimed here.",
   "documents": [
@@ -80,6 +80,58 @@
       "pageRule": "@page{size:A4;margin:12mm}",
       "pdf": "not generated in this environment",
       "image": "docs/design/evidence/print-output/journal-voucher.png"
+    },
+    {
+      "name": "customer-receipt",
+      "file": "docs/design/evidence/print-output/customer-receipt.html",
+      "documentType": "receipt",
+      "formatId": "PF-004-RECEIPT",
+      "formatVersion": 1,
+      "paper": "80mm",
+      "lines": 1,
+      "shellFree": true,
+      "pageRule": "@page{size:80mm auto;margin:3mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/customer-receipt.png"
+    },
+    {
+      "name": "sales-order",
+      "file": "docs/design/evidence/print-output/sales-order.html",
+      "documentType": "sales-order",
+      "formatId": "PF-007-SALES-ORDER",
+      "formatVersion": 1,
+      "paper": "A4",
+      "lines": 1,
+      "shellFree": true,
+      "pageRule": "@page{size:A4;margin:12mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/sales-order.png"
+    },
+    {
+      "name": "asset-acquisition",
+      "file": "docs/design/evidence/print-output/asset-acquisition.html",
+      "documentType": "asset-acquisition",
+      "formatId": "PF-019-ASSET-ACQUISITION",
+      "formatVersion": 1,
+      "paper": "A4",
+      "lines": 1,
+      "shellFree": true,
+      "pageRule": "@page{size:A4;margin:12mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/asset-acquisition.png"
+    },
+    {
+      "name": "payslip",
+      "file": "docs/design/evidence/print-output/payslip.html",
+      "documentType": "payslip",
+      "formatId": "PF-015-PAYSLIP",
+      "formatVersion": 1,
+      "paper": "A4",
+      "lines": 5,
+      "shellFree": true,
+      "pageRule": "@page{size:A4;margin:12mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/payslip.png"
     }
   ]
 }

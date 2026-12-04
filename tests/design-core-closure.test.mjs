@@ -18,6 +18,8 @@ import * as orders from '../docs/design/save/ui/orders.js';
 import * as manufacturing from '../docs/design/save/ui/manufacturing.js';
 import * as hrm from '../docs/design/save/ui/hrm.js';
 import {isTerminalState, workflowForEntity, STUDIO_APPS} from '../docs/design/save/ui/studio-model.js';
+import {cancelPaymentRecord, deletePaymentRecord} from '../docs/design/save/ui/payment-lifecycle.js';
+import {commitImport} from '../docs/design/save/ui/import-store.js';
 import * as studioModel from '../docs/design/save/ui/studio-model.js';
 import * as studio from '../docs/design/save/ui/studio.js';
 
@@ -209,4 +211,33 @@ test('workflow terminality is definition-derived, not a state-name guess', () =>
   const seeded = STUDIO_APPS.find((entry) => entry.key === 'shareholder');
   const workflow = workflowForEntity(seeded, seeded.workflows[0].entityId);
   assert.ok(workflow, 'The shareholder workflow is missing');
+});
+
+
+test('journal service functions refuse a read-only auditor even when called directly', () => {
+  setCurrentUser('u-auditor');
+  const before = businessStateFingerprint();
+  for (const call of [
+    () => screens.cancelJournalDoc('DEMO-JV-001'),
+    () => screens.deleteJournalDoc('DEMO-JV-001'),
+    () => screens.reverseJournalDoc('DEMO-JV-001'),
+    () => screens.duplicateJournalDoc('DEMO-JV-001'),
+  ]) {
+    assert.throws(call, /not permitted/);
+  }
+  assert.equal(businessStateFingerprint(), before, 'A refused journal service call changed business state');
+  assert.equal(screens.journalDocById('DEMO-JV-001')?.state || 'posted', 'posted');
+});
+
+
+test('payment lifecycle and import services refuse a read-only auditor', () => {
+  setCurrentUser('u-auditor');
+  const payment = {id: 'PAY-AUD-1', state: 'posted', allocations: [{id: 'SI-1', amount: 100}]};
+  const cancel = cancelPaymentRecord(payment, {date: '2026-11-30', sourceId: 'AUD'});
+  assert.equal(cancel.ok, false);
+  assert.equal(payment.state, 'posted');
+  const remove = deletePaymentRecord(payment, {date: '2026-11-30', sourceId: 'AUD'});
+  assert.equal(remove.ok, false);
+  assert.equal(payment.deleted, undefined);
+  assert.throws(() => commitImport({validation: {valid: true, signature: 'aud', rows: []}, apply: () => []}), /not permitted/);
 });

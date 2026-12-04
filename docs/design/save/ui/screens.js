@@ -27,7 +27,7 @@ import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
-import {openPrintDialog, buildInvoiceSnapshot} from './print-engine.js';
+import {openPrintDialog, buildInvoiceSnapshot, buildPaymentSnapshot, buildJournalSnapshot, buildReportSnapshot, buildSimpleSnapshot, resolvePrintFormat, PRINT_FORMATS, savePrintFormat, createPrintFormat} from './print-engine.js';
 import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions, customFieldColumns, customFieldCell, customFieldValue, customFieldByKey, customReportFields, customFieldSummary} from './custom-fields.js';
 import {FORM_DEFINITIONS, layoutFor, setFormField, resetFormLayout, formDefinitionSummary, orderedStandardFields} from './form-definitions.js';
 
@@ -423,6 +423,46 @@ const PRINT_DOCUMENTS = ['Journal entry', 'Sales invoice', 'Purchase bill', 'Rec
 let CUSTOM_FIELD_EDIT = '';
 let FORM_LAYOUT_TARGET = 'Party';
 const FORMS_LAYOUT_TARGET = () => (FORM_DEFINITIONS[FORM_LAYOUT_TARGET] ? FORM_LAYOUT_TARGET : 'Party');
+const PRINT_TYPE_BY_LABEL = {
+  'Journal entry': 'journal', 'Sales invoice': 'sales-invoice', 'Purchase bill': 'purchase-bill',
+  'Receipt': 'receipt', 'Payment': 'payment', 'Delivery note': 'delivery-note',
+  'Goods receipt': 'goods-receipt', 'Stock transfer': 'stock-transfer', 'Stock count': 'stock-count',
+  'Stock adjustment': 'stock-adjustment', 'Work order': 'production', 'Bill of material': 'bill-of-material',
+  'Asset register': 'asset-register', 'Depreciation schedule': 'depreciation-schedule',
+  'Party statement': 'party-statement', 'Trial balance': 'trial-balance', 'Financial statements': 'financial-statements',
+};
+const PRINT_FIELD_KEYS = {'Document number': 'documentNumber', 'Date': 'date', 'Party': 'party', 'Reference': 'reference', 'Due date': 'dueDate', 'Lines': 'lines', 'Totals': 'totals', 'Page number': 'pageNumber', 'Bank details': 'bank', 'Terms': 'terms'};
+const normalizePaper = (paper) => String(paper || 'A4').replace(/\s+/g, '').toLowerCase() === '80mm' ? '80mm' : String(paper || 'A4').toUpperCase();
+function engineFormatForTemplate(template) {
+  const type = PRINT_TYPE_BY_LABEL[template.document];
+  if (!type) return null;
+  return PRINT_FORMATS.find((format) => format.documentType === type && format.name === template.name)
+    || PRINT_FORMATS.find((format) => format.documentType === type && format.defaultFor === type)
+    || PRINT_FORMATS.find((format) => format.documentType === type)
+    || null;
+}
+function syncTemplateToEngine(template, {create = false, summary = 'Template saved'} = {}) {
+  const type = PRINT_TYPE_BY_LABEL[template.document];
+  if (!type) return null;
+  const fields = (template.fields || []).map((field) => PRINT_FIELD_KEYS[field]).filter(Boolean);
+  const existingFormat = engineFormatForTemplate(template);
+  const preservedFields = [...new Set([...(existingFormat?.fields || []), ...fields, 'identity', 'status', ...(fields.includes('totals') ? ['taxBreakup'] : [])])];
+  const patch = {
+    documentType: type,
+    name: template.name,
+    audience: template.audience === 'Internal' ? 'internal' : 'party',
+    paper: normalizePaper(template.paper || template.size),
+    orientation: String(template.orientation || 'Portrait').toLowerCase() === 'landscape' ? 'landscape' : 'portrait',
+    margins: Number(template.margin ?? 12),
+    copies: Number(template.copies || 1),
+    status: template.status === 'Archived' ? 'archived' : 'active',
+    defaultFor: template.defaultFor === template.document ? type : '',
+    ...(fields.length || existingFormat ? {fields: preservedFields} : {}),
+  };
+  if (create) return createPrintFormat({...patch, summary});
+  const format = engineFormatForTemplate(template);
+  return format ? savePrintFormat(format.id, patch, {summary, actor: currentUser().name}) : null;
+}
 const PRINT_TEMPLATES = PRINT_DOCUMENTS.map((doc, index) => ({document: doc, name: doc + ' template', audience: doc === 'Journal entry' ? 'Internal' : 'Party', size: doc === 'Receipt' || doc === 'Payment' ? '80 mm' : 'A4', paper: doc === 'Receipt' || doc === 'Payment' ? '80 mm' : 'A4', orientation: 'Portrait', logo: true, qr: doc !== 'Journal entry', copies: doc === 'Sales invoice' || doc === 'Delivery note' ? 2 : 1, margin: 12, header: 'Northstar Trading (Pvt) Ltd', footer: 'Northstar Trading (Pvt) Ltd', fields: ['Document number', 'Date', 'Party', 'Lines', 'Totals'], version: 1, status: 'Active', defaultFor: doc, updated: '2026-11-30', versions: [{version: 1, at: '2026-11-30', status: 'Active', summary: 'Initial standard template'}]}));
 let ITEM_IMAGE_DRAFT = '';
 let ITEM_IMAGE_FILE_DRAFT = '';
@@ -1488,7 +1528,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       Object.assign(J, {parties: [], subtypes: [], projects: [], locations: [], centres: [], q: '', cf: {}, from: '2026-11-01', to: '2026-11-30'});
       rerender();
     });
-    document.querySelector('[data-gl-print]')?.addEventListener('click', () => window.print());
+    document.querySelector('[data-gl-print]')?.addEventListener('click', () => {
+      if (!accessCan('accounting', 'ledger', 'view')) { notify('The current user cannot print the general ledger.'); return; }
+      const rows = sortRows(ledgerRows(), GL.sort);
+      const columns = [{label: 'Date'}, {label: 'Account'}, {label: 'Description'}, {label: 'Debit'}, {label: 'Credit'}, {label: 'Voucher'}, {label: 'Party'}];
+      const snapshot = buildReportSnapshot({title: 'General ledger', period: `${GL.from} to ${GL.to}`, columns, rows: rows.map((row) => [row.date, row.account, row.narrative, row.debit ? row.debit.toFixed(2) : '', row.credit ? row.credit.toFixed(2) : '', row.id, row.party]), notes: 'Posted documents only. Balances derive from the same ledger as the trial balance.'});
+      openPrintDialog({snapshot, defaultAudience: 'internal', onNotify: notify, format: {...resolvePrintFormat('report'), name: 'General ledger · A4', lineColumns: columns.map((c) => c.label), totals: []}});
+    });
     document.querySelector('[data-gl-export]')?.addEventListener('click', () => {
       const rows = sortRows(ledgerRows(), GL.sort);
       const head = ['Posting date', 'Account', 'Description', 'Debit', 'Credit', 'Voucher type', 'Voucher subtype', 'Voucher no', 'Against account', 'Party type', 'Party', 'Project', 'Location', 'Cost centre', 'Against voucher type', 'Against voucher', 'Supplier invoice no'];
@@ -1693,7 +1739,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!d) return null;
     return {...d, state: CANCELLED.has(id) ? 'cancelled' : (d.state || 'posted')};
   }
+  function requireJournalAction(id, action) {
+    if (!accessCan('accounting', 'journals', action)) throw new Error(`The current user is not permitted to ${action} this journal.`);
+    const doc = journalDocs().find((row) => row.id === id);
+    if (!doc) throw new Error('That journal is not in the register.');
+    return doc;
+  }
   function updateJournalDoc(id, patch) {
+    requireJournalAction(id, 'edit');
     const i = J.session.findIndex((x) => x.id === id);
     if (i < 0) return false;
     J.session[i] = {...J.session[i], ...patch};
@@ -1706,20 +1759,22 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     ASSET_MOVEMENTS.filter((m) => m.reference === id).forEach((m) => deps.push(`asset movement ${m.id} · ${m.asset}`));
     return deps;
   }
-  function cancelJournalDoc(id) { CANCELLED.add(id); }
+  function cancelJournalDoc(id) { requireJournalAction(id, 'cancel'); CANCELLED.add(id); }
   function deleteJournalDoc(id) {
+    requireJournalAction(id, 'delete');
     CANCELLED.add(id);
     DELETED.add(id);
     J.session = J.session.filter((x) => x.id !== id);
   }
   function reverseJournalDoc(id) {
-    const src = journalDocs().find((x) => x.id === id);
+    const src = requireJournalAction(id, 'cancel');
     if (!src) return '';
     const copy = {...src, id: 'JE-2026-R' + String(J.session.length + 101), state: 'draft', narrative: 'Reversal of ' + src.id, lines: src.lines.map((l) => ({...l, debit: l.credit, credit: l.debit}))};
     J.session.push(copy);
     return copy.id;
   }
   function duplicateJournalDoc(id) {
+    if (!accessCan('accounting', 'journals', 'create')) throw new Error('The current user is not permitted to duplicate this journal.');
     const src = journalDocs().find((x) => x.id === id);
     if (!src) return '';
     const copy = {...src, id: 'JE-2026-D' + String(J.session.length + 101), state: 'draft', narrative: src.narrative + ' (copy)'};
@@ -1832,7 +1887,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
     document.querySelector('[data-jr-back]')?.addEventListener('click', () => { J.record = ''; rerender(); });
     restoreMS();
-    document.querySelector('[data-jr-print]')?.addEventListener('click', () => window.print());
+    document.querySelector('[data-jr-print]')?.addEventListener('click', () => {
+      if (!accessCan('accounting', 'journals', 'view')) { notify('The current user cannot print the journal register.'); return; }
+      const rows = journalDocs().slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+      const columns = [{label: 'Date'}, {label: 'Voucher'}, {label: 'Narrative'}, {label: 'Party'}, {label: 'Amount'}, {label: 'Status'}];
+      const snapshot = buildReportSnapshot({title: 'Journal register', period: `${J.from} to ${J.to}`, columns, rows: rows.map((row) => [row.date, row.id, row.narrative || '', row.party || '', money((row.lines || []).reduce((sum, line) => sum + Number(line.debit || 0), 0)), row.state || 'posted']), notes: 'Cancelled entries remain in the register without ledger effect. Deleted entries retain their audit identity.'});
+      openPrintDialog({snapshot, defaultAudience: 'internal', onNotify: notify, format: {...resolvePrintFormat('report'), name: 'Journal register · A4', lineColumns: columns.map((c) => c.label), totals: []}});
+    });
     document.querySelector('[data-jr-export]')?.addEventListener('click', () => {
       const list = sortRows(journalRows(), J.sort);
       const head = ['Date', 'Voucher', 'Description', 'Debit', 'Credit', 'State', 'Voucher type', 'Subtype', 'Party / sub-account', 'Project', 'Location', 'Cost centre'];
@@ -3091,7 +3152,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       rerender();
     }));
     document.querySelector('[data-pay-close]')?.addEventListener('click', goBack);
-    document.querySelector('[data-pay-print]')?.addEventListener('click', () => window.print());
+    document.querySelector('[data-pay-print]')?.addEventListener('click', () => {
+      const code = new URLSearchParams(location.hash.slice(1)).get('code');
+      const record = paymentRows().find((row) => row.id === code);
+      if (!record) { notify('Open a saved receipt or payment before printing.'); return; }
+      openPrintDialog({snapshot: buildPaymentSnapshot(record, record.direction === 'pay' ? 'payment' : 'receipt'), defaultAudience: 'party', onNotify: notify});
+    });
     document.querySelectorAll('[data-pay-doc]').forEach((b) => b.addEventListener('click', () => {
       const id = b.dataset.payDoc;
       const sales = /SI/i.test(id);
@@ -4251,8 +4317,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (!target || target.state === 'cancelled') return;
       navigate({module: 'inventory', tab: 'movements', mode: 'editor', form: kind === 'sales' ? 'invoice-stock-sales' : 'invoice-stock-purchase', code: target.id});
     };
+    const requireInvoiceAction = (target, action) => {
+      const moduleId = target?.kind === 'purchase' ? 'purchases' : 'sales';
+      const pageId = target?.kind === 'purchase' ? 'bills' : 'invoices';
+      if (!accessCan(moduleId, pageId, action)) throw new Error(`The current user is not permitted to ${action} this document.`);
+    };
     const cancelInvoice = (target) => {
       if (!target) return;
+      requireInvoiceAction(target, 'cancel');
       const impact = invoiceCancellationImpact(target);
       if (!impact.ok) { notify(impact.reason); return; }
       const preview = [`${target.id} cancellation impact`, '', `Receivable/payable effect: ${money(target.netDue ?? target.gross)}`, `Settlements to unallocate (payments are retained): ${money(impact.paid)}`, `Stock movements to reverse: ${impact.links.stock.length} · value ${money(impact.stockValue)}`, `Downstream inventory issues recalculated: ${impact.affectedIssues} · COGS/destination difference ${money(impact.cogsDelta)}`, `Inventory value change: ${money(impact.stockPreview.stockValueDelta)} · closing ${money(impact.stockPreview.originalClosingValue)} → ${money(impact.stockPreview.correctedClosingValue)}`, `Advance applications to release: ${money(impact.advanceApplied)}`, `Returns: ${impact.links.returns.length} (must be resolved first)`, '', 'Confirm cancellation? The document stays in the register as Cancelled; genuine settlements are preserved as unallocated party funds.'].join('\n');
@@ -4264,6 +4336,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     };
     const deleteInvoice = (target) => {
       if (!target) return;
+      requireInvoiceAction(target, 'delete');
       if (target.state !== 'cancelled') { notify('Cancel the document before deleting it.'); return; }
       const links = invoiceLinks(target.id, kind);
       if (links.payments.length || links.stock.length || links.returns.length || links.advances.length) { notify('Linked documents or settlements remain. Resolve them before deleting; genuine cash movements cannot be deleted with the invoice.'); return; }
@@ -5465,7 +5538,21 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     document.querySelectorAll('[data-adv-party]').forEach((tr) => tr.addEventListener('click', () => { ADV_FILTER_PARTY = tr.dataset.advParty; ADV_TAB = 'transactions'; rerender(); window.scrollTo({top: 0}); }));
     document.querySelector('[data-adv-clear-party]')?.addEventListener('click', () => { ADV_FILTER_PARTY = ''; rerender(); });
     document.querySelector('[data-adv-record-close]')?.addEventListener('click', goBack);
-    document.querySelector('[data-adv-record-print]')?.addEventListener('click', () => window.print());
+    document.querySelector('[data-adv-record-print]')?.addEventListener('click', () => {
+      const code = new URLSearchParams(location.hash.slice(1)).get('code');
+      const advance = ADVANCES.find((row) => row.id === code);
+      if (!advance) { notify('Open a saved advance before printing.'); return; }
+      const applied = ADVANCE_APPLIED.filter((row) => row.ref === advance.id);
+      const snapshot = buildSimpleSnapshot({
+        documentType: advance.direction === 'receive' ? 'receipt' : 'payment',
+        documentId: advance.id, documentNumber: advance.id, state: advance.state || 'posted', date: advance.date,
+        party: advance.party, reference: advance.reference || '',
+        lines: [{description: `${advance.direction === 'receive' ? 'Advance received from customer' : 'Advance paid to supplier'} · ${advance.account || ''}`, amount: Number(advance.amount || 0)}],
+        totals: {amount: Number(advance.amount || 0)},
+        notes: `Advance ${advance.id}. Applied ${money(applied.reduce((sum, row) => sum + Number(row.amount || 0), 0))}; open ${money(advanceOpen(advance))}. No new cash moves when an advance is applied.`,
+      });
+      openPrintDialog({snapshot, defaultAudience: 'party', onNotify: notify});
+    });
     document.querySelector('[data-adv-record-apply]')?.addEventListener('click', (ev) => { ADV_APPLY_PARTY = (ADVANCES.find((a) => a.id === ev.target.dataset.advRecordApply) || {}).party || ''; navigate({module: 'accounting', tab: 'advances', mode: 'editor', form: 'apply'}); });
     document.querySelectorAll('[data-adv-record-doc]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.advRecordDoc; const sales = /SI/i.test(id); navigate({module: sales ? 'sales' : 'purchases', tab: sales ? 'invoices' : 'bills', mode: 'editor', form: 'invoice', code: id}); }));
     document.querySelector('[data-adv-form] [data-form-cancel]')?.addEventListener('click', goBack);
@@ -6469,7 +6556,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       navigate({module: 'tax', tab: 'adjustments', mode: 'editor', form: 'entry', code: tr.dataset.taxAdjToggle});
     }));
     document.querySelectorAll('[data-tax-detail-back]').forEach((b) => b.addEventListener('click', () => navigate({module: 'tax', tab: b.dataset.taxDetailBack})));
-    document.querySelector('[data-tax-detail-print]')?.addEventListener('click', () => window.print());
+    document.querySelector('[data-tax-detail-print]')?.addEventListener('click', () => {
+      const code = new URLSearchParams(location.hash.slice(1)).get('code');
+      const first = (TAX_ADJUSTMENTS.find((row) => row.id === code) || TAX_CLOSINGS.find((row) => row.id === code) || {});
+      const lines = (first.entry || []).map((line) => ({description: `${line.account} ${line.description || ''}`, debit: Number(line.debit || 0) || undefined, credit: Number(line.credit || 0) || undefined}));
+      const snapshot = buildSimpleSnapshot({documentType: 'journal', documentId: code || first.id || 'TAX-DETAIL', documentNumber: code || first.id || 'Tax detail', state: first.status || 'posted', date: first.effectiveDate || first.date, party: first.party || first.reason || 'Tax ledger', reference: first.reference || '', lines: lines.length ? lines : [{description: first.reason || 'Tax entry', amount: Number(first.amount || first.net || 0)}], totals: {debit: lines.reduce((sum, line) => sum + Number(line.debit || 0), 0), credit: lines.reduce((sum, line) => sum + Number(line.credit || 0), 0), amount: Number(first.amount || first.net || 0)}, notes: first.reason || ''});
+      openPrintDialog({snapshot, defaultAudience: 'internal', onNotify: notify});
+    });
     document.querySelectorAll('[data-tax-detail-delete]').forEach((b) => b.addEventListener('click', () => {
       const id = b.dataset.taxDetailDelete;
       if (!window.confirm('Delete opening entry ' + id + ' from this session?')) return;
@@ -6832,7 +6925,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const entryStatus = entryForm.dataset.entryStatus || 'new';
       if (!['new', 'draft'].includes(entryStatus)) entryForm.querySelectorAll('input:not([type="hidden"]),select,textarea').forEach((el) => { el.disabled = true; });
       entryForm.querySelector('[data-form-cancel]')?.addEventListener('click', goAdjustments);
-      document.querySelector('[data-tax-entry-print]')?.addEventListener('click', () => window.print());
+      document.querySelector('[data-tax-entry-print]')?.addEventListener('click', () => {
+        const record = currentRecord() || {};
+        const values = entryForm ? Object.fromEntries(new FormData(entryForm)) : {};
+        const lines = (record.entry || []).map((line) => ({description: `${line.account} ${line.description || ''}`, debit: Number(line.debit || 0) || undefined, credit: Number(line.credit || 0) || undefined}));
+        const amount = Number(values.adjAmount || values.whtAmount || record.amount || record.net || 0);
+        const snapshot = buildSimpleSnapshot({documentType: 'journal', documentId: record.id || values.editingId || 'NEW-TAX', documentNumber: record.id || values.editingId || 'New tax entry', state: record.status || values.entryStatus || 'draft', date: values.date || record.effectiveDate, party: values.adjParty || values.whtParty || 'Tax authority', reference: values.reference || '', lines: lines.length ? lines : [{description: `${values.entryType || record.kind || 'Tax entry'} · ${values.reason || record.reason || ''}`, amount}], totals: {debit: lines.reduce((sum, line) => sum + Number(line.debit || 0), 0), credit: lines.reduce((sum, line) => sum + Number(line.credit || 0), 0), amount}, notes: values.reason || record.reason || ''});
+        openPrintDialog({snapshot, defaultAudience: 'internal', onNotify: notify});
+      });
       document.querySelectorAll('[data-tax-entry-action]').forEach((b) => b.addEventListener('click', () => {
         const action = b.dataset.taxEntryAction;
         if (action === 'save') saveDraft();
@@ -7072,7 +7172,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       AGEING_PARTY = '';
       rerender();
     }));
-    document.querySelectorAll('[data-ageing-print]').forEach((b) => b.addEventListener('click', () => window.print()));
+    document.querySelectorAll('[data-ageing-print]').forEach((b) => b.addEventListener('click', () => {
+      const kind = AGEING_TAB === 'ap' ? 'ap' : 'ar';
+      const asOf = AGEING_ASOF || BUSINESS_TODAY;
+      const summary = ageingSummary(kind, asOf);
+      const columns = [{label: 'Party code'}, {label: 'Party name'}, {label: 'Current'}, {label: '1–30'}, {label: '31–60'}, {label: '61–90'}, {label: '90+'}, {label: 'Total'}];
+      const rows = summary.parts.map((party) => [party.id || '—', party.name, party.buckets.Current || 0, party.buckets['1–30'] || 0, party.buckets['31–60'] || 0, party.buckets['61–90'] || 0, party.buckets['90+'] || 0, party.balance]);
+      const snapshot = buildReportSnapshot({title: `${kind === 'ar' ? 'Receivables' : 'Payables'} ageing`, asAt: asOf, columns, rows, notes: `Open documents only, aged from due date as at ${asOf}. Control difference is reported separately and never distributed across parties.`});
+      openPrintDialog({snapshot, defaultAudience: 'internal', onNotify: notify, format: {...resolvePrintFormat('report'), name: `${kind === 'ar' ? 'Receivables' : 'Payables'} ageing · A4`, lineColumns: columns.map((c) => c.label), totals: []}});
+    }));
     document.querySelectorAll('[data-ageing-export]').forEach((b) => b.addEventListener('click', () => {
       const kind = AGEING_TAB === 'ap' ? 'ap' : 'ar';
       const summary = ageingSummary(kind, AGEING_ASOF || BUSINESS_TODAY);
@@ -7420,6 +7528,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         } else {
           PRINT_TEMPLATES.push({...rec, versions: [{version: 1, at: BUSINESS_TODAY, status: v.status || 'Active', summary: `Created by ${currentUser().name}`}]});
         }
+        syncTemplateToEngine({...rec, versions: undefined}, {summary: existing ? 'Designer version saved' : 'Designer template created'});
         notify(existing ? 'Template saved as a new version.' : 'Template created.');
         navigate({module: 'settings', tab: 'print'});
       });
@@ -7428,14 +7537,16 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         if (!src) return;
         let name = src.name + ' copy'; let n = 2;
         while (PRINT_TEMPLATES.some((t) => t.name === name)) name = src.name + ' copy ' + n++;
-        PRINT_TEMPLATES.push({...src, name, version: 1, status: 'Active', defaultFor: '', updated: BUSINESS_TODAY, versions: [{version: 1, at: BUSINESS_TODAY, status: 'Active', summary: `Duplicated from ${src.name}`}]});
+        const copy = {...src, name, version: 1, status: 'Active', defaultFor: '', updated: BUSINESS_TODAY, versions: [{version: 1, at: BUSINESS_TODAY, status: 'Active', summary: `Duplicated from ${src.name}`}]};
+        PRINT_TEMPLATES.push(copy);
+        syncTemplateToEngine(copy, {create: true, summary: `Duplicated from ${src.name}`});
         notify(`Custom template ${name} created.`);
         navigate({module: 'settings', tab: 'print', mode: 'editor', form: 'print-template', code: name});
       });
       document.querySelector('[data-print-archive]')?.addEventListener('click', () => {
         const src = PRINT_TEMPLATES.find((t) => t.name === printForm.querySelector('[name=editingName]').value);
         if (!src) return;
-        src.status = 'Archived'; src.defaultFor = ''; notify('Template archived. Historical output references remain.');
+        src.status = 'Archived'; src.defaultFor = ''; syncTemplateToEngine(src, {summary: 'Designer format archived'}); notify('Template archived. Historical output references remain.');
         backToPrint();
       });
       return;

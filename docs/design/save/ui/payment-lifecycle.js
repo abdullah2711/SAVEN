@@ -2,6 +2,7 @@
 // allocations remain as historical evidence with a released marker, and
 // ordinary registers filter deleted records.
 import {registerArray} from './transaction.js';
+import {can} from './access-store.js';
 
 export const PAYMENT_LIFECYCLE_RUNS = [];
 registerArray(PAYMENT_LIFECYCLE_RUNS, 'payment-lifecycle-runs');
@@ -21,6 +22,7 @@ export function effectiveAllocations(payments = [], invoiceId = '') {
 }
 
 export function cancelPaymentRecord(payment, {date, sourceId = '', reason = 'Payment cancelled'} = {}) {
+  if (!can('accounting', 'payments', 'cancel')) return {ok: false, reason: 'The current user is not permitted to cancel receipts or payments.'};
   if (!payment) return {ok: false, reason: 'Payment was not found.'};
   if (payment.deleted) return {ok: false, reason: 'A deleted payment cannot be cancelled.'};
   if (payment.state === 'cancelled') {
@@ -44,6 +46,7 @@ export function cancelPaymentRecord(payment, {date, sourceId = '', reason = 'Pay
 }
 
 export function deletePaymentRecord(payment, {date, sourceId = '', reason = 'Logical deletion'} = {}) {
+  if (!can('accounting', 'payments', 'delete')) return {ok: false, reason: 'The current user is not permitted to delete receipts or payments.'};
   if (!payment) return {ok: false, reason: 'Payment was not found.'};
   if (payment.deleted) return {ok: true, replayed: true, payment};
   if (payment.state !== 'cancelled') return {ok: false, reason: 'Cancel the payment before deleting it. Posted cash and bank records are never physically removed.'};

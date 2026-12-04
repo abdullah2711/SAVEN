@@ -7,6 +7,7 @@ import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stock
 import {postJournal} from './ledger-store.js';
 import {setting, accountSetting} from './settings-store.js';
 import {registerArray, runTransaction} from './transaction.js';
+import {openPrintDialog, buildSimpleSnapshot} from './print-engine.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {can as accessCan, currentUser} from './access-store.js';
 import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell} from './custom-fields.js';
@@ -319,7 +320,13 @@ export function bind(render, notify, navigate) {
   document.querySelectorAll('[data-mf-production]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'manufacturing', tab: 'production', code: tr.dataset.mfProduction})));
   document.querySelectorAll('[data-mf-open-order]').forEach((tr) => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; navigate({module: 'manufacturing', tab: 'orders', mode: 'editor', form: 'order-record', code: tr.dataset.mfOpenOrder}); }));
   document.querySelectorAll('[data-mf-open-sub]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'manufacturing', tab: 'subcontracting', mode: 'editor', form: 'subcontract-record', code: tr.dataset.mfOpenSub})));
-  document.querySelector('[data-mf-print]')?.addEventListener('click', () => window.print());
+  document.querySelector('[data-mf-print]')?.addEventListener('click', () => {
+    const code = new URLSearchParams(location.hash.slice(1)).get('code');
+    const order = WORK_ORDERS.find((entry) => entry.id === code) || PRODUCTIONS.find((entry) => entry.id === code);
+    if (!order) { notify('Open a saved work order or production before printing.'); return; }
+    const snapshot = buildSimpleSnapshot({documentType: order.bom || order.qty ? 'production' : 'material-consumption', documentId: order.id, documentNumber: order.id, state: order.status || 'planned', date: order.date, party: order.item || '', reference: order.order || order.bom || '', lines: [{description: order.item || 'Production output', qty: order.qty || order.produced || 0, rate: order.unitCost || 0, net: order.totalCost || 0, total: order.totalCost || 0}], totals: {net: order.totalCost || 0, gross: order.totalCost || 0}, notes: order.notes || ''});
+    openPrintDialog({snapshot, defaultAudience: 'internal', onNotify: notify});
+  });
   document.querySelector('[data-mf-cancel]')?.addEventListener('click', () => navigate({module: 'manufacturing', tab: 'dashboard'}));
   const orderForm = document.querySelector('[data-mf-form="order"]');
   orderForm?.querySelector('[name="bom"]')?.addEventListener('change', (ev) => { const bom = BOMS.find((b) => b.code === ev.target.value); if (bom) orderForm.querySelector('[name="item"]').value = bom.item; });

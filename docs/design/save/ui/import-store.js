@@ -1,4 +1,5 @@
 // Central import module domain: templates, CSV mapping, validation, batch
+import {can} from './access-store.js';
 // history and duplicate protection. Applying rows is delegated to the caller
 // so imports use the same master/report stores as manual entry.
 import {registerArray, registerValue, runTransaction} from './transaction.js';
@@ -315,6 +316,7 @@ export function recordAttempt(validation, filename = '', user = 'A. Rehman') {
 
 /** Apply validated rows in one simulated transaction and retain the batch. */
 export function commitImport({validation, filename = '', user = 'A. Rehman', apply}) {
+  if (!can('import', 'new', 'create')) throw new Error('The current user is not permitted to commit imports.');
   if (!validation) throw new Error('Validate the import before confirming it.');
   if (!validation.valid) throw new Error('Resolve every validation error before importing.');
   if (typeof apply !== 'function') throw new Error('The import has no record handler.');

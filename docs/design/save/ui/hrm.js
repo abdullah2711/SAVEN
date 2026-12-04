@@ -4,9 +4,10 @@ import {escape as e} from './model.js';
 import {NUMBERING, CASH_BANK} from './accounting-model.js';
 import {postJournal, reverseJournalsFor} from './ledger-store.js';
 import {registerArray, runTransaction} from './transaction.js';
+import {openPrintDialog, buildPayrollSnapshot} from './print-engine.js';
 import {postingProblem} from './periods.js';
 import {accountSetting} from './settings-store.js';
-import {currentUser} from './access-store.js';
+import {currentUser, can} from './access-store.js';
 import {customFieldColumns, customFieldCell} from './custom-fields.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -672,7 +673,7 @@ function recordView(form, code) {
     const r = PAYROLL_RUNS.find((x) => x.id === code);
     if (!r) return '<section class="panel"><div class="panel-body"><p>Payroll run not found.</p></div></section>';
     const total = (key) => money(r.payslips.reduce((n, p) => n + p[key], 0));
-    return `<section class="panel"><div class="panel-head"><h2>${e(r.id)}</h2><div class="related"><span class="badge ${r.status === 'paid' ? 'good' : r.status === 'cancelled' ? 'warn' : ''}">${e(r.status)}</span><details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">
+    return `<section class="panel"><div class="panel-head"><h2>${e(r.id)}</h2><div class="related"><span class="badge ${r.status === 'paid' ? 'good' : r.status === 'cancelled' ? 'warn' : ''}">${e(r.status)}</span><button type="button" class="button" data-hrm-print="run:${e(r.id)}">Print register</button><details class="form-menu"><summary class="icon-button">⋯</summary><div class="menu">
       ${r.status === 'draft' ? `<button type="button" data-hrm-action="calculate">Calculate payroll</button>` : ''}
       ${r.status === 'calculated' ? `<button type="button" data-hrm-action="approve">Approve payroll</button>` : ''}
       ${r.status === 'approved' ? `<button type="button" data-hrm-action="pay">Mark paid</button>` : ''}
@@ -687,7 +688,7 @@ function recordView(form, code) {
     const r = PAYROLL_RUNS.find((x) => x.id === runId);
     const p = r?.payslips.find((x) => x.employee === emp);
     if (!p) return '<section class="panel"><div class="panel-body"><p>Payslip not found.</p></div></section>';
-    return `<section class="panel"><div class="panel-head"><h2>${e(p.name)} · ${e(p.period)}</h2><span class="badge">${e(r.status)}</span></div><div class="panel-body"><div class="record-summary"><div><small>Run</small>${e(r.id)}</div><div><small>Contract</small>${e(p.contract)} v${p.contractVersion}</div><div><small>Structure</small>${e(p.structure)}</div><div><small>Basic</small>${money(p.basic)}</div><div><small>Working days</small>${p.snapshot?.payableWorkingDays ?? '—'} of ${p.snapshot?.fullWorkingDays ?? '—'}</div><div><small>Present</small>${p.snapshot?.presentDays ?? '—'}</div><div><small>Paid leave</small>${p.snapshot?.paidLeaveDays ?? '—'}</div><div><small>Unpaid</small>${p.snapshot?.unpaidDays ?? '—'}</div><div><small>Overtime</small>${p.snapshot?.overtimeHours ?? 0} h</div></div></div>
+    return `<section class="panel"><div class="panel-head"><h2>${e(p.name)} · ${e(p.period)}</h2><div class="related"><span class="badge">${e(r.status)}</span><button type="button" class="button" data-hrm-print="payslip:${e(r.id)}:${e(p.employee)}">Print payslip</button></div></div><div class="panel-body"><div class="record-summary"><div><small>Run</small>${e(r.id)}</div><div><small>Contract</small>${e(p.contract)} v${p.contractVersion}</div><div><small>Structure</small>${e(p.structure)}</div><div><small>Basic</small>${money(p.basic)}</div><div><small>Working days</small>${p.snapshot?.payableWorkingDays ?? '—'} of ${p.snapshot?.fullWorkingDays ?? '—'}</div><div><small>Present</small>${p.snapshot?.presentDays ?? '—'}</div><div><small>Paid leave</small>${p.snapshot?.paidLeaveDays ?? '—'}</div><div><small>Unpaid</small>${p.snapshot?.unpaidDays ?? '—'}</div><div><small>Overtime</small>${p.snapshot?.overtimeHours ?? 0} h</div></div></div>
       <div class="panel-body">${p.snapshot?.conflicts ? `<p class="form-note">${p.snapshot.conflicts} attendance day(s) conflicted with approved leave. Leave took precedence; correct the attendance register to remove the conflict.</p>` : ''}<p class="form-note">Contract salary ${money(p.salary)} pro-rated over paid working days. The snapshot below is immutable after approval and preserves the inputs used.</p><details><summary class="text-button">Calculation snapshot</summary><pre class="code-block">${e(JSON.stringify(p.snapshot, null, 2))}</pre></details></div>
       <div class="two-column"><section class="panel"><div class="panel-head"><h2>Earnings</h2></div><div class="table-scroll"><table><thead><tr><th>Component</th><th class="numeric">Amount</th></tr></thead><tbody>${p.earnings.map((x) => `<tr><td>${e(x.name)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('')}<tr><td><strong>Gross</strong></td><td class="numeric"><strong>${money(p.gross)}</strong></td></tr></tbody></table></div></section>
       <section class="panel"><div class="panel-head"><h2>Deductions</h2></div><div class="table-scroll"><table><thead><tr><th>Component</th><th class="numeric">Amount</th></tr></thead><tbody>${p.deductions.map((x) => `<tr><td>${e(x.name)}</td><td class="numeric">${money(x.amount)}</td></tr>`).join('') || '<tr><td colspan="2">None</td></tr>'}<tr><td><strong>Net pay</strong></td><td class="numeric"><strong>${money(p.net)}</strong></td></tr></tbody></table></div></section></div>
@@ -706,6 +707,13 @@ function recordView(form, code) {
 }
 
 export function bind(render, notify, navigate, dirty) {
+  document.querySelectorAll('[data-hrm-print]').forEach((button) => button.addEventListener('click', () => {
+    const [form, runId, employee] = button.dataset.hrmPrint.split(':');
+    const run = PAYROLL_RUNS.find((entry) => entry.id === runId);
+    if (!run) { notify('Open a saved payroll run before printing.'); return; }
+    const payslip = employee ? (run.payslips || []).find((entry) => entry.employee === employee) : null;
+    openPrintDialog({snapshot: buildPayrollSnapshot(run, payslip), defaultAudience: 'internal', onNotify: notify});
+  }));
   document.querySelectorAll('[data-hrm-filter]').forEach((form) => {
     form.addEventListener('input', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; COMMISSION_PAGE = 1; clearTimeout(form._t); form._t = setTimeout(() => render(), 160); });
     form.addEventListener('change', () => { const v = Object.fromEntries(new FormData(form)); F.q = v.q || ''; F.status = v.status || ''; COMMISSION_PAGE = 1; render(); });
@@ -737,6 +745,10 @@ export function bind(render, notify, navigate, dirty) {
 function save(form, notify, navigate, render, dirty) {
   if (!form.reportValidity()) return;
   const kind = form.dataset.hrmForm;
+  const pageByKind = {employee: 'employees', contract: 'contracts', leave: 'leave', attendance: 'attendance', commission: 'commissions', run: 'payroll', benefit: 'benefits', structure: 'structures', calendar: 'calendars'};
+  const page = pageByKind[kind] || 'employees';
+  const editing = form.querySelector('[name="editingCode"],[name="editingId"]')?.value || '';
+  if (!can('people', page, editing ? 'edit' : 'create')) { notify(`The current user is not permitted to ${editing ? 'edit' : 'create'} ${page}. No record was saved.`); return; }
   const v = Object.fromEntries(new FormData(form));
   if (kind === 'attendance') {
     const employee = EMPLOYEES.find((x) => x.code === v.employee);
@@ -910,6 +922,9 @@ function save(form, notify, navigate, render, dirty) {
 }
 
 function action(name, notify, navigate, render) {
+  const page = name.includes('commission') ? 'commissions' : name.includes('leave') ? 'leave' : 'payroll';
+  const required = /^(approve|reject)/.test(name) ? 'approve' : name === 'pay' ? 'submit' : /^(cancel|clawback)/.test(name) ? 'cancel' : /^delete/.test(name) ? 'delete' : 'edit';
+  if (!can('people', page, required)) { notify(`The current user is not permitted to ${required} ${page}. No payroll, commission or leave record was changed.`); return; }
   const code = document.querySelector('.panel-head h2')?.textContent.trim() || '';
   if (['approve-commission', 'cancel-commission', 'clawback-commission'].includes(name)) {
     const c = COMMISSIONS.find((x) => x.id === code);

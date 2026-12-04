@@ -1755,3 +1755,28 @@ Studio pricing/application-seat packaging remain owner decisions.
   physical printing; dashboard resource scope and full declarative designer; complete
   command/read/event catalogue; PostgreSQL enforcement/migration; independent review. Production
   changes, cutover, DNS/TLS/tunnel changes, live providers and customer data remain unauthorized.
+
+### Core document actions, governed printing and service authorization — 5 December 2026
+
+- Re-read the owner's 5 December mandate. Advanced dashboard/Studio/integration expansion is
+  deferred; Core completion and its contracts are the active priority.
+- Document actions: journal print icon now opens the governed print preview (previously the
+  workflow-contract dialog); journal voucher prints debit/credit; advance, payment, ledger, ageing,
+  trial balance, sales order, stock movement, asset, tax, payroll run, payslip and POS actions print
+  standalone documents. Every tested preview excludes the application shell.
+- Printing: invoice line arithmetic now applies stored percentage/fixed discounts, taxes the
+  discounted net and reconciles quantity/price/discount/net/tax/total. The legacy print designer
+  now writes the versioned engine format store on save, duplicate and archive. Ten governed
+  renderings are retained under `docs/design/evidence/print-output/`. PDF/physical output is not
+  claimed.
+- Service authorization: journal update/cancel/delete/reverse/duplicate, invoice cancel/delete,
+  payment cancel/delete, payroll/commission/leave save and actions, and import commit recheck exact
+  authority and refuse read-only direct calls without state change.
+- Verification at this head: **258/258 design tests**, **54/54 browser journeys**, **220 business
+  routes / 1,320 checks**, **102 portal routes**, check and plan validation pass, **10 print
+  renderings**. New retained tests cover discounts, journal columns, direct service denials,
+  payment/import guards and browser document actions.
+- Remaining: remaining document types and a format-first designer, PDF/thermal output, complete
+  command/read/event catalogue, dated allocation events, resource-scoped dashboard reads, full
+  service-level read/export authorization and the Rust/PostgreSQL implementation. Production
+  changes remain unauthorized.

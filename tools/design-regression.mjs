@@ -2389,8 +2389,73 @@ async function authorizationScenario() {
 
 
 
+async function documentActionsScenario() {
+  const printCheck = async (label) => {
+    await sleep(650);
+    const state = await exec(`const d=document.querySelector('#detail-dialog');const f=document.querySelector('[data-print-preview]');const src=f?.srcdoc||'';return {open:Boolean(d?.open),iframe:Boolean(f),len:src.length,shell:/class="shell|class="sidebar|design-notice/.test(src),contract:/workflow contract/i.test(d?.innerText||'')};`);
+    assert(state.open && state.iframe && state.len > 500, `${label} did not open a governed print preview: ${JSON.stringify(state)}`);
+    assert(!state.shell, `${label} print output contains the application shell`);
+    assert(!state.contract, `${label} print icon opened the workflow-contract dialog`);
+    await exec(`document.querySelector('#detail-dialog')?.close(); return true;`);
+    await sleep(220);
+  };
+  // Journal editor: contextual print + functional more-actions menu.
+  await nav('module=accounting&tab=journals');
+  await sleep(500);
+  await exec(`document.querySelector('[data-jr-open]').click(); return true;`);
+  await sleep(550);
+  await exec(`document.querySelector('[data-ac=print]')?.click(); return true;`);
+  await printCheck('Journal voucher');
+  await exec(`document.querySelector('.form-menu summary')?.click(); return true;`);
+  await sleep(200);
+  const menu = await exec(`return [...document.querySelectorAll('.form-menu .menu button')].map((b)=>b.textContent.trim())`);
+  assert(menu.length >= 2 && menu.some((item) => /Cancel entry|Reverse entry|Duplicate/.test(item)), `Journal document menu is not functional: ${menu.join(', ')}`);
+
+  // Advance record: opens the original voucher and prints it.
+  await nav('module=accounting&tab=advances');
+  await sleep(550);
+  await exec(`document.querySelector('[data-adv-tab=transactions]')?.click(); return true;`);
+  await sleep(300);
+  const advance = await exec(`const row=document.querySelector('[data-adv-open]');if(!row)return false;row.click();return true;`);
+  if (advance) {
+    await sleep(500);
+    await exec(`document.querySelector('[data-adv-record-print]')?.click(); return true;`);
+    await printCheck('Advance voucher');
+  }
+
+  // Asset record print.
+  await nav('module=assets&tab=register');
+  await sleep(550);
+  const asset = await exec(`const row=[...document.querySelectorAll('[data-as-edit]')].find((x)=>x.dataset.asEdit.startsWith('asset:')&&!x.dataset.asEdit.startsWith('asset-edit:'));if(!row)return false;row.click();return true;`);
+  if (asset) {
+    await sleep(500);
+    await exec(`document.querySelector('[data-as-print-doc]')?.click(); return true;`);
+    await printCheck('Asset document');
+  }
+
+  // Payslip print.
+  await nav('module=people&tab=payslips');
+  await sleep(550);
+  const payslip = await exec(`const row=[...document.querySelectorAll('[data-hrm-open]')].find((x)=>x.dataset.hrmOpen.startsWith('payslip:'));if(!row)return false;row.click();return true;`);
+  if (payslip) {
+    await sleep(500);
+    await exec(`document.querySelector('[data-hrm-print]')?.click(); return true;`);
+    await printCheck('Payslip');
+  }
+
+  // Sales order print.
+  await nav('module=sales&tab=orders');
+  await sleep(550);
+  const order = await exec(`const row=[...document.querySelectorAll('[data-ord-open]')].find((x)=>x.dataset.ordOpen.startsWith('sales:order:'));if(!row)return false;row.click();return true;`);
+  if (order) {
+    await sleep(500);
+    await exec(`document.querySelector('[data-ord-print]')?.click(); return true;`);
+    await printCheck('Sales order');
+  }
+}
+
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['studio-ai-app', studioAiAppScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario], ['studio-upgrade', studioUpgradeScenario], ['dashboards', dashboardScenario], ['studio-dashboards', studioDashboardScenario], ['sidebar', sidebarScenario], ['authorization', authorizationScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['studio-ai-app', studioAiAppScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario], ['studio-upgrade', studioUpgradeScenario], ['dashboards', dashboardScenario], ['studio-dashboards', studioDashboardScenario], ['sidebar', sidebarScenario], ['authorization', authorizationScenario], ['document-actions', documentActionsScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

@@ -9,6 +9,7 @@ import {WAREHOUSES, STOCK_MOVES, BATCHES, addBatch, allocateBatches, batchPolicy
 import {itemAccountFor} from './item-accounts.js';
 import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
 import {registerArray, registerValue} from './transaction.js';
+import {openPrintDialog, buildOrderSnapshot} from './print-engine.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const badge = (t, k = '') => `<span class="badge ${k}">${e(t)}</span>`;
@@ -298,7 +299,12 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
   document.querySelectorAll('[data-ord-open-fulfil]').forEach((tr) => tr.addEventListener('click', () => { const f = FULFILMENTS.find((x) => x.id === tr.dataset.ordOpenFulfil); if (!f) return; navigate({module: f.module, tab: f.module === 'sales' ? 'deliveries' : 'receipts', mode: 'editor', form: 'delivery', code: f.id}); }));
   document.querySelectorAll('[data-ord-goto-order]').forEach((b) => b.addEventListener('click', () => { const o = ORDERS.find((x) => x.id === b.dataset.ordGotoOrder); if (!o) return; navigate({module: o.module, tab: 'orders', mode: 'editor', form: 'order', code: o.id}); }));
   document.querySelectorAll('[data-ord-party-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'accounting', tab: 'parties', mode: 'editor', code: tr.dataset.ordPartyOpen})));
-  document.querySelector('[data-ord-print]')?.addEventListener('click', () => window.print());
+  document.querySelector('[data-ord-print]')?.addEventListener('click', () => {
+    const code = new URLSearchParams(location.hash.slice(1)).get('code');
+    const record = [...ORDERS, ...QUOTES, ...RFQS].find((entry) => entry.id === code);
+    if (!record) { notify('Open a saved quotation, order or request before printing.'); return; }
+    openPrintDialog({snapshot: buildOrderSnapshot(record), defaultAudience: 'party', onNotify: notify});
+  });
   const form = document.querySelector('[data-ord-form]');
   if (form) {
     const [module, kind] = form.dataset.ordForm.split(':');

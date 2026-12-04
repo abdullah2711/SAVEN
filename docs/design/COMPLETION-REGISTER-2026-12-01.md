@@ -25,7 +25,7 @@ external dependency without stopping unrelated work.
 |---|---|---|
 | Typed Settings pages for sales/purchases, assets, POS, tax, integrations and administration | Implemented: typed sales terms, asset defaults, communications and category pages; POS/Tax/Integrations/Administration index authoritative module records | `settings`, `comms`; discovery audit |
 | Shared shell/register/form consistency and job-based navigation | Implemented and discovery-audited | `design:discovery` 161 routes PASS; route audit; keyboard row links |
-| Document template register and dedicated print designer | Implemented as a legacy template register; governed document output now uses `print-engine.js` and the two surfaces still require consolidation | `print` journey; `tests/design-print-engine.test.mjs`; `docs/design/evidence/print-output/` |
+| Document template register and dedicated print designer | Implemented as a legacy designer whose save/duplicate/archive actions now synchronise versioned `print-engine.js` formats; full format-first designer replacement remains | `print` journey; `tests/design-print-engine.test.mjs`; `docs/design/evidence/print-output/` |
 | Email/WhatsApp communication and delivery workflows | Implemented (simulated delivery) | `comms` journey; channel/template/consent/log evidence |
 | Integration configuration, mapping, logs, exceptions, reconciliation and two synthetic external journeys | Implemented (synthetic sources) | `external-sync` journey; external/sync-log captures |
 | Business onboarding and implementation assistance | Implemented | `onboarding` journey; implementation guide capture |

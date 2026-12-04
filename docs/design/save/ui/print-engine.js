@@ -29,12 +29,17 @@ export const PRINT_DOCUMENT_TYPES = [
   ['stock-count', 'Stock count'], ['journal', 'Journal voucher'], ['payslip', 'Payslip'],
   ['payroll-register', 'Payroll register'], ['production', 'Production document'], ['material-consumption', 'Material consumption'],
   ['asset-acquisition', 'Asset acquisition'], ['asset-disposal', 'Asset disposal'], ['asset-movement', 'Asset movement'],
+  ['asset-register', 'Asset register'], ['depreciation-schedule', 'Depreciation schedule'],
+  ['bill-of-material', 'Bill of material'], ['party-statement', 'Party statement'],
+  ['trial-balance', 'Trial balance'], ['financial-statements', 'Financial statements'],
   ['report', 'Accounting report'], ['studio-document', 'Application document'],
 ];
 
 const baseFormat = (documentType, label, index, audience = 'party') => {
   const thermal = documentType === 'pos-receipt' || documentType === 'receipt' || documentType === 'payment';
   const internal = ['journal', 'payroll-register', 'material-consumption', 'asset-movement', 'report'].includes(documentType) || audience === 'internal';
+  const isJournal = documentType === 'journal';
+  const isPayment = documentType === 'receipt' || documentType === 'payment';
   return {
     id: `PF-${String(index + 1).padStart(3, '0')}-${documentType.toUpperCase()}`,
     documentType,
@@ -51,8 +56,8 @@ const baseFormat = (documentType, label, index, audience = 'party') => {
     header: '',
     footer: '',
     fields: thermal ? ['documentNumber', 'date', 'party', 'lines', 'totals'] : ['documentNumber', 'date', 'dueDate', 'party', 'lines', 'totals', 'taxBreakup', 'bank', 'terms'],
-    lineColumns: thermal ? ['description', 'qty', 'total'] : ['description', 'qty', 'rate', 'discount', 'net', 'tax', 'total'],
-    totals: thermal ? ['gross', 'paid', 'change'] : ['subtotal', 'discount', 'net', 'tax', 'withholding', 'gross', 'paid', 'returned', 'balance'],
+    lineColumns: isJournal ? ['description', 'debit', 'credit'] : isPayment ? ['description', 'amount'] : thermal ? ['description', 'qty', 'total'] : ['description', 'qty', 'rate', 'discount', 'net', 'tax', 'total'],
+    totals: isJournal ? ['debit', 'credit'] : isPayment ? ['amount'] : thermal ? ['gross', 'paid', 'change'] : ['subtotal', 'discount', 'net', 'tax', 'withholding', 'gross', 'paid', 'returned', 'balance'],
     blocks: ['identity', 'facts', 'party', 'lines', 'totals', 'taxBreakup', 'bank', 'terms', 'status'],
     versions: [],
   };
@@ -76,6 +81,23 @@ journalInternal.version = 1;
 journalInternal.versions = [{version: 1, at: nowStamp(), status: 'active', summary: 'Initial internal voucher', body: JSON.parse(JSON.stringify({...journalInternal, versions: []}))}];
 PRINT_FORMATS.push(journalInternal);
 
+export function createPrintFormat({documentType, name, audience = 'party', paper = 'A4', orientation = 'portrait', margins = 12, copies = 1, fields = [], lineColumns = [], totals = [], status = 'active', defaultFor = '', summary = 'Format created'}) {
+  const sequence = PRINT_FORMATS.length + 1;
+  const format = {id: `PF-${String(sequence).padStart(3, '0')}-${String(documentType || 'DOC').toUpperCase()}-${sequence}`, documentType, name, audience, paper, orientation, margins, copies, status, version: 1, defaultFor, identity: {logo: true, showTaxId: true, showContact: true}, header: '', footer: '', fields, lineColumns, totals, blocks: ['identity', 'facts', 'party', 'lines', 'totals', 'taxBreakup', 'bank', 'terms', 'status'], versions: []};
+  format.versions = [{version: 1, at: nowStamp(), status, summary, body: JSON.parse(JSON.stringify({...format, versions: []}))}];
+  PRINT_FORMATS.push(format);
+  return format;
+}
+
+export function savePrintFormat(formatId, patch = {}, {summary = 'Format updated', actor = ''} = {}) {
+  const format = PRINT_FORMATS.find((row) => row.id === formatId);
+  if (!format) throw new Error(`Print format ${formatId} does not exist.`);
+  const next = {...format, ...patch, version: Number(format.version || 1) + 1};
+  next.versions = [...(format.versions || []), {version: next.version, at: nowStamp(), status: next.status || 'active', summary: `${summary}${actor ? ` · ${actor}` : ''}`, body: JSON.parse(JSON.stringify({...next, versions: []}))}];
+  Object.assign(format, next);
+  return format;
+}
+
 export const PRINT_OUTPUTS = [];
 registerArray(PRINT_OUTPUTS, 'print-outputs');
 let OUTPUT_SEQ = PRINT_OUTPUTS.length;
@@ -96,37 +118,63 @@ export function formatsFor(documentType, {audience = ''} = {}) {
   return PRINT_FORMATS.filter((format) => format.documentType === documentType && format.status === 'active' && (!audience || format.audience === audience || format.audience === 'internal'));
 }
 
+function lineDiscount(gross, line) {
+  const type = String(line.discountType ?? line.discount?.type ?? '');
+  const value = Number(line.discountValue ?? line.discount?.value ?? line.discount ?? 0);
+  if (/^\d+(\.\d+)?$/.test(type)) return gross * Number(type) / 100;
+  if (type === 'percent' || type === 'customPct') return gross * value / 100;
+  if (type === 'amount' || type === 'customAmt') return value;
+  return 0;
+}
 function safeLines(snapshot) {
-  return (snapshot.lines || []).map((line, index) => ({
-    key: line.key || `L${index + 1}`,
-    description: line.description || line.item || line.account || 'Line',
-    code: line.item || line.account || '',
-    qty: Number(line.qty ?? 0),
-    rate: Number(line.rate ?? line.price ?? 0),
-    discount: Number(line.discount ?? 0),
-    tax: Number(line.tax ?? 0),
-    net: Number(line.net ?? ((Number(line.qty ?? 0) * Number(line.rate ?? line.price ?? 0)) - Number(line.discount ?? 0))),
-    total: Number(line.total ?? ((Number(line.qty ?? 0) * Number(line.rate ?? line.price ?? 0)) - Number(line.discount ?? 0) + Number(line.tax ?? 0))),
-    custom: line.custom || {},
-  }));
+  return (snapshot.lines || []).map((line, index) => {
+    const qty = Number(line.qty ?? 0);
+    const rate = Number(line.rate ?? line.price ?? 0);
+    const gross = qty * rate;
+    const discount = Number(line.discount ?? lineDiscount(gross, line) ?? 0);
+    const net = Number(line.net ?? (gross - discount));
+    const tax = Number(line.taxAmount ?? line.tax ?? 0);
+    return {
+      key: line.key || `L${index + 1}`,
+      description: line.description || line.item || line.account || 'Line',
+      code: line.item || line.account || '',
+      qty, rate, discount, tax, net,
+      total: Number(line.total ?? (net + tax)),
+      debit: line.debit,
+      credit: line.credit,
+      amount: line.amount,
+      cells: line.cells || {},
+      custom: line.custom || {},
+    };
+  });
 }
 
 export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', documentType = ''} = {}) {
   const isPurchase = kind === 'purchase';
-  const lines = safeLines({lines: (invoice.lines || []).map((line) => ({
-    description: line.description || line.item || line.account || 'Line item',
-    item: line.item,
-    account: line.account,
-    qty: line.qty,
-    price: line.price,
-    discount: 0,
-    tax: Number(line.qty || 0) * Number(line.price || 0) * Number(line.tax || 0) / 100,
-    net: Number(line.qty || 0) * Number(line.price || 0),
-    total: Number(line.qty || 0) * Number(line.price || 0) * (1 + Number(line.tax || 0) / 100),
-  }))});
-  const gross = Number(invoice.gross || lines.reduce((sum, line) => sum + line.total, 0));
-  const net = Number(invoice.net || lines.reduce((sum, line) => sum + line.net, 0));
-  const tax = Number(invoice.tax || round2(gross - net));
+  const lines = safeLines({lines: (invoice.lines || []).map((line) => {
+    const qty = Number(line.qty || 0);
+    const price = Number(line.price || 0);
+    const gross = qty * price;
+    const discount = round2(lineDiscount(gross, line));
+    const net = round2(gross - discount);
+    const taxRate = Number(line.tax || 0);
+    const tax = round2(net * taxRate / 100);
+    return {
+      description: line.description || line.item || line.account || 'Line item',
+      item: line.item,
+      account: line.account,
+      qty,
+      price,
+      discount,
+      net,
+      tax,
+      total: round2(net + tax),
+    };
+  })});
+  const gross = Number(invoice.gross ?? lines.reduce((sum, line) => sum + line.total, 0));
+  const net = Number(invoice.net ?? lines.reduce((sum, line) => sum + line.net, 0));
+  const tax = Number(invoice.tax ?? round2(lines.reduce((sum, line) => sum + line.tax, 0)));
+  const discount = round2(lines.reduce((sum, line) => sum + line.discount, 0));
   return {
     documentType: documentType || (isPurchase ? 'purchase-bill' : 'sales-invoice'),
     documentId: invoice.id,
@@ -140,7 +188,7 @@ export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', docum
     party: {name: invoice.party || '', code: '', registration: ''},
     currency: {code: 'PKR', symbol: 'PKR', decimals: 2},
     lines,
-    totals: {subtotal: net, discount: 0, net, tax, withholding: Number(invoice.withholding || 0), gross, paid: Number(invoice.paid || 0), returned: Number(invoice.returned || 0), balance: Number(invoice.balance ?? round2(gross - Number(invoice.paid || 0) - Number(invoice.returned || 0)))},
+    totals: {subtotal: round2(net + discount), discount, net, tax, withholding: Number(invoice.withholding || 0), gross, paid: Number(invoice.paid || 0), returned: Number(invoice.returned || 0), balance: Number(invoice.balance ?? round2(gross - Number(invoice.paid || 0) - Number(invoice.returned || 0)))},
     custom: invoice.custom || {},
     taxBreakup: tax ? [{authority: invoice.taxAuthority || 'Tax', base: net, rate: '', amount: tax}] : [],
     authority: invoice.taxAuthority || '',
@@ -174,6 +222,161 @@ export function buildSimpleSnapshot({documentType, documentId, documentNumber = 
   return {documentType, documentId: documentId || documentNumber, documentNumber: documentNumber || documentId, state, date, dueDate, reference, business: businessIdentity(), bank: bankDetails(), party: typeof party === 'string' ? {name: party} : party, currency, lines: cleanLines, totals, custom, taxBreakup, source, notes, permissions: {fieldDenials: fieldDenials(currentUser())}};
 }
 
+export function buildJournalSnapshot(journal) {
+  const lines = (journal.lines || []).map((line, index) => ({
+    description: [line.account, line.description || line.narrative || '', line.party ? `· ${line.party}` : '', line.project ? `· ${line.project}` : '', line.location ? `· ${line.location}` : '', line.costCentre ? `· ${line.costCentre}` : ''].filter(Boolean).join(' '),
+    debit: Number(line.debit || 0) || undefined,
+    credit: Number(line.credit || 0) || undefined,
+    key: `L${index + 1}`,
+  }));
+  const debit = round2(lines.reduce((sum, line) => sum + Number(line.debit || 0), 0));
+  const credit = round2(lines.reduce((sum, line) => sum + Number(line.credit || 0), 0));
+  return buildSimpleSnapshot({
+    documentType: 'journal',
+    documentId: journal.editingId || journal.id || journal.number || 'DRAFT-JOURNAL',
+    documentNumber: journal.number || journal.id || 'Draft journal',
+    state: journal.locked ? (journal.state || 'posted') : 'draft',
+    date: journal.date,
+    reference: journal.reference || journal.number || '',
+    party: journal.narrative || 'Internal journal',
+    notes: journal.narrative || '',
+    lines,
+    totals: {debit, credit},
+  });
+}
+
+export function buildPaymentSnapshot(payment, kind = 'receipt') {
+  const allocations = payment.allocations || [];
+  const lines = allocations.length ? allocations.map((allocation, index) => ({
+    description: `${allocation.id || allocation.document || payment.against || 'Document'}${allocation.method ? ` · ${allocation.method}` : ''}${allocation.account ? ` · ${allocation.account}` : ''}`,
+    amount: Number(allocation.amount || 0),
+    key: `L${index + 1}`,
+  })) : [{description: payment.against ? `Settlement of ${payment.against}` : payment.notes || 'Unallocated receipt', amount: Number(payment.amount || 0)}];
+  return buildSimpleSnapshot({
+    documentType: kind === 'payment' ? 'payment' : 'receipt',
+    documentId: payment.id,
+    documentNumber: payment.id,
+    state: payment.state || 'posted',
+    date: payment.date,
+    party: payment.party || '',
+    reference: payment.reference || '',
+    lines,
+    totals: {amount: Number(payment.amount || 0)},
+    notes: payment.notes || '',
+  });
+}
+
+export function buildOrderSnapshot(order) {
+  const type = order.docType === 'quotation' ? 'quotation' : order.module === 'purchases' ? (order.docType === 'rfq' ? 'purchase-order' : 'purchase-order') : 'sales-order';
+  const lines = (order.lines || []).map((line, index) => {
+    const qty = Number(line.qty || 0);
+    const price = Number(line.price || 0);
+    const gross = qty * price;
+    const discount = round2(lineDiscount(gross, line));
+    const net = round2(gross - discount);
+    const tax = round2(net * Number(line.tax || 0) / 100);
+    return {description: line.description || line.item || 'Line', item: line.item, qty, rate: price, discount, net, tax, total: round2(net + tax), key: `L${index + 1}`};
+  });
+  const net = round2(lines.reduce((sum, line) => sum + line.net, 0));
+  const tax = round2(lines.reduce((sum, line) => sum + line.tax, 0));
+  return buildSimpleSnapshot({
+    documentType: type,
+    documentId: order.id,
+    documentNumber: order.id,
+    state: order.status || 'draft',
+    date: order.date,
+    dueDate: order.due || order.validUntil || '',
+    party: order.party || '',
+    reference: order.reference || '',
+    lines,
+    totals: {subtotal: round2(net + lines.reduce((sum, line) => sum + line.discount, 0)), discount: round2(lines.reduce((sum, line) => sum + line.discount, 0)), net, tax, gross: round2(net + tax)},
+    notes: order.description || '',
+  });
+}
+
+export function buildStockSnapshot(document, kind = 'goods-receipt') {
+  const lines = (document.lines || [document]).map((line, index) => ({
+    description: `${line.item || document.item || 'Item'}${line.warehouse || document.warehouse ? ` · ${line.warehouse || document.warehouse}` : ''}${line.batch || document.batch ? ` · batch ${line.batch || document.batch}` : ''}`,
+    qty: Number(line.qty ?? document.qty ?? 0),
+    rate: Number(line.value || document.value || 0),
+    net: Number(line.value || document.value || 0),
+    total: Number(line.value || document.value || 0),
+    key: `L${index + 1}`,
+  }));
+  const value = round2(lines.reduce((sum, line) => sum + Number(line.total || 0), 0));
+  return buildSimpleSnapshot({
+    documentType: kind,
+    documentId: document.id,
+    documentNumber: document.id,
+    state: document.status || 'posted',
+    date: document.date,
+    party: document.party || '',
+    reference: document.reference || document.source || '',
+    lines,
+    totals: {subtotal: value, net: value, gross: value},
+    notes: document.notes || '',
+  });
+}
+
+export function buildAssetSnapshot(asset, movement = null) {
+  const type = movement?.type === 'disposal' ? 'asset-disposal' : movement?.type ? 'asset-movement' : 'asset-acquisition';
+  const lines = movement ? [{description: `${movement.type} · ${movement.reference || movement.source || ''}`, amount: Number(movement.amount || 0)}] : [{description: `${asset.name} · ${asset.category || ''} · in service ${asset.inService || asset.date || ''}`, amount: Number(asset.cost || 0)}];
+  return buildSimpleSnapshot({
+    documentType: type,
+    documentId: movement?.id || asset.code,
+    documentNumber: movement?.id || asset.code,
+    state: asset.status === 'disposed' ? 'disposed' : 'posted',
+    date: movement?.date || asset.date,
+    party: asset.custodian || asset.supplier || '',
+    reference: movement?.reference || asset.invoiceRef || '',
+    lines,
+    totals: {amount: Number(movement?.amount ?? asset.cost ?? 0)},
+    notes: asset.notes || movement?.notes || '',
+  });
+}
+
+export function buildPayrollSnapshot(run, payslip = null) {
+  const slips = payslip ? [payslip] : (run.payslips || []);
+  const lines = slips.flatMap((slip) => [
+    ...(slip.earnings || []).map((earning) => ({description: `${slip.name || slip.employee} · ${earning.name}`, amount: Number(earning.amount || 0)})),
+    ...(slip.deductions || []).map((deduction) => ({description: `${slip.name || slip.employee} · ${deduction.name}`, amount: -Number(deduction.amount || 0)})),
+  ]);
+  const gross = round2(slips.reduce((sum, slip) => sum + Number(slip.gross || 0), 0));
+  const net = round2(slips.reduce((sum, slip) => sum + Number(slip.net || 0), 0));
+  return buildSimpleSnapshot({
+    documentType: payslip ? 'payslip' : 'payroll-register',
+    documentId: payslip ? `${run.id}-${payslip.employee}` : run.id,
+    documentNumber: payslip ? `${run.id} · ${payslip.employee}` : run.id,
+    state: run.status || 'draft',
+    date: run.date,
+    party: payslip ? payslip.name : `${slips.length} employees`,
+    reference: run.period,
+    lines,
+    totals: {gross, net, amount: net},
+    notes: `Payroll period ${run.period || ''}. Gross ${money(gross)}; net ${money(net)}.`,
+  });
+}
+
+export function buildReportSnapshot({title, period = '', asAt = '', columns = [], rows = [], totals = {}, notes = ''}) {
+  const keys = columns.map((column) => column.label);
+  const lines = rows.map((row, index) => {
+    const cells = {};
+    keys.forEach((key, columnIndex) => { cells[key] = typeof row === 'object' && !Array.isArray(row) ? row[key] : row[columnIndex]; });
+    return {description: String(Array.isArray(row) ? row[0] : row[keys[0]] ?? ''), cells, key: `R${index + 1}`};
+  });
+  return buildSimpleSnapshot({
+    documentType: 'report',
+    documentId: title,
+    documentNumber: title,
+    state: 'posted',
+    date: asAt || period,
+    party: period ? `Period ${period}` : '',
+    lines,
+    totals,
+    notes,
+  });
+}
+
 const has = (format, field) => (format.fields || []).includes(field);
 const lineVisible = (format, key) => (format.lineColumns || []).includes(key);
 const blocked = (snapshot, field) => (snapshot.permissions?.fieldDenials || []).includes(field);
@@ -200,16 +403,19 @@ function paperClass(format) {
 
 function lineCell(key, line) {
   if (key === 'description') return `${e(line.description)}${line.code ? `<small class="print-code">${e(line.code)}</small>` : ''}`;
+  if (key === 'debit') return line.debit !== undefined ? e(money(line.debit)) : '—';
+  if (key === 'credit') return line.credit !== undefined ? e(money(line.credit)) : '—';
+  if (key === 'amount') return line.amount !== undefined ? e(money(line.amount)) : '—';
   if (key === 'qty') return e(String(line.qty));
   if (key === 'rate') return e(money(line.rate));
   if (key === 'discount') return line.discount ? e(money(line.discount)) : '—';
   if (key === 'net') return e(money(line.net));
   if (key === 'tax') return line.tax ? e(money(line.tax)) : '—';
   if (key === 'total') return e(money(line.total));
-  return e(String(line.custom?.[key] ?? ''));
+  return e(String(line.cells?.[key] ?? line.custom?.[key] ?? ''));
 }
 
-const columnLabel = (key) => ({description: 'Description', qty: 'Qty', rate: 'Rate', discount: 'Discount', net: 'Net', tax: 'Tax', total: 'Total'}[key] || key);
+const columnLabel = (key) => ({description: 'Description', qty: 'Qty', rate: 'Rate', discount: 'Discount', net: 'Net', tax: 'Tax', total: 'Total', debit: 'Debit', credit: 'Credit', amount: 'Amount'}[key] || key);
 
 export function renderPrintHtml(snapshot, format = resolvePrintFormat(snapshot.documentType)) {
   const lines = snapshot.lines || [];
@@ -220,7 +426,7 @@ export function renderPrintHtml(snapshot, format = resolvePrintFormat(snapshot.d
   const header = `<div class="print-facts"><span><b>${e(snapshot.documentNumber || '')}</b></span>${snapshot.date ? `<span>${e(snapshot.date)}</span>` : ''}${snapshot.dueDate && has(format, 'dueDate') ? `<span>Due ${e(snapshot.dueDate)}</span>` : ''}${snapshot.reference ? `<span>Ref ${e(snapshot.reference)}</span>` : ''}</div>`;
   const party = has(format, 'party') ? `<div class="print-party"><small>${format.audience === 'internal' ? 'Party / account' : 'Bill to'}</small><strong>${e(snapshot.party?.name || '')}</strong>${snapshot.party?.registration ? `<span>${e(snapshot.party.registration)}</span>` : ''}</div>` : '';
   const lineTable = `<table class="print-lines"><thead><tr>${columns.map((key) => `<th class="${['qty', 'rate', 'discount', 'net', 'tax', 'total'].includes(key) ? 'numeric' : ''}">${e(columnLabel(key))}</th>`).join('')}</tr></thead><tbody>${lines.map((line) => `<tr>${columns.map((key) => `<td class="${['qty', 'rate', 'discount', 'net', 'tax', 'total'].includes(key) ? 'numeric' : ''}">${lineCell(key, line)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${columns.length}">No lines</td></tr>`}</tbody></table>`;
-  const totalRows = (format.totals || []).map((key) => ({subtotal: ['Subtotal', totals.subtotal], discount: ['Discount', totals.discount], net: ['Net', totals.net], tax: ['Tax', totals.tax], withholding: ['Withholding', totals.withholding], gross: ['Total', totals.gross], paid: ['Paid', totals.paid], returned: ['Returned', totals.returned], balance: ['Balance', totals.balance], change: ['Change', totals.change]}[key])).filter((row) => row && row[1] !== undefined && row[1] !== null);
+  const totalRows = (format.totals || []).map((key) => ({subtotal: ['Subtotal', totals.subtotal], discount: ['Discount', totals.discount], net: ['Net', totals.net], tax: ['Tax', totals.tax], withholding: ['Withholding', totals.withholding], gross: ['Total', totals.gross], paid: ['Paid', totals.paid], returned: ['Returned', totals.returned], balance: ['Balance', totals.balance], change: ['Change', totals.change], debit: ['Total debit', totals.debit], credit: ['Total credit', totals.credit], amount: ['Amount', totals.amount]}[key])).filter((row) => row && row[1] !== undefined && row[1] !== null);
   const totalsTable = totalRows.length ? `<div class="print-totals">${totalRows.map(([label, value], index) => `<div class="${index === totalRows.length - 1 ? 'print-grand-total' : ''}"><span>${e(label)}</span><strong>${blocked(snapshot, 'reports.cogs') && label === 'Balance' ? '—' : e(money(value))}</strong></div>`).join('')}</div>` : '';
   const tax = has(format, 'taxBreakup') && (snapshot.taxBreakup || []).length ? `<div class="print-block"><h3>Tax break-up</h3><table class="print-mini"><thead><tr><th>Authority</th><th class="numeric">Base</th><th class="numeric">Amount</th></tr></thead><tbody>${snapshot.taxBreakup.map((row) => `<tr><td>${e(row.authority || '')}</td><td class="numeric">${e(money(row.base))}</td><td class="numeric">${e(money(row.amount))}</td></tr>`).join('')}</tbody></table></div>` : '';
   const custom = Object.entries(snapshot.custom || {}).filter(([, value]) => value !== '' && value !== null && value !== undefined).length ? `<div class="print-block"><h3>Additional information</h3><dl class="print-custom">${Object.entries(snapshot.custom).filter(([, value]) => value !== '' && value !== null && value !== undefined).map(([key, value]) => `<div><dt>${e(key.replaceAll('_', ' '))}</dt><dd>${e(String(value))}</dd></div>`).join('')}</dl></div>` : '';
@@ -251,17 +457,18 @@ export function recordPrintOutput({snapshot, format, mode}) {
   return output;
 }
 
-export function openPrintDialog({snapshot, defaultAudience = 'party', onNotify = null} = {}) {
+export function openPrintDialog({snapshot, defaultAudience = 'party', onNotify = null, format = null} = {}) {
   const dialog = document.querySelector('#detail-dialog');
   if (!dialog) return;
-  let formats = formatsFor(snapshot.documentType, {audience: defaultAudience});
-  if (!formats.length) formats = formatsFor(snapshot.documentType);
+  const override = format ? {...format, id: format.id || 'PF-ADHOC', version: format.version || 1} : null;
+  let formats = override ? [override] : formatsFor(snapshot.documentType, {audience: defaultAudience});
+  if (!formats.length) formats = override ? [override] : formatsFor(snapshot.documentType);
   if (!formats.length) { onNotify?.(`No active print format is configured for ${snapshot.documentType}.`); return; }
-  let selected = formats.find((format) => format.defaultFor === snapshot.documentType) || formats[0];
+  let selected = formats.find((item) => item.defaultFor === snapshot.documentType) || formats[0];
   dialog.innerHTML = `<div class="dialog-heading"><div><div class="eyebrow">Print · ${e(snapshot.documentNumber || snapshot.documentId || '')}</div><h2 id="detail-title">${e(snapshot.documentNumber || 'Document')}</h2></div><button class="icon-button" data-close="detail" aria-label="Close print">×</button></div><div class="dialog-content print-dialog"><div class="print-dialog-bar"><label>Format<select data-print-format>${formats.map((format) => `<option value="${e(format.id)}" ${format.id === selected.id ? 'selected' : ''}>${e(format.name)} · v${format.version}</option>`).join('')}</select></label><div class="related"><button class="button primary" data-print-action>Print / Save PDF</button></div></div><iframe class="print-preview-frame" title="Print preview" data-print-preview></iframe><p class="form-note">The preview and print use the selected format and frozen document snapshot. The application shell, navigation and controls are not part of the document.</p></div>`;
   const preview = dialog.querySelector('[data-print-preview]');
   const selector = dialog.querySelector('[data-print-format]');
-  const refresh = () => { selected = resolvePrintFormat(snapshot.documentType, {formatId: selector.value}); preview.srcdoc = renderPrintHtml(snapshot, selected); };
+  const refresh = () => { selected = override || resolvePrintFormat(snapshot.documentType, {formatId: selector.value}); preview.srcdoc = renderPrintHtml(snapshot, selected); };
   selector.addEventListener('change', refresh);
   dialog.querySelector('[data-print-action]').addEventListener('click', () => {
     const html = renderPrintHtml(snapshot, selected);
