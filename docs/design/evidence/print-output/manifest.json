@@ -1,0 +1,85 @@
+{
+  "at": "2026-12-04T16:43:54.288Z",
+  "engine": "docs/design/save/ui/print-engine.js",
+  "note": "Standalone governed document renderings. PNG files are browser renderings of these documents, not screenshots of the application. PDF generation requires the browser print dialog or the production backend and is not claimed here.",
+  "documents": [
+    {
+      "name": "standard-invoice",
+      "file": "docs/design/evidence/print-output/standard-invoice.html",
+      "documentType": "sales-invoice",
+      "formatId": "PF-001-SALES-INVOICE",
+      "formatVersion": 1,
+      "paper": "A4",
+      "lines": 1,
+      "shellFree": true,
+      "pageRule": "@page{size:A4;margin:12mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/standard-invoice.png"
+    },
+    {
+      "name": "standard-invoice-60-lines",
+      "file": "docs/design/evidence/print-output/standard-invoice-60-lines.html",
+      "documentType": "sales-invoice",
+      "formatId": "PF-001-SALES-INVOICE",
+      "formatVersion": 1,
+      "paper": "A4",
+      "lines": 60,
+      "shellFree": true,
+      "pageRule": "@page{size:A4;margin:12mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/standard-invoice-60-lines.png"
+    },
+    {
+      "name": "cancelled-invoice",
+      "file": "docs/design/evidence/print-output/cancelled-invoice.html",
+      "documentType": "sales-invoice",
+      "formatId": "PF-001-SALES-INVOICE",
+      "formatVersion": 1,
+      "paper": "A4",
+      "lines": 1,
+      "shellFree": true,
+      "pageRule": "@page{size:A4;margin:12mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/cancelled-invoice.png"
+    },
+    {
+      "name": "purchase-bill",
+      "file": "docs/design/evidence/print-output/purchase-bill.html",
+      "documentType": "purchase-bill",
+      "formatId": "PF-002-PURCHASE-BILL",
+      "formatVersion": 1,
+      "paper": "A4",
+      "lines": 1,
+      "shellFree": true,
+      "pageRule": "@page{size:A4;margin:12mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/purchase-bill.png"
+    },
+    {
+      "name": "thermal-receipt",
+      "file": "docs/design/evidence/print-output/thermal-receipt.html",
+      "documentType": "pos-receipt",
+      "formatId": "PF-003-POS-RECEIPT",
+      "formatVersion": 1,
+      "paper": "80mm",
+      "lines": 2,
+      "shellFree": true,
+      "pageRule": "@page{size:80mm auto;margin:3mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/thermal-receipt.png"
+    },
+    {
+      "name": "journal-voucher",
+      "file": "docs/design/evidence/print-output/journal-voucher.html",
+      "documentType": "journal",
+      "formatId": "PF-014-JOURNAL",
+      "formatVersion": 1,
+      "paper": "A4",
+      "lines": 2,
+      "shellFree": true,
+      "pageRule": "@page{size:A4;margin:12mm}",
+      "pdf": "not generated in this environment",
+      "image": "docs/design/evidence/print-output/journal-voucher.png"
+    }
+  ]
+}

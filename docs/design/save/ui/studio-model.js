@@ -639,6 +639,15 @@ export const fieldByKey = (entity, key) => entity?.fields.find((f) => f.key === 
 export const registerForEntity = (app, entityId) => app?.registers.find((r) => r.entityId === entityId) || null;
 export const formForEntity = (app, entityId) => app?.forms.find((f) => f.entityId === entityId) || null;
 export const workflowForEntity = (app, entityId) => app?.workflows.find((w) => w.entityId === entityId) || null;
+// Terminality is derived from the workflow definition, never from a state name.
+// null means the entity has no workflow (master data), which must not be
+// counted as an open workflow item.
+export function isTerminalState(app, entityId, state) {
+  const workflow = workflowForEntity(app, entityId);
+  if (!workflow) return null;
+  return !(workflow.transitions || []).some((transition) => transition.from === state);
+}
+
 export const recordsFor = (installation, entityId) => (installation.data[entityId] || []);
 export const auditStudio = (action, detail, actor = currentPlatformIdentity().name) => {
   const entry = {id: 'SA-' + String(STUDIO_AUDIT.length + 1).padStart(4, '0'), at: nowStamp(), actor, action, detail};
@@ -1352,7 +1361,7 @@ export function addField(app, entityId, {key, label, type = 'text', required = f
 }
 
 export function publishApp(app, {visibility = 'official', notes = ''} = {}) {
-  if (!studioCan('studio.build').allowed && !studioCan('studio.publish').allowed) return {ok: false, reason: 'No Studio publication authority.'};
+  if (!studioCan('studio.publish').allowed) return {ok: false, reason: 'No Studio publication authority. Building an application does not grant release publication.'};
   if (app.ownerType !== 'publisher' && app.ownerBusinessId !== currentPlatformBusiness().id) return {ok: false, reason: 'Only the owning business or the publisher may publish this application.'};
   const validation = validateApp(app);
   if (!validation.ok) return {ok: false, reason: validation.errors.join(' ')};

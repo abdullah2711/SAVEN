@@ -1,6 +1,32 @@
 // Independent synthetic UI fixtures. No business storage or posting endpoint.
 import {cents,decimal} from './model.js';
 import {registerArray, registerObject} from './transaction.js';
+// Configured statement classification. Consumers read these flags instead of
+// guessing from account-code prefixes or English group names. A future chart
+// editor can change the classification without rewriting dashboards/reports.
+const STATEMENT_META = {
+  'Cash and bank': {current: true, cash: true},
+  'Receivables and advances': {current: true},
+  'Inventory': {current: true},
+  'Tax assets': {current: true},
+  'Fixed assets': {nonCurrent: true},
+  'Accumulated depreciation': {nonCurrent: true, contra: true},
+  'Payables': {current: true},
+  'Tax liabilities': {current: true},
+  'Advances': {current: true},
+  'Clearing': {current: true},
+  'Loans and other': {current: true},
+  'Capital and reserves': {equity: true},
+  'Sales — services': {revenue: true},
+  'Other income': {otherIncome: true},
+  'Sales returns': {revenue: true, contra: true},
+  'Cost of sales': {cogs: true},
+  'Operating expenses': {operatingExpense: true},
+  'Impairment and tax': {taxExpense: true},
+  'Depreciation and overhead': {operatingExpense: true},
+  'Purchase returns': {purchaseContra: true},
+};
+const WIP_ACCOUNTS = new Set(['103002', '103004']);
 export const chart = [
   ['101001', 'Cash', 'asset', 'Cash and bank', 'cash', 'cash'],
   ['101002', 'Operating bank', 'asset', 'Cash and bank', 'bank', 'bank'],
@@ -51,7 +77,8 @@ export const chart = [
   ['504001', 'Depreciation expense', 'expense', 'Depreciation and overhead', '', ''],
   ['504002', 'Overhead applied', 'expense', 'Depreciation and overhead', '', ''],
   ['505001', 'Purchase returns', 'expense', 'Purchase returns', '', ''],
-].map(([code, name, type, group, control, subtype]) => ({code, name, type, group, control: control || '', subtype: subtype || '', currency: 'PKR', active: true}));
+
+].map(([code, name, type, group, control, subtype]) => ({code, name, type, group, control: control || '', subtype: subtype || '', currency: 'PKR', active: true, ...(STATEMENT_META[group] || {}), wip: WIP_ACCOUNTS.has(code)}));
 const line=(account,debit,credit,meta={})=>({account,debit,credit,project:'',location:'',costCentre:'',againstVoucher:'',supplierRef:'',...meta});
 export const journals=[{id:'DEMO-JV-001',docType:'journal',date:'2026-11-01',narrative:'Capital introduced',party:'Owner',source:'Journal',lines:[line('101002','5000.00','0.00'),line('301001','0.00','5000.00')]},{id:'DEMO-SI-001',docType:'sales-invoice',date:'2026-11-03',due:'2026-12-03',narrative:'Service invoice',party:'Atlas Studio',source:'Sales invoice',lines:[line('102001','110.00','0.00'),line('402001','0.00','100.00'),line('202001','0.00','10.00')]},{id:'DEMO-PY-001',docType:'receipt',date:'2026-11-05',allocations:[{documentId:'DEMO-SI-001',amount:110,docType:'sales-invoice'}],againstVoucher:'DEMO-SI-001',narrative:'Invoice settlement',party:'Atlas Studio',source:'Payment',lines:[line('101002','110.00','0.00'),line('102001','0.00','110.00')]},{id:'DEMO-PI-001',docType:'purchase-bill',date:'2026-11-07',due:'2026-12-07',narrative:'Purchased services',party:'Willow Supplies',source:'Supplier bill',lines:[line('502001','50.00','0.00'),line('104001','5.00','0.00'),line('201001','0.00','55.00')]}];
 

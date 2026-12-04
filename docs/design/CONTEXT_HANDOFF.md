@@ -1409,3 +1409,35 @@ and live external AI/R2. Planned pages must not be described as complete.
 The fixture remains browser-session only. Production requires the server contract,
 durable audit, permissions, database transactions and migration/restore evidence. Do
 not call a module production-complete because a page exists.
+
+## 4 December 2026 — Core-first closure checkpoint
+
+Read immediately: `docs/design/CORE-CLOSURE-REGISTER-2026-12-04.md`,
+`docs/design/CORE-CLOSURE-EVIDENCE-2026-12-04.md` and the mandate/addendum at the repository root.
+
+Implemented in this increment: central operation authorization and denial audit; envelope-based
+Core command authority with membership/source/release validation and authorize-before-replay;
+fresh read commands; attribute-only/multi-expand/persisted accessible navigation; shared print
+engine with frozen snapshots, versioned formats, `@page` rules and shell-free invoice/bill/POS/
+journal output; dashboard financial corrections (posted-only, as-at ageing, payroll eligibility,
+canonical commissions, configured classification, signed composition, WIP separation, as-at assets,
+manufacturing cost, transfer-aware cash, line-level project allocation, exception statuses,
+revision/scope cache, redacted snapshot, export authorization); Studio no-report/terminality/
+related-aggregate/schema corrections.
+
+Verification: 254 design tests, 53 browser journeys, 220 business routes/1,320 checks, 102 portal
+routes, check/plan/capability pass, six print renderings.
+
+Next exact actions, in order:
+1. Move the legacy print-template designer/register onto `print-engine.js` format versions; add a
+   contextual print action and renderer for every document type in the addendum; generate real PDF
+   artefacts where a print-to-PDF runtime exists and verify thermal output.
+2. Add resource-scope (warehouse/item/customer/employee/cash/POS profile) filters to every
+   dashboard aggregate and table; complete the searchable declarative dashboard designer; add
+   component-level export/drill authorization tests.
+3. Extend the canonical command/read/event catalogue to posting/fulfilment/POS/payroll lifecycle/
+   commissions/settings/import/access/statutory; add the six representative consumer proofs.
+4. Complete the versioned PostgreSQL backend handover for the new authorization, command, print
+   and read contracts. Production enforcement and migration remain separately authorized.
+5. Run three fresh cycles after the next correction and submit the exact commit for independent
+   supervisor review. Do not claim owner acceptance, production persistence or provider activation.

@@ -694,8 +694,37 @@
         "command": {
           "enum": [
             "sales.invoice.create",
-            "accounting.journal.prepare"
-          ]
+            "purchasing.bill.create",
+            "accounting.journal.prepare",
+            "payments.receipt.allocate",
+            "payments.payment.allocate",
+            "payments.advance.create",
+            "payments.advance.apply",
+            "inventory.issue",
+            "inventory.receipt",
+            "inventory.transfer",
+            "wip.cost.accumulate",
+            "wip.release",
+            "manufacturing.order.create",
+            "payroll.run.create",
+            "tax.entry.prepare",
+            "assets.acquire",
+            "assets.depreciation.run",
+            "master.party.upsert",
+            "master.item.upsert",
+            "sales.quote.create",
+            "sales.order.create",
+            "purchasing.order.create",
+            "sales.return.create",
+            "purchasing.return.create",
+            "document.cancel",
+            "document.reverse",
+            "approval.decide",
+            "communication.send",
+            "report.read",
+            "search.read"
+          ],
+          "description": "Canonical Core business command id. The application definition is validated against the versioned command registry; unsupported ids are reported rather than silently accepted."
         },
         "entityId": {
           "type": "string"

@@ -15,3 +15,6 @@ test-results/
 .tools/ui/.npm/
 .agents/skills/**/.DS_Store
 __pycache__/
+
+# Generated print renderings served only for the evidence capture tool.
+docs/design/save/print-output/

@@ -27,6 +27,7 @@ import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
+import {openPrintDialog, buildInvoiceSnapshot} from './print-engine.js';
 import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions, customFieldColumns, customFieldCell, customFieldValue, customFieldByKey, customReportFields, customFieldSummary} from './custom-fields.js';
 import {FORM_DEFINITIONS, layoutFor, setFormField, resetFormLayout, formDefinitionSummary, orderedStandardFields} from './form-definitions.js';
 
@@ -4231,8 +4232,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       statutorySection.querySelectorAll('[data-stat-print]').forEach((b) => b.addEventListener('click', () => {
         if (!statSource) return;
         const authority = b.dataset.statPrint === 'standard' ? '' : b.dataset.statPrint;
-        const printTemplate = authority ? null : (PRINT_TEMPLATES.find((t) => t.document === 'Sales invoice' && t.defaultFor === 'Sales invoice' && t.status !== 'Archived') || PRINT_TEMPLATES.find((t) => t.document === 'Sales invoice' && t.status !== 'Archived'));
-        printDocument(invoicePrintHtml(statSource, authority || 'standard', authority ? submissionFor(statSource.id, authority) : null, printTemplate));
+        if (!authority) {
+          openPrintDialog({snapshot: buildInvoiceSnapshot(statSource, {kind, state: statSource.state}), defaultAudience: 'party', onNotify: notify});
+          return;
+        }
+        printDocument(invoicePrintHtml(statSource, authority, submissionFor(statSource.id, authority), null));
       }));
     }
     const openInvoicePayment = (target) => {
@@ -4393,8 +4397,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         if (!sourceNow) return;
         const authority = b.dataset.statPrint === 'standard' ? '' : b.dataset.statPrint;
         const submission = authority ? submissionFor(sourceNow.id, authority) : null;
-        const printTemplateNow = authority ? null : (PRINT_TEMPLATES.find((t) => t.document === 'Sales invoice' && t.defaultFor === 'Sales invoice' && t.status !== 'Archived') || PRINT_TEMPLATES.find((t) => t.document === 'Sales invoice' && t.status !== 'Archived'));
-        printDocument(invoicePrintHtml(sourceNow, authority || 'standard', submission, printTemplateNow));
+        if (!authority) {
+          openPrintDialog({snapshot: buildInvoiceSnapshot(sourceNow, {kind, state: sourceNow.state}), defaultAudience: 'party', onNotify: notify});
+          return;
+        }
+        printDocument(invoicePrintHtml(sourceNow, authority, submission, null));
       }));
       root.querySelector('[data-inv-menu-return]')?.addEventListener('click', () => { if (sourceNow) navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'return', code: sourceNow.id}); });
       root.querySelector('[data-inv-menu-duplicate]')?.addEventListener('click', () => { if (!sourceNow) return; if ((sourceNow.lines || []).some((l) => !l.item || !ITEMS.some((i) => i.code === l.item))) { notify('This sample document has no item codes; create a new document instead of duplicating it.'); return; } const copy = {...sourceNow, id: nextInvoiceNumber(kind), date: '2026-11-30', due: '2026-12-30', session: true, state: 'draft'}; INVOICES.push({...copy, kind, net: sourceNow.net, tax: sourceNow.tax, gross: sourceNow.gross, netDue: sourceNow.netDue ?? sourceNow.gross}); notify('Document duplicated into a new draft.'); navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'invoice', code: copy.id}); });
@@ -4405,7 +4412,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       root.querySelector('[data-inv-menu-delete]')?.addEventListener('click', () => deleteInvoice(INVOICES.find((x) => x.id === editingCode)));
       root.querySelector('[data-inv-menu-payment]')?.addEventListener('click', () => openInvoicePayment(sourceNow));
       root.querySelector('[data-inv-menu-stock]')?.addEventListener('click', () => openInvoiceStock(sourceNow));
-      root.querySelector('[data-inv-print]')?.addEventListener('click', () => window.print());
+      root.querySelector('[data-inv-print]')?.addEventListener('click', () => {
+        const current = invoiceRows(kind).find((row) => row.id === (form?.querySelector('[name="editingCode"]')?.value || '')) || null;
+        if (!current) { notify('Save the draft before printing it as a document.'); return; }
+        openPrintDialog({snapshot: buildInvoiceSnapshot(current, {kind, state: current.state}), defaultAudience: 'party', onNotify: notify});
+      });
       const recalc = () => {
         const d = captureInvoice(kind, root);
         const t = invoiceTotals(kind, d.lines);
@@ -4745,7 +4756,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         INVOICES.push({...src, id, kind, date: '2026-11-30', due: '2026-12-30', state: 'draft', session: true, netDue: src.netDue ?? src.gross, lines: src.lines || [], withholding: src.withholding || []});
         navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'invoice', code: id});
       });
-      sec?.querySelector('[data-inv-print]')?.addEventListener('click', () => window.print());
+      sec?.querySelector('[data-inv-print]')?.addEventListener('click', () => {
+        if (!src) { notify('No document is open to print.'); return; }
+        openPrintDialog({snapshot: buildInvoiceSnapshot(src, {kind, state: src.state}), defaultAudience: 'party', onNotify: notify});
+      });
     }
     const retForm = document.querySelector(`[data-return-form="${kind}"]`);
     document.querySelector(`[data-return-form="${kind}"] [data-form-cancel]`)?.addEventListener('click', goBack);
@@ -6977,13 +6991,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const net = round2(cashLines.reduce((n, l) => n + num(l.debit) - num(l.credit), 0));
       if (d.date < range().from) { opening = round2(opening + net); continue; }
       if (d.date > range().to) continue;
-      inflow = round2(inflow + cashLines.reduce((n, l) => n + num(l.debit), 0));
-      outflow = round2(outflow + cashLines.reduce((n, l) => n + num(l.credit), 0));
       const cls = cashFlowClass(d, cashSet);
-      if (cls !== 'transfer') flows[cls] = round2(flows[cls] + net);
+      if (cls !== 'transfer') {
+        inflow = round2(inflow + cashLines.reduce((n, l) => n + num(l.debit), 0));
+        outflow = round2(outflow + cashLines.reduce((n, l) => n + num(l.credit), 0));
+        flows[cls] = round2(flows[cls] + net);
+      }
       bySource.set(d.source, round2((bySource.get(d.source) || 0) + net));
     }
-    const movement = round2(inflow - outflow), closing = round2(opening + movement);
+    const movement = round2(flows.operating + flows.investing + flows.financing), closing = round2(opening + movement);
     const accountsUsed = cashFlowAccounts().map((a) => `${a.code} ${a.name}`).join(' · ');
     return `<section class="panel">
       <div class="panel-head"><h2>Cash movement statement</h2><span class="badge">Direct, from configured cash and bank accounts</span></div>
@@ -8536,12 +8552,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const types = Array.isArray(payload.types) && payload.types.length ? payload.types : ['party', 'item', 'invoice', 'bill', 'journal', 'payment'];
     const out = [];
     const push = (type, id, label, extra = {}) => { if (out.length < limit) out.push({type, id, label, ...extra}); };
-    if (types.includes('party')) PARTIES.filter((p) => resourceAllowed(p.type === 'customer' ? 'customers' : 'suppliers', p.code) && `${p.code} ${p.name}`.toLowerCase().includes(q)).forEach((p) => push('party', p.code, `${p.code} · ${p.name}`));
-    if (types.includes('item')) ITEMS.filter((i) => `${i.code} ${i.name}`.toLowerCase().includes(q)).forEach((i) => push('item', i.code, `${i.code} · ${i.name}`));
-    if (types.includes('invoice')) invoiceRows('sales').filter((r) => `${r.id} ${r.party}`.toLowerCase().includes(q)).forEach((r) => push('invoice', r.id, `${r.id} · ${r.party}`, {balance: r.balance, state: r.state}));
-    if (types.includes('bill')) invoiceRows('purchase').filter((r) => `${r.id} ${r.party}`.toLowerCase().includes(q)).forEach((r) => push('bill', r.id, `${r.id} · ${r.party}`, {balance: r.balance, state: r.state}));
-    if (types.includes('journal')) journalDocs().filter((d) => `${d.id} ${d.narrative || ''} ${d.party || ''}`.toLowerCase().includes(q)).forEach((d) => push('journal', d.id, `${d.id} · ${d.narrative || 'Journal'}`));
-    if (types.includes('payment')) PAYMENTS.filter((p) => `${p.id} ${p.party}`.toLowerCase().includes(q)).forEach((p) => push('payment', p.id, `${p.id} · ${p.party}`));
+    // Every result type is gated by its own page permission and resource scope;
+    // one broad search permission must never expose another module's records.
+    if (types.includes('party') && accessCan('accounting', 'parties', 'view')) PARTIES.filter((p) => resourceAllowed(p.type === 'customer' ? 'customers' : 'suppliers', p.code) && `${p.code} ${p.name}`.toLowerCase().includes(q)).forEach((p) => push('party', p.code, `${p.code} · ${p.name}`));
+    if (types.includes('item') && accessCan('inventory', 'items', 'view')) ITEMS.filter((i) => resourceAllowed('items', i.code) && `${i.code} ${i.name}`.toLowerCase().includes(q)).forEach((i) => push('item', i.code, `${i.code} · ${i.name}`));
+    if (types.includes('invoice') && accessCan('sales', 'invoices', 'view')) invoiceRows('sales').filter((r) => `${r.id} ${r.party}`.toLowerCase().includes(q)).forEach((r) => push('invoice', r.id, `${r.id} · ${r.party}`, {balance: r.balance, state: r.state}));
+    if (types.includes('bill') && accessCan('purchases', 'bills', 'view')) invoiceRows('purchase').filter((r) => `${r.id} ${r.party}`.toLowerCase().includes(q)).forEach((r) => push('bill', r.id, `${r.id} · ${r.party}`, {balance: r.balance, state: r.state}));
+    if (types.includes('journal') && accessCan('accounting', 'journals', 'view')) journalDocs().filter((d) => `${d.id} ${d.narrative || ''} ${d.party || ''}`.toLowerCase().includes(q)).forEach((d) => push('journal', d.id, `${d.id} · ${d.narrative || 'Journal'}`));
+    if (types.includes('payment') && accessCan('accounting', 'payments', 'view')) PAYMENTS.filter((p) => `${p.id} ${p.party}`.toLowerCase().includes(q)).forEach((p) => push('payment', p.id, `${p.id} · ${p.party}`));
     return {ok: true, status: 'read', documents: out.map((x) => ({type: x.type, id: x.id})), totals: {matches: out.length}, data: out};
   }
 

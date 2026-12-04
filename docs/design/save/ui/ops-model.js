@@ -224,16 +224,18 @@ for (const a of ASSETS) {
   const charge = monthlyDepreciationForPeriod(a, '2026-11-30');
   if (charge > 0.005) ASSET_MOVEMENTS.push({id: 'AM-DEP-2026-11-' + a.code, asset: a.code, date: '2026-11-30', type: 'depreciation', amount: charge, component: 'cost', source: 'Depreciation run', reference: 'DEP-2026-11', notes: 'November 2026 period charge'});
 }
-export function assetMovements(asset) { const code = typeof asset === 'string' ? asset : asset?.code; return ASSET_MOVEMENTS.filter((m) => m.asset === code); }
-export function assetOriginalCost(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'acquisition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
-export function assetAdditions(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'addition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
-export function assetCostCorrections(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'cost correction').reduce((n, m) => n + Number(m.amount || 0), 0)); }
-export function assetCost(asset) { return r2(assetOriginalCost(asset) + assetAdditions(asset) + assetCostCorrections(asset)); }
-export function assetRevaluation(asset) { return r2(assetMovements(asset).filter((m) => m.type === 'revaluation').reduce((n, m) => n + Number(m.amount || 0), 0)); }
-export function assetImpairment(asset) { return r2(assetMovements(asset).filter((m) => ['impairment', 'impairment reversal'].includes(m.type)).reduce((n, m) => n + (m.type === 'impairment reversal' ? -Math.abs(Number(m.amount) || 0) : Number(m.amount || 0)), 0)); }
-export function assetDepreciationComponents(asset) {
+// Every asset reader accepts an optional as-at date so registers, reports,
+// dashboards and historical reprints share one calculation.
+export function assetMovements(asset, asOf = '9999-12-31') { const code = typeof asset === 'string' ? asset : asset?.code; return ASSET_MOVEMENTS.filter((m) => m.asset === code && String(m.date || '') <= asOf); }
+export function assetOriginalCost(asset, asOf) { return r2(assetMovements(asset, asOf).filter((m) => m.type === 'acquisition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetAdditions(asset, asOf) { return r2(assetMovements(asset, asOf).filter((m) => m.type === 'addition').reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetCostCorrections(asset, asOf) { return r2(assetMovements(asset, asOf).filter((m) => m.type === 'cost correction').reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetCost(asset, asOf) { return r2(assetOriginalCost(asset, asOf) + assetAdditions(asset, asOf) + assetCostCorrections(asset, asOf)); }
+export function assetRevaluation(asset, asOf) { return r2(assetMovements(asset, asOf).filter((m) => m.type === 'revaluation').reduce((n, m) => n + Number(m.amount || 0), 0)); }
+export function assetImpairment(asset, asOf) { return r2(assetMovements(asset, asOf).filter((m) => ['impairment', 'impairment reversal'].includes(m.type)).reduce((n, m) => n + (m.type === 'impairment reversal' ? -Math.abs(Number(m.amount) || 0) : Number(m.amount || 0)), 0)); }
+export function assetDepreciationComponents(asset, asOf) {
   const out = {cost: 0, additions: 0, revaluation: 0};
-  for (const m of assetMovements(asset).filter((x) => ['depreciation', 'opening depreciation', 'depreciation correction'].includes(x.type))) {
+  for (const m of assetMovements(asset, asOf).filter((x) => ['depreciation', 'opening depreciation', 'depreciation correction'].includes(x.type))) {
     if (m.components) {
       for (const component of ['cost', 'additions', 'revaluation']) out[component] = r2(out[component] + Number(m.components[component] || 0));
     } else {
@@ -243,8 +245,8 @@ export function assetDepreciationComponents(asset) {
   }
   return out;
 }
-export function assetAccumulated(asset) { const c = assetDepreciationComponents(asset); return r2(c.cost + c.additions + c.revaluation); }
-export function assetCarrying(asset) { return r2(assetCost(asset) + assetRevaluation(asset) - assetAccumulated(asset) - assetImpairment(asset)); }
+export function assetAccumulated(asset, asOf) { const c = assetDepreciationComponents(asset, asOf); return r2(c.cost + c.additions + c.revaluation); }
+export function assetCarrying(asset, asOf) { return r2(assetCost(asset, asOf) + assetRevaluation(asset, asOf) - assetAccumulated(asset, asOf) - assetImpairment(asset, asOf)); }
 export function monthlyDepreciation(asset) {
   const cost = assetCost(asset) + assetRevaluation(asset);
   const accumulated = assetAccumulated(asset), impairment = assetImpairment(asset);
@@ -271,7 +273,8 @@ export function monthlyDepreciationForPeriod(asset, periodEnd) {
   if (!days) return 0;
   return r2((monthlyDepreciation(asset) * days) / daysInMonth);
 }
-export function assetNbv(asset) { return assetCarrying(asset); }
+export function assetNbv(asset, asOf) { return assetCarrying(asset, asOf); }
+export function assetActiveAt(asset, asOf = '9999-12-31') { return (!asset.date || String(asset.date) <= asOf) && (!asset.disposedOn || String(asset.disposedOn) > asOf); }
 
 // Seeded operational postings. These journals and documents are the same
 // authoritative records consumed by the trial balance, ledger, asset register,

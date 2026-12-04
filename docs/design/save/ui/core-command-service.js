@@ -2,7 +2,8 @@
 // module adapters; it never writes a second ledger, stock or document store.
 import {COMMAND_BY_ID, previewBusinessCommand, executeBusinessCommand} from './business-commands.js';
 import {businessById, membershipFor, entitlementFor} from './platform-store.js';
-import {can, withinLimit, currentUser, resourceAllowed} from './access-store.js';
+import {installationById} from './studio-model.js';
+import {can, withinLimit, currentUser, userById, resourceAllowed, canField} from './access-store.js';
 import {postingProblem} from './periods.js';
 import {previewTransaction} from './transaction.js';
 
@@ -38,18 +39,45 @@ export function createCoreCommandService(adapters = {}) {
     if (!business) return {ok: false, reason: 'Unknown business.'};
     const membership = membershipFor(envelope.identityId, envelope.businessId);
     if (!membership) return {ok: false, reason: 'The identity has no active membership in this business.'};
+    if (envelope.membershipId && membership.id !== envelope.membershipId) return {ok: false, reason: 'The supplied membership does not belong to this identity and business.'};
     const entitlement = entitlementFor(envelope.businessId);
     if (!entitlement.core) return {ok: false, reason: 'Core is not entitled for this business.'};
+    if (envelope.source?.type === 'studio') {
+      const installation = installationById(envelope.source.installationId);
+      if (!installation) return {ok: false, reason: 'The source application installation does not exist.'};
+      if (installation.businessId !== envelope.businessId) return {ok: false, reason: 'The source installation belongs to another business.'};
+      if (installation.status !== 'Active') return {ok: false, reason: `The source installation is ${installation.status}; new Core effects are blocked while retained evidence stays available.`};
+      if (envelope.source.applicationId && installation.appId !== envelope.source.applicationId) return {ok: false, reason: 'The source application does not match the installation.'};
+      if (envelope.source.releaseId && installation.releaseId && envelope.source.releaseId !== installation.releaseId) return {ok: false, reason: 'The source release does not match the active installation release.'};
+    }
     const definition = COMMAND_BY_ID[envelope.command];
     if (!definition) return {ok: false, reason: `Unknown command ${envelope.command}.`};
-    const [module, page, action] = permissionParts(definition.permission);
-    if (module && page && action && !can(module, page, action)) return {ok: false, reason: `${currentUser().name} has no ${definition.permission} authority.`};
+    const kindPermissions = {sales: 'sales.invoices.edit', purchase: 'purchases.bills.edit', journal: 'accounting.journals.edit', payment: 'accounting.payments.edit', stock: 'inventory.movements.edit'};
+    const effectivePermission = envelope.command === 'document.cancel' ? (kindPermissions[envelope.payload?.kind] || definition.permission) : definition.permission;
+    const [module, page, action] = permissionParts(effectivePermission);
+    // Permission is evaluated for the envelope identity, not whichever Core
+    // user happens to be selected in the browser. Membership and permission
+    // must agree on the same principal.
+    const principal = userById(envelope.identityId) || (membership?.identityId ? userById(membership.identityId) : null);
+    if (!principal) return {ok: false, reason: 'The command identity is not an active access principal.'};
+    if (membership?.identityId && envelope.identityId && membership.identityId !== envelope.identityId) return {ok: false, reason: 'The membership does not belong to the command identity.'};
+    if (module && page && action && !can(module, page, action, principal)) return {ok: false, reason: `${principal.name} has no ${effectivePermission} authority.`};
+    for (const [resourceType, keys] of Object.entries(definition.resources || {})) {
+      for (const key of keys) {
+        const value = envelope.payload?.[key];
+        if (value === undefined || value === null || value === '') continue;
+        if (!resourceAllowed(resourceType, value, principal)) return {ok: false, reason: `${resourceType} ${value} is outside ${principal.name}'s resource scope.`};
+      }
+    }
+    for (const field of definition.fields || []) {
+      if (!canField(field, principal)) return {ok: false, reason: `The ${field} field is restricted for ${principal.name}.`};
+    }
     const amount = authoritativeAmount(authoritativeQuote?.totals || {});
     const limitAction = envelope.command === 'approval.decide' ? 'approve'
       : /^(assets|inventory|wip|manufacturing|payroll|tax|document)/.test(envelope.command) ? 'post'
       : 'submit';
     if (amount > 0 && !withinLimit(limitAction, amount)) return {ok: false, reason: `The authoritative transaction value ${money(amount)} is above the current ${limitAction} authority.`};
-    return {ok: true, reason: `${definition.permission} granted to ${membership.id}; Core entitlement active; authoritative value ${money(amount)}.`, membership, business, entitlement, amount};
+    return {ok: true, reason: `${effectivePermission} granted to ${principal.name} via ${membership.id}; Core entitlement active; authoritative value ${money(amount)}.`, membership, business, entitlement, amount};
   }
 
   function preview(envelope, authoritativeQuote = null) {

@@ -7,15 +7,19 @@ import {BUSINESS_TODAY} from './periods.js';
 import {
   STOCK_MOVES, stockBalances, WAREHOUSES, BATCHES, ASSETS, ASSET_MOVEMENTS,
   ASSET_CATEGORIES, WORK_ORDERS, BOMS, WORK_CENTRES,
+  assetCost, assetAdditions, assetRevaluation, assetAccumulated, assetImpairment,
+  assetCarrying, assetActiveAt,
 } from './ops-model.js';
 import {PROJECT_COSTS, PROJECT_WIP_RELEASES, PROJECT_BOQ} from './screens.js';
 import {EMPLOYEES, PAYROLL_RUNS, COMMISSIONS} from './hrm.js';
+import {commissionSummary} from './commission-entitlement.js';
 import {POS_SALES, POS_RETURNS, TILLS, POS_PROFILES, POS_METHODS, POS_DISCOUNTS} from './pos.js';
 import {PRODUCTIONS} from './manufacturing.js';
-import {IMPORT_BATCHES} from './import-store.js';
+import {IMPORT_BATCHES, IMPORT_ATTEMPTS} from './import-store.js';
 import {QUOTES, ORDERS, RFQS} from './orders.js';
 import {EXTERNAL_EXCEPTIONS, SUBMISSIONS, INTEGRATION_CONFIG} from './integrations-store.js';
-import {can, canField, currentUser} from './access-store.js';
+import {can, canField, currentUser, fieldDenials, visibleModules} from './access-store.js';
+import {businessStateFingerprint} from './business-commands.js';
 import {registerObject} from './transaction.js';
 import {
   money, integer, pct, round2, compactMoney, shortMoney,
@@ -63,15 +67,19 @@ function balanceValue(row) { return row.type === 'asset' ? signedAsset(row) : si
 function buildSnapshot(docs, accounts, from, to) {
   const rows = trial(docs, {from, to}, accounts);
   const sheet = statements(docs, {from, to}, accounts);
-  const revenue = round2(rows.filter((row) => row.type === 'income').reduce((sum, row) => sum + incomeMovement(row), 0));
-  const cogs = round2(rows.filter((row) => row.code === '501001').reduce((sum, row) => sum + expenseMovement(row), 0));
+  // Classification comes from configured account metadata, not code prefixes.
+  const revenue = round2(rows.filter((row) => row.revenue || row.group === 'Sales — services' || row.group === 'Sales returns').reduce((sum, row) => sum + incomeMovement(row), 0));
+  const otherIncome = round2(rows.filter((row) => row.otherIncome).reduce((sum, row) => sum + incomeMovement(row), 0));
+  const cogs = round2(rows.filter((row) => row.cogs).reduce((sum, row) => sum + expenseMovement(row), 0));
   const totalExpense = round2(rows.filter((row) => row.type === 'expense').reduce((sum, row) => sum + expenseMovement(row), 0));
-  const cash = round2(rows.filter((row) => row.type === 'asset' && row.group === 'Cash and bank').reduce((sum, row) => sum + signedAsset(row), 0));
+  const cash = round2(rows.filter((row) => row.type === 'asset' && row.cash).reduce((sum, row) => sum + signedAsset(row), 0));
   const fixedAssets = round2(rows.filter((row) => row.type === 'asset' && row.group === 'Fixed assets').reduce((sum, row) => sum + signedAsset(row), 0));
   const accumulatedDepreciation = round2(rows.filter((row) => row.type === 'asset' && row.group === 'Accumulated depreciation').reduce((sum, row) => sum + Number(row.closingCredit || 0), 0));
-  const impairment = round2(rows.filter((row) => row.type === 'asset' && row.code.startsWith('107')).reduce((sum, row) => sum + Number(row.closingCredit || 0), 0));
-  const currentAssets = round2(rows.filter((row) => row.type === 'asset' && !['Fixed assets', 'Accumulated depreciation'].includes(row.group)).reduce((sum, row) => sum + signedAsset(row), 0));
-  const currentLiabilities = round2(rows.filter((row) => row.type === 'liability').reduce((sum, row) => sum + signedLiability(row), 0));
+  const impairment = round2(rows.filter((row) => row.type === 'asset' && row.contra && row.group === 'Accumulated depreciation' && row.code.startsWith('107')).reduce((sum, row) => sum + Number(row.closingCredit || 0), 0));
+  const currentAssets = round2(rows.filter((row) => row.type === 'asset' && row.current !== false && !row.nonCurrent).reduce((sum, row) => sum + signedAsset(row), 0));
+  const nonCurrentAssets = round2(rows.filter((row) => row.type === 'asset' && row.nonCurrent).reduce((sum, row) => sum + signedAsset(row), 0));
+  const currentLiabilities = round2(rows.filter((row) => row.type === 'liability' && row.current !== false).reduce((sum, row) => sum + signedLiability(row), 0));
+  const nonCurrentLiabilities = round2(rows.filter((row) => row.type === 'liability' && row.current === false).reduce((sum, row) => sum + signedLiability(row), 0));
   const taxRows = rows.filter((row) => row.subtype === 'tax');
   const taxPayable = round2(taxRows.reduce((sum, row) => sum + Math.max(0, Number(row.closingCredit || 0) - Number(row.closingDebit || 0)), 0));
   const taxRecoverable = round2(taxRows.reduce((sum, row) => sum + Math.max(0, Number(row.closingDebit || 0) - Number(row.closingCredit || 0)), 0));
@@ -79,18 +87,19 @@ function buildSnapshot(docs, accounts, from, to) {
   return {
     rows, sheet, revenue, cogs,
     expenses: round2(totalExpense - cogs),
+    otherIncome,
     grossProfit: round2(revenue - cogs),
-    netProfit: round2(revenue - totalExpense),
+    netProfit: round2(revenue + otherIncome - totalExpense),
     cash, fixedAssets, accumulatedDepreciation, impairment,
-    nonCurrentAssets: round2(fixedAssets - accumulatedDepreciation - impairment),
+    nonCurrentAssets,
     receivables: round2(signedAsset(accountByCode('102001', rows))),
     payables: round2(signedLiability(accountByCode('201001', rows))),
     customerAdvances: round2(signedLiability(accountByCode('203001', rows))),
     supplierAdvances: round2(signedAsset(accountByCode('102005', rows))),
-    inventory: round2(rows.filter((row) => row.code.startsWith('103')).reduce((sum, row) => sum + signedAsset(row), 0)),
-    manufacturingWip: round2(signedAsset(accountByCode('103002', rows))),
-    projectWipLedger: round2(signedAsset(accountByCode('103004', rows))),
-    currentAssets, currentLiabilities,
+    inventory: round2(rows.filter((row) => row.type === 'asset' && row.group === 'Inventory' && !row.wip).reduce((sum, row) => sum + signedAsset(row), 0)),
+    manufacturingWip: round2(rows.filter((row) => row.code === '103002' || (row.group === 'Inventory' && row.wip && row.code === '103002')).reduce((sum, row) => sum + signedAsset(row), 0)),
+    projectWipLedger: round2(rows.filter((row) => row.code === '103004').reduce((sum, row) => sum + signedAsset(row), 0)),
+    currentAssets, currentLiabilities, nonCurrentLiabilities,
     workingCapital: round2(currentAssets - currentLiabilities),
     assets: round2(Number(sheet.assets || 0)),
     liabilities: round2(Number(sheet.liabilities || 0)),
@@ -133,20 +142,16 @@ function stockBalancesAsOf(to) {
 }
 
 function assetFinancial(asset, to = '9999-12-31') {
+  // All asset movement arithmetic is owned by ops-model so the register,
+  // dashboard, reports and historical reprints share one result.
   if (String(asset.date || '') > to) return {cost: 0, additions: 0, revaluation: 0, depreciation: 0, impairment: 0, nbv: 0};
-  const movements = ASSET_MOVEMENTS.filter((movement) => movement.asset === asset.code && String(movement.date || '') <= to);
-  const additions = movements.filter((movement) => movement.type === 'addition').reduce((sum, movement) => sum + Number(movement.amount || 0), 0);
-  const revaluationUp = movements.filter((movement) => movement.type === 'revaluation-up').reduce((sum, movement) => sum + Number(movement.amount || 0), 0);
-  const revaluationDown = movements.filter((movement) => movement.type === 'revaluation-down').reduce((sum, movement) => sum + Number(movement.amount || 0), 0);
-  const depreciation = movements.filter((movement) => ['opening depreciation', 'depreciation'].includes(movement.type)).reduce((sum, movement) => sum + Number(movement.amount || 0), 0);
-  const impairment = movements.filter((movement) => movement.type === 'impairment').reduce((sum, movement) => sum + Number(movement.amount || 0), 0) - movements.filter((movement) => movement.type === 'impairment-reversal').reduce((sum, movement) => sum + Number(movement.amount || 0), 0);
   return {
-    cost: round2(Number(asset.cost || 0) + additions),
-    additions: round2(additions),
-    revaluation: round2(revaluationUp - revaluationDown),
-    depreciation: round2(depreciation),
-    impairment: round2(impairment),
-    nbv: round2(Number(asset.cost || 0) + additions + revaluationUp - revaluationDown - depreciation - impairment),
+    cost: assetCost(asset, to),
+    additions: assetAdditions(asset, to),
+    revaluation: assetRevaluation(asset, to),
+    depreciation: assetAccumulated(asset, to),
+    impairment: assetImpairment(asset, to),
+    nbv: assetCarrying(asset, to),
   };
 }
 
@@ -171,22 +176,25 @@ function buildData(ctx, state) {
 
   const allSales = ctx.invoiceRows('sales');
   const allPurchases = ctx.invoiceRows('purchase');
-  const currentSales = allSales.filter((row) => inRange(row.date, range.from, range.to));
-  const currentPurchases = allPurchases.filter((row) => inRange(row.date, range.from, range.to));
-  const priorSales = compareKey && priorRange ? allSales.filter((row) => inRange(row.date, priorRange.from, priorRange.to)) : [];
-  const priorPurchases = compareKey && priorRange ? allPurchases.filter((row) => inRange(row.date, priorRange.from, priorRange.to)) : [];
-  const openSales = allSales.filter((row) => String(row.date || '') <= range.to && row.state !== 'cancelled' && Number(row.balance) > 0.005);
-  const openPurchases = allPurchases.filter((row) => String(row.date || '') <= range.to && row.state !== 'cancelled' && Number(row.balance) > 0.005);
-  const ar = invoiceAgeing(openSales);
-  const ap = invoiceAgeing(openPurchases);
+  const posted = (row) => (row.state || 'posted') === 'posted';
+  const currentSales = allSales.filter((row) => posted(row) && inRange(row.date, range.from, range.to));
+  const currentPurchases = allPurchases.filter((row) => posted(row) && inRange(row.date, range.from, range.to));
+  const priorSales = compareKey && priorRange ? allSales.filter((row) => posted(row) && inRange(row.date, priorRange.from, priorRange.to)) : [];
+  const priorPurchases = compareKey && priorRange ? allPurchases.filter((row) => posted(row) && inRange(row.date, priorRange.from, priorRange.to)) : [];
+  const openSales = allSales.filter((row) => posted(row) && String(row.date || '') <= range.to && Number(row.balance) > 0.005);
+  const openPurchases = allPurchases.filter((row) => posted(row) && String(row.date || '') <= range.to && Number(row.balance) > 0.005);
+  const ar = invoiceAgeing(openSales, range.to);
+  const ap = invoiceAgeing(openPurchases, range.to);
 
   const sum = (rows, key) => round2(rows.reduce((total, row) => total + Number(row[key] || 0), 0));
   const netSales = sum(currentSales, 'net');
   const priorNetSales = sum(priorSales, 'net');
   const discounts = round2(currentSales.flatMap((row) => row.lines || []).reduce((total, line) => {
     const gross = Number(line.qty || 0) * Number(line.price || 0);
+    const type = String(line.discountType ?? '');
     const value = Number(line.discountValue || 0);
-    return total + (line.discountType === 'percent' || line.discountType === 'customPct' ? gross * value / 100 : line.discountType === 'amount' || line.discountType === 'customAmt' ? value : 0);
+    if (/^\d+(\.\d+)?$/.test(type)) return total + gross * Number(type) / 100;
+    return total + (type === 'percent' || type === 'customPct' ? gross * value / 100 : type === 'amount' || type === 'customAmt' ? value : 0);
   }, 0));
   const priorDiscounts = round2(priorSales.flatMap((row) => row.lines || []).reduce((total, line) => {
     const gross = Number(line.qty || 0) * Number(line.price || 0);
@@ -259,31 +267,46 @@ function buildData(ctx, state) {
   for (const line of itemPurchases) purchaseGroupMap.set(line.group, round2((purchaseGroupMap.get(line.group) || 0) + line.value));
   const purchaseGroups = [...purchaseGroupMap.entries()].map(([label, value]) => ({label, value}));
 
-  const assetRows = ASSETS.filter((asset) => String(asset.date || '') <= range.to).map((asset) => ({
+  const assetRows = ASSETS.filter((asset) => assetActiveAt(asset, range.to)).map((asset) => ({
     ...asset,
     ...assetFinancial(asset, range.to),
     categoryName: (ASSET_CATEGORIES.find((category) => category.code === asset.category) || {}).name || asset.category,
   }));
   const assetTrend = HISTORY_MONTHS.map((key) => {
     const end = monthEnd(key);
-    const cost = ASSETS.filter((asset) => asset.date <= end).reduce((total, asset) => total + Number(asset.cost || 0), 0);
-    const depreciation = ASSET_MOVEMENTS.filter((movement) => ['opening depreciation', 'depreciation'].includes(movement.type) && movement.date <= end).reduce((total, movement) => total + Number(movement.amount || 0), 0);
-    const impairment = ASSET_MOVEMENTS.filter((movement) => movement.type === 'impairment' && movement.date <= end).reduce((total, movement) => total + Number(movement.amount || 0), 0);
-    return {month: key, cost: round2(cost), depreciation: round2(depreciation), impairment: round2(impairment), nbv: round2(cost - depreciation - impairment)};
+    const active = ASSETS.filter((asset) => assetActiveAt(asset, end));
+    const cost = active.reduce((total, asset) => total + assetCost(asset, end) + assetRevaluation(asset, end), 0);
+    const depreciation = active.reduce((total, asset) => total + assetAccumulated(asset, end), 0);
+    const impairment = active.reduce((total, asset) => total + assetImpairment(asset, end), 0);
+    const nbv = active.reduce((total, asset) => total + assetCarrying(asset, end), 0);
+    return {month: key, cost: round2(cost), depreciation: round2(depreciation), impairment: round2(impairment), nbv: round2(nbv)};
   });
 
+  // Allocate by the actual invoice lines/dimensions. A whole invoice is never
+  // assigned to every project named on its header.
+  const projectShare = (invoice, code) => {
+    const lines = (invoice.lines || []).filter((line) => Number(line.qty || 0) > 0);
+    const allocated = lines.filter((line) => line.project === code || (line.projects || []).includes(code));
+    if (allocated.length) {
+      const total = lines.reduce((sum, line) => sum + Number(line.qty || 0) * Number(line.price || 0), 0);
+      const share = total ? allocated.reduce((sum, line) => sum + Number(line.qty || 0) * Number(line.price || 0), 0) / total : 0;
+      return Math.max(0, Math.min(1, share));
+    }
+    const headerMatch = invoice.project === code || (invoice.projects || []).includes(code);
+    return headerMatch ? 1 : 0;
+  };
   const projectRows = PROJECTS.map((project) => {
-    const invoices = allSales.filter((invoice) => inRange(invoice.date, range.from, range.to) && (invoice.project === project.code || (invoice.projects || []).includes(project.code)));
+    const invoices = allSales.filter((invoice) => inRange(invoice.date, range.from, range.to) && projectShare(invoice, project.code) > 0);
     const costs = PROJECT_COSTS.filter((cost) => !cost.reversed && inRange(cost.date, range.from, range.to) && (cost.project === project.code || cost.costObject === project.code));
     const releases = PROJECT_WIP_RELEASES.filter((release) => !release.reversed && inRange(release.date, range.from, range.to) && (release.project === project.code || release.costObject === project.code));
     const budget = PROJECT_BOQ.filter((line) => line.project === project.code && line.status !== 'archived').reduce((total, line) => total + Number(line.budget || (Number(line.qty || 0) * Number(line.rate || 0)) || 0), 0);
     return {
       ...project,
       invoices: invoices.length,
-      revenue: round2(invoices.reduce((total, invoice) => total + Number(invoice.net || 0), 0)),
-      invoiced: round2(invoices.reduce((total, invoice) => total + Number(invoice.gross || 0), 0)),
-      collected: round2(invoices.reduce((total, invoice) => total + Number(invoice.paid || 0), 0)),
-      outstanding: round2(invoices.reduce((total, invoice) => total + Number(invoice.balance || 0), 0)),
+      revenue: round2(invoices.reduce((total, invoice) => total + Number(invoice.net || 0) * projectShare(invoice, project.code), 0)),
+      invoiced: round2(invoices.reduce((total, invoice) => total + Number(invoice.gross || 0) * projectShare(invoice, project.code), 0)),
+      collected: round2(invoices.reduce((total, invoice) => total + Number(invoice.paid || 0) * projectShare(invoice, project.code), 0)),
+      outstanding: round2(invoices.reduce((total, invoice) => total + Number(invoice.balance || 0) * projectShare(invoice, project.code), 0)),
       recordedCost: round2(costs.reduce((total, cost) => total + Number(cost.amount || 0), 0)),
       wip: round2(costs.filter((cost) => cost.classification === 'capitalise').reduce((total, cost) => total + Number(cost.amount || 0), 0) - releases.reduce((total, release) => total + Number(release.amount || 0), 0)),
       budget: round2(budget),
@@ -292,19 +315,23 @@ function buildData(ctx, state) {
   const projectRevenue = round2(projectRows.reduce((total, project) => total + project.revenue, 0));
   const totalInvoiceRevenue = round2(allSales.filter((row) => inRange(row.date, range.from, range.to)).reduce((total, row) => total + Number(row.net || 0), 0));
 
-  const payrollRuns = PAYROLL_RUNS.filter((run) => !['draft', 'cancelled'].includes(run.status)).sort((a, b) => String(a.period).localeCompare(String(b.period)) || String(a.date || '').localeCompare(String(b.date || '')));
-  const latestPayroll = payrollRuns.filter((run) => String(run.period) <= period).at(-1) || payrollRuns.at(-1) || null;
-  const payrollPayslips = latestPayroll?.payslips || [];
+  const eligiblePayrollRuns = PAYROLL_RUNS.filter((run) => !['draft', 'cancelled'].includes(run.status) && String(run.period) <= period).sort((a, b) => String(a.period).localeCompare(String(b.period)) || String(a.date || '').localeCompare(String(b.date || '')));
+  const payrollRuns = eligiblePayrollRuns;
+  const latestPayroll = eligiblePayrollRuns.at(-1) || null;
+  const payrollPayslips = eligiblePayrollRuns.flatMap((run) => run.payslips || []);
+  const paidPayrollRuns = eligiblePayrollRuns.filter((run) => run.status === 'paid');
+  const approvedPayrollRuns = eligiblePayrollRuns.filter((run) => run.status === 'approved');
   const payrollGross = round2(payrollPayslips.reduce((total, payslip) => total + Number(payslip.gross || 0), 0));
   const payrollNet = round2(payrollPayslips.reduce((total, payslip) => total + Number(payslip.net || 0), 0));
   const payrollDeductions = round2(payrollPayslips.reduce((total, payslip) => total + Number(payslip.deductionsTotal || 0), 0));
   const employerContributions = round2(payrollPayslips.reduce((total, payslip) => total + Number(payslip.employerTotal || 0), 0));
+  const payrollLiabilities = round2(approvedPayrollRuns.flatMap((run) => run.payslips || []).reduce((total, payslip) => total + Number(payslip.net || 0) + Number(payslip.employerTotal || 0), 0));
   const payrollDepartmentMap = new Map();
   for (const payslip of payrollPayslips) payrollDepartmentMap.set(payslip.department || 'Other', round2((payrollDepartmentMap.get(payslip.department || 'Other') || 0) + Number(payslip.gross || 0)));
   const commissionRows = COMMISSIONS.filter((commission) => !commission.deleted);
-  const commissionApproved = round2(commissionRows.filter((commission) => commission.status === 'approved').reduce((total, commission) => total + Number(commission.amount || 0), 0));
-  const commissionDraft = round2(commissionRows.filter((commission) => commission.status === 'draft').reduce((total, commission) => total + Number(commission.amount || 0), 0));
-  const commissionPaid = round2(commissionRows.filter((commission) => commission.status === 'paid').reduce((total, commission) => total + Number(commission.amount || 0), 0));
+  const commissionApproved = round2(commissionRows.filter((commission) => commission.status === 'approved').reduce((total, commission) => total + commissionSummary(commission).remaining, 0));
+  const commissionDraft = round2(commissionRows.filter((commission) => commission.status === 'draft').reduce((total, commission) => total + commissionSummary(commission).entitlement, 0));
+  const commissionPaid = round2(commissionRows.reduce((total, commission) => total + commissionSummary(commission).paid, 0));
 
   const stockInRange = STOCK_MOVES.filter((movement) => inRange(movement.date, range.from, range.to));
   const stockReceipts = round2(stockInRange.filter((movement) => movement.type === 'receipt').reduce((total, movement) => total + Number(movement.value || 0), 0));
@@ -314,28 +341,43 @@ function buildData(ctx, state) {
   for (const row of stock) {
     const item = ITEMS.find((entry) => entry.code === row.item) || {name: row.item, group: 'General'};
     const entry = stockByItemMap.get(row.item) || {item: row.item, name: item.name, group: item.group, qty: 0, value: 0, reorder: Number(item.reorder || 0), unit: item.unit || ''};
-    entry.qty = round2(entry.qty + Number(row.qty || 0)); entry.value = round2(entry.value + Math.abs(Number(row.value || 0)));
+    entry.qty = round2(entry.qty + Number(row.qty || 0)); entry.value = round2(entry.value + Number(row.value || 0));
     stockByItemMap.set(row.item, entry);
   }
   const stockByItem = [...stockByItemMap.values()].sort((a, b) => b.value - a.value);
-  const warehouseValues = WAREHOUSES.map((warehouse) => ({label: warehouse.name, value: round2(stock.filter((row) => row.warehouse === warehouse.code).reduce((total, row) => total + Math.abs(Number(row.value || 0)), 0))})).filter((row) => row.value > 0);
+  const warehouseValues = WAREHOUSES.map((warehouse) => ({label: warehouse.name, value: round2(stock.filter((row) => row.warehouse === warehouse.code).reduce((total, row) => total + Number(row.value || 0), 0))})).filter((row) => Math.abs(row.value) > 0.005);
   const itemGroupValues = [...stock.reduce((map, row) => {
     const item = ITEMS.find((entry) => entry.code === row.item) || {};
     const group = item.group || 'General';
-    map.set(group, round2((map.get(group) || 0) + Math.abs(Number(row.value || 0))));
+    map.set(group, round2((map.get(group) || 0) + Number(row.value || 0)));
     return map;
   }, new Map()).entries()].map(([label, value]) => ({label, value}));
   const negativeStock = stock.filter((row) => Number(row.qty) < -0.005);
   const reorderRows = stockByItem.filter((row) => row.reorder > 0).map((row) => ({...row, status: row.qty < row.reorder ? 'Reorder' : 'Covered'}));
 
-  const productionCost = round2(PRODUCTIONS.reduce((total, production) => total + Number(production.total || production.cost || 0), 0));
+  const productionRows = PRODUCTIONS.filter((production) => inRange(production.date, range.from, range.to) && !['cancelled', 'reversed'].includes(String(production.status || '').toLowerCase()));
+  const productionCost = round2(productionRows.reduce((total, production) => total + Number(production.totalCost ?? production.costTotal ?? production.total ?? production.cost ?? 0), 0));
   const workOrders = WORK_ORDERS.map((order) => ({...order, progress: Number(order.qty) ? round2((Number(order.produced || 0) / Number(order.qty)) * 100) : 0}));
 
   const cashAccounts = current.rows.filter((row) => row.type === 'asset' && row.group === 'Cash and bank').map((row) => ({code: row.code, name: `${row.code} · ${row.name}`, balance: round2(signedAsset(row))}));
-  const cashInflows = round2(docs.filter((doc) => inRange(doc.date, range.from, range.to)).flatMap((doc) => doc.lines || []).filter((line) => String(line.account).startsWith('101')).reduce((total, line) => total + Number(line.debit || 0), 0));
-  const cashOutflows = round2(docs.filter((doc) => inRange(doc.date, range.from, range.to)).flatMap((doc) => doc.lines || []).filter((line) => String(line.account).startsWith('101')).reduce((total, line) => total + Number(line.credit || 0), 0));
-  const receiptsDaily = points.map((point) => round2(docs.filter((doc) => doc.docType === 'receipt' && doc.date <= point.to).flatMap((doc) => doc.lines || []).filter((line) => line.account === '102001').reduce((total, line) => total + Number(line.credit || 0), 0)));
-  const paymentsDaily = points.map((point) => round2(docs.filter((doc) => doc.docType === 'payment' && doc.date <= point.to).flatMap((doc) => doc.lines || []).filter((line) => line.account === '201001').reduce((total, line) => total + Number(line.debit || 0), 0)));
+  // Internal transfers move cash between cash/bank accounts in the same
+  // document. They are not external receipts or payments and must not inflate
+  // either movement or the independently derived opening balance.
+  const cashMovement = {inflow: 0, outflow: 0, transfers: 0};
+  for (const doc of docs) {
+    if (!inRange(doc.date, range.from, range.to)) continue;
+    const cashLines = (doc.lines || []).filter((line) => String(line.account).startsWith('101'));
+    const debit = round2(cashLines.reduce((total, line) => total + Number(line.debit || 0), 0));
+    const credit = round2(cashLines.reduce((total, line) => total + Number(line.credit || 0), 0));
+    if (debit > 0 && credit > 0) { cashMovement.transfers = round2(cashMovement.transfers + Math.min(debit, credit)); continue; }
+    cashMovement.inflow = round2(cashMovement.inflow + debit);
+    cashMovement.outflow = round2(cashMovement.outflow + credit);
+  }
+  const cashInflows = cashMovement.inflow;
+  const cashOutflows = cashMovement.outflow;
+  const cashTransfers = cashMovement.transfers;
+  const receiptsDaily = points.map((point) => round2(docs.filter((doc) => doc.docType === 'receipt' && inRange(doc.date, range.from, point.to)).flatMap((doc) => doc.lines || []).filter((line) => line.account === '102001').reduce((total, line) => total + Number(line.credit || 0), 0)));
+  const paymentsDaily = points.map((point) => round2(docs.filter((doc) => doc.docType === 'payment' && inRange(doc.date, range.from, point.to)).flatMap((doc) => doc.lines || []).filter((line) => line.account === '201001').reduce((total, line) => total + Number(line.debit || 0), 0)));
 
   const taxByAuthorityMap = new Map();
   for (const invoice of currentSales) {
@@ -374,14 +416,15 @@ function buildData(ctx, state) {
   const quoteAccepted = QUOTES.filter((quote) => quote.status === 'accepted').length;
 
   const approvals = typeof ctx.approvals === 'function' ? ctx.approvals() : [];
-  const pendingApprovals = approvals.filter((approval) => ['pending', 'returned'].includes(approval.status));
+  const pendingApprovals = approvals.filter((approval) => approval.status === 'pending');
   const bankExceptions = EXTERNAL_EXCEPTIONS.filter((exception) => exception.status === 'open' && exception.source === 'BANK');
   const externalExceptions = EXTERNAL_EXCEPTIONS.filter((exception) => exception.status === 'open');
-  const importExceptions = IMPORT_BATCHES.filter((batch) => batch.status === 'failed' || (batch.errors || []).length > 0);
-  const statutoryExceptions = SUBMISSIONS.filter((submission) => ['failed', 'unknown'].includes(submission.status));
+  const importExceptions = [...IMPORT_BATCHES.filter((batch) => batch.status === 'failed' || (batch.errors || []).length > 0), ...IMPORT_ATTEMPTS.filter((attempt) => attempt.errorCount > 0)];
+  const statutoryExceptions = SUBMISSIONS.filter((submission) => ['failed', 'unknown', 'rejected', 'unconfirmed'].includes(submission.status));
 
-  const posSales = POS_SALES.filter((sale) => inRange(sale.date, range.from, range.to));
-  const posNet = round2(posSales.reduce((total, sale) => total + Number(sale.net ?? sale.total ?? 0), 0));
+  const posSales = POS_SALES.filter((sale) => inRange(sale.date, range.from, range.to) && !['void', 'cancelled'].includes(String(sale.status || '').toLowerCase()));
+  const posReturns = POS_RETURNS.filter((entry) => inRange(entry.date, range.from, range.to) && !['void', 'cancelled'].includes(String(entry.status || '').toLowerCase()));
+  const posNet = round2(posSales.reduce((total, sale) => total + Number(sale.net ?? sale.total ?? 0), 0) - posReturns.reduce((total, entry) => total + Number(entry.net ?? 0), 0));
   const posCount = posSales.length;
   const posAverage = posCount ? round2(posNet / posCount) : 0;
   const openTills = TILLS.filter((till) => till.status === 'open');
@@ -407,19 +450,19 @@ function buildData(ctx, state) {
     itemSales, itemPurchases, salesGroups, purchaseGroups, allSalesDaily, allSalesReturnsDaily, allPurchaseDaily,
     assetRows, assetTrend,
     projectRows, projectRevenue, totalInvoiceRevenue, unallocatedProjectRevenue: round2(totalInvoiceRevenue - projectRevenue),
-    payrollRuns, latestPayroll, payrollGross, payrollNet, payrollDeductions, employerContributions,
+    payrollRuns, latestPayroll, paidPayrollRuns, approvedPayrollRuns, payrollPayslips, payrollGross, payrollNet, payrollDeductions, employerContributions, payrollLiabilities,
     payrollDepartment: [...payrollDepartmentMap.entries()].map(([label, value]) => ({label, value})),
-    commissionRows, commissionApproved, commissionDraft, commissionPaid, headcount: EMPLOYEES.filter((employee) => employee.status === 'Active').length,
+    commissionRows, commissionApproved, commissionDraft, commissionPaid, headcount: EMPLOYEES.filter((employee) => (!employee.join || employee.join <= range.to) && (!employee.separation || employee.separation >= range.to)).length,
     stock, stockInRange, stockReceipts, stockIssues, stockNet: round2(stockReceipts - stockIssues), stockByItem, warehouseValues, itemGroupValues, negativeStock, reorderRows,
-    productionCost, productionCount: PRODUCTIONS.length, workOrders, boms: BOMS, workCentres: WORK_CENTRES,
+    productionCost, productionRows, productionCount: productionRows.length, workOrders, boms: BOMS, workCentres: WORK_CENTRES,
     manufacturingWip: current.manufacturingWip, projectWip: round2(projectRows.reduce((total, project) => total + project.wip, 0)),
-    cashAccounts, cashInflows, cashOutflows, netCashMovement: round2(cashInflows - cashOutflows), receiptsDaily, paymentsDaily,
+    cashAccounts, cashInflows, cashOutflows, cashTransfers, netCashMovement: round2(cashInflows - cashOutflows), receiptsDaily, paymentsDaily,
     taxByAuthority, withholdingRows, statutorySubmissions: SUBMISSIONS, statutoryExceptions,
     approvals, pendingApprovals, bankExceptions, externalExceptions, importExceptions,
     salesOrders, purchaseOrders, salesOrderValue, purchaseOrderValue, orderQuantity, orderFulfilled,
     orderFulfilment: orderQuantity ? round2((orderFulfilled / orderQuantity) * 100) : 0,
     quoteAccepted, quoteConversion: QUOTES.length ? round2((quoteAccepted / QUOTES.length) * 100) : 0,
-    posSales, posNet, posCount, posAverage, openTills, posMethods, posItems, posProfiles: POS_PROFILES, posMethodsList: POS_METHODS, posDiscounts: POS_DISCOUNTS,
+    posSales, posReturns, posNet, posCount, posAverage, openTills, posMethods, posItems, posProfiles: POS_PROFILES, posMethodsList: POS_METHODS, posDiscounts: POS_DISCOUNTS,
     returns: POS_RETURNS.length,
     ctx,
   };
@@ -706,6 +749,17 @@ function renderPerformance(data) {
     ], comparisonRows, {empty: 'No comparison period is selected.'}), {span: 7, hint: data.compareKey ? `Compared with ${monthLabel(data.compareKey)}.` : 'Select a comparison period.'})}${panel('Budget versus actual', emptyState('No approved budget is configured for this period. Actual-versus-budget is not shown.', {title: 'No budget baseline'}), {span: 5, hint: 'A budget comparison appears only when a genuine approved budget exists.'})}</div>`;
 }
 
+function compositionTable(rows, total, totalLabel) {
+  const signed = rows.filter((row) => Math.abs(Number(row.value || 0)) > 0.005).sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+  const sum = round2(signed.reduce((value, row) => value + Number(row.value || 0), 0));
+  const bridge = round2(Number(total || 0) - sum);
+  const tableRows = [...signed.map((row) => ({label: row.label, value: row.value, kind: 'group'})), {label: totalLabel, value: total, kind: 'total'}, ...(Math.abs(bridge) > 0.005 ? [{label: 'Unallocated / rounding bridge', value: bridge, kind: 'bridge'}] : [])];
+  return dataTable([
+    {label: 'Component', key: 'label'},
+    {label: 'Signed amount', key: 'value', numeric: true, render: (row) => `<span class="${classFor(row.value)}">${moneyCell(row.value)}</span>`},
+  ], tableRows, {empty: 'No classified balances for this composition.'});
+}
+
 function renderPosition(data) {
   const assetGroups = data.current.rows.filter((row) => row.type === 'asset').reduce((map, row) => {
     const value = signedAsset(row);
@@ -735,7 +789,7 @@ function renderPosition(data) {
       {label: 'Liabilities', values: data.history('liabilities').map((point) => point.value)},
       {label: 'Equity', values: data.history('equity').map((point) => point.value)},
     ], HISTORY_MONTHS.map(monthLabel), {height: chartHeight(12), tipFormat: (value) => `PKR ${money(value)}`}), {span: 12, hint: 'Ledger position by month; July to November from posted journals.'})
-    + `<div class="dash-layout">${panel('Asset composition', donutChart([...assetGroups.entries()].map(([label, value]) => ({label, value})).filter((item) => item.value > 0)), {span: 6, hint: 'Closing asset groups including accumulated depreciation.'})}${panel('Liability composition', donutChart([...liabilityGroups.entries()].map(([label, value]) => ({label, value})).filter((item) => item.value > 0)), {span: 6, hint: 'Closing liability groups.'})}</div>`
+    + `<div class="dash-layout">${panel('Asset composition and contra bridge', compositionTable([...assetGroups.entries()].map(([label, value]) => ({label, value})), data.current.assets, 'Total assets'), {span: 6, hint: 'Signed closing groups. Accumulated depreciation and impairment remain visible as contra balances; the bridge reconciles to the statement total.'})}${panel('Liability composition', compositionTable([...liabilityGroups.entries()].map(([label, value]) => ({label, value})), data.current.liabilities, 'Total liabilities'), {span: 6, hint: 'Signed closing liability groups reconciled to the statement total.'})}</div>`
     + `<div class="dash-layout">${panel('Current and non-current', dataTable([
       {label: 'Position', key: 'label'},
       {label: 'Amount', key: 'value', numeric: true, render: (row) => moneyCell(row.value)},
@@ -744,7 +798,7 @@ function renderPosition(data) {
       {label: 'Non-current assets', value: data.current.nonCurrentAssets},
       {label: 'Total assets', value: data.current.assets},
       {label: 'Current liabilities', value: data.current.currentLiabilities},
-      {label: 'Non-current liabilities', value: 0},
+      {label: 'Non-current liabilities', value: data.current.nonCurrentLiabilities},
       {label: 'Equity', value: data.current.equity},
       {label: 'Working capital', value: data.current.workingCapital},
     ]), {span: 6, hint: 'Classification follows the configured chart groups.'})}${panel('Significant account movements', dataTable([
@@ -757,7 +811,7 @@ function renderPosition(data) {
 function renderCash(data) {
   const opening = round2(data.current.cash - data.cashInflows + data.cashOutflows);
   return strip(['cash', 'netCashMovement', 'receivables', 'payables'], data)
-    + `<div class="dash-layout">${panel('Cash and bank', lineChart([{label: 'Closing balance', values: data.daily.map((point) => point.snapshot.cash)}], data.daily.map((point) => point.label), {height: chartHeight(7), tipFormat: (value) => `PKR ${money(value)}`}), {span: 7, hint: 'Posted cash and bank control balance.'})}${panel('Cash reconciliation', waterfallChart([
+    + `<div class="dash-layout">${panel('Cash and bank', lineChart([{label: 'Closing balance', values: data.daily.map((point) => point.snapshot.cash)}], data.daily.map((point) => point.label), {height: chartHeight(7), tipFormat: (value) => `PKR ${money(value)}`}), {span: 7, hint: 'Posted cash and bank control balance. Internal transfers are excluded from external receipts and payments.'})}${panel('Cash reconciliation', waterfallChart([
       {label: 'Opening', value: opening, type: 'total'},
       {label: 'Receipts', value: data.cashInflows, type: 'movement'},
       {label: 'Payments', value: -data.cashOutflows, type: 'movement'},
@@ -997,7 +1051,7 @@ function renderAssets(data) {
 
 function renderManufacturing(data) {
   const restricted = !canField('inventory.value');
-  const productionRows = PRODUCTIONS.map((production) => ({...production, value: Number(production.total || production.cost || 0)}));
+  const productionRows = PRODUCTIONS.map((production) => ({...production, value: Number(production.totalCost ?? production.costTotal ?? production.total ?? production.cost ?? 0)}));
   return strip(['manufacturingWip', 'productionBatches', 'openWorkOrders', 'activeBoms'], data)
     + `<div class="dash-layout">${panel('Production output', kpiStack([
       {label: 'Production batches', display: integer(data.productionCount)},
@@ -1377,9 +1431,23 @@ export function createDashboards(ctx) {
   let dataCache = null;
   let dataKey = '';
   function data() {
-    const key = `${UI.period}|${UI.comparison}|${ctx.journalDocs().length}|${ctx.invoiceRows('sales').length}|${ctx.invoiceRows('purchase').length}`;
+    // The cache is scoped to the business revision, identity, field policy and
+    // visible capability set. A posting, correction, role/scope change or user
+    // switch cannot reuse another principal's aggregate.
+    const key = [UI.period, UI.comparison, currentUser().id, fieldDenials().join(','), visibleModules().join(','), businessStateFingerprint()].join('|');
     if (!dataCache || dataKey !== key) { dataCache = buildData(ctx, UI); dataKey = key; }
     return dataCache;
+  }
+  function authorizedSnapshot(period = UI.period, comparison = UI.comparison) {
+    const model = buildData(ctx, {period, comparison});
+    const redacted = {...model};
+    const deny = (key) => { if (key in redacted) redacted[key] = Array.isArray(redacted[key]) ? [] : 0; };
+    if (!canView('payroll')) { for (const key of ['payrollRuns', 'latestPayroll', 'payrollGross', 'payrollNet', 'payrollDeductions', 'employerContributions', 'payrollDepartment', 'commissionRows', 'commissionApproved', 'commissionDraft', 'commissionPaid', 'headcount']) deny(key); }
+    if (!canView('sales') && !canView('receivables')) { for (const key of ['customerRows', 'customerBalanceRows', 'itemSales', 'salesGroups', 'allSales', 'currentSales', 'priorSales', 'openSales', 'overdueSales', 'upcomingSales']) deny(key); }
+    if (!canView('purchasing') && !canView('payables')) { for (const key of ['supplierRows', 'supplierBalanceRows', 'itemPurchases', 'purchaseGroups', 'allPurchases', 'currentPurchases', 'priorPurchases', 'openPurchases', 'overduePurchases', 'upcomingPurchases']) deny(key); }
+    if (!canView('tax')) { for (const key of ['taxByAuthority', 'withholdingRows', 'taxPayable', 'taxRecoverable', 'taxNet', 'taxCollected']) deny(key); }
+    if (!canView('controls')) { for (const key of ['approvals', 'pendingApprovals', 'bankExceptions', 'externalExceptions', 'importExceptions', 'statutoryExceptions']) deny(key); }
+    return {...redacted, authorization: {user: currentUser().id, fieldDenials: fieldDenials(), redacted: true}};
   }
   function dashboardById(id) { return DEFAULT_DASHBOARDS.find((dashboard) => dashboard.id === id) || null; }
   function ownerOf(dashboard) { return dashboard.owner || 'u-owner'; }
@@ -1391,7 +1459,8 @@ export function createDashboards(ctx) {
   function header(dashboard, active = 'overview') {
     const title = dashboard?.title || 'Business overview';
     const description = dashboard?.description || 'Financial and operational performance from authoritative SAVEN records.';
-    return `<div class="dash-header page-heading"><div class="dash-title-block"><div class="dash-kicker">Business intelligence</div><h1>${e(title)}</h1><p>${e(description)}</p></div><div class="dash-controls"><label class="dash-select"><span>Period</span><select data-dash-period>${PERIOD_OPTIONS.map((key) => `<option value="${key}" ${key === UI.period ? 'selected' : ''}>${monthLabel(key)}</option>`).join('')}</select></label><label class="dash-select"><span>Compare</span><select data-dash-compare><option value="previous" ${UI.comparison === 'previous' ? 'selected' : ''}>Previous month</option><option value="none" ${UI.comparison === 'none' ? 'selected' : ''}>No comparison</option></select></label><button class="button dash-icon-button" data-dash-export title="Export visible dashboard tables">Export</button><button class="button dash-icon-button" data-dash-print title="Print dashboard">Print</button><button class="button primary" data-dash-customize="${e(dashboard?.id || '')}">${active === 'designer' ? 'Open designer' : 'Customise'}</button></div></div><div class="dash-subnav"><button class="${active === 'overview' ? 'active' : ''}" data-dash-tab="overview">Overview</button><button class="${active === 'standard' ? 'active' : ''}" data-dash-tab="standard">Standard dashboards</button><button class="${active === 'mine' ? 'active' : ''}" data-dash-tab="mine">My dashboards</button><button class="${active === 'designer' ? 'active' : ''}" data-dash-tab="designer">Designer</button></div><div class="dash-meta"><span>${e(monthLabel(UI.period))} · Financial position as at ${e(monthEnd(UI.period))} · Workflow state as at ${e(BUSINESS_TODAY)}</span><span class="dash-freshness"><i></i>Session fixture · no production data</span></div>`;
+    const canExport = can('overview', 'standard', 'export');
+    return `<div class="dash-header page-heading"><div class="dash-title-block"><div class="dash-kicker">Business intelligence</div><h1>${e(title)}</h1><p>${e(description)}</p></div><div class="dash-controls"><label class="dash-select"><span>Period</span><select data-dash-period>${PERIOD_OPTIONS.map((key) => `<option value="${key}" ${key === UI.period ? 'selected' : ''}>${monthLabel(key)}</option>`).join('')}</select></label><label class="dash-select"><span>Compare</span><select data-dash-compare><option value="previous" ${UI.comparison === 'previous' ? 'selected' : ''}>Previous month</option><option value="none" ${UI.comparison === 'none' ? 'selected' : ''}>No comparison</option></select></label>${canExport ? '<button class="button dash-icon-button" data-dash-export title="Export visible dashboard tables">Export</button><button class="button dash-icon-button" data-dash-print title="Print dashboard">Print</button>' : ''}<button class="button primary" data-dash-customize="${e(dashboard?.id || '')}">${active === 'designer' ? 'Open designer' : 'Customise'}</button></div></div><div class="dash-meta"><span>${e(monthLabel(UI.period))} · Financial position as at ${e(monthEnd(UI.period))} · Workflow state as at ${e(BUSINESS_TODAY)}</span><span class="dash-freshness"><i></i>Session fixture · no production data</span></div>`;
   }
 
   function overview() {
@@ -1501,8 +1570,9 @@ export function createDashboards(ctx) {
         navigate({module: 'overview', tab: 'designer', screen: copy.id});
       } else navigate({module: 'overview', tab: 'designer'});
     }));
-    document.querySelector('[data-dash-print]')?.addEventListener('click', () => window.print());
+    document.querySelector('[data-dash-print]')?.addEventListener('click', () => { if (!can('overview', 'standard', 'export')) { notify('The current role cannot print or export this dashboard.'); return; } window.print(); });
     document.querySelector('[data-dash-export]')?.addEventListener('click', () => {
+      if (!can('overview', 'standard', 'export')) { notify('The current role cannot export this dashboard.'); return; }
       const tables = [...document.querySelectorAll('.dash-table')];
       if (!tables.length) { notify('No tabular data is visible to export on this dashboard.'); return; }
       const lines = [];
@@ -1647,5 +1717,5 @@ export function createDashboards(ctx) {
     });
   }
 
-  return {view, bind, snapshot: (period = UI.period, comparison = UI.comparison) => buildData(ctx, {period, comparison}), dashboards: DEFAULT_DASHBOARDS, metrics: METRICS, canView, store: DASHBOARD_STORE, accessDenied};
+  return {view, bind, snapshot: authorizedSnapshot, dashboards: DEFAULT_DASHBOARDS, metrics: METRICS, canView, store: DASHBOARD_STORE, accessDenied};
 }

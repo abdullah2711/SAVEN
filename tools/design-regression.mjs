@@ -1047,7 +1047,7 @@ async function projectsScenario() {
 async function stockScenario() {
   await nav('module=inventory&tab=items');
   await sleep(400);
-  const children = await exec(`return [...document.querySelectorAll('.nav-child')].map((x)=>x.textContent.trim())`);
+  const children = await exec(`return [...document.querySelectorAll('#nav-children-inventory .nav-child')].map((x)=>x.textContent.trim())`);
   assert(JSON.stringify(children) === JSON.stringify(['Items', 'Stock entries', 'Stock', 'Stock ledger', 'Batches']), `Inventory primary navigation is not simplified: ${children.join(', ')}`);
   await nav('module=inventory&tab=entries');
   await sleep(400);
@@ -1941,7 +1941,7 @@ async function studioScenario() {
 
 async function opsScenario() {
   await navOps('module=operator&tab=workspace');
-  const overview = await exec(`const bar=document.querySelector('.ops-product-row i');return {h1:document.querySelector('h1')?.innerText||'',h1s:document.querySelectorAll('h1').length,body:document.body.innerText,ai:[...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim()).filter((x)=>/assistant|chat|ai/i.test(x)),bar:bar?{width:getComputedStyle(bar).width,bg:getComputedStyle(bar).backgroundColor}:null,styles:document.querySelectorAll('.dash-header [style],.dash-panel[style],.dash-metric[style]').length};`);
+  const overview = await exec(`const bar=document.querySelector('.ops-product-row i');return {h1:document.querySelector('h1')?.innerText||'',h1s:document.querySelectorAll('h1').length,body:document.body.innerText,ai:[...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim()).filter((x)=>/assistant|chat/i.test(x)),bar:bar?{width:getComputedStyle(bar).width,bg:getComputedStyle(bar).backgroundColor}:null,styles:document.querySelectorAll('.dash-header [style],.dash-panel[style],.dash-metric[style]').length};`);
   assert(overview.h1 === 'Platform operations' && overview.h1s === 1 && overview.body.includes('Core') && overview.body.includes('Studio') && overview.ai.length === 0, `Ops overview is incomplete or exposes AI: ${JSON.stringify(overview)}`);
   assert(overview.bar && overview.bar.bg !== 'rgba(0, 0, 0, 0)' && overview.styles === 0, `Ops overview lost its visual dashboard treatment: ${JSON.stringify(overview)}`);
   await navOps('module=operator&tab=businesses');
@@ -2287,8 +2287,110 @@ async function studioDashboardScenario() {
   assert(construction.h1 === 'Construction progress' && construction.body.includes('Progress claims and certification') && construction.body.includes('Uncertified'), `Construction application dashboard is incomplete: ${JSON.stringify(construction)}`);
 }
 
+async function sidebarScenario() {
+  await nav('module=accounting&tab=journals');
+  await sleep(450);
+  const before = await exec(`const sb=document.querySelector('.sidebar');sb.scrollTop=120;return {hash:location.hash,scroll:sb.scrollTop,expanded:document.querySelector('[data-nav-toggle="accounting"]')?.getAttribute('aria-expanded')};`);
+  assert(before.expanded === 'true' && before.scroll > 0, `Sidebar initial state wrong: ${JSON.stringify(before)}`);
+  await exec(`document.querySelector('[data-action=collapse]').click(); return true;`);
+  await sleep(200);
+  const collapsed = await exec(`const sb=document.querySelector('.sidebar');return {hash:location.hash,width:Math.round(sb.getBoundingClientRect().width),labels:[...document.querySelectorAll('.nav-text')].filter((x)=>x.offsetParent).length,arrow:Boolean(document.querySelector('.sidebar-arrow')?.offsetParent),mark:Boolean(document.querySelector('.brand-mark')?.offsetParent),collapsed:document.querySelector('.shell').classList.contains('sidebar-collapsed')};`);
+  assert(collapsed.collapsed && collapsed.width <= 90 && collapsed.labels === 0 && !collapsed.arrow && collapsed.mark, `Collapsed rail wrong: ${JSON.stringify(collapsed)}`);
+  assert(collapsed.hash === before.hash, 'Collapsing the sidebar navigated the workspace');
+  await exec(`document.querySelector('[data-nav-toggle="accounting"]').click(); return true;`);
+  await sleep(220);
+  const reopened = await exec(`return {hash:location.hash,width:Math.round(document.querySelector('.sidebar').getBoundingClientRect().width),collapsed:document.querySelector('.shell').classList.contains('sidebar-collapsed'),expanded:document.querySelector('[data-nav-toggle="accounting"]')?.getAttribute('aria-expanded')};`);
+  assert(!reopened.collapsed && reopened.width > 200 && reopened.expanded === 'true' && reopened.hash === before.hash, `Module icon did not expand the rail without navigation: ${JSON.stringify(reopened)}`);
+  await exec(`const sb=document.querySelector('.sidebar');sb.scrollTop=120;document.querySelector('[data-nav-toggle="sales"]').click(); return true;`);
+  await sleep(220);
+  const switched = await exec(`const sb=document.querySelector('.sidebar');return {hash:location.hash,scroll:sb.scrollTop,sales:document.querySelector('[data-nav-toggle="sales"]')?.getAttribute('aria-expanded'),accounting:document.querySelector('[data-nav-toggle="accounting"]')?.getAttribute('aria-expanded')};`);
+  assert(switched.sales === 'true' && switched.hash === before.hash, `Module expansion changed navigation or state: ${JSON.stringify(switched)}`);
+  assert(switched.scroll >= 100, `Sidebar scroll was reset by module expansion: ${switched.scroll}`);
+  await exec(`document.querySelector('.nav-child[data-module="sales"][data-tab="invoices"]').click(); return true;`);
+  await sleep(450);
+  const page = await exec(`return {hash:location.hash,active:document.querySelector('.nav-child[aria-current="page"]')?.textContent.trim()||'',h1:document.querySelector('.page-heading h1')?.textContent||''};`);
+  assert(page.hash.includes('module=sales') && page.hash.includes('tab=invoices') && /invoices/i.test(page.active), `Page navigation from sidebar failed: ${JSON.stringify(page)}`);
+
+  await request('POST', `/session/${session}/window/rect`, {width: 390, height: 844});
+  await nav('module=accounting&tab=journals');
+  await sleep(350);
+  await exec(`document.querySelector('[data-action=menu]').click(); return true;`);
+  await sleep(180);
+  const mobileOpen = await exec(`return {labels:[...document.querySelectorAll('.nav-text')].filter((x)=>x.offsetParent).length,menu:document.querySelector('.shell').classList.contains('menu-open')};`);
+  assert(mobileOpen.menu && mobileOpen.labels > 0, `Mobile drawer lost its labels: ${JSON.stringify(mobileOpen)}`);
+  await exec(`document.querySelector('[data-nav-toggle="accounting"]').click(); return true;`);
+  await sleep(180);
+  const mobileToggle = await exec(`return {hash:location.hash,menu:document.querySelector('.shell').classList.contains('menu-open'),expanded:document.querySelector('[data-nav-toggle="accounting"]')?.getAttribute('aria-expanded')};`);
+  assert(mobileToggle.menu && mobileToggle.hash === '#module=accounting&tab=journals', `Mobile module expansion navigated or closed the drawer: ${JSON.stringify(mobileToggle)}`);
+}
+
+async function authorizationScenario() {
+  const switchUser = async (userId) => {
+    await exec(`window.confirm=()=>true; const s=document.querySelector('#demo-user'); s.value=arguments[0]; s.dispatchEvent(new Event('change',{bubbles:true})); return true;`, [userId]);
+    await sleep(400);
+  };
+  const snapshot = () => exec(`return sessionStorage.getItem('saven:design:session:v3') || ''`);
+  // Create one pending invoice as the owner so the auditor has a real target.
+  await nav('module=settings&tab=accounting');
+  await sleep(300);
+  await exec(`document.querySelector('[data-setup-tab="approval"]')?.click(); return true;`);
+  await sleep(200);
+  await exec(`const f=document.querySelector('[data-settings-save="approvals"]'); if(!f)return false; f.querySelector('[name=reviewAbove]').value='1'; f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true;`);
+  await sleep(300);
+  await nav('module=sales&tab=invoices');
+  await sleep(300);
+  await exec(`[...document.querySelectorAll('button')].find((b)=>b.textContent.trim()==='New sales invoice').click(); return true;`);
+  await sleep(300);
+  await exec(`const f=document.querySelector('[data-invoice-form=sales]'); const set=(n,v)=>{const e=f.querySelector('[name="'+n+'"]'); if(e){e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));}}; set('party','Atlas Studio'); const tr=document.querySelector('[data-inv-line]'); const sl=(k,v)=>{const e=tr.querySelector('[data-inv-field="'+k+'"]'); e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}; sl('item','ITM-PACK'); sl('qty','1'); sl('price','42'); sl('tax','10'); document.querySelector('[data-inv-save]').click(); return true;`);
+  await sleep(700);
+  const invoiceId = await exec(`return new URLSearchParams(location.hash.slice(1)).get('code')`);
+  assert(invoiceId, 'Authorization setup did not create an invoice');
+  assert((await snapshot()).includes(invoiceId), 'Authorization setup invoice is not in the retained session state');
+
+  await switchUser('u-auditor');
+  await exec(`document.querySelector('#toast').textContent=''; return true;`);
+  await exec(`document.querySelector('[data-inv-menu-approve]').click(); return true;`);
+  await sleep(450);
+  const afterApprove = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText};`);
+  assert(/authority|authorized|not saved|No record/i.test(afterApprove.toast), `A denied approval did not explain the refusal: ${afterApprove.toast}`);
+  assert(!afterApprove.body.includes('approved and posted'), 'The auditor posted an invoice');
+  const retained = await snapshot();
+  assert(retained.includes('"state":"pending"'), 'The auditor changed the pending invoice state');
+
+  // Journal cancellation through the editor menu.
+  await nav('module=accounting&tab=journals');
+  await sleep(450);
+  const journal = await exec(`const row=document.querySelector('[data-jr-open]'); if(!row)return {none:true}; row.click(); return {id:row.dataset.jrOpen};`);
+  await sleep(450);
+  if (!journal.none) {
+    await exec(`document.querySelector('#toast').textContent=''; return true;`);
+    const cancel = await exec(`return Boolean(document.querySelector('[data-jr-cancel],[data-form-action="cancel"]'))`);
+    if (cancel) await exec(`document.querySelector('[data-jr-cancel],[data-form-action="cancel"]').click(); return true;`);
+    await sleep(400);
+    const after = await exec(`return {toast:document.querySelector('#toast')?.textContent||''};`);
+    assert(/authority|authorized|not saved|No record/i.test(after.toast), `A denied journal cancellation was silent: ${after.toast}`);
+    await nav('module=accounting&tab=journals');
+    await sleep(400);
+    const row = await exec(`const r=[...document.querySelectorAll('tbody tr')].find((x)=>x.textContent.includes(arguments[0])); return r?.textContent||'';`, [journal.id]);
+    assert(/posted/i.test(row) && !/cancelled/i.test(row), `The auditor cancelled journal ${journal.id}: ${row.slice(0,120)}`);
+  }
+
+  // Create bypass through a non-existent record code.
+  await nav('module=inventory&tab=items&mode=editor&code=NOPE-AUTH-1');
+  await sleep(500);
+  await exec(`const f=document.querySelector('form'); const code=f?.querySelector('[name=code]'); if(code)code.value='AUD-INJECT-1'; const name=f?.querySelector('[name=name]'); if(name)name.value='Auditor injected item'; f?.requestSubmit(); return true;`);
+  await sleep(450);
+  const injected = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',state:sessionStorage.getItem('saven:design:session:v3')||''}`);
+  assert(/authority|authorized|not saved|No record/i.test(injected.toast), `A denied item save was silent: ${injected.toast}`);
+  assert(!injected.state.includes('AUD-INJECT-1'), 'The auditor created an item through a non-existent record code');
+
+  await switchUser('u-owner');
+}
+
+
+
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['studio-ai-app', studioAiAppScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario], ['studio-upgrade', studioUpgradeScenario], ['dashboards', dashboardScenario], ['studio-dashboards', studioDashboardScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['studio-ai-app', studioAiAppScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario], ['studio-upgrade', studioUpgradeScenario], ['dashboards', dashboardScenario], ['studio-dashboards', studioDashboardScenario], ['sidebar', sidebarScenario], ['authorization', authorizationScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

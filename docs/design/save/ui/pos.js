@@ -11,6 +11,7 @@ import {registerArray, registerObject, runTransaction} from './transaction.js';
 import {currentUser, can, resourceAllowed, limitFor, withinLimit, canField} from './access-store.js';
 import {simulateSubmission, submissionFor, isEnabled as integrationEnabled, integrationProblem, INTEGRATION_CONFIG} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
+import {openPrintDialog, buildPosSnapshot} from './print-engine.js';
 import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell} from './custom-fields.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -432,7 +433,12 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'})); a.download = 'SA7EN-pos-transactions.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
   document.querySelectorAll('[data-pos-receipt]').forEach((b) => b.addEventListener('click', () => { navigate({module: 'pos', tab: 'receipt', code: b.dataset.posReceipt}); }));
-  document.querySelector('[data-pos-print]')?.addEventListener('click', () => window.print());
+  document.querySelector('[data-pos-print]')?.addEventListener('click', () => {
+    const code = new URLSearchParams(location.hash.slice(1)).get('code');
+    const sale = code ? saleById(code) : null;
+    if (!sale) { notify('Open a completed sale receipt before printing.'); return; }
+    openPrintDialog({snapshot: buildPosSnapshot(sale), defaultAudience: 'party', onNotify: notify});
+  });
   document.querySelectorAll('[data-pos-stat-submit]').forEach((b) => b.addEventListener('click', () => {
     const [authority, saleId] = b.dataset.posStatSubmit.split(':');
     const sale = saleById(saleId); if (!sale) { notify('Receipt not found.'); return; }
@@ -443,7 +449,8 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
     const [format, saleId] = b.dataset.posStatPrint.split(':');
     const sale = saleById(saleId); if (!sale) return;
     const authority = format === 'FBR' || format === 'PRA' ? format : '';
-    printDocument(invoicePrintHtml(posInvoiceRecord(sale), format === 'pos' ? 'pos' : format, authority ? submissionFor(sale.id, authority) : null));
+    if (!authority) { openPrintDialog({snapshot: buildPosSnapshot(sale), defaultAudience: 'party', onNotify: notify}); return; }
+    printDocument(invoicePrintHtml(posInvoiceRecord(sale), authority, submissionFor(sale.id, authority)));
   }));
   document.querySelector('[data-pos-return-sale]')?.addEventListener('change', (ev) => { UI.returnSale = ev.target.value; render(); });
   document.querySelectorAll('[data-pos-return-check]').forEach((box) => box.addEventListener('change', () => { const row = box.closest('tr'); const qty = row?.querySelector('[data-pos-return-qty]'); if (qty) qty.disabled = !box.checked; }));

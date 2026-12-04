@@ -1,0 +1,212 @@
+// Core-closure regressions for the 4 December 2026 owner mandate.
+// These tests target authorization, read freshness, Studio definition edge
+// cases and workflow semantics. They are retained evidence, not acceptance by
+// themselves.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {setCurrentUser, AUTH_DENIALS, authorize, userById} from '../docs/design/save/ui/access-store.js';
+import {guardWrite, classifyClick} from '../docs/design/save/ui/write-guard.js';
+import {createScreens, INVOICES} from '../docs/design/save/ui/screens.js';
+import {chart} from '../docs/design/save/ui/accounting-model.js';
+import {createCoreCommandService, commandEnvelope} from '../docs/design/save/ui/core-command-service.js';
+import {businessStateFingerprint, COMMAND_BY_ID, resetCommandState} from '../docs/design/save/ui/business-commands.js';
+import * as inventory from '../docs/design/save/ui/inventory.js';
+import * as wip from '../docs/design/save/ui/wip.js';
+import * as assets from '../docs/design/save/ui/assets.js';
+import * as orders from '../docs/design/save/ui/orders.js';
+import * as manufacturing from '../docs/design/save/ui/manufacturing.js';
+import * as hrm from '../docs/design/save/ui/hrm.js';
+import {isTerminalState, workflowForEntity, STUDIO_APPS} from '../docs/design/save/ui/studio-model.js';
+import * as studioModel from '../docs/design/save/ui/studio-model.js';
+import * as studio from '../docs/design/save/ui/studio.js';
+
+const screens = createScreens({
+  getCompany: () => 'Northstar Trading',
+  range: () => ({from: '2026-11-01', to: '2026-11-30'}),
+  navigate: () => {},
+  notify: () => {},
+  accounts: () => chart,
+  trialView: () => '',
+});
+
+const adapterMap = {
+  ...(screens.commands || {}),
+  'inventory.receipt': inventory.commandStockReceipt,
+  'inventory.issue': inventory.commandStockIssue,
+  'inventory.transfer': inventory.commandStockTransfer,
+  'wip.cost.accumulate': wip.commandWipCost,
+  'wip.release': wip.commandWipRelease,
+  'assets.acquire': assets.commandAssetAcquire,
+  'assets.depreciation.run': assets.commandDepreciationRun,
+  'sales.quote.create': orders.commandQuote,
+  'sales.order.create': orders.commandSalesOrder,
+  'purchasing.order.create': orders.commandPurchaseOrder,
+  'manufacturing.order.create': manufacturing.commandWorkOrder,
+  'payroll.run.create': hrm.commandPayrollRun,
+};
+
+function invoiceEnvelope(overrides = {}) {
+  return commandEnvelope({
+    command: 'sales.invoice.create',
+    payload: {party: 'CUS-101', date: '2026-11-20', due: '2026-12-20', reference: 'AUTH-REG-1', description: 'Authorization regression', lines: [{item: 'ITM-PACK', qty: 1, price: 100, tax: 0}]},
+    identityId: 'u-owner',
+    businessId: 'BIZ-NORTH',
+    membershipId: 'MEM-001',
+    idempotencyKey: 'auth-reg-1',
+    ...overrides,
+  });
+}
+
+test('auditor has no write authority on any high-risk business page', () => {
+  setCurrentUser('u-auditor');
+  const attempts = [
+    ['accounting', 'journals', 'delete'],
+    ['accounting', 'payments', 'create'],
+    ['sales', 'invoices', 'approve'],
+    ['purchases', 'bills', 'approve'],
+    ['inventory', 'receipts', 'create'],
+    ['manufacturing', 'production', 'create'],
+    ['assets', 'depreciation', 'edit'],
+    ['people', 'payroll', 'approve'],
+    ['tax', 'adjustments', 'submit'],
+    ['import', 'new', 'create'],
+    ['settings', 'print', 'edit'],
+    ['access', 'users', 'edit'],
+  ];
+  for (const [module, page, action] of attempts) {
+    const decision = guardWrite(module, page, action);
+    assert.equal(decision.allowed, false, `Auditor was allowed ${module}/${page}:${action}`);
+  }
+  assert.ok(AUTH_DENIALS.length > 0, 'Denied operations were not audited');
+});
+
+test('owner keeps write authority and a denial does not change business state', () => {
+  setCurrentUser('u-owner');
+  assert.equal(guardWrite('accounting', 'journals', 'delete').allowed, true);
+  assert.equal(guardWrite('sales', 'invoices', 'create').allowed, true);
+  assert.equal(guardWrite('import', 'new', 'create').allowed, true);
+  setCurrentUser('u-auditor');
+  const before = businessStateFingerprint();
+  const decision = guardWrite('accounting', 'journals', 'delete');
+  assert.equal(decision.allowed, false);
+  assert.equal(businessStateFingerprint(), before, 'A denied guard changed business state');
+  const visible = classifyClick({dataset: {jrDelete: ''}});
+  assert.equal(visible.preferred, 'delete');
+  assert.equal(classifyClick({dataset: {hrmAction: 'approve-commission'}}).preferred, 'approve');
+  assert.equal(classifyClick({dataset: {mfAction: 'produce:WO-1'}}).preferred, 'submit');
+});
+
+test('command authority follows the envelope identity, not the browser selector', () => {
+  resetCommandState();
+  const service = createCoreCommandService(adapterMap);
+  setCurrentUser('u-owner');
+  const accountant = invoiceEnvelope({identityId: 'u-accountant', membershipId: 'MEM-002', idempotencyKey: 'identity-accountant'});
+  const allowed = service.previewEnvelope(accountant);
+  assert.equal(allowed.ok, true, allowed.reason);
+  const payroll = commandEnvelope({
+    command: 'payroll.run.create',
+    payload: {period: '2026-11', date: '2026-11-30', bankAccount: 'CB-0001'},
+    identityId: 'u-accountant', businessId: 'BIZ-NORTH', membershipId: 'MEM-002',
+    idempotencyKey: 'identity-payroll',
+  });
+  const denied = service.previewEnvelope(payroll);
+  assert.equal(denied.ok, false, 'The accountant acquired the browser owner\'s payroll authority');
+  assert.match(denied.reason, /no people\.payroll\.create authority/i);
+
+  setCurrentUser('u-auditor');
+  const owner = invoiceEnvelope({identityId: 'u-owner', membershipId: 'MEM-001', idempotencyKey: 'identity-owner'});
+  const ownerPreview = service.previewEnvelope(owner);
+  assert.equal(ownerPreview.ok, true, `The owner envelope was denied by the browser's auditor selection: ${ownerPreview.reason}`);
+});
+
+test('forged membership, unknown identity and revoked source state are denied', () => {
+  resetCommandState();
+  const service = createCoreCommandService(adapterMap);
+  setCurrentUser('u-owner');
+  const forgedMembership = service.previewEnvelope(invoiceEnvelope({membershipId: 'MEM-002', idempotencyKey: 'forged-member'}));
+  assert.equal(forgedMembership.ok, false);
+  const unknown = service.previewEnvelope(invoiceEnvelope({identityId: 'u-does-not-exist', membershipId: 'MEM-999', idempotencyKey: 'unknown'}));
+  assert.equal(unknown.ok, false);
+  studioModel.setInstallationStatus(studioModel.installationById('INST-102'), 'Disabled');
+  const disabledSource = service.previewEnvelope(invoiceEnvelope({source: {type: 'studio', applicationId: 'APP-SCHOOL', installationId: 'INST-102', releaseId: 'REL-023', recordId: 'R1'}, idempotencyKey: 'disabled-source'}));
+  studioModel.setInstallationStatus(studioModel.installationById('INST-102'), 'Active');
+  assert.equal(disabledSource.ok, false, 'A disabled installation was accepted as a command source');
+});
+
+test('a write command denied for the envelope identity is audited and changes no state', () => {
+  resetCommandState();
+  const service = createCoreCommandService(adapterMap);
+  const before = businessStateFingerprint();
+  const denied = service.executeEnvelope(invoiceEnvelope({identityId: 'u-auditor', membershipId: 'MEM-001', idempotencyKey: 'auditor-write'}));
+  // The auditor has a platform membership only through the owner's membership
+  // id mismatch, so the command must be refused before any adapter runs.
+  assert.equal(denied.ok, false);
+  assert.equal(businessStateFingerprint(), before, 'A denied command changed business state');
+});
+
+test('read commands stay fresh and are never idempotency-cached', () => {
+  resetCommandState();
+  const service = createCoreCommandService(adapterMap);
+  setCurrentUser('u-owner');
+  const read = commandEnvelope({
+    command: 'report.read', payload: {report: 'invoices'}, identityId: 'u-owner', businessId: 'BIZ-NORTH', membershipId: 'MEM-001',
+    idempotencyKey: 'read-fresh-1',
+  });
+  const first = service.executeEnvelope(read);
+  assert.equal(first.ok, true, first.reason);
+  const before = first.totals.rows;
+  const draft = service.executeEnvelope(invoiceEnvelope({idempotencyKey: 'read-fresh-draft'}));
+  assert.equal(draft.ok, true, draft.reason);
+  const second = service.executeEnvelope({...read, expectedPreview: ''});
+  assert.equal(second.ok, true, second.reason);
+  assert.equal(second.replayed, undefined, 'A read was served from the idempotency cache');
+  assert.equal(second.totals.rows, before + 1, 'The repeated read returned stale data');
+});
+
+test('approval.decide uses a supported page action and document.cancel uses the target kind', () => {
+  assert.equal(COMMAND_BY_ID['approval.decide'].permission, 'approvals.pending.approve');
+  assert.equal(COMMAND_BY_ID['communication.send'].permission, 'settings.communications.edit');
+  assert.equal(COMMAND_BY_ID['search.read'].readOnly, true);
+  assert.equal(COMMAND_BY_ID['report.read'].readOnly, true);
+  const source = readFileSync(new URL('../docs/design/save/ui/core-command-service.js', import.meta.url), 'utf8');
+  assert.ok(source.includes('kindPermissions[envelope.payload?.kind]'), 'document.cancel permission is not target-kind aware');
+});
+
+test('Studio dashboard and reports render a valid application with no report configuration', () => {
+  const created = studioModel.newApp({name: 'Closure no report', key: 'closure_no_report', ownerBusinessId: 'BIZ-NORTH', ownerType: 'customer'});
+  assert.equal(created.ok, true, created.reason);
+  const app = created.app;
+  assert.equal(studioModel.addEntity(app, {name: 'Item'}).ok, true);
+  const entity = studioModel.entityById(app, app.entities[0].id);
+  assert.equal(studioModel.addField(app, entity.id, {key: 'notes', label: 'Notes', type: 'text', required: false}).ok, true);
+  const valid = studioModel.validateApp(app);
+  assert.equal(valid.ok, true, valid.errors.join('; '));
+  assert.equal(studioModel.publishApp(app, {visibility: 'private'}).ok, true);
+  const installed = studioModel.installFromCatalogue(app.id);
+  assert.equal(installed.ok, true, installed.reason);
+  const route = {module: 'studio', tab: 'applications', code: installed.installation.id, form: 'dashboard'};
+  const dashboard = studio.view('applications', route, {});
+  assert.match(dashboard, /No operational report is configured/);
+  assert.doesNotMatch(dashboard, /undefined|NaN|\[object Object\]/);
+  const reports = studio.view('applications', {...route, form: 'reports'}, {});
+  assert.match(reports, /No operational report is configured/);
+  assert.doesNotMatch(reports, /undefined|NaN|\[object Object\]/);
+});
+
+test('workflow terminality is definition-derived, not a state-name guess', () => {
+  const app = {
+    workflows: [{id: 'WF-T', entityId: 'ENT-T', states: ['Draft', 'Part paid', 'Paid', 'Approved', 'Invoiced'], transitions: [
+      {from: 'Draft', to: 'Part paid'}, {from: 'Part paid', to: 'Paid'}, {from: 'Approved', to: 'Paid'},
+    ]}],
+  };
+  assert.equal(isTerminalState(app, 'ENT-T', 'Draft'), false);
+  assert.equal(isTerminalState(app, 'ENT-T', 'Part paid'), false, 'Part paid was treated as terminal by name');
+  assert.equal(isTerminalState(app, 'ENT-T', 'Approved'), false, 'Approved was treated as terminal although Paid remains');
+  assert.equal(isTerminalState(app, 'ENT-T', 'Invoiced'), true);
+  assert.equal(isTerminalState(app, 'ENT-T', 'Paid'), true);
+  assert.equal(isTerminalState(app, 'ENT-MASTER', 'Active'), null, 'Master data was treated as a workflow item');
+  const seeded = STUDIO_APPS.find((entry) => entry.key === 'shareholder');
+  const workflow = workflowForEntity(seeded, seeded.workflows[0].entityId);
+  assert.ok(workflow, 'The shareholder workflow is missing');
+});

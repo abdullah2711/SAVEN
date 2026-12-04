@@ -1719,3 +1719,39 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Remaining boundaries: production PostgreSQL persistence/enforcement, durable records/releases,
   scheduled execution and external delivery, live provider credentials, production migration/cutover,
   independent supervisor review and owner acceptance.
+
+### Core-first authorization, navigation, printing and dashboard correction — 4 December 2026
+
+- Governing instruction: `SAVEN_Core_First_Authoritative_Engine_and_Integration_Mandate.md` and
+  its addendum, merged at `1f9d9a5`. The implementation continues on `opencode/design-theme-v1`
+  and does not merge or deploy.
+- Authorization: `access-store.authorize/requireAuthorized` plus `write-guard.js` evaluate every
+  business form submission and classified mutation button. Auditor/read-only mutation attempts are
+  refused before handlers run and are retained in `AUTH_DENIALS`. Core command authority follows
+  the envelope identity; membership, business, entitlement, source installation and release are
+  validated; replay is authorized before return; read commands are not idempotency-cached. Ops
+  entitlement/seat changes require a named MFA platform identity with an active platform-business
+  membership; Studio publication requires Publisher authority.
+- Navigation: module expansion is attribute-only, multi-expand, persisted (session), never
+  navigates or resets workspace/scroll/unsaved state. Collapsed rail is icons-only with distinct
+  glyphs, tooltips, accessible names and an active marker. Mobile drawer has close/scrim/Escape/
+  focus return. Duplicate Ops module strip and dashboard sub-tabs were removed.
+- Printing: `print-engine.js` renders a frozen document snapshot through a versioned format with
+  stable IDs, audience, paper/margins/orientation, `@page`, status banners, field restrictions and
+  no application shell. Standard sales invoice, purchase bill, POS receipt and journal voucher use
+  it with a format picker and preview. Six standalone renderings are retained under
+  `docs/design/evidence/print-output/`; PDF/physical output is not claimed.
+- Dashboard data corrections: posted-only sales/open items, as-at ageing, payroll eligibility and
+  liabilities, canonical commission summaries, configured account classification, signed
+  composition bridge, WIP/inventory separation, canonical as-at asset movements, manufacturing
+  `totalCost`, internal-transfer-excluded cash flow, line-level project allocation, configured
+  COGS/income, real exception statuses, revision/user/scope-aware cache keys, authorization-filtered
+  snapshot and export permission. Studio no-report, workflow terminality, related-aggregate access
+  and the schema command enum are corrected.
+- Verification at this head: **254/254 design tests**, **53/53 browser journeys**, **220 business
+  routes / 1,320 checks**, **102 portal routes**, `npm run check` PASS, `validate_plan.py` PASS and
+  six print renderings. See `docs/design/CORE-CLOSURE-EVIDENCE-2026-12-04.md`.
+- Remaining: full print designer/format-register consolidation and all document types; PDF/
+  physical printing; dashboard resource scope and full declarative designer; complete
+  command/read/event catalogue; PostgreSQL enforcement/migration; independent review. Production
+  changes, cutover, DNS/TLS/tunnel changes, live providers and customer data remain unauthorized.

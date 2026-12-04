@@ -25,7 +25,7 @@ external dependency without stopping unrelated work.
 |---|---|---|
 | Typed Settings pages for sales/purchases, assets, POS, tax, integrations and administration | Implemented: typed sales terms, asset defaults, communications and category pages; POS/Tax/Integrations/Administration index authoritative module records | `settings`, `comms`; discovery audit |
 | Shared shell/register/form consistency and job-based navigation | Implemented and discovery-audited | `design:discovery` 161 routes PASS; route audit; keyboard row links |
-| Document template register and dedicated print designer | Implemented and verified | `print` journey; print register/designer captures; version history |
+| Document template register and dedicated print designer | Implemented as a legacy template register; governed document output now uses `print-engine.js` and the two surfaces still require consolidation | `print` journey; `tests/design-print-engine.test.mjs`; `docs/design/evidence/print-output/` |
 | Email/WhatsApp communication and delivery workflows | Implemented (simulated delivery) | `comms` journey; channel/template/consent/log evidence |
 | Integration configuration, mapping, logs, exceptions, reconciliation and two synthetic external journeys | Implemented (synthetic sources) | `external-sync` journey; external/sync-log captures |
 | Business onboarding and implementation assistance | Implemented | `onboarding` journey; implementation guide capture |
@@ -102,7 +102,7 @@ Remaining frontend gaps, not silently omitted:
 | System-wide custom form fields | Implemented for Journal entry, Sales invoice, Purchase bill, Receipt/payment, Party, Item and Cash/bank sub-account with types, required rules, choices, help, versioning, rename history and archive/restore | `tests/design-custom-fields.test.mjs`; `forms` journey |
 | Custom register columns | Implemented for invoice, payment, journal, inventory ledger, asset, party, sales/purchase return and batch registers; party/return/batch choosers added in this increment | `registers` and `ledger-columns` journeys |
 | Specialist-register pagination | Implemented at 50 rows for invoice, return, payment, party, item, cash/bank, commission, batch, asset, journal, POS and inventory registers | `registers` journey; route audit |
-| Print-format management | Implemented: 17 versioned templates, A4/A5/80 mm, orientation, fields, header/footer, default per document, duplicate and logical archive; live preview never fabricates an official QR/reference | `tests/design-print-formats.test.mjs`; `print` journey |
+| Print-format management | Partly implemented: the legacy register keeps 17 editable template records, and the new engine owns versioned format IDs, paper rules, frozen snapshots and shell-free output for invoices/bills, POS receipts and journal vouchers. The designer does not yet edit engine formats, and PDF/thermal physical output is unverified | `tests/design-print-formats.test.mjs`; `tests/design-print-engine.test.mjs`; `print` journey; `evidence/print-output/manifest.json` |
 | Capability transitions | Implemented: review activation, dependency refusal, accounting-impact refusal, future-effective disable, print disable/restore with retained templates and fulfilment disable/restore with retained deliveries | `features` journey; capability tests |
 | Comprehensive business scenarios | Implemented: retained order-to-cash and procure-to-pay journeys combine invoice, stock, receipt/payment, return, commission, cancellation, trial balance and stock-to-ledger reconciliation | `order-to-cash`, `procure-to-pay` and supporting journeys |
 
@@ -112,7 +112,7 @@ Remaining frontend gaps, not silently omitted:
 - Live R2 object storage and Workers AI/OpenRouter inference: no authorized bucket/binding or server-side credentials.
 - PostgreSQL production migration/cutover: not authorized; no migration, parity, restore or concurrency evidence.
 - Custom field definitions, versions and register display preferences are session-only in the design fixture; durable storage and server-side revalidation remain backend work.
-- Representative print formats are browser-verified (A4 invoice, A5 purchase bill, 80 mm receipt, internal journal). The remaining document types have registered templates but not a dedicated browser capture each.
+- The shared engine has standalone A4/A5/80 mm renderings for a standard invoice, a 60-line invoice, a cancelled invoice, a purchase bill, a POS receipt and a journal voucher (`docs/design/evidence/print-output/`). No PDF file was generated in this environment and physical thermal output is unverified. The other registered document types do not yet have a contextual engine action.
 - Independent project-supervisor visual/usability review and owner acceptance are not claimed.
 
 Three complete self-audit cycles were run after the supervisor corrective completion. Each

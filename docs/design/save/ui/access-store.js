@@ -12,7 +12,7 @@ import {registerArray, registerObject, runTransaction} from './transaction.js';
 const BUILT = (module, pageId) => (PAGE_MAP[module] || []).some(([id, , , state]) => id === pageId && state === 'built');
 const PRIMARY_PAGES = {inventory: new Set(['items', 'entries', 'balances', 'movements', 'batches'])};
 const ACTIONS = ['view', 'create', 'edit', 'submit', 'approve', 'cancel', 'delete', 'export'];
-const APPROVE_PAGES = new Set(['accounting:journals', 'accounting:payments', 'sales:invoices', 'purchases:bills', 'tax:entries', 'people:payroll', 'assets:depreciation', 'inventory:adjustments', 'approvals:pending']);
+const APPROVE_PAGES = new Set(['accounting:journals', 'accounting:payments', 'accounting:close', 'sales:invoices', 'purchases:bills', 'tax:entries', 'tax:adjustments', 'people:payroll', 'people:commissions', 'people:leave', 'assets:depreciation', 'inventory:adjustments', 'settings:periods', 'approvals:pending']);
 const NO_CREATE = new Set(['overview:overview', 'overview:standard', 'overview:mine', 'overview:designer', 'accounting:dashboard', 'accounting:ledger', 'sales:dashboard', 'purchases:dashboard', 'inventory:dashboard', 'inventory:balances', 'inventory:reorder', 'inventory:reports', 'manufacturing:dashboard', 'pos:dashboard', 'assets:dashboard', 'people:dashboard', 'tax:parties', 'tax:entries', 'reports:ageing', 'reports:trial', 'reports:profit', 'reports:position', 'reports:cashflow', 'reports:equity', 'reports:revenue', 'reports:library', 'approvals:pending', 'approvals:mine', 'approvals:returned', 'approvals:rejected', 'approvals:completed', 'approvals:policy', 'import:history', 'import:opening', 'import:templates', 'import:validation', 'drive:dashboard', 'drive:quotas', 'drive:retention', 'settings:company', 'settings:accounting', 'settings:inventory', 'settings:manufacturing', 'settings:people', 'settings:roles', 'settings:periods', 'settings:forms', 'settings:views', 'settings:print', 'settings:resource-access', 'settings:approval-authority', 'settings:effective-access', 'settings:access-history']);
 
 export function pageActions(module, page) {
@@ -82,6 +82,50 @@ registerArray(ACCESS_USERS, 'access-users');
 
 export const CURRENT = {userId: 'u-owner'};
 registerObject(CURRENT, 'access-current-user');
+export const AUTH_DENIALS = [];
+let AUTH_DENIAL_SEQ = 0;
+export class AuthorizationError extends Error {
+  constructor(decision) {
+    super(decision.reason || 'The operation is not authorized.');
+    this.name = 'AuthorizationError';
+    this.code = 'AUTHORIZATION_DENIED';
+    this.decision = decision;
+  }
+}
+function pushDenial(decision) {
+  AUTH_DENIALS.push({id: 'DEN-' + String(++AUTH_DENIAL_SEQ).padStart(5, '0'), at: '2026-11-30 ' + new Date().toISOString().slice(11, 19), user: decision.user?.id || '', actor: decision.user?.name || '', module: decision.module, page: decision.page, action: decision.action, resource: decision.resource || null, reason: decision.reason, state: decision.state || ''});
+  return decision;
+}
+export function authorize({module, page, action = 'view', user = currentUser(), resource = null, fields = [], amount = null, limitAction = 'submit', state = ''} = {}) {
+  const base = {user, module, page, action, resource, state};
+  if (!user || user.status !== 'Active') return pushDenial({...base, allowed: false, reason: 'The identity is not an active user.'});
+  if (!module || !page || !action) return pushDenial({...base, allowed: false, reason: 'The operation is missing its module, page or action.'});
+  if (!moduleEnabled(module)) return pushDenial({...base, allowed: false, reason: `The ${module} capability is not enabled for this business.`});
+  if (!pageEnabled(module, page)) return pushDenial({...base, allowed: false, reason: `The ${module}/${page} page is not enabled for this business.`});
+  const decision = explain(user, module, page, action);
+  if (!decision.allowed) return pushDenial({...base, allowed: false, reason: decision.reason});
+  const resources = Array.isArray(resource) ? resource : resource ? [resource] : [];
+  for (const entry of resources) {
+    if (!entry || !entry.type) continue;
+    const values = Array.isArray(entry.value) ? entry.value : [entry.value];
+    for (const value of values) {
+      if (value === undefined || value === null || value === '') continue;
+      if (!resourceAllowed(entry.type, value, user)) return pushDenial({...base, allowed: false, reason: `${value} is outside the ${entry.type} resource scope.`});
+    }
+  }
+  for (const field of fields || []) {
+    if (field && !canField(field, user)) return pushDenial({...base, allowed: false, reason: `The ${field} field is restricted for this user.`});
+  }
+  if (amount !== null && amount !== undefined && Number.isFinite(Number(amount)) && !withinLimit(limitAction, Number(amount), user)) return pushDenial({...base, allowed: false, reason: `The amount ${Number(amount).toFixed(2)} exceeds the ${limitAction} authority limit.`});
+  return {...base, allowed: true, role: decision.role || '', reason: decision.reason || ''};
+}
+export function requireAuthorized(operation) {
+  const decision = authorize(operation);
+  if (!decision.allowed) throw new AuthorizationError(decision);
+  return decision;
+}
+export function denyCount() { return AUTH_DENIALS.length; }
+
 export const ACCESS_HISTORY = [
   {id: 'AH-001', at: '2026-11-29 16:20', actor: 'A. Rehman', target: 'M. Sana', kind: 'Role assignment', detail: 'Salesperson role assigned; customers CUS-101 to CUS-105 and PRJ-MERIDIAN scoped.'},
   {id: 'AH-002', at: '2026-11-29 16:24', actor: 'A. Rehman', target: 'S. Ali', kind: 'Resource scope', detail: 'Warehouse WH-KHI and items ITM-INK / ITM-PACK only; cost fields denied.'},
@@ -151,9 +195,13 @@ export function fieldDenials(user = currentUser()) {
   const roleDenies = userRoles(user).flatMap((r) => r.fieldDenies || []);
   return [...new Set([...roleDenies, ...(user.fieldDenies || [])])];
 }
+const SCOPE_ALIASES = {locations: 'branches'};
+const KNOWN_SCOPES = new Set(['companies', 'branches', 'projects', 'costCentres', 'warehouses', 'itemGroups', 'items', 'customers', 'suppliers', 'accounts', 'cashBank', 'employees', 'departments', 'posProfiles', 'driveFolders']);
 export function scopeFor(user, type) {
-  const own = user.scope?.[type];
-  const roleScopes = userRoles(user).map((r) => r.resourceScopes?.[type]).filter(Boolean);
+  const key = SCOPE_ALIASES[type] || type;
+  if (!KNOWN_SCOPES.has(key)) return {mode: 'selected', selected: []};
+  const own = user.scope?.[key];
+  const roleScopes = userRoles(user).map((r) => r.resourceScopes?.[key]).filter(Boolean);
   if (own?.mode === 'selected') return {mode: 'selected', selected: own.selected};
   if (roleScopes.length) {
     const selectedValues = [...new Set(roleScopes.flatMap((s) => s.selected || []))];
@@ -164,8 +212,10 @@ export function scopeFor(user, type) {
 }
 export function resourceAllowed(type, value, user = currentUser()) {
   if (!user || user.status !== 'Active') return false;
+  const key = SCOPE_ALIASES[type] || type;
+  if (!KNOWN_SCOPES.has(key)) return false;
   if (userRoles(user).some((r) => r.protected)) return true;
-  const limit = scopeFor(user, type);
+  const limit = scopeFor(user, key);
   if (limit.mode === 'all') return true;
   return limit.selected.map(String).includes(String(value));
 }

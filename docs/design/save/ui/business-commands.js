@@ -362,7 +362,7 @@ export const COMMAND_DEFINITIONS = [
     },
   },
   {
-    id: 'approval.decide', version: 1, product: 'core', permission: 'approvals.decide',
+    id: 'approval.decide', version: 1, product: 'core', permission: 'approvals.pending.approve',
     summary: 'Approve, return or reject an approval request after rechecking authority and source state.',
     payload: {
       request: {type: 'string', required: true},
@@ -371,7 +371,7 @@ export const COMMAND_DEFINITIONS = [
     },
   },
   {
-    id: 'communication.send', version: 1, product: 'core', permission: 'sales.invoices.view',
+    id: 'communication.send', version: 1, product: 'core', permission: 'settings.communications.edit',
     summary: 'Record one authorized communication through a configured channel. Delivery remains simulated in the fixture.',
     payload: {
       channel: {type: 'string', required: true, enum: ['email', 'whatsapp', 'sms']},
@@ -384,7 +384,7 @@ export const COMMAND_DEFINITIONS = [
     },
   },
   {
-    id: 'report.read', version: 1, product: 'core', permission: 'reports.trial.view',
+    id: 'report.read', version: 1, product: 'core', readOnly: true, permission: 'reports.trial.view',
     summary: 'Read an authorized report or register extract with filters and totals.',
     payload: {
       report: {type: 'string', required: true},
@@ -393,7 +393,7 @@ export const COMMAND_DEFINITIONS = [
     },
   },
   {
-    id: 'search.read', version: 1, product: 'core', permission: 'accounting.journals.view',
+    id: 'search.read', version: 1, product: 'core', readOnly: true, permission: 'overview.overview.view',
     summary: 'Search authorized documents and master data with resource-scope filtering.',
     payload: {
       query: {type: 'string', required: true},
@@ -483,9 +483,11 @@ function previewVersion(envelope, quote = null) {
 export function previewBusinessCommand(envelope, service) {
   const validation = validateCommandEnvelope(envelope);
   if (!validation.ok) return {ok: false, reason: validation.errors.join('; '), errors: validation.errors};
+  // Authorization precedes any adapter/preview execution. A denied request must
+  // not run a mutation-capable estimator or advance a sequence.
+  const authority = service?.authorize ? service.authorize(envelope, null) : {ok: false, reason: 'No authoritative command authorizer is connected.'};
+  if (!authority.ok) return {ok: false, status: 'denied', reason: authority.reason, errors: [authority.reason]};
   const quote = service.quote ? service.quote(envelope) : null;
-  const authority = service.authorize ? service.authorize(envelope, quote) : {ok: true};
-  if (!authority.ok) return {ok: false, reason: authority.reason, errors: [authority.reason]};
   const preview = service.preview(envelope, quote);
   if (!preview.ok) return {...preview, errors: preview.errors || [preview.reason]};
   return {...preview, ok: true, previewVersion: previewVersion(envelope, quote), command: envelope.command, definition: validation.definition};
@@ -496,14 +498,38 @@ export function executeBusinessCommand(envelope, service) {
   if (!validation.ok) return {ok: false, status: 'rejected', reason: validation.errors.join('; '), errors: validation.errors};
   const idKey = `${envelope.identityId}|${envelope.businessId}|${envelope.command}|${envelope.idempotencyKey}`;
   const payloadHash = hash({command: envelope.command, version: envelope.commandVersion, payload: envelope.payload, source: envelope.source || {}});
-  const prior = IDEMPOTENCY.get(idKey);
-  if (prior) {
-    if (prior.payloadHash !== payloadHash) return {ok: false, status: 'conflict', reason: 'Idempotency key was already used with a different payload.', correlationId: envelope.correlationId};
-    return {...JSON_SAFE(prior.result), replayed: true, correlationId: envelope.correlationId};
+  const definition = COMMAND_BY_ID[envelope.command];
+  const readOnly = Boolean(definition?.readOnly);
+  // Authority is re-evaluated before an idempotent replay: revoking a role or
+  // disabling an entitlement must take effect immediately.
+  const authority = service?.authorize ? service.authorize(envelope, null) : {ok: false, reason: 'No authoritative command authorizer is connected.'};
+  if (authority.ok && !readOnly) {
+    const prior = IDEMPOTENCY.get(idKey);
+    if (prior) {
+      if (prior.payloadHash !== payloadHash) return {ok: false, status: 'conflict', reason: 'Idempotency key was already used with a different payload.', correlationId: envelope.correlationId};
+      return {...JSON_SAFE(prior.result), replayed: true, correlationId: envelope.correlationId};
+    }
+  }
+  if (!authority.ok) {
+    COMMAND_AUDIT.push({
+      at: now(), identityId: envelope.identityId, businessId: envelope.businessId, membershipId: envelope.membershipId,
+      command: envelope.command, status: 'denied', reason: authority.reason,
+      correlationId: envelope.correlationId, idempotencyKey: envelope.idempotencyKey,
+      source: envelope.source || {}, payloadHash, result: {reason: authority.reason},
+    });
+    return {ok: false, status: 'denied', reason: authority.reason, correlationId: envelope.correlationId};
   }
   const quote = service.quote ? service.quote(envelope) : null;
-  const authority = service.authorize ? service.authorize(envelope, quote) : {ok: true};
-  if (!authority.ok) return {ok: false, status: 'denied', reason: authority.reason, correlationId: envelope.correlationId};
+  const limit = service.authorize ? service.authorize(envelope, quote) : {ok: false, reason: 'Authoritative limit recheck unavailable.'};
+  if (!limit.ok) {
+    COMMAND_AUDIT.push({
+      at: now(), identityId: envelope.identityId, businessId: envelope.businessId, membershipId: envelope.membershipId,
+      command: envelope.command, status: 'denied', reason: limit.reason,
+      correlationId: envelope.correlationId, idempotencyKey: envelope.idempotencyKey,
+      source: envelope.source || {}, payloadHash, result: {reason: limit.reason},
+    });
+    return {ok: false, status: 'denied', reason: limit.reason, correlationId: envelope.correlationId};
+  }
   if (envelope.expectedPreview && envelope.expectedPreview !== previewVersion(envelope, quote)) {
     return {ok: false, status: 'stale-preview', reason: 'The command preview is stale because the transaction, balances, configuration or authority changed. Review the current effect and confirm again.', correlationId: envelope.correlationId};
   }
@@ -529,7 +555,7 @@ export function executeBusinessCommand(envelope, service) {
     correlationId: envelope.correlationId, idempotencyKey: envelope.idempotencyKey,
     source: envelope.source || {}, payloadHash, result: result.ok ? {documents: result.documents || [], totals: result.totals || null} : {reason: result.reason},
   });
-  if (result.ok) IDEMPOTENCY.set(idKey, {payloadHash, result: JSON_SAFE(response), at: now()});
+  if (result.ok && !readOnly) IDEMPOTENCY.set(idKey, {payloadHash, result: JSON_SAFE(response), at: now()});
   return response;
 }
 

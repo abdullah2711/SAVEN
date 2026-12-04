@@ -11,7 +11,7 @@ import {
   STUDIO_APPS, STUDIO_INSTALLATIONS, STUDIO_RELEASES, STUDIO_GRANTS, STUDIO_AUDIT,
   STUDIO_AI_PROPOSALS, STUDIO_AI_RUNS, STUDIO_TEMPLATES, FIELD_TYPES,
   appById, installationById, appsForBusiness, catalogueApps, entityById, fieldByKey, installedDefinition, latestRelease, releaseForVersion,
-  registerForEntity, formForEntity, workflowForEntity, recordsFor, auditStudio,
+  registerForEntity, formForEntity, workflowForEntity, isTerminalState, recordsFor, auditStudio,
   validateValues, createRecord, updateRecord, transitionRecord, deleteRecord, validateApp,
   newApp, addEntity, addField, addRelationship, addFormSection, updateRegister, addDocument, addCoreCommand, addPermissionGrant, addValidationRule, addWorkflow, addWorkflowTransition, addReport, publishApp, shareApp, installFromCatalogue, upgradePreview,
   upgradeInstallation, setInstallationStatus, appUsage, studioSummary, evaluateFormula,
@@ -166,16 +166,17 @@ function appDashboard(installation, app) {
   const stateMap = new Map();
   for (const {record} of records) stateMap.set(record.state || 'Unspecified', (stateMap.get(record.state || 'Unspecified') || 0) + 1);
   const states = [...stateMap.entries()].map(([label, value]) => ({label, value})).sort((a, b) => b.value - a.value);
-  const closedState = /approved|completed|closed|paid|rejected|cancelled|uninstalled|hired|settled/i;
-  const openCount = records.filter(({record}) => !closedState.test(record.state || '')).length;
-  const report = (app.reports || [])[0];
+  const workflowRecords = records.filter(({entity}) => workflowForEntity(app, entity.id));
+  const openCount = workflowRecords.filter(({entity, record}) => isTerminalState(app, entity.id, record.state) === false).length;
+  const openDetail = workflowRecords.length ? 'Workflow records with a valid next step' : 'No workflow configured';
+  const report = (app.reports || [])[0] || null;
   const reportModel = report ? reportRowsFor(installation, app, report) : null;
   const currencyTotals = (reportModel?.totals || []).filter((total) => total.format === 'currency');
   const firstEntity = reportModel?.entity || accessible[0];
   const registerRoute = (entity) => nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity?.id || '', form: 'register'});
   const metrics = [
     metricTile({label: 'Application records', display: integer(records.length), detail: `${accessible.length} accessible register${accessible.length === 1 ? '' : 's'}`, route: firstEntity ? registerRoute(firstEntity) : '', routeAttr: 'data-studio-nav'}),
-    metricTile({label: 'Open items', display: integer(openCount), detail: 'Not closed, paid or approved', route: firstEntity ? registerRoute(firstEntity) : '', routeAttr: 'data-studio-nav'}),
+    metricTile({label: 'Open items', display: integer(openCount), detail: openDetail, route: firstEntity ? registerRoute(firstEntity) : '', routeAttr: 'data-studio-nav'}),
   ];
   if (currencyTotals.length) {
     for (const total of currencyTotals.slice(-3)) metrics.push(metricTile({label: total.label, display: compactMoney(total.value), detail: 'Report total · application-owned', route: registerRoute(reportModel.entity), routeAttr: 'data-studio-nav', title: `${total.label}: PKR ${money(total.value)}`}));
@@ -189,8 +190,8 @@ function appDashboard(installation, app) {
   const reportColumns = [];
   const reportColumnsSeen = new Set();
   const addReportColumn = (column) => { if (column && !reportColumnsSeen.has(column.label)) { reportColumnsSeen.add(column.label); reportColumns.push(column); } };
-  for (const column of (report.columns || []).slice(0, 2)) addReportColumn(column);
-  for (const column of (report.columns || []).filter((column) => column.numeric).slice(-3)) addReportColumn(column);
+  for (const column of (report?.columns || []).slice(0, 2)) addReportColumn(column);
+  for (const column of (report?.columns || []).filter((column) => column.numeric).slice(-3)) addReportColumn(column);
   const reportLabelField = reportModel?.entity ? fieldByKey(reportModel.entity, reportModel.entity.labelField) : null;
   const reportTable = reportModel?.entity ? dashTable([
     {label: reportLabelField?.label || reportModel.entity.name, key: 'label'},
@@ -199,6 +200,7 @@ function appDashboard(installation, app) {
       numeric: column.numeric,
       render: (row) => {
         const value = row.values[column.label];
+        if (value === 'Restricted') return badge('Restricted', 'warn');
         if (value === undefined || value === null || value === '') return '—';
         return column.format === 'currency' ? `PKR ${money(value)}` : column.numeric ? e(money(value)) : e(String(value));
       },
@@ -250,7 +252,9 @@ function reportMetrics(installation, app, report, record) {
   const values = {};
   for (const column of report.columns || []) {
     if (column.type === 'related-sum') {
-      const related = recordsFor(installation, column.entityId).filter((row) => !row.deleted && String(row.values?.[column.foreignKey] || '') === record.id);
+      const childEntity = entityById(app, column.entityId);
+      if (!childEntity || !appAccess(app, installation, column.entityId, 'view').allowed) { values[column.label] = 'Restricted'; continue; }
+      const related = visibleRecordsFor(installation, app, column.entityId).filter((row) => !row.deleted && String(row.values?.[column.foreignKey] || '') === record.id);
       values[column.label] = round2(related.reduce((sum, row) => sum + (Number(row.values?.[column.field]) || 0), 0));
     } else if (column.type === 'difference') {
       values[column.label] = round2((Number(values[column.left]) || 0) - (Number(values[column.right]) || 0));
@@ -266,8 +270,10 @@ function reportTable(installation, app, report) {
   if (!entity) return '';
   const rows = visibleRecordsFor(installation, app, entity.id).map((record) => ({record, values: reportMetrics(installation, app, report, record)}));
   const numeric = (report.columns || []).filter((column) => column.numeric);
-  const totals = Object.fromEntries(numeric.map((column) => [column.label, round2(rows.reduce((sum, row) => sum + (Number(row.values[column.label]) || 0), 0))]));
-  return panel(report.name, `<div class="table-scroll"><table><thead><tr><th>${e(fieldByKey(entity, entity.labelField)?.label || 'Record')}</th>${(report.columns || []).map((column) => `<th class="${column.numeric ? 'numeric' : ''}">${e(column.label)}</th>`).join('')}<th>State</th></tr></thead><tbody>${rows.map(({record, values}) => `<tr><td>${e(cellText(record, fieldByKey(entity, entity.labelField), app, installation))}</td>${(report.columns || []).map((column) => `<td class="${column.numeric ? 'numeric' : ''}">${e(column.format === 'currency' ? money(values[column.label]) : String(values[column.label] ?? '—'))}</td>`).join('')}<td>${badge(record.state, statusKind(record.state))}</td></tr>`).join('') || `<tr><td colspan="${(report.columns || []).length + 2}">No records for this report.</td></tr>`}</tbody><tfoot><tr><td>Total</td>${(report.columns || []).map((column) => `<td class="${column.numeric ? 'numeric' : ''}">${column.numeric ? e(column.format === 'currency' ? money(totals[column.label]) : String(totals[column.label])) : ''}</td>`).join('')}<td></td></tr></tfoot></table></div><div class="table-footer">Configured report from ${e(entity.plural.toLowerCase())}. Figures are application-owned operational totals, not Core ledger balances.</div>`);
+  const restricted = (column) => rows.some((row) => row.values[column.label] === 'Restricted');
+  const totals = Object.fromEntries(numeric.map((column) => [column.label, restricted(column) ? 'Restricted' : round2(rows.reduce((sum, row) => sum + (Number(row.values[column.label]) || 0), 0))]));
+  const cell = (column, value) => value === 'Restricted' ? badge('Restricted', 'warn') : e(column.format === 'currency' ? money(value) : String(value ?? '—'));
+  return panel(report.name, `<div class="table-scroll"><table><thead><tr><th>${e(fieldByKey(entity, entity.labelField)?.label || 'Record')}</th>${(report.columns || []).map((column) => `<th class="${column.numeric ? 'numeric' : ''}">${e(column.label)}</th>`).join('')}<th>State</th></tr></thead><tbody>${rows.map(({record, values}) => `<tr><td>${e(cellText(record, fieldByKey(entity, entity.labelField), app, installation))}</td>${(report.columns || []).map((column) => `<td class="${column.numeric ? 'numeric' : ''}">${cell(column, values[column.label])}</td>`).join('')}<td>${badge(record.state, statusKind(record.state))}</td></tr>`).join('') || `<tr><td colspan="${(report.columns || []).length + 2}">No records for this report.</td></tr>`}</tbody><tfoot><tr><td>Total</td>${(report.columns || []).map((column) => `<td class="${column.numeric ? 'numeric' : ''}">${column.numeric ? (totals[column.label] === 'Restricted' ? badge('Restricted', 'warn') : e(column.format === 'currency' ? money(totals[column.label]) : String(totals[column.label]))) : ''}</td>`).join('')}<td></td></tr></tfoot></table></div><div class="table-footer">Configured report from ${e(entity.plural.toLowerCase())}. Figures are application-owned operational totals, not Core ledger balances.</div>`);
 }
 
 function appReports(installation, app) {
@@ -280,7 +286,7 @@ function appReports(installation, app) {
   return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)} · ${e(app.name)}</div><h2>Reports and documents</h2><p>Operational totals from this application's own records.</p></div><div class="related">${badge(installation.status, statusKind(installation.status))}<button class="button" data-studio-print>Print report</button>${routeButton({tab: 'applications', code: installation.id}, 'Application home')}</div></div>
   ${applicationTabs(installation, app, 'reports')}
   <div class="stats">${rows.map(({entity, records}) => stat(entity.plural, String(records.length), 'Active records')).join('')}</div>
-  ${(app.reports || []).map((report) => reportTable(installation, app, report)).join('')}
+  ${(app.reports || []).length ? (app.reports || []).map((report) => reportTable(installation, app, report)).join('') : panel('Operational reports', '<div class="panel-body"><p class="form-note">No operational report is configured for this application. Registers, entity summaries, documents and automation evidence remain available. A report can be added in the Builder without changing defined records.</p></div>')}
   <section class="panel"><div class="panel-head"><h2>Entity summaries</h2><span class="badge">${rows.length} entities</span></div><div class="table-scroll"><table><thead><tr><th>Entity</th><th>States</th><th>Numeric totals</th></tr></thead><tbody>${rows.map(({entity, states, amounts}) => `<tr><td>${e(entity.name)}</td><td class="secondary">${e(states || 'No records')}</td><td>${amounts.map(({field, total}) => `${e(field.label)} ${money(total)}`).join('<br>') || '—'}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Filtered registers, aggregations and related-record views read application-owned records. Core financial drill-through is available only through authorized canonical commands and links.</div></section>
   ${panel('Documents', `<div class="table-scroll"><table><thead><tr><th>Document</th><th>Entity</th><th>Format</th><th>Fields</th></tr></thead><tbody>${(app.documents || []).map((doc) => `<tr><td>${e(doc.name)}</td><td>${e(entityName(app, doc.entityId))}</td><td>${e(doc.format)}</td><td class="secondary">${e((doc.fields || []).join(', '))}</td></tr>`).join('') || '<tr><td colspan="4">No document defined.</td></tr>'}</tbody></table></div><div class="table-footer">Open a record to preview and print its configured document. Official statutory references appear only after a real authority acknowledgement.</div>`)}
   ${panel('Automation events', `<div class="table-scroll"><table><thead><tr><th>At</th><th>Automation</th><th>Record</th><th>Execution</th><th>Status</th><th>Attempts</th><th></th></tr></thead><tbody>${(installation.events || []).slice().reverse().map((event) => `<tr><td>${e(event.at)}</td><td>${e(event.automation)}</td><td class="mono">${e(event.recordLabel)}</td><td>${e(event.message)}</td><td>${badge(event.status, event.status === 'completed' ? 'good' : 'warn')}</td><td class="numeric">${event.attempts || 1}</td><td>${event.status === 'failed' && canBuild() ? `<button type="button" class="text-button" data-studio-retry-automation="${e(event.id)}" data-studio-install="${e(installation.id)}">Retry</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7">No automation event recorded.</td></tr>'}</tbody></table></div><div class="panel-body"><div class="related">${canBuild() && (app.automations || []).some((rule) => rule.trigger === 'schedule') ? `<button type="button" class="button primary" data-studio-run-automations="${e(installation.id)}">Run due scheduled actions</button>` : ''}</div><p class="form-note">Actions create an in-application notification or queue an integration payload. Execution is idempotent; failures retain their reason and can be retried without duplicating a completed action.</p></div>`, `<span class="badge">${(installation.events || []).length} events</span>`)}
