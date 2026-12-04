@@ -138,3 +138,26 @@ test('journal vouchers print debit and credit lines, not sales columns', () => {
   assert.doesNotMatch(html, />Qty</);
   assert.doesNotMatch(html, />Rate</);
 });
+
+
+test('printing respects the accounting policy captured on the document', () => {
+  setCurrentUser('u-owner');
+  const invoiceUnderGrossTax = {
+    id: 'SI-POLICY-1', party: 'Atlas Studio', date: '2026-11-20', due: '2026-12-20', state: 'posted',
+    net: 90, tax: 10, gross: 100,
+    accountingPolicy: {taxAfterDiscount: false},
+    lines: [{item: 'ITM-PACK', description: 'Policy test', qty: 1, price: 100, discountType: '10', tax: 10}],
+  };
+  const snapshot = buildInvoiceSnapshot(invoiceUnderGrossTax, {kind: 'sales'});
+  assert.equal(snapshot.lines[0].discount, 10);
+  assert.equal(snapshot.lines[0].net, 90);
+  assert.equal(snapshot.lines[0].tax, 10, 'The captured pre-discount tax policy was not applied');
+  assert.equal(snapshot.lines[0].total, 100);
+  assert.equal(snapshot.totals.tax, 10);
+  assert.equal(snapshot.totals.gross, 100);
+
+  const invoiceUnderNetTax = {...invoiceUnderGrossTax, id: 'SI-POLICY-2', tax: 9, gross: 99, accountingPolicy: {taxAfterDiscount: true}};
+  const netSnapshot = buildInvoiceSnapshot(invoiceUnderNetTax, {kind: 'sales'});
+  assert.equal(netSnapshot.lines[0].tax, 9);
+  assert.equal(netSnapshot.totals.gross, 99);
+});

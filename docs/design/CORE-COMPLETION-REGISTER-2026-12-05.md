@@ -105,14 +105,14 @@ Status vocabulary: `verified fixture`, `implemented fixture`, `partial`, `open`,
 | Printing | Implemented fixture for key documents; partial breadth | 10 engine renderings; every document type in the addendum not yet wired; PDF not generated here |
 | Print designer consolidation | Partial | Designer edits sync into engine formats; UI is still the legacy designer |
 | Accounting truth/classification | Implemented fixture, partial | Ledger authority; configured account metadata; historical allocation event ledger still incomplete |
-| AR/AP/cash/tax | Implemented fixture, partial | Dated settlement/allocation event ledger, logical deletion/release history, cross-ledger reconciliation, as-at ageing; unallocation/write-off breadth and tax depth remain |
+| AR/AP/cash/tax | Implemented fixture, partial | Immutable dated settlement/lifecycle ledger, multi-invoice-safe cancellation, advance applications in historical settlement, idempotent projection, cross-ledger reconciliation, captured accounting policy; unallocation/write-off breadth and tax depth remain |
 | Inventory/costing/manufacturing/WIP | Implemented fixture, partial | Signed/WIP separation, canonical costs; correction breadth remains |
 | Payroll/commissions | Implemented fixture, partial | Eligibility, liabilities, canonical commission summary; lifecycle service guards |
 | Approvals/lifecycle | Implemented fixture, partial | Decision guards, cancellation/reversal; not every document kind has a governed command |
 | Authorization | Implemented fixture | Auditor denial matrix, service guards, print authorization, envelope/source checks; production enforcement external |
 | Command catalogue | Partial | 30 commands; posting/fulfilment/POS/payroll lifecycle/commissions/settings/import/access/statutory missing |
 | Read catalogue | Partial | Page reads plus `report.read`/`search.read`; no complete typed read contract |
-| Event/outbox/inbox | Partial (append-only fixture outbox) | Versioned command/settlement events retained; durable delivery/inbox remains external |
+| Event/outbox/inbox | Partial (append-only fixture outbox) | Versioned command/settlement/lifecycle events retained; durable delivery/inbox remains external |
 | Dashboard | Deferred (basic corrections retained) | 4 Dec corrections remain; advanced designer/BI deferred |
 | Studio/Publisher | Deferred (existing work retained) | No new breadth in this increment |
 | AI/general integrations | Deferred | No new breadth in this increment |

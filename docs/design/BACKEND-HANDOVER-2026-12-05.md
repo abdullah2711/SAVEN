@@ -247,6 +247,8 @@ Beyond the existing handover tables, provide:
 - `document_versions` (document id, version, state, payload snapshot, actor, time) for optimistic
   concurrency and print/historical reproduction.
 - `authorization_denials` (append-only).
+- `settlement_events` (immutable event id, kind, invoice/bill, settlement/advance, amount, effective/recorded date, source) and `settlement_lifecycle` (event id, release/delete, effective date, reason, actor). Reports project as-at from originals plus lifecycle; release is never an update-in-place.
+- `document_policy_snapshot` (document id/version, tax-after-discount, rounding, valuation/costing policy, captured at creation/posting) so reprints and historical reads use the original policy.
 - `business_revisions` (monotonic revision per business; read caches and dashboards key on it).
 - `document_sequences` (business, series, next value) updated only on committed creation.
 - `account_classification` (account id, current/non-current, contra, cash, control, statement line,

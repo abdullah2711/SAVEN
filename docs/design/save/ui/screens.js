@@ -28,7 +28,7 @@ import {currentUser, can as accessCan, canField, withinLimit, limitFor, resource
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
 import {openPrintDialog, buildInvoiceSnapshot, buildPaymentSnapshot, buildJournalSnapshot, buildReportSnapshot, buildSimpleSnapshot, resolvePrintFormat, PRINT_FORMATS, savePrintFormat, createPrintFormat} from './print-engine.js';
-import {backfillSettlementEvents, recordSettlementEvent, releaseSettlementEvents, allocatedAt, returnedAt, advanceAppliedAt, effectiveSettlementEvents, settlementHistory} from './settlement-events.js';
+import {backfillSettlementEvents, recordSettlementEvent, releaseSettlementEvents, settledAt, returnedAt, advanceAppliedAt, effectiveSettlementEvents, settlementHistory} from './settlement-events.js';
 import {lineBase as mathLineBase, lineDiscount as mathLineDiscount, lineNet as mathLineNet, lineTax as mathLineTax, lineGross as mathLineGross, invoiceTotals as mathInvoiceTotals} from './invoice-math.js';
 import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions, customFieldColumns, customFieldCell, customFieldValue, customFieldByKey, customReportFields, customFieldSummary} from './custom-fields.js';
 import {FORM_DEFINITIONS, layoutFor, setFormField, resetFormLayout, formDefinitionSummary, orderedStandardFields} from './form-definitions.js';
@@ -615,15 +615,16 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     returns: RETURNS,
   });
   const logPaymentSettlement = (payment) => {
-    for (const allocation of payment?.allocations || []) {
-      recordSettlementEvent({kind: 'allocation', documentId: allocation.id || allocation.documentId || allocation.doc, settlementId: payment.id, amount: allocation.amount, date: payment.date, source: 'payment', reference: payment.reference});
-    }
+    (payment?.allocations || []).forEach((allocation, index) => {
+      const documentId = allocation.id || allocation.documentId || allocation.doc;
+      recordSettlementEvent({sourceKey: `payment|${payment.id}|${documentId}|${index}`, kind: 'allocation', documentId, settlementId: payment.id, amount: allocation.amount, date: payment.date, source: 'payment', reference: payment.reference});
+    });
   };
   const logAdvanceApplication = (application) => {
-    recordSettlementEvent({kind: 'advance-application', advanceId: application.advanceId, documentId: application.docId, settlementId: application.id, amount: application.amount, date: application.date, source: 'advance'});
+    recordSettlementEvent({sourceKey: `advance-application|${application.id || application.advanceId + '|' + application.docId + '|' + application.date}`, kind: 'advance-application', advanceId: application.advanceId, documentId: application.docId, settlementId: application.id, amount: application.amount, date: application.date, source: 'advance'});
   };
   const logReturn = (credit) => {
-    recordSettlementEvent({kind: 'return', documentId: credit.invoiceId, settlementId: credit.id, amount: credit.gross, date: credit.date, source: 'return'});
+    recordSettlementEvent({sourceKey: `return|${credit.id}`, kind: 'return', documentId: credit.invoiceId, settlementId: credit.id, amount: credit.gross, date: credit.date, source: 'return'});
   };
   const rows = () => trial(postedDocs(), range());
   const accountBalance = (code) => {
@@ -3609,6 +3610,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   function freezeInvoicePosting(inv, kind) {
     if (!inv || (inv.state || 'posted') !== 'posted') return;
+    inv.accountingPolicy = inv.accountingPolicy || {taxAfterDiscount: TAX_AFTER_DISCOUNT, capturedAt: BUSINESS_TODAY};
     const totals = invoiceTotals(kind, inv.lines || []);
     inv.postingLines = invoiceEntryLines(kind, inv, totals, inv.withholding || []).map((l) => ({...l}));
     inv.posting = {at: '2026-11-30', taxAccount: kind === 'sales' ? TAX_DEFAULTS.output : TAX_DEFAULTS.input, controlAccount: kind === 'sales' ? '102001' : '201001', taxRate: inv.lines?.length ? round2(totals.tax / Math.max(1, totals.net) * 100) : 0};
@@ -3620,7 +3622,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function paidFor(kind, id, asOf = '') {
     const cutoff = asOf || '9999-12-31';
-    return allocatedAt(id, cutoff);
+    return settledAt(id, cutoff);
   }
 
   function addImportedInvoice({kind, party, date, due, amount, tax = 0, reference, description = '', opening = false, lines: importedLines = []}) {
@@ -3695,9 +3697,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         });
         const projects = [...new Set((d.lines || []).map((l) => l.project || d.project).filter(Boolean))];
         const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
-        return {id: d.id, docType: d.docType, kind, sourceOrder: '', date: d.date, party: d.party, due: d.due || due, net, tax, gross, project: projects.join(', ') || d.project || '', projects, locations, returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), session: false, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
+        return {id: d.id, docType: d.docType, kind, sourceOrder: '', date: d.date, party: d.party, due: d.due || due, net, tax, gross, project: projects.join(', ') || d.project || '', projects, locations, returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), session: false, taxAfterDiscount: d.taxAfterDiscount ?? true, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
       });
-    const session = INVOICES.filter((x) => x.kind === kind && !x.deleted).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', session: true, custom: x.custom || {}, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
+    const session = INVOICES.filter((x) => x.kind === kind && !x.deleted).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', session: true, taxAfterDiscount: x.accountingPolicy?.taxAfterDiscount ?? true, custom: x.custom || {}, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
     const operational = OPERATIONAL_DOCUMENTS.filter((d) => d.kind === kind).map((d) => {
       const projects = [...new Set((d.lines || []).map((l) => l.project).filter(Boolean))];
       const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
@@ -4275,12 +4277,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     try {
       runTransaction(() => {
         releaseInvoiceAllocations(links.payments, target.id, date, `Invoice ${target.id} cancelled: ${reason}`);
-        links.payments.forEach((payment) => releaseSettlementEvents({settlementId: payment.id, date, reason: `Invoice ${target.id} cancelled: ${reason}`}));
+        links.payments.forEach((payment) => releaseSettlementEvents({settlementId: payment.id, documentId: target.id, date, reason: `Invoice ${target.id} cancelled: ${reason}`}));
         links.advances.forEach((a) => {
           const advance = ADVANCES.find((x) => x.id === a.advanceId);
           if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0)));
           a.releasedAt = date; a.releasedBy = target.id; a.releaseReason = 'Invoice cancelled';
-          releaseSettlementEvents({settlementId: a.id, date, reason: 'Invoice cancelled'});
+          releaseSettlementEvents({settlementId: a.id, documentId: target.id, date, reason: 'Invoice cancelled'});
         });
         if (links.stock.length) {
           const applied = applyInventoryCancellationCollection(links.stock, {date, source: 'Invoice cancellation', sourceId: target.id});
@@ -4674,7 +4676,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const editing = form.querySelector('[name="editingCode"]')?.value || '';
         const existing = editing ? INVOICES.find((x) => x.id === editing) : null;
         if (existing && existing.state === 'posted') { notify('A posted document is read-only. Duplicate it or cancel it before editing.'); return; }
-        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionPlanSnapshot: draft.commissionPlan ? commissionPlanSnapshot(draft.commissionPlan) : null, commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true};
+        const values = {party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionPlanSnapshot: draft.commissionPlan ? commissionPlanSnapshot(draft.commissionPlan) : null, commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, state: 'draft', session: true, accountingPolicy: {taxAfterDiscount: TAX_AFTER_DISCOUNT}};
         let invId = editing;
         if (existing) Object.assign(existing, values);
         else {
@@ -4738,7 +4740,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           notify(needsReview ? `${invId} updated and resubmitted for approval.` : 'Document updated for this session.');
         } else {
           invId = nextInvoiceNumber(kind);
-          INVOICES.push({id: invId, kind, state: needsReview ? 'pending' : 'posted', party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionPlanSnapshot: commissionSnapshot, commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, files: INV_FILES[kind].slice(), session: true});
+          INVOICES.push({id: invId, kind, state: needsReview ? 'pending' : 'posted', party: draft.party, date: draft.date, due: draft.due, terms: draft.terms, reference: draft.reference, location: draft.location, description: draft.description, lines: draft.lines, withholding: draft.withholding, advances: draft.advances || [], taxAuthority: draft.taxAuthority || '', custom: draft.custom || {}, commissionPlan: draft.commissionPlan || '', commissionPlanSnapshot: commissionSnapshot, commissionEmployee: draft.commissionEmployee || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue, files: INV_FILES[kind].slice(), session: true, accountingPolicy: {taxAfterDiscount: TAX_AFTER_DISCOUNT}});
           auditDoc('create', invId, needsReview ? 'Saved and submitted for review' : 'Document posted', kind);
           notify(needsReview ? `${invId} is above the ${money(reviewThreshold)} review threshold and was submitted for approval.` : `Saved for this session: ${draft.party} · ${kind === 'sales' ? 'net receivable' : 'net payable'} ${netDue.toFixed(2)}.`);
         }
@@ -8422,7 +8424,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const clean = lines.map((l) => ({item: l.item, account: l.account, project: l.project || '', qty: String(l.qty), price: String(l.price), discountType: l.discountType || '', discountValue: l.discountValue || '', tax: String(l.tax)}));
     const totals = invoiceTotals(kind, clean);
     const id = nextInvoiceNumber(kind);
-    INVOICES.push({id, kind, state: 'draft', party, date, due, terms: String(SETTINGS_STATE.sales.defaultTerms ?? 30), reference, location: 'HQ', description, lines: clean, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: round2(totals.net + totals.tax), session: true, sourceOrder: order, files: []});
+    INVOICES.push({id, kind, state: 'draft', party, date, due, terms: String(SETTINGS_STATE.sales.defaultTerms ?? 30), reference, location: 'HQ', description, lines: clean, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: round2(totals.net + totals.tax), session: true, sourceOrder: order, files: [], accountingPolicy: {taxAfterDiscount: TAX_AFTER_DISCOUNT}});
     auditDoc('order-convert', id, `Created from ${order || 'order'}`, kind);
     return id;
   }
@@ -8456,7 +8458,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const allocations = settlement.filter((a) => a.amount > 0).map((a) => ({id: '', amount: a.amount, method: a.method, methodId: a.methodId, account: a.account, accountCode: a.accountCode, accountControl: a.accountControl}));
     const id = nextInvoiceNumber('sales');
     allocations.forEach((a) => { a.id = id; });
-    const invoice = {id, kind: 'sales', state: 'posted', party, date, due: date, terms: '0', reference: reference || profile || 'POS', location, description: `POS sale ${profile || ''}`.trim(), lines, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: gross, session: true, source: 'POS', files: []};
+    const invoice = {id, kind: 'sales', state: 'posted', party, date, due: date, terms: '0', reference: reference || profile || 'POS', location, description: `POS sale ${profile || ''}`.trim(), lines, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: gross, session: true, source: 'POS', files: [], accountingPolicy: {taxAfterDiscount: TAX_AFTER_DISCOUNT}};
     INVOICES.push(invoice);
     freezeInvoicePosting(invoice, 'sales');
     const number = nextDocNumber('receipt', date);
@@ -8606,7 +8608,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (open + round2(totals.net + totals.tax) > Number(party.limit) + 0.005) commandProblem(`This document would take ${party.name} above the ${money(party.limit)} credit limit.`);
     }
     const id = nextInvoiceNumber(kind);
-    const invoice = {id, kind, state: 'draft', party: party.name, date: payload.date, due, terms: String(SETTINGS_STATE.sales.defaultTerms ?? 30), reference: payload.reference || '', location: payload.location || 'HQ', description: [source.applicationName, payload.description || source.recordId || ''].filter(Boolean).join(' · '), lines, withholding: [], advances: [], taxAuthority: payload.taxAuthority || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: round2(totals.net + totals.tax), session: true, sourceOrder: payload.order || '', files: [], custom: {}, sourceAttribution: {...source, command: isSales ? 'sales.invoice.create' : 'purchasing.bill.create'}};
+    const invoice = {id, kind, state: 'draft', party: party.name, date: payload.date, due, terms: String(SETTINGS_STATE.sales.defaultTerms ?? 30), reference: payload.reference || '', location: payload.location || 'HQ', description: [source.applicationName, payload.description || source.recordId || ''].filter(Boolean).join(' · '), lines, withholding: [], advances: [], taxAuthority: payload.taxAuthority || '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: round2(totals.net + totals.tax), session: true, sourceOrder: payload.order || '', files: [], custom: {}, accountingPolicy: {taxAfterDiscount: TAX_AFTER_DISCOUNT}, sourceAttribution: {...source, command: isSales ? 'sales.invoice.create' : 'purchasing.bill.create'}};
     INVOICES.push(invoice);
     auditDoc('command-create', id, `Created by canonical ${isSales ? 'sales.invoice.create' : 'purchasing.bill.create'} from ${source.type || 'command'}`, kind);
     return {ok: true, status: 'draft', documents: [{type: isSales ? 'sales-invoice' : 'purchase-bill', id, state: 'draft'}], totals: {net: totals.net, tax: totals.tax, gross: totals.gross, discount: totals.discount}, message: `Draft ${isSales ? 'sales invoice' : 'purchase bill'} ${id} created. Core review and posting remain separate.`};

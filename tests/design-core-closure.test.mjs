@@ -19,7 +19,7 @@ import * as manufacturing from '../docs/design/save/ui/manufacturing.js';
 import * as hrm from '../docs/design/save/ui/hrm.js';
 import {isTerminalState, workflowForEntity, STUDIO_APPS} from '../docs/design/save/ui/studio-model.js';
 import {cancelPaymentRecord, deletePaymentRecord} from '../docs/design/save/ui/payment-lifecycle.js';
-import {recordSettlementEvent, releaseSettlementEvents, advanceAppliedAt, allocatedAt, returnedAt, settlementEventCount} from '../docs/design/save/ui/settlement-events.js';
+import {recordSettlementEvent, releaseSettlementEvents, advanceAppliedAt, allocatedAt, settledAt, returnedAt, settlementEventCount, settlementLifecycleCount, backfillSettlementEvents, SETTLEMENT_EVENTS, SETTLEMENT_LIFECYCLE} from '../docs/design/save/ui/settlement-events.js';
 import {BUSINESS_EVENTS, businessEventCount, eventsFor} from '../docs/design/save/ui/business-events.js';
 import {commitImport} from '../docs/design/save/ui/import-store.js';
 import * as studioModel from '../docs/design/save/ui/studio-model.js';
@@ -305,17 +305,23 @@ test('logically deleted payments and released advances preserve earlier as-at po
   assert.ok(settlementEventCount() > 0);
 });
 
-test('cross-ledger settlement reconciliation reports control, open documents and unallocated funds separately', () => {
+test('cross-ledger reconciliation agrees with independently calculated accounting outcomes', () => {
   setCurrentUser('u-owner');
-  const bridge = screens.settlementReconciliation('ar', '2026-11-30');
-  assert.equal(bridge.expected, Math.round((bridge.open - bridge.unallocated) * 100) / 100);
-  assert.equal(bridge.difference, Math.round((bridge.control - bridge.expected) * 100) / 100);
-  assert.equal(typeof bridge.control, 'number');
-  assert.equal(typeof bridge.open, 'number');
-  assert.equal(typeof bridge.unallocated, 'number');
-  const payable = screens.settlementReconciliation('ap', '2026-11-30');
-  assert.equal(payable.expected, Math.round((payable.open - payable.unallocated) * 100) / 100);
-  assert.equal(payable.difference, Math.round((payable.control - payable.expected) * 100) / 100);
+  const asOf = '2026-11-10';
+  const docs = screens.journalDocsForLedger().filter((doc) => String(doc.date || '') <= asOf);
+  const ledgerBalance = (code, sign) => Math.round(docs.flatMap((doc) => doc.lines || []).filter((line) => line.account === code)
+    .reduce((sum, line) => sum + (Number(line.debit || 0) - Number(line.credit || 0)) * sign, 0) * 100) / 100;
+  const ar = screens.settlementReconciliation('ar', asOf);
+  const ap = screens.settlementReconciliation('ap', asOf);
+  assert.equal(ar.control, ledgerBalance('102001', 1), 'AR control differs from an independent sum of 102001 postings');
+  assert.equal(ap.control, ledgerBalance('201001', -1), 'AP control differs from an independent sum of 201001 postings');
+  const openFor = (kind) => Math.round(screens.invoiceRows(kind, asOf)
+    .filter((row) => (row.state || 'posted') === 'posted' && String(row.date || '') <= asOf)
+    .reduce((sum, row) => sum + Math.max(0, Number((row.netDue ?? row.gross) || 0) - Number(row.paid || 0) - Number(row.returned || 0)), 0) * 100) / 100;
+  assert.equal(ar.open, openFor('sales'), 'Open AR differs from an independent invoice/settlement reconstruction');
+  assert.equal(ap.open, openFor('purchase'), 'Open AP differs from an independent invoice/settlement reconstruction');
+  assert.equal(ar.difference, 0, 'AR control and open documents do not reconcile');
+  assert.equal(ap.difference, 0, 'AP control and open documents do not reconcile');
 });
 
 
@@ -345,4 +351,57 @@ test('settlement and command effects append versioned business events to the out
   assert.equal(closed.ok, true, closed.reason);
   assert.ok(BUSINESS_EVENTS.some((event) => event.type === 'command.executed' && event.payload.command === 'sales.invoice.create'));
   assert.ok(BUSINESS_EVENTS.every((event) => event.id && event.type && event.version === 1 && event.payloadHash));
+});
+
+
+test('backfill projection is idempotent and original events are immutable lifecycle evidence', () => {
+  setCurrentUser('u-owner');
+  const before = settlementEventCount();
+  const lifecycleBefore = settlementLifecycleCount();
+  backfillSettlementEvents({payments: [], applications: [], returns: {sales: [], purchase: []}});
+  assert.equal(settlementEventCount(), before, 'Rebuilding the projection duplicated settlement events');
+  const event = recordSettlementEvent({sourceKey: 'immutable|oracle', kind: 'allocation', documentId: 'SI-IMMUTABLE', settlementId: 'PAY-IMMUTABLE', amount: 75, date: '2026-11-12'});
+  assert.ok(Object.isFrozen(event));
+  assert.equal(event.releaseDate, undefined);
+  releaseSettlementEvents({settlementId: 'PAY-IMMUTABLE', date: '2026-11-20', reason: 'Test release'});
+  assert.equal(event.releaseDate, undefined, 'Release mutated the original event');
+  assert.ok(SETTLEMENT_LIFECYCLE.some((entry) => entry.eventId === event.id && entry.type === 'release' && entry.date === '2026-11-20'));
+  assert.ok(settlementLifecycleCount() > lifecycleBefore);
+  assert.equal(settledAt('SI-IMMUTABLE', '2026-11-15'), 75);
+  assert.equal(settledAt('SI-IMMUTABLE', '2026-11-25'), 0);
+});
+
+test('cancelling one invoice does not release another invoice in the same settlement', () => {
+  setCurrentUser('u-owner');
+  recordSettlementEvent({sourceKey: 'multi|A', kind: 'allocation', documentId: 'SI-MULTI-A', settlementId: 'PAY-MULTI', amount: 100, date: '2026-11-10'});
+  recordSettlementEvent({sourceKey: 'multi|B', kind: 'allocation', documentId: 'SI-MULTI-B', settlementId: 'PAY-MULTI', amount: 200, date: '2026-11-10'});
+  releaseSettlementEvents({settlementId: 'PAY-MULTI', documentId: 'SI-MULTI-A', date: '2026-11-20', reason: 'Invoice A cancelled'});
+  assert.equal(settledAt('SI-MULTI-A', '2026-11-25'), 0);
+  assert.equal(settledAt('SI-MULTI-B', '2026-11-25'), 200, 'Cancelling one invoice released the other invoice allocation');
+  assert.equal(settledAt('SI-MULTI-A', '2026-11-15'), 100, 'Historical allocation before cancellation was lost');
+});
+
+test('advance applications count as historical invoice settlement and release by date', () => {
+  setCurrentUser('u-owner');
+  const created = screens.commands['sales.invoice.create']({
+    party: 'Atlas Studio', date: '2026-11-10', due: '2026-12-10', reference: 'ADV-SETTLE-ORACLE',
+    description: 'Advance settlement oracle', lines: [{item: 'ITM-PACK', qty: 1, price: 500, tax: 0}],
+  });
+  assert.equal(created.ok, true, created.reason);
+  const invoiceId = created.documents[0].id;
+  const invoice = INVOICES.find((row) => row.id === invoiceId);
+  setCurrentUser('u-bookkeeper');
+  const request = screens.approvalRequest(invoice, 'sales');
+  setCurrentUser('u-owner');
+  assert.equal(screens.decideApprovalRequest({requestId: request.id, action: 'approve', remarks: 'Advance oracle'}).ok, true);
+  recordSettlementEvent({sourceKey: 'advance|invoice-oracle', kind: 'advance-application', advanceId: 'ADV-ORACLE', documentId: invoiceId, settlementId: 'APP-ORACLE', amount: 300, date: '2026-11-12'});
+  const before = screens.invoiceRows('sales', '2026-11-15').find((row) => row.id === invoiceId);
+  assert.equal(before.paid, 300, 'An advance application was excluded from historical invoice settlement');
+  assert.equal(before.balance, 200);
+  releaseSettlementEvents({settlementId: 'APP-ORACLE', documentId: invoiceId, date: '2026-11-20', reason: 'Invoice cancelled'});
+  const historical = screens.invoiceRows('sales', '2026-11-15').find((row) => row.id === invoiceId);
+  const after = screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === invoiceId);
+  assert.equal(historical.paid, 300, 'Release erased the earlier advance application');
+  assert.equal(after.paid, 0);
+  assert.equal(after.balance, 500);
 });

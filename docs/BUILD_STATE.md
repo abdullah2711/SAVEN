@@ -1798,3 +1798,16 @@ Studio pricing/application-seat packaging remain owner decisions.
   allocation recorded, released, deleted) in a transaction-registered append-only outbox.
 - Verification: **263/263 design tests**, **54/54 browser journeys**, **220 business routes /
   1,320 checks**, **102 portal routes**, 10 print renderings, check and plan validation pass.
+
+### Immutable settlement lifecycle, policy snapshots and independent reconciliation — 5 December 2026
+
+- Settlement events are immutable; release/delete are separate dated lifecycle records. Projection is
+  idempotent through stable source keys.
+- Cancelling one invoice releases only that invoice's allocations in a multi-invoice payment. Advance
+  applications count in historical invoice settlement and release by effective date.
+- Documents capture `taxAfterDiscount` in `accountingPolicy` at creation/posting; printing and
+  historical reads use the captured policy rather than the current setting.
+- Reconciliation tests now compare control and open-document totals against independent raw-ledger
+  sums and invoice/settlement reconstruction, not the bridge's own formula.
+- Verification: **267/267 design tests**, **54/54 browser journeys**, **220 business routes /
+  1,320 checks**, 10 print renderings.

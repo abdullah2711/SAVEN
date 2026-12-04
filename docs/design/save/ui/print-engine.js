@@ -174,6 +174,7 @@ function safeLines(snapshot) {
 
 export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', documentType = ''} = {}) {
   const isPurchase = kind === 'purchase';
+  const taxAfterDiscount = invoice.accountingPolicy?.taxAfterDiscount ?? invoice.taxAfterDiscount ?? true;
   const computed = (invoice.lines || []).map((line) => ({
     description: line.description || line.item || line.account || 'Line item',
     item: line.item,
@@ -182,10 +183,10 @@ export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', docum
     price: Number(line.price || 0),
     discount: mathLineDiscount(line),
     net: lineNet(line),
-    tax: lineTax(line),
-    total: lineGross(line),
+    tax: lineTax(line, {taxAfterDiscount}),
+    total: lineGross(line, {taxAfterDiscount}),
   }));
-  const authoritative = invoiceTotals(invoice.lines || []);
+  const authoritative = invoiceTotals(invoice.lines || [], {taxAfterDiscount});
   const lines = safeLines({lines: computed});
   const gross = Number(invoice.gross ?? authoritative.gross);
   const net = Number(invoice.net ?? authoritative.net);
@@ -284,10 +285,11 @@ export function buildPaymentSnapshot(payment, kind = 'receipt') {
 
 export function buildOrderSnapshot(order) {
   const type = order.docType === 'quotation' ? 'quotation' : order.module === 'purchases' ? (order.docType === 'rfq' ? 'purchase-order' : 'purchase-order') : 'sales-order';
+  const orderPolicy = order.accountingPolicy?.taxAfterDiscount ?? order.taxAfterDiscount ?? true;
   const lines = (order.lines || []).map((line, index) => ({
     description: line.description || line.item || 'Line', item: line.item,
     qty: Number(line.qty || 0), rate: Number(line.price || 0),
-    discount: mathLineDiscount(line), net: lineNet(line), tax: lineTax(line), total: lineGross(line), key: `L${index + 1}`,
+    discount: mathLineDiscount(line), net: lineNet(line), tax: lineTax(line, {taxAfterDiscount: orderPolicy}), total: lineGross(line, {taxAfterDiscount: orderPolicy}), key: `L${index + 1}`,
   }));
   const net = round2(lines.reduce((sum, line) => sum + line.net, 0));
   const tax = round2(lines.reduce((sum, line) => sum + line.tax, 0));
