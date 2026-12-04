@@ -20,7 +20,9 @@ import * as hrm from '../docs/design/save/ui/hrm.js';
 import {isTerminalState, workflowForEntity, STUDIO_APPS} from '../docs/design/save/ui/studio-model.js';
 import {cancelPaymentRecord, deletePaymentRecord} from '../docs/design/save/ui/payment-lifecycle.js';
 import {recordSettlementEvent, releaseSettlementEvents, advanceAppliedAt, allocatedAt, settledAt, returnedAt, unallocatedAt, settlementEventCount, settlementLifecycleCount, backfillSettlementEvents, SETTLEMENT_EVENTS, SETTLEMENT_LIFECYCLE} from '../docs/design/save/ui/settlement-events.js';
-import {runTransaction} from '../docs/design/save/ui/transaction.js';
+import {runTransaction, previewTransaction} from '../docs/design/save/ui/transaction.js';
+import {BATCHES, openBatches, allocateBatches} from '../docs/design/save/ui/ops-model.js';
+import {wipSources, wipSourceAvailable, commandWipCost, commandWipRelease, wipBalanceAt} from '../docs/design/save/ui/wip.js';
 import {BUSINESS_EVENTS, businessEventCount, eventsFor} from '../docs/design/save/ui/business-events.js';
 import {commitImport} from '../docs/design/save/ui/import-store.js';
 import * as studioModel from '../docs/design/save/ui/studio-model.js';
@@ -507,4 +509,78 @@ test('transaction rollback restores settlement, lifecycle and event state', () =
   assert.equal(businessEventCount(), businessBefore);
   assert.equal(SETTLEMENT_EVENTS.some((event) => event.documentId === 'SI-ROLLBACK'), false);
   assert.equal(SETTLEMENT_LIFECYCLE.some((entry) => entry.reason === 'rollback probe'), false);
+});
+
+
+test('batch availability is bounded by the reporting date and quantity precision', () => {
+  BATCHES.push({id: 'BAT-ORACLE-FUTURE', item: 'ITM-INK', warehouse: 'WH-KHI', received: '2026-12-01', remaining: 10, status: 'open', unitCost: 10, expiry: '2027-12-01', source: 'Oracle', reference: 'ORACLE'});
+  assert.equal(openBatches('ITM-INK', 'WH-KHI', '2026-11-30').some((batch) => batch.id === 'BAT-ORACLE-FUTURE'), false, 'A future batch was available before receipt');
+  assert.equal(openBatches('ITM-INK', 'WH-KHI', '2026-12-02').some((batch) => batch.id === 'BAT-ORACLE-FUTURE'), true);
+  BATCHES.push({id: 'BAT-ORACLE-PRECISION', item: 'ITM-INK', warehouse: 'WH-KHI', received: '2026-11-20', remaining: 1, status: 'open', unitCost: 10, expiry: '2027-12-01', source: 'Oracle', reference: 'ORACLE'});
+  const picks = allocateBatches('ITM-INK', 'WH-KHI', 0.125, 'fifo', '2026-11-30');
+  const picked = picks.reduce((sum, pick) => sum + pick.qty, 0);
+  assert.equal(Math.round(picked * 1000) / 1000, 0.125, 'Three-decimal quantity was rounded away during batch allocation');
+});
+
+
+test('WIP accumulation and release cannot use future-dated source costs', () => {
+  setCurrentUser('u-owner');
+  const source = wipSources().find((entry) => wipSourceAvailable(entry.key) >= 10 && String(entry.date) > '2026-11-01');
+  assert.ok(source, 'No eligible WIP source fixture was available');
+  const before = new Date(Date.parse(source.date) - 86400000).toISOString().slice(0, 10);
+  assert.throws(() => commandWipCost({date: before, sourceDocument: source.docId, sourceLine: source.lineNo, amount: 10, classification: 'capitalise', costObject: 'GENERAL'}), /cannot support an earlier WIP accumulation/);
+  const cost = commandWipCost({date: '2026-11-20', sourceDocument: source.docId, sourceLine: source.lineNo, amount: 10, classification: 'capitalise', costObject: 'GENERAL'});
+  assert.equal(cost.ok, true, cost.reason);
+  assert.equal(wipBalanceAt('GENERAL', '2026-11-19'), 0);
+  assert.equal(wipBalanceAt('GENERAL', '2026-11-20'), 10);
+  assert.throws(() => commandWipRelease({date: '2026-11-19', amount: 10, costObject: 'GENERAL', destination: '502001', reference: 'WIP-ORACLE', reason: 'Future release probe'}), /available as at/);
+  const release = commandWipRelease({date: '2026-11-21', amount: 10, costObject: 'GENERAL', destination: '502001', reference: 'WIP-ORACLE', reason: 'Dated release oracle'});
+  assert.equal(release.ok, true, release.reason);
+});
+
+
+test('previewTransaction preserves immutable settlement records and lifecycle state', () => {
+  setCurrentUser('u-owner');
+  const event = recordSettlementEvent({sourceKey: 'preview|oracle', allocationId: 'ALC-PREVIEW-1', kind: 'allocation', documentId: 'SI-PREVIEW', settlementId: 'PAY-PREVIEW', amount: 40, date: '2026-11-14'});
+  const events = settlementEventCount();
+  const lifecycle = settlementLifecycleCount();
+  previewTransaction(() => {
+    releaseSettlementEvents({settlementId: 'PAY-PREVIEW', date: '2026-11-15', reason: 'preview probe'});
+    recordSettlementEvent({sourceKey: 'preview|extra', kind: 'allocation', documentId: 'SI-PREVIEW-EXTRA', settlementId: 'PAY-PREVIEW', amount: 1, date: '2026-11-14'});
+    return true;
+  });
+  assert.equal(settlementEventCount(), events);
+  assert.equal(settlementLifecycleCount(), lifecycle);
+  const restored = SETTLEMENT_EVENTS.find((row) => row.id === event.id);
+  assert.ok(Object.isFrozen(restored), 'Preview restored a mutable settlement event');
+  assert.equal(restored.amount, 40);
+  assert.equal(restored.documentId, 'SI-PREVIEW');
+  assert.equal(settlementLifecycleCount(), lifecycle);
+});
+
+
+test('populated projection replay after cancellation and allocation reordering is idempotent', () => {
+  setCurrentUser('u-owner');
+  const make = (reference, amount) => {
+    const created = screens.commands['sales.invoice.create']({party: 'Atlas Studio', date: '2026-11-12', due: '2026-12-12', reference, lines: [{item: 'ITM-PACK', qty: 1, price: amount, tax: 0}]});
+    const invoice = INVOICES.find((row) => row.id === created.documents[0].id);
+    setCurrentUser('u-bookkeeper'); const request = screens.approvalRequest(invoice, 'sales'); setCurrentUser('u-owner');
+    screens.decideApprovalRequest({requestId: request.id, action: 'approve', remarks: 'Replay oracle'});
+    return invoice.id;
+  };
+  const invoiceA = make('REPLAY-A', 400);
+  const invoiceB = make('REPLAY-B', 300);
+  const payment = screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-14', cashAccount: 'CB-0001', reference: 'REPLAY-PAY', allocations: [{document: invoiceA, amount: 400}, {document: invoiceB, amount: 300}]});
+  assert.equal(payment.ok, true, payment.reason);
+  const paymentId = payment.documents[0].id;
+  const record = screens.paymentsForAudit().find((row) => row.id === paymentId);
+  assert.equal(screens.commands['document.cancel']({document: invoiceA, kind: 'sales', reason: 'Replay cancellation', date: '2026-11-18'}).ok, true);
+  const eventsBefore = settlementEventCount();
+  const reversed = {...record, allocations: [...record.allocations].reverse()};
+  backfillSettlementEvents({payments: [reversed], applications: [], returns: {sales: [], purchase: []}});
+  backfillSettlementEvents({payments: [record], applications: [], returns: {sales: [], purchase: []}});
+  assert.equal(settlementEventCount(), eventsBefore, 'Populated replay duplicated settlement events');
+  assert.equal(screens.invoiceRows('sales', '2026-11-20').find((row) => row.id === invoiceB).paid, 300, 'Replay duplicated the surviving invoice allocation');
+  assert.equal(unallocatedAt(record, '2026-11-20'), 400, 'Replay changed the unallocated receipt balance');
+  assert.equal(unallocatedAt(record, '2026-11-16'), 0, 'Replay rewrote the pre-cancellation unallocated balance');
 });

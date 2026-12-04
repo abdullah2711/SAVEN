@@ -139,29 +139,31 @@ export function ensureAllOpeningBatches() {
   for (const rec of ITEMS) if (rec.tracked && batchPolicyOf(rec.code) !== 'none') ensureOpeningBatches(rec.code);
 }
 export function openBatches(item, warehouse = '', asOf = BUSINESS_TODAY) {
-  return BATCHES.filter((b) => b.item === item && (!warehouse || b.warehouse === warehouse) && b.remaining > 0.005 && b.status === 'open' && (!b.expiry || b.expiry >= asOf));
+  const tolerance = 0.5 / (10 ** quantityPrecision(item));
+  return BATCHES.filter((b) => b.item === item && (!warehouse || b.warehouse === warehouse) && b.remaining > tolerance && b.status === 'open' && (!b.received || String(b.received) <= String(asOf)) && (!b.expiry || b.expiry >= asOf));
 }
 export function allocateBatches(item, warehouse, qty, method = '', asOf = BUSINESS_TODAY) {
   ensureOpeningBatches(item);
-  const need = r2(Number(qty) || 0);
+  const need = roundQuantity(Number(qty) || 0, item);
   if (need <= 0) return [];
+  const tolerance = 0.5 / (10 ** quantityPrecision(item));
   const use = method || batchMethodOf(item);
   const rows = openBatches(item, warehouse, asOf).sort((a, b) => use === 'fefo'
     ? String(a.expiry || '9999-12-31').localeCompare(String(b.expiry || '9999-12-31')) || a.received.localeCompare(b.received) || a.id.localeCompare(b.id)
     : a.received.localeCompare(b.received) || a.id.localeCompare(b.id));
-  const available = r2(rows.reduce((n, b) => n + b.remaining, 0));
-  if (available + 0.005 < need) {
-    throw new Error(`Only ${available} batch-tracked ${item} is available in ${warehouse}; ${need} was requested.`);
+  const available = roundQuantity(rows.reduce((n, b) => n + b.remaining, 0), item);
+  if (available + tolerance < need) {
+    throw new Error(`Only ${available} batch-tracked ${item} is available in ${warehouse} as at ${asOf}; ${need} was requested.`);
   }
   const picks = [];
   let left = need;
   for (const b of rows) {
-    if (left <= 0.005) break;
-    const take = r2(Math.min(left, b.remaining));
-    b.remaining = r2(b.remaining - take);
-    if (b.remaining <= 0.005) b.status = 'depleted';
+    if (left <= tolerance) break;
+    const take = roundQuantity(Math.min(left, b.remaining), item);
+    b.remaining = roundQuantity(b.remaining - take, item);
+    if (b.remaining <= tolerance) b.status = 'depleted';
     picks.push({batch: b.id, qty: take, unitCost: b.unitCost, expiry: b.expiry, warehouse: b.warehouse});
-    left = r2(left - take);
+    left = roundQuantity(left - take, item);
   }
   return picks;
 }

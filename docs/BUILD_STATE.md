@@ -1836,3 +1836,17 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Added rollback coverage for settlement events, lifecycle evidence, business events and their
   sequences; a failed transaction restores all lifecycle state.
 - Verification: **272/272 design tests**, **54/54 browser journeys**, check and plan validation pass.
+
+### Populated replay, preview immutability, dated WIP/batches and POS print — 5 December 2026
+
+- Allocation identity is authoritative for projection/deduplication; populated replay after invoice
+  cancellation and allocation reordering does not duplicate the surviving allocation or change
+  historical unallocated balances.
+- `previewTransaction` restores deep-frozen settlement/lifecycle/business events, preserving
+  immutable identities and lifecycle state.
+- WIP accumulation validates source date/eligible amount at the proposed date; WIP release validates
+  date-aware availability.
+- Batch availability excludes future receipts and uses item/UOM precision, retaining three-decimal
+  quantities.
+- POS receipt printing consumes discounted authoritative lines, tax and totals.
+- Verification: **277/277 design tests**, check and plan validation pass.

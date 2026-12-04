@@ -38,6 +38,25 @@ export function registerObject(object, label = 'object') {
   return store;
 }
 
+const deepFreeze = (value) => {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    Object.values(value).forEach(deepFreeze);
+  }
+  return value;
+};
+export function registerFrozenArray(array, label = 'frozen-array') {
+  if (!Array.isArray(array)) throw new Error('registerFrozenArray requires an array');
+  const store = {
+    index: storeOrder++,
+    label,
+    snapshot: () => clone(array),
+    restore: (snapshot) => { array.splice(0, array.length, ...clone(snapshot).map(deepFreeze)); },
+  };
+  stores.add(store);
+  return store;
+}
+
 export function registerSet(set, label = 'set') {
   if (!(set instanceof Set)) throw new Error('registerSet requires a Set');
   const store = {

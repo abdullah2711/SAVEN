@@ -110,8 +110,10 @@ export function wipSources() {
   return sources;
 }
 function sourceKey(cost) { return cost.sourceKey || cost.sourceRef || `${cost.sourceId || ''}|${cost.sourceLine || ''}`; }
-function sourceAllocated(key) { return round2(PROJECT_COSTS.filter((c) => !c.reversed && sourceKey(c) === key).reduce((n, c) => n + Number(c.amount || 0), 0)); }
-export function wipSourceAvailable(key) { const source = wipSources().find((s) => s.key === key); return source ? round2(Math.max(0, source.amount - sourceAllocated(key))) : 0; }
+function sourceAllocated(key, asOf = '') { return round2(PROJECT_COSTS.filter((c) => !c.reversed && sourceKey(c) === key && (!asOf || String(c.date || '') <= asOf)).reduce((n, c) => n + Number(c.amount || 0), 0)); }
+export function wipSourceAvailableAt(key, asOf = '') { const source = wipSources().find((s) => s.key === key); if (!source) return 0; if (asOf && String(source.date || '') > asOf) return 0; return round2(Math.max(0, source.amount - sourceAllocated(key, asOf))); }
+export function wipSourceAvailable(key) { return wipSourceAvailableAt(key, ''); }
+export const wipBalanceAt = (object, asOf = '') => round2(PROJECT_COSTS.filter((c) => !c.reversed && (!object || costObjectOf(c) === object) && c.classification === 'capitalise' && (!asOf || String(c.date || '') <= asOf)).reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => !r.reversed && (!object || costObjectOf(r) === object) && (!asOf || String(r.date || '') <= asOf)).reduce((n, r) => n + r.amount, 0));
 
 function costEditor() {
   const objectCodes = [...new Set([GENERAL_OBJECT, ...PROJECTS.filter((p) => p.status !== 'closed').map((p) => p.code), ...PROJECT_COSTS.map(costObjectOf)])];
@@ -294,8 +296,9 @@ export function commandWipCost(payload, attribution = {}) {
   const lock = postingProblem(payload.date); if (lock) throw new Error(lock);
   const source = wipSources().find((entry) => entry.docId === payload.sourceDocument && String(entry.lineNo) === String(payload.sourceLine));
   if (!source) throw new Error('Choose an eligible recorded source document line.');
-  const available = wipSourceAvailable(source.key);
-  if (amount > available + 0.005) throw new Error(`The amount exceeds the ${available} remaining eligible amount on ${source.docId} line ${source.lineNo}.`);
+  if (String(source.date || '') > String(payload.date || '')) throw new Error(`The source line ${source.docId}:L${source.lineNo} is dated ${source.date}; it cannot support an earlier WIP accumulation on ${payload.date}.`);
+  const available = wipSourceAvailableAt(source.key, payload.date);
+  if (amount > available + 0.005) throw new Error(`The amount exceeds the ${available} remaining eligible amount on ${source.docId} line ${source.lineNo} as at ${payload.date}.`);
   const id = 'WIP-C-' + String(PROJECT_COSTS.length + 1).padStart(4, '0');
   let journalId = '';
   const costObject = String(payload.costObject || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
@@ -316,7 +319,8 @@ export function commandWipRelease(payload, attribution = {}) {
   if (!(amount > 0)) throw new Error('WIP release amount must be greater than zero.');
   if (!payload.reference) throw new Error('A WIP release reference is required.');
   if (!payload.reason) throw new Error('A WIP release reason is required.');
-  if (!(amount <= wipBalance(payload.costObject) + 0.005)) throw new Error(`The release exceeds the ${wipBalance(payload.costObject)} WIP balance.`);
+  const availableAt = wipBalanceAt(String(payload.costObject || GENERAL_OBJECT).trim() || GENERAL_OBJECT, payload.date);
+  if (!(amount <= availableAt + 0.005)) throw new Error(`The release exceeds the ${availableAt} WIP balance available as at ${payload.date}.`);
   const lock = postingProblem(payload.date); if (lock) throw new Error(lock);
   const destination = DESTINATIONS.find(([code]) => code === payload.destination);
   if (!destination) throw new Error('Choose a valid release destination.');

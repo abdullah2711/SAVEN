@@ -102,11 +102,11 @@ Status vocabulary: `verified fixture`, `implemented fixture`, `partial`, `open`,
 | Registers/search/filters | Implemented fixture, partial breadth | Existing register journeys; resource-scoped search still partial |
 | Forms/document editors | Implemented fixture, partial consistency | Invoice/journal/payment/order/stock/asset/payroll editors; some legacy forms remain |
 | Document toolbar/actions | Implemented for key documents | Journal, invoice, payment, order, stock, asset, payroll, tax; browser `document-actions` |
-| Printing | Implemented fixture for key documents; partial breadth | 10 engine renderings; every document type in the addendum not yet wired; PDF not generated here |
+| Printing | Implemented fixture for key documents; partial breadth | 10 engine renderings; POS discounted lines/tax/totals authoritative; every document type in the addendum not yet wired; PDF not generated here |
 | Print designer consolidation | Partial | Designer edits sync into engine formats; UI is still the legacy designer |
 | Accounting truth/classification | Implemented fixture, partial | Ledger authority; configured account metadata; effective-dated invoice/journal history and finalized document policy; broader historical event coverage still incomplete |
 | AR/AP/cash/tax | Implemented fixture, partial | Immutable dated settlement/lifecycle ledger, permanent allocation identities authoritative for projection/deduplication, multi-invoice-safe cancellation, advance applications in historical settlement, historical unallocated balances, effective-dated invoice/journal state, idempotent projection, captured/finalized accounting policy, cross-ledger reconciliation; unallocation/write-off breadth and tax depth remain |
-| Inventory/costing/manufacturing/WIP | Implemented fixture, partial | Signed/WIP separation, canonical costs; correction breadth remains |
+| Inventory/costing/manufacturing/WIP | Implemented fixture, partial | Date-bounded batch availability, item/UOM precision, WIP source/release date validation, signed/WIP separation; correction breadth remains |
 | Payroll/commissions | Implemented fixture, partial | Eligibility, liabilities, canonical commission summary; lifecycle service guards |
 | Approvals/lifecycle | Implemented fixture, partial | Decision guards, cancellation/reversal; not every document kind has a governed command |
 | Authorization | Implemented fixture | Auditor denial matrix, service guards, print authorization, envelope/source checks; production enforcement external |

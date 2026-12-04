@@ -88,7 +88,7 @@ const baseFormat = (documentType, label, index, audience = 'party') => {
     footer: '',
     fields: thermal ? ['documentNumber', 'date', 'party', 'lines', 'totals'] : ['documentNumber', 'date', 'dueDate', 'party', 'lines', 'totals', 'taxBreakup', 'bank', 'terms'],
     lineColumns: isJournal ? ['description', 'debit', 'credit'] : isPayment ? ['description', 'amount'] : thermal ? ['description', 'qty', 'total'] : ['description', 'qty', 'rate', 'discount', 'net', 'tax', 'total'],
-    totals: isJournal ? ['debit', 'credit'] : isPayment ? ['amount'] : thermal ? ['gross', 'paid', 'change'] : ['subtotal', 'discount', 'net', 'tax', 'withholding', 'gross', 'paid', 'returned', 'balance'],
+    totals: isJournal ? ['debit', 'credit'] : isPayment ? ['amount'] : documentType === 'pos-receipt' ? ['subtotal', 'discount', 'tax', 'gross', 'paid', 'change'] : thermal ? ['gross', 'paid', 'change'] : ['subtotal', 'discount', 'net', 'tax', 'withholding', 'gross', 'paid', 'returned', 'balance'],
     blocks: ['identity', 'facts', 'party', 'lines', 'totals', 'taxBreakup', 'bank', 'terms', 'status'],
     versions: [],
   };
@@ -215,7 +215,19 @@ export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', docum
 }
 
 export function buildPosSnapshot(sale) {
-  const lines = safeLines({lines: (sale.lines || []).map((line) => ({description: line.description || line.item, item: line.item, qty: line.qty, price: line.price, tax: 0, net: Number(line.qty || 0) * Number(line.price || 0), total: Number(line.qty || 0) * Number(line.price || 0)}))});
+  const policy = sale.accountingPolicy?.taxAfterDiscount ?? sale.taxAfterDiscount ?? true;
+  const computed = (sale.lines || []).map((line) => ({
+    description: line.description || line.item,
+    item: line.item,
+    qty: Number(line.qty || 0),
+    price: Number(line.price || 0),
+    discount: mathLineDiscount(line),
+    net: lineNet(line),
+    tax: lineTax(line, {taxAfterDiscount: policy}),
+    total: lineGross(line, {taxAfterDiscount: policy}),
+  }));
+  const lines = safeLines({lines: computed});
+  const authoritative = invoiceTotals(sale.lines || [], {taxAfterDiscount: policy});
   return {
     documentType: 'pos-receipt',
     documentId: sale.id,
@@ -227,9 +239,9 @@ export function buildPosSnapshot(sale) {
     party: {name: sale.customer || 'Walk-in customer', code: '', registration: ''},
     currency: {code: 'PKR', symbol: 'PKR', decimals: 2},
     lines,
-    totals: {subtotal: Number(sale.net || 0), discount: Number(sale.discount || 0), net: Number(sale.net || 0), tax: Number(sale.tax || 0), gross: Number(sale.gross || 0), paid: Number(sale.paid || 0), returned: 0, balance: 0, change: Number(sale.change || 0)},
+    totals: {subtotal: Number(sale.net || authoritative.net), discount: Number(sale.discount ?? authoritative.discount), net: Number(sale.net || authoritative.net), tax: Number(sale.tax ?? authoritative.tax), gross: Number(sale.gross || authoritative.gross), paid: Number(sale.paid || 0), returned: Number(sale.returned || 0), balance: 0, change: Number(sale.change || 0)},
     custom: {},
-    taxBreakup: Number(sale.tax || 0) ? [{authority: 'Tax', base: Number(sale.net || 0), rate: '', amount: Number(sale.tax || 0)}] : [],
+    taxBreakup: Number(sale.tax || authoritative.tax || 0) ? [{authority: 'Tax', base: Number(sale.net || authoritative.net), rate: '', amount: Number(sale.tax ?? authoritative.tax)}] : [],
     source: 'POS',
   };
 }

@@ -3,13 +3,13 @@
 // Original events are immutable. Release and deletion are separate, dated
 // lifecycle evidence. Reports project the position as at a date from both
 // arrays, so a later correction never rewrites an earlier financial position.
-import {registerArray, registerValue} from './transaction.js';
+import {registerFrozenArray, registerValue} from './transaction.js';
 import {emitBusinessEvent} from './business-events.js';
 
 export const SETTLEMENT_EVENTS = [];
-registerArray(SETTLEMENT_EVENTS, 'settlement-events');
+registerFrozenArray(SETTLEMENT_EVENTS, 'settlement-events');
 export const SETTLEMENT_LIFECYCLE = [];
-registerArray(SETTLEMENT_LIFECYCLE, 'settlement-lifecycle');
+registerFrozenArray(SETTLEMENT_LIFECYCLE, 'settlement-lifecycle');
 
 let EVENT_SEQ = 0;
 let LIFECYCLE_SEQ = 0;

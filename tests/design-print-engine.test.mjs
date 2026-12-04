@@ -161,3 +161,18 @@ test('printing respects the accounting policy captured on the document', () => {
   assert.equal(netSnapshot.lines[0].tax, 9);
   assert.equal(netSnapshot.totals.gross, 99);
 });
+
+
+test('POS receipt printing uses authoritative discounted line values', () => {
+  setCurrentUser('u-owner');
+  const sale = {id: 'POS-DISCOUNT-1', date: '2026-11-20', customer: 'Walk-in', net: 90, tax: 9, gross: 99, paid: 99, change: 0, lines: [{item: 'ITM-PACK', qty: 1, price: 100, discountType: 'customPct', discountValue: '10', tax: 10}]};
+  const snapshot = buildPosSnapshot(sale);
+  assert.equal(snapshot.lines[0].net, 90);
+  assert.equal(snapshot.lines[0].tax, 9);
+  assert.equal(snapshot.lines[0].total, 99);
+  const html = renderPrintHtml(snapshot, resolvePrintFormat('pos-receipt'));
+  assert.match(html, /90\.00/);
+  assert.match(html, /9\.00/);
+  assert.match(html, /99\.00/);
+  assert.doesNotMatch(html, /100\.00<\/td><\/tr>/);
+});
