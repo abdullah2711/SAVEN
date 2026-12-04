@@ -10,7 +10,7 @@ does not claim production readiness.
 |---|---|
 | Previous checkpoint | `2812c09`; accent removal `64d77d9` |
 | Branch | `opencode/design-theme-v1` |
-| Implementation commit | Recorded by `git log -1` after the code/test commit; documentation checkpoint follows |
+| Implementation commit | `ce0cade` (code, tests, evidence); this documentation checkpoint follows |
 | Governing register | `docs/design/CORE-COMPLETION-REGISTER-2026-12-05.md` |
 | Governing direction | Owner mandate of 5 December 2026; `AGENTS.md`; engineering standards |
 
