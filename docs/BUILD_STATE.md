@@ -9,8 +9,9 @@
 
 ## Business intelligence and dashboard increment — 4 December 2026
 
-Status: implemented frontend fixture, self-verified and evidence-captured. Not production
-persistence, backend enforcement, independent supervisor acceptance or owner acceptance.
+Status: implemented frontend fixture, self-verified and evidence-captured. Implementation commit:
+`1c6f1e3` on `opencode/design-theme-v1` (pushed). Not production persistence, backend enforcement,
+independent supervisor acceptance or owner acceptance.
 
 Completed:
 
@@ -53,8 +54,8 @@ Boundaries and next actions:
   dashboards show honest empty states. Studio school/construction records are operational examples.
 - No production PostgreSQL, live authority, paid inference, customer activation, DNS/TLS/tunnel
   change or independent acceptance is claimed.
-- Next: record the pushed dashboard commit, then request independent supervisor visual/functional
-  review and owner acceptance.
+- Next: request independent supervisor visual/functional review and owner acceptance; the pushed
+  implementation hash is recorded above and in `CONTEXT_HANDOFF.md`.
 
 **Scope:** fixture accounting UI plus a source-only native architecture increment on
 branch `opencode/design-theme-v1`, worktree `/home/esc/saven/wt-design-theme`. This

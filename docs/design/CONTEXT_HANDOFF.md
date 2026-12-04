@@ -10,8 +10,8 @@
 ## Current continuation checkpoint — premium business intelligence dashboards — 4 December 2026
 
 Implementation branch/worktree: `opencode/design-theme-v1` at
-`/home/esc/saven/wt-design-theme`. Implementation commit: **recorded after push** (the follow-up
-docs checkpoint records the exact hash). The previous integrity checkpoint is retained below.
+`/home/esc/saven/wt-design-theme`. Implementation commit: **`1c6f1e3`**, pushed to
+`origin/opencode/design-theme-v1`. The previous integrity checkpoint is retained below.
 
 Assignment completed in this increment:
 
@@ -90,13 +90,13 @@ Three self-audit cycles performed:
 
 Outstanding and exact next action:
 
-1. Commit the dashboard increment and push `opencode/design-theme-v1`; do not push `main`.
-2. Add the exact pushed hash to this checkpoint and `BUILD_STATE.md` in the follow-up docs commit.
-3. Request independent project-supervisor visual/functional review and owner acceptance.
-4. Backend follow-up: implement server-side dashboard definitions, personal-layout persistence,
+1. Dashboard implementation `1c6f1e3` is pushed to `opencode/design-theme-v1`; this follow-up docs
+   commit records the exact hash. Do not push `main`.
+2. Request independent project-supervisor visual/functional review and owner acceptance.
+3. Backend follow-up: implement server-side dashboard definitions, personal-layout persistence,
    as-at open-item/stock/asset queries, row-level scope, field restrictions and reconciliation
    evidence per `DASHBOARD-SYSTEM-2026-12-04.md`.
-5. Remaining unsupported depth: full per-application Studio dashboard layout editor, durable
+4. Remaining unsupported depth: full per-application Studio dashboard layout editor, durable
    sharing/collaboration, scheduled refresh, live provider/authority data and production PostgreSQL
    enforcement. These are not claimed as complete.
 

@@ -1,7 +1,8 @@
 # SAVEN business intelligence and dashboard system — 4 December 2026
 
-Status: implemented frontend fixture with retained self-verification. This is **not** production
-persistence, backend enforcement, independent supervisor acceptance or owner acceptance.
+Status: implemented frontend fixture with retained self-verification. Implementation commit:
+`1c6f1e3` on `opencode/design-theme-v1`. This is **not** production persistence, backend
+enforcement, independent supervisor acceptance or owner acceptance.
 
 Read with:
 

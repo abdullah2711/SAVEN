@@ -253,6 +253,6 @@ Boundaries retained:
 - No production PostgreSQL enforcement, live authority, paid inference, customer activation or
   independent acceptance is claimed.
 
-Next action: complete final regression after the documentation checkpoint, record the pushed hash in
-`CONTEXT_HANDOFF.md` and `BUILD_STATE.md`, then hand over for independent supervisor visual and
-functional review.
+Implementation commit: `1c6f1e3` on `opencode/design-theme-v1` (pushed). Final regression passed;
+hand over for independent supervisor visual and functional review. The exact hash is recorded in
+`CONTEXT_HANDOFF.md` and `BUILD_STATE.md`.
