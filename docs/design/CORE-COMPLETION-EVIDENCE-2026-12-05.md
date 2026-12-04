@@ -74,7 +74,7 @@ Clean-state verification at the implemented head:
 
 | Check | Result |
 |---|---|
-| `npm run design:test` | **270 tests / 270 pass / 0 fail** (36 files) |
+| `npm run design:test` | **272 tests / 272 pass / 0 fail** (36 files) |
 | `npm run design:browser` | **54/54 journeys pass** (Core, Studio, Ops, mobile, light/dark, print, document actions, authorization, sidebar) |
 | `npm run design:audit` | **220 business routes / 1,320 checks; 102 portal routes; 0 failures** at 1440/768/390, light/dark |
 | `npm run check` | **PASS: 210 JavaScript files parsed; package manifest valid; capability runtime matches contract** |

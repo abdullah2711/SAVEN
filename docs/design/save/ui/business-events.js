@@ -2,11 +2,12 @@
 // the contract future Studio/integration consumers will read. The browser
 // fixture retains them in session storage through the transaction registry;
 // production delivery is defined in the backend handover.
-import {registerArray} from './transaction.js';
+import {registerArray, registerValue} from './transaction.js';
 
 export const BUSINESS_EVENTS = [];
 registerArray(BUSINESS_EVENTS, 'business-events');
 let EVENT_SEQ = 0;
+registerValue(() => EVENT_SEQ, (value) => { EVENT_SEQ = Number(value) || 0; }, 'business-event-sequence');
 const stamp = () => '2026-12-05';
 const hash = (value) => {
   let result = 0;

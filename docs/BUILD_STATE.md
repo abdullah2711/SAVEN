@@ -1826,3 +1826,13 @@ Studio pricing/application-seat packaging remain owner decisions.
   the other remains settled, historical paid values survive, unallocated history changes correctly
   and allocation identities persist.
 - Verification: **270/270 design tests**, **54/54 browser journeys**, check and plan validation pass.
+
+### Allocation identity authority, effective document history, rollback completeness — 5 December 2026
+
+- Permanent `allocationId` is now the settlement projection/deduplication key; the same identity
+  cannot create a duplicate event even with a different source key.
+- Invoice cancellation dates project onto as-at reads: earlier dates show the posted document;
+  later dates show cancelled. Journal cancellation/deletion dates similarly govern ledger history.
+- Added rollback coverage for settlement events, lifecycle evidence, business events and their
+  sequences; a failed transaction restores all lifecycle state.
+- Verification: **272/272 design tests**, **54/54 browser journeys**, check and plan validation pass.

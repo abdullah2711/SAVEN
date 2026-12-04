@@ -471,7 +471,7 @@ export function validateCommandEnvelope(envelope) {
 export function businessStateFingerprint() {
   // Append-only audit/outbox stores do not constitute business-state changes
   // for preview freshness or denial rollback checks.
-  return hash(serializeStoreSnapshot(snapshotStores().filter((store) => !['business-events', 'authorization-denials'].includes(store.label))));
+  return hash(serializeStoreSnapshot(snapshotStores().filter((store) => !['business-events', 'authorization-denials', 'allocation-sequence', 'settlement-event-sequence', 'settlement-lifecycle-sequence', 'business-event-sequence', 'journal-cancellation-dates', 'journal-deletion-dates'].includes(store.label))));
 }
 
 function quoteShape(quote) {

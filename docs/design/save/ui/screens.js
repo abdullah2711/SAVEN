@@ -309,6 +309,7 @@ let TAX_RULE_SEQ = 9;
 let TAX_AFTER_DISCOUNT = true;
 let ALLOCATION_SEQ = 0;
 const nextAllocationId = () => 'ALC-' + String(++ALLOCATION_SEQ).padStart(6, '0');
+registerValue(() => ALLOCATION_SEQ, (value) => { ALLOCATION_SEQ = Number(value) || 0; }, 'allocation-sequence');
 const TAX_KINDS = [
   ['input', 'Input tax'],
   ['output', 'Output tax'],
@@ -1589,7 +1590,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   /* --------------------------------------------------------- journal register */
   const CANCELLED = new Set();
   const CANCELLED_AT = new Map();
+  registerValue(() => [...CANCELLED_AT.entries()], (entries) => { CANCELLED_AT.clear(); (entries || []).forEach(([key, value]) => CANCELLED_AT.set(key, value)); }, 'journal-cancellation-dates');
   const DELETED = new Set();
+  const DELETED_AT = new Map();
+  registerValue(() => [...DELETED_AT.entries()], (entries) => { DELETED_AT.clear(); (entries || []).forEach(([key, value]) => DELETED_AT.set(key, value)); }, 'journal-deletion-dates');
   registerSet(CANCELLED, 'cancelled-journals');
   registerSet(DELETED, 'deleted-journals');
 
@@ -1601,7 +1605,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   registerObject(J, 'journal-state');
 
   function journalDocs(asOf = '') {
-    const docs = fixture(getCompany()).filter((d) => !J.removed.has(d.id) && !DELETED.has(d.id)).concat(J.session).concat(sessionDocs()).concat(SESSION_JOURNALS);
+    const deletedAt = (id) => DELETED_AT.get(id) || '';
+    const isDeleted = (id) => DELETED.has(id) && (!asOf || !deletedAt(id) || String(asOf) >= deletedAt(id));
+    const docs = fixture(getCompany()).filter((d) => !J.removed.has(d.id) && !isDeleted(d.id)).concat(J.session).concat(sessionDocs()).concat(SESSION_JOURNALS).filter((d) => !isDeleted(d.id));
     if (!asOf) return docs.map((doc) => CANCELLED.has(doc.id) ? {...doc, state: 'cancelled'} : doc);
     return docs.map((doc) => {
       if (!CANCELLED.has(doc.id)) return doc;
@@ -1610,7 +1616,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
   }
 
-  const postedDocs = (asOf = '') => journalDocs(asOf).filter((d) => !DELETED.has(d.id) && (d.state || 'posted') === 'posted');
+  const postedDocs = (asOf = '') => journalDocs(asOf).filter((d) => (d.state || 'posted') === 'posted');
   setJournalProvider(() => postedDocs());
 
   function journalRows() {
@@ -1806,10 +1812,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     return deps;
   }
   function cancelJournalDoc(id, date = BUSINESS_TODAY) { requireJournalAction(id, 'cancel'); CANCELLED.add(id); CANCELLED_AT.set(id, date); }
-  function deleteJournalDoc(id) {
+  function deleteJournalDoc(id, date = BUSINESS_TODAY) {
     requireJournalAction(id, 'delete');
     CANCELLED.add(id);
+    CANCELLED_AT.set(id, CANCELLED_AT.get(id) || date);
     DELETED.add(id);
+    DELETED_AT.set(id, date);
     J.session = J.session.filter((x) => x.id !== id);
   }
   function reverseJournalDoc(id) {
@@ -3711,7 +3719,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
         return {id: d.id, docType: d.docType, kind, sourceOrder: '', date: d.date, party: d.party, due: d.due || due, net, tax, gross, project: projects.join(', ') || d.project || '', projects, locations, returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), session: false, taxAfterDiscount: d.taxAfterDiscount ?? true, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
       });
-    const session = INVOICES.filter((x) => x.kind === kind && !x.deleted).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', session: true, taxAfterDiscount: x.accountingPolicy?.taxAfterDiscount ?? true, custom: x.custom || {}, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
+    const session = INVOICES.filter((x) => x.kind === kind && !x.deleted).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', cancelledAt: x.cancelledAt || '', session: true, taxAfterDiscount: x.accountingPolicy?.taxAfterDiscount ?? true, custom: x.custom || {}, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
     const operational = OPERATIONAL_DOCUMENTS.filter((d) => d.kind === kind).map((d) => {
       const projects = [...new Set((d.lines || []).map((l) => l.project).filter(Boolean))];
       const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
@@ -3719,7 +3727,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
     return session.concat(fromFixture).concat(operational)
       .filter((r) => !asOf || String(r.date || '') <= asOf)
-      .map((r) => ({...r, balance: round2(Math.max((r.netDue ?? r.gross) - r.returned - (r.paid || 0), 0))}))
+      .map((r) => {
+        const effectiveState = asOf && r.state === 'cancelled' && r.cancelledAt && String(asOf) < String(r.cancelledAt) ? 'posted' : (r.state || 'posted');
+        return {...r, state: effectiveState, balance: effectiveState === 'cancelled' ? 0 : round2(Math.max((r.netDue ?? r.gross) - r.returned - (r.paid || 0), 0))};
+      })
       .filter((r) => {
         const partyRec = PARTIES.find((p) => p.name === r.party);
         if (partyRec && !resourceAllowed(partyRec.type === 'customer' ? 'customers' : 'suppliers', partyRec.code)) return false;
@@ -4989,7 +5000,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const postingLines = kind === 'sales'
           ? [{account: '404001', party: '', debit: totals.net, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '202001', party: '', debit: totals.tax, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross, project: inv.project || '', location: inv.location || ''}, ...stockPosting]
           : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '104001', party: '', debit: 0, credit: totals.tax, project: inv.project || '', location: inv.location || ''}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet, project: inv.project || '', location: inv.location || ''}] : []), ...(valuationDifference > 0.005 ? [{account: '505001', party: '', debit: 0, credit: valuationDifference, project: inv.project || '', location: inv.location || ''}] : valuationDifference < -0.005 ? [{account: '505001', party: '', debit: round2(-valuationDifference), credit: 0, project: inv.project || '', location: inv.location || ''}] : []), ...stockPosting];
-        const returnRecord = {id: retId, kind, docType: kind === 'sales' ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', custom: readCustomFields(retForm, kind === 'sales' ? 'Sales return' : 'Purchase return', {}), lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines};
+        const returnRecord = {id: retId, kind, docType: kind === 'sales' ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', custom: readCustomFields(retForm, kind === 'sales' ? 'Sales return' : 'Purchase return', {}), lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines, accountingPolicy: inv.accountingPolicy || {taxAfterDiscount: true}};
         RETURNS[kind].push(returnRecord);
         logReturn(returnRecord);
         if (kind === 'sales') { const recovery = recoverCommissionForReturn({invoiceId: inv.id, returnId: retId, base: totals.net, date: v.date, sourceId: 'RET-' + retId, reason: v.reason || 'Sales return'}); if (!recovery.ok) throw new Error(recovery.reason); }
@@ -8512,7 +8523,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const [inventory, cogs] = key.split('|');
       stockPosting.push({account: inventory, party: '', debit: value, credit: 0, location: warehouse}, {account: cogs, party: '', debit: 0, credit: value, location: warehouse});
     }
-    const posReturn = {id: retId, invoiceId: inv.id, date, party: inv.party, net, tax, gross, reason, notes: `POS return${till ? ' · ' + till : ''}`, lines: clean, session: true, source: 'POS', taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES.output, warehouse, restock, restockCost, cost: round2(Number(cost) || 0), postingLines: [{account: '404001', party: '', debit: net, credit: 0}, {account: '202001', party: '', debit: tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: gross}, ...stockPosting]};
+    const posReturn = {id: retId, invoiceId: inv.id, date, party: inv.party, net, tax, gross, reason, notes: `POS return${till ? ' · ' + till : ''}`, lines: clean, session: true, source: 'POS', taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES.output, warehouse, restock, restockCost, accountingPolicy: inv.accountingPolicy || {taxAfterDiscount: true}, cost: round2(Number(cost) || 0), postingLines: [{account: '404001', party: '', debit: net, credit: 0}, {account: '202001', party: '', debit: tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: gross}, ...stockPosting]};
     RETURNS.sales.push(posReturn);
     logReturn(posReturn);
     let refundId = '';
@@ -8799,7 +8810,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const postingLines = isSales
         ? [{account: '404001', party: '', debit: totals.net, credit: 0}, {account: '202001', party: '', debit: totals.tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross}, ...stockPosting]
         : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: totals.tax}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet}] : []), ...(Math.abs(valuationDifference) > 0.005 ? [{account: '505001', party: '', debit: valuationDifference < 0 ? round2(-valuationDifference) : 0, credit: valuationDifference > 0 ? valuationDifference : 0}] : []), ...stockPosting];
-      const commandReturn = {id: retId, kind, docType: isSales ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: payload.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: payload.reason, notes: payload.notes || '', custom: payload.custom || {}, lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[isSales ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines, sourceAttribution: {...source, command: isSales ? 'sales.return.create' : 'purchasing.return.create'}};
+      const commandReturn = {id: retId, kind, docType: isSales ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: payload.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: payload.reason, notes: payload.notes || '', custom: payload.custom || {}, lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[isSales ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines, accountingPolicy: inv.accountingPolicy || {taxAfterDiscount: true}, sourceAttribution: {...source, command: isSales ? 'sales.return.create' : 'purchasing.return.create'}};
       RETURNS[kind].push(commandReturn);
       logReturn(commandReturn);
       if (isSales) { const recovery = recoverCommissionForReturn({invoiceId: inv.id, returnId: retId, base: totals.net, date: payload.date, sourceId: 'RET-' + retId, reason: payload.reason || 'Sales return'}); if (!recovery.ok) throw new Error(recovery.reason); }

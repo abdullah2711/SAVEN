@@ -3,7 +3,7 @@
 // Original events are immutable. Release and deletion are separate, dated
 // lifecycle evidence. Reports project the position as at a date from both
 // arrays, so a later correction never rewrites an earlier financial position.
-import {registerArray} from './transaction.js';
+import {registerArray, registerValue} from './transaction.js';
 import {emitBusinessEvent} from './business-events.js';
 
 export const SETTLEMENT_EVENTS = [];
@@ -13,6 +13,8 @@ registerArray(SETTLEMENT_LIFECYCLE, 'settlement-lifecycle');
 
 let EVENT_SEQ = 0;
 let LIFECYCLE_SEQ = 0;
+registerValue(() => EVENT_SEQ, (value) => { EVENT_SEQ = Number(value) || 0; }, 'settlement-event-sequence');
+registerValue(() => LIFECYCLE_SEQ, (value) => { LIFECYCLE_SEQ = Number(value) || 0; }, 'settlement-lifecycle-sequence');
 const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
 const stamp = () => '2026-12-05';
 
@@ -55,6 +57,10 @@ function addLifecycle(event, type, date, reason = '', actor = '') {
 export function recordSettlementEvent({sourceKey = '', kind = 'allocation', documentId, settlementId, allocationId = '', advanceId = '', amount = 0, date, recordedAt = '', source = '', reference = '', releaseDate = '', deletedDate = ''} = {}) {
   if (!documentId && !advanceId) return null;
   if (!Number(amount)) return null;
+  if (allocationId) {
+    const existing = SETTLEMENT_EVENTS.find((event) => event.allocationId === allocationId && event.kind === kind);
+    if (existing) return existing;
+  }
   if (sourceKey) {
     const existing = SETTLEMENT_EVENTS.find((event) => event.sourceKey === sourceKey);
     if (existing) return existing;

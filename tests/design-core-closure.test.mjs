@@ -20,6 +20,7 @@ import * as hrm from '../docs/design/save/ui/hrm.js';
 import {isTerminalState, workflowForEntity, STUDIO_APPS} from '../docs/design/save/ui/studio-model.js';
 import {cancelPaymentRecord, deletePaymentRecord} from '../docs/design/save/ui/payment-lifecycle.js';
 import {recordSettlementEvent, releaseSettlementEvents, advanceAppliedAt, allocatedAt, settledAt, returnedAt, unallocatedAt, settlementEventCount, settlementLifecycleCount, backfillSettlementEvents, SETTLEMENT_EVENTS, SETTLEMENT_LIFECYCLE} from '../docs/design/save/ui/settlement-events.js';
+import {runTransaction} from '../docs/design/save/ui/transaction.js';
 import {BUSINESS_EVENTS, businessEventCount, eventsFor} from '../docs/design/save/ui/business-events.js';
 import {commitImport} from '../docs/design/save/ui/import-store.js';
 import * as studioModel from '../docs/design/save/ui/studio-model.js';
@@ -446,8 +447,11 @@ test('end-to-end multi-invoice settlement keeps permanent allocation identities 
 
   const cancelled = screens.commands['document.cancel']({document: invoiceA, kind: 'sales', reason: 'E2E multi-invoice cancellation', date: '2026-11-20'});
   assert.equal(cancelled.ok, true, cancelled.reason);
-  assert.equal(screens.invoiceRows('sales', '2026-11-18').find((row) => row.id === invoiceA).paid, 400, 'Historical paid amount before cancellation was lost');
+  const historicalA = screens.invoiceRows('sales', '2026-11-18').find((row) => row.id === invoiceA);
+  assert.equal(historicalA.paid, 400, 'Historical paid amount before cancellation was lost');
+  assert.equal(historicalA.state, 'posted', 'A later cancellation was projected onto an earlier document date');
   assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === invoiceA).paid, 0);
+  assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === invoiceA).state, 'cancelled');
   assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === invoiceB).paid, 300, 'Cancelling invoice A released invoice B');
   assert.equal(unallocatedAt(record, '2026-11-18'), 0);
   assert.equal(unallocatedAt(record, '2026-11-25'), 400, 'Historical unallocated funds did not reflect the released invoice allocation');
@@ -476,4 +480,31 @@ test('posting finalizes the captured accounting policy and recalculates posting 
   const taxLine = (invoice.postingLines || []).find((line) => line.account === '202001');
   assert.ok(taxLine && Number(taxLine.credit) === 10, 'The frozen posting line did not use the captured policy');
   assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === invoice.id).gross, 100);
+});
+
+
+test('allocation identity is authoritative for projection deduplication', () => {
+  setCurrentUser('u-owner');
+  const before = settlementEventCount();
+  const first = recordSettlementEvent({sourceKey: 'identity-a', allocationId: 'ALC-AUTHORITATIVE-1', kind: 'allocation', documentId: 'SI-IDENTITY', settlementId: 'PAY-IDENTITY', amount: 90, date: '2026-11-11'});
+  const second = recordSettlementEvent({sourceKey: 'identity-b', allocationId: 'ALC-AUTHORITATIVE-1', kind: 'allocation', documentId: 'SI-IDENTITY', settlementId: 'PAY-IDENTITY', amount: 90, date: '2026-11-11'});
+  assert.equal(first.id, second.id);
+  assert.equal(settlementEventCount(), before + 1, 'The same permanent allocation identity created a duplicate event');
+});
+
+test('transaction rollback restores settlement, lifecycle and event state', () => {
+  setCurrentUser('u-owner');
+  const eventsBefore = settlementEventCount();
+  const lifecycleBefore = settlementLifecycleCount();
+  const businessBefore = businessEventCount();
+  assert.throws(() => runTransaction(() => {
+    const event = recordSettlementEvent({sourceKey: 'rollback|oracle', kind: 'allocation', documentId: 'SI-ROLLBACK', settlementId: 'PAY-ROLLBACK', amount: 10, date: '2026-11-12'});
+    releaseSettlementEvents({settlementId: 'PAY-ROLLBACK', date: '2026-11-13', reason: 'rollback probe'});
+    throw new Error('rollback probe');
+  }, 'rollback-probe'), /rollback probe/);
+  assert.equal(settlementEventCount(), eventsBefore);
+  assert.equal(settlementLifecycleCount(), lifecycleBefore);
+  assert.equal(businessEventCount(), businessBefore);
+  assert.equal(SETTLEMENT_EVENTS.some((event) => event.documentId === 'SI-ROLLBACK'), false);
+  assert.equal(SETTLEMENT_LIFECYCLE.some((entry) => entry.reason === 'rollback probe'), false);
 });
