@@ -1,7 +1,7 @@
 {
-  "version": 5,
+  "version": 6,
   "status": "DESIGN_AND_FRONTEND_FIXTURE_IMPLEMENTED",
-  "authority": "Owner expanded MVP mandate and supervisor final integrity correction, 4 December 2026",
+  "authority": "Owner expanded MVP mandate and supervisor final cross-system integrity correction, 4 December 2026",
   "envelope": {
     "required": [
       "identityId",
@@ -31,7 +31,7 @@
       "A canonical command is the only supported way for Studio or AI to request a Core financial effect.",
       "Studio never writes Core accounting tables directly."
     ],
-    "preview": "The preview executes the same Core adapter against an isolated transaction snapshot, then hashes the payload, authoritative effect and registered business state. Execution refuses a stale preview.",
+    "preview": "Preview executes the same Core adapter inside a rolled-back transaction snapshot with no retained document, sequence, audit or state effect, then hashes the authoritative effect and registered business state. Execution refuses a stale preview.",
     "sourceAttribution": "Every result and audit entry retains source type, application, installation, release, record, command, actor, correlation and idempotency key."
   },
   "commands": [

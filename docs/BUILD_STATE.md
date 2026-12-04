@@ -1643,3 +1643,29 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Remaining boundaries: production PostgreSQL persistence/enforcement, durable definitions,
   releases, records, scheduled jobs and external delivery, real provider credentials, production
   migration/cutover, independent supervisor review and owner acceptance.
+
+### Final cross-system integrity correction — commit `TO_BE_FILLED`, 4 December 2026
+
+- Unified native and canonical invoice cancellation through one allocation-release helper. All
+  allocations against a cancelled document are summed and released, with the full amount retained
+  as unallocated funds.
+- Blocked logical deletion of Studio records that retain a Core output or Core link.
+- Validated every seeded installation release, record, reference, choice, workflow state and Core
+  output link; removed dangling seeded invoice and receipt references.
+- Prevented migration from changing Core-linked financial fields or calculated dependencies;
+  refusal preserves the installed release, records and configuration.
+- Bound Studio command execution to the authoritative preview reviewed by the user. Any changed
+  state requires a fresh preview, and preview leaves no retained document, sequence, audit or
+  business-state effect.
+- Replaced direct posted-state test setup with the shared submit/approve posting workflow; native
+  and canonical approvals now use one decision function.
+- Added declarative application reports with field, related-record aggregate and variance columns,
+  including school fee collection/outstanding, construction claims/certification, lease schedules,
+  dividend entitlements and recruitment pipelines.
+- Removed the unrelated global shell print icon; print remains contextual to documents and reports.
+- Verification: **225 design tests**, **49/49 browser journeys**, **220 business routes / 1,320
+  checks**, **102 portal routes**, check, plan validation, capability catalog, print and statutory
+  evidence. Three complete cycles were run after the final correction.
+- Remaining boundaries: production PostgreSQL persistence/enforcement, durable records/releases,
+  scheduled execution and external delivery, live provider credentials, production migration/cutover,
+  independent supervisor review and owner acceptance.

@@ -116,7 +116,7 @@ workarounds.
 
 ## 5. Canonical command registry
 
-The full command contract is `contracts/canonical-business-commands-v1.json` v5. It defines 30
+The full command contract is `contracts/canonical-business-commands-v1.json` v6. It defines 30
 connected commands covering invoices, bills, journals, receipts, payments, advances, inventory
 issue/receipt/transfer, WIP cost/release, asset acquisition/depreciation, manufacturing planning,
 payroll drafts, tax-entry preparation, master data, quotations, orders, returns, cancellation,
@@ -171,6 +171,13 @@ must be regenerated from the active definition, not from a cached label.
 - Upgrade activation must validate due mandatory/type/unique/reference/workflow/role constraints and
   require explicit migration mappings where incompatible. A failed activation must leave the prior
   release, records and configuration intact.
+- A command preview must execute in a rolled-back transaction and leave no retained document,
+  sequence, audit or business-state effect. Execution must require the exact preview token the user
+  reviewed. Cancellation must sum and release every allocation on every settlement.
+- Migration must not change Core-linked financial values or calculated dependencies. A failed or
+  blocked upgrade must preserve the installed release, records and configuration.
+- Application reports read application-owned records with field, related-record aggregate and
+  variance columns; they must respect entity access and never imply Core ledger balances.
 - Application permissions are checked per entity/action and may be scoped to records owned by the
   current identity. Record ownership is stamped on creation. Administrators assign application roles
   per user within the installation.

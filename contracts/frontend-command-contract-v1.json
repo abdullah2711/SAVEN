@@ -1,5 +1,5 @@
 {
-  "version": 35,
+  "version": 36,
   "status": "DESIGN_DRAFT_NOT_APPROVED",
   "authority": "Frontend functional contract for backend implementation. Includes the 1 December 2026 final owner amendment: launch payroll, indicative commercial model, PostgreSQL authority, typed AI and R2 provider abstraction. Not evidence of production authorization, migration or acceptance. Supervisor corrective mandate 3 December 2026: typed mapping, immutable releases, 30 connected commands and expanded Core form customisation. Final integrity correction 4 December 2026: authoritative previews, lifecycle locks, migration validation and runtime completion.",
   "common": {
@@ -2882,7 +2882,12 @@
       "upgradeIntegrity": "Upgrades validate required fields, value types, uniqueness, references, workflow states and assigned roles against existing records. Explicit default, value and state mappings are required when an incompatible change is found; failed activation preserves the prior release.",
       "registerRuntime": "Configured search fields, filters, ascending/descending sort, paging and human-readable reference labels are enforced. Calculated monetary fields use the configured currency format.",
       "automationActions": "Automations create retained in-application notifications or queue integration payloads. Failed events retain attempts and can be retried after correction.",
-      "aiCanonical": "Confirmed Core AI journal proposals use the canonical accounting.journal.prepare command and produce a draft with no ledger effect; posting remains a separate Core action."
+      "aiCanonical": "Confirmed Core AI journal proposals use the canonical accounting.journal.prepare command and produce a draft with no ledger effect; posting remains a separate Core action.",
+      "previewBinding": "The Studio user must review the authoritative preview and the run action submits the same preview token; a changed state requires a new preview.",
+      "allocationRelease": "Split allocations against a cancelled document are summed and released in full; payments remain retained as unallocated funds.",
+      "migrationCoreLock": "Migration cannot change financial fields governed by an existing Core link; the linked transaction must be corrected first.",
+      "reports": "Applications can define operational reports with field, related-record aggregate and variance columns; seeded reports cover fee billing/collection, claims/certification, lease schedules, dividends and recruitment pipelines.",
+      "seededIntegrity": "Seeded definitions, releases, records, references, workflows and Core output links are validated across every installation."
     }
   },
   "ai": {

@@ -350,3 +350,17 @@ reversal, amendment, settlement and dependent recalculation behaviour. Read
   operations. AI confirmation may prepare a draft but may not bypass posting authority.
 - Tests must assert independently calculated outcomes, failure rollback and retained history, not
   only successful responses or rendered routes.
+
+### Final cross-system integrity rules — 4 December 2026
+
+- Preview execution must leave no retained document, sequence, audit or business-state effect.
+  Studio must execute the exact authoritative preview the user reviewed; changed state requires a
+  renewed preview and confirmation.
+- Cancellation must release every allocation on every settlement, not merely the first matching
+  allocation. Genuine payments remain retained as unallocated funds.
+- Logical deletion must be refused while a record retains a Core output or Core relationship.
+- Migration must not change Core-linked financial fields or calculated dependencies. A blocked
+  upgrade preserves the prior release, records and configuration.
+- Native, Studio, AI and canonical approval paths must use one decision implementation.
+- Seeded definitions, releases, records, references and Core links must be audited, not assumed.
+- Operational reports must reflect application-owned business meaning, not only entity counts.

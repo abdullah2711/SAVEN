@@ -116,7 +116,7 @@ Remaining frontend gaps, not silently omitted:
 - Independent project-supervisor visual/usability review and owner acceptance are not claimed.
 
 Three complete self-audit cycles were run after the supervisor corrective completion. Each
-cycle passed **221 design tests**, **49/49 browser journeys**, the **220-route / 1,320-check** Core
+cycle passed **225 design tests**, **49/49 browser journeys**, the **220-route / 1,320-check** Core
 visual audit at 1440/768/390 light/dark, the **102 portal routes** across Core, Studio and Ops,
 `npm run check`, plan validation and the capability-catalog check. Results are recorded in `docs/BUILD_STATE.md` and the continuation
 handoff.
@@ -185,6 +185,20 @@ mandate. The following defects were corrected and retained as tests:
 | Automation actions | Scheduled/event actions create retained notifications or queue integration payloads, retain failures and attempts and support idempotent retry | `design-studio-automation.test.mjs`; `studio-ai-app` journey |
 | Runtime register completion | Configured search fields, filters, sort direction, paging, human-readable reference labels and calculated currency formatting are enforced; application tabs provide direct navigation | `studio-ai-app` journey; application register evidence |
 | Authority-aware Studio navigation | Builder, Publisher, Catalogue and AI tabs are hidden or refused when the current identity lacks the relevant authority | `studio` journey; `studio-core` journey |
+
+
+### Final cross-system integrity correction — 4 December 2026
+
+| Corrective requirement | Implemented outcome | Retained evidence |
+|---|---|---|
+| Multiple allocations on cancellation | Native and canonical invoice cancellation share one release helper that sums every allocation on every settlement, removes all matching allocations and restores the full unallocated amount | `design-business-commands.test.mjs`; `lifecycle` journey |
+| Core-linked deletion protection | Logical deletion is refused whenever a record has a Core output link or retained `coreLinks` entry, irrespective of ordinary register visibility | `design-studio-lifecycle.test.mjs` |
+| Seeded relationship integrity | Seeded definitions, releases, records, required/reference/choice values, workflow states and Core output links are validated for every installation; the dangling seeded invoice/receipt links were removed | `design-studio-integrity.test.mjs` |
+| Migration financial protection | Migration cannot change mapped financial fields or calculated dependencies on a Core-linked record; refusal preserves the installed release and data | `design-studio-lifecycle.test.mjs`; `studio-upgrade` journey |
+| Confirmed preview binding | Studio execution requires the preview the user reviewed; changing state requires a fresh preview. Previews retain no document, sequence, audit or business-state effect | `design-business-commands.test.mjs`; `studio-core` journey |
+| Genuine posting in tests | Accounting acceptance now submits and approves documents through the shared approval workflow instead of setting posted state directly | `design-business-commands.test.mjs`; `design-studio-lifecycle.test.mjs` |
+| Shared approval decision | Native and canonical approval paths use one decision function with the same assignment, limit, self-approval, stage and posting logic | `screens.js`; `design-business-commands.test.mjs` |
+| Operational reporting | Declarative application reports support field, related-record aggregate and variance columns. Seeded school fee, construction, lease, shareholder and recruitment reports provide operational totals | `studio-core` journey; school report evidence; schema v4 |
 
 Remaining boundaries, not silently omitted:
 

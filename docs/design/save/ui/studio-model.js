@@ -222,6 +222,7 @@ const recruitmentApp = {
     {id: 'VAL-RECRUIT-2', entityId: 'ENT-RECRUIT-JOB', field: 'openings', type: 'min', value: 1, message: 'At least one opening is required.'},
   ],
   documents: [{id: 'DOC-RECRUIT-OFFER', entityId: 'ENT-RECRUIT-APPLICANT', name: 'Offer letter', format: 'A4', fields: ['name', 'job']}],
+  reports: [{id: 'RPT-RECRUIT-PIPELINE', name: 'Applicant pipeline', entityId: 'ENT-RECRUIT-APPLICANT', columns: [{label: 'Job', field: 'job'}, {label: 'Source', field: 'source'}, {label: 'Applied on', field: 'appliedOn'}, {label: 'Rating', field: 'rating', numeric: true}]}],
   coreCommands: [],
   versions: [{version: 2, at: '2026-11-28', status: 'Published', summary: 'Interview scheduling and hiring outcomes'}, {version: 1, at: '2026-10-20', status: 'Published', summary: 'Initial jobs and applicants'}],
   createdAt: '2026-10-20', updatedAt: '2026-11-28',
@@ -293,6 +294,7 @@ const schoolApp = {
     {id: 'VAL-SCHOOL-2', entityId: 'ENT-SCHOOL-STUDENT', field: 'admissionNo', type: 'unique', message: 'Admission number must be unique.'},
   ],
   documents: [{id: 'DOC-SCHOOL-BILL', entityId: 'ENT-SCHOOL-FEEBILL', name: 'Fee bill', format: 'A4', fields: ['student', 'period', 'amount', 'concession', 'net', 'dueDate']}],
+  reports: [{id: 'RPT-SCHOOL-COLLECTION', name: 'Fee billing and collection', entityId: 'ENT-SCHOOL-FEEBILL', columns: [{label: 'Due date', field: 'dueDate'}, {label: 'Charged', field: 'amount', numeric: true, format: 'currency'}, {label: 'Concessions', field: 'concession', numeric: true, format: 'currency'}, {label: 'Net', field: 'net', numeric: true, format: 'currency'}, {label: 'Collected', type: 'related-sum', entityId: 'ENT-SCHOOL-PAYMENT', foreignKey: 'bill', field: 'amount', numeric: true, format: 'currency'}, {label: 'Outstanding', type: 'difference', left: 'Net', right: 'Collected', numeric: true, format: 'currency'}]}, {id: 'RPT-SCHOOL-RECEIPTS', name: 'Fee receipts', entityId: 'ENT-SCHOOL-PAYMENT', columns: [{label: 'Fee bill', field: 'bill'}, {label: 'Received on', field: 'receivedOn'}, {label: 'Method', field: 'method'}, {label: 'Amount', field: 'amount', numeric: true, format: 'currency'}]}],
   coreCommands: [{id: 'CMD-SCHOOL-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-SCHOOL-FEEBILL', outputField: 'coreInvoice', mapping: {party: {reference: 'guardian', property: 'name'}, date: {today: true}, due: {field: 'dueDate'}, description: {field: 'period'}, reference: {source: 'record'}, lines: [{item: {field: 'revenueItem'}, qty: {literal: 1}, price: {field: 'net'}, tax: {literal: 0}}]}, requiresCore: true}, {id: 'CMD-SCHOOL-RECEIPT', label: 'Record Core fee receipt', command: 'payments.receipt.allocate', entityId: 'ENT-SCHOOL-PAYMENT', outputField: 'coreReceipt', mapping: {party: {field: 'guardianName'}, date: {field: 'receivedOn'}, cashAccount: {literal: 'CB-0001'}, reference: {source: 'record'}, allocations: [{document: {reference: 'bill', property: 'coreInvoice'}, amount: {field: 'amount'}}]}, requiresCore: true}],
   versions: [{version: 1, at: '2026-11-12', status: 'Published', summary: 'Initial fee billing and collections'}],
   createdAt: '2026-11-12', updatedAt: '2026-11-12',
@@ -350,6 +352,7 @@ const constructionApp = {
   ],
   validations: [{id: 'VAL-BUILD-1', entityId: 'ENT-BUILD-CLAIM', field: 'measuredValue', type: 'min', value: 1, message: 'Measured work must be greater than zero.'}],
   documents: [{id: 'DOC-BUILD-CERT', entityId: 'ENT-BUILD-CERTIFICATION', name: 'Certification', format: 'A4', fields: ['claim', 'certifiedBy', 'certifiedAmount']}],
+  reports: [{id: 'RPT-BUILD-CLAIMS', name: 'Progress claims and certification', entityId: 'ENT-BUILD-CLAIM', columns: [{label: 'Period', field: 'period'}, {label: 'Measured value', field: 'measuredValue', numeric: true, format: 'currency'}, {label: 'Materials', field: 'materials', numeric: true, format: 'currency'}, {label: 'Retention', field: 'retention', numeric: true, format: 'currency'}, {label: 'Net claim', field: 'netClaim', numeric: true, format: 'currency'}, {label: 'Certified', type: 'related-sum', entityId: 'ENT-BUILD-CERTIFICATION', foreignKey: 'claim', field: 'certifiedAmount', numeric: true, format: 'currency'}, {label: 'Uncertified', type: 'difference', left: 'Net claim', right: 'Certified', numeric: true, format: 'currency'}]}],
   coreCommands: [{id: 'CMD-BUILD-INVOICE', label: 'Create Core sales invoice', command: 'sales.invoice.create', entityId: 'ENT-BUILD-CLAIM', outputField: 'coreInvoice', mapping: {party: {reference: 'contract', property: 'client'}, date: {today: true}, due: {today: true}, description: {field: 'period'}, reference: {source: 'record'}, lines: [{item: {literal: 'SRV-CONSULT'}, qty: {literal: 1}, price: {field: 'netClaim'}, tax: {literal: 0}}]}, requiresCore: true}],
   versions: [{version: 1, at: '2026-11-18', status: 'Published', summary: 'Initial progress certification'}],
   createdAt: '2026-11-18', updatedAt: '2026-11-18',
@@ -396,6 +399,7 @@ const leaseApp = {
   permissions: [{role: 'Lease accountant', actions: ['view', 'create', 'edit', 'submit', 'approve', 'export'], entities: ['ENT-LEASE-LEASE', 'ENT-LEASE-SCHEDULE', 'ENT-LEASE-PROPOSAL']}],
   validations: [{id: 'VAL-LEASE-1', entityId: 'ENT-LEASE-SCHEDULE', field: 'payment', type: 'min', value: 1, message: 'Scheduled payment must be positive.'}],
   documents: [{id: 'DOC-LEASE-SCHEDULE', entityId: 'ENT-LEASE-SCHEDULE', name: 'Lease schedule', format: 'A4', fields: ['lease', 'dueDate', 'payment', 'interest', 'principal']}],
+  reports: [{id: 'RPT-LEASE-SCHEDULE', name: 'Lease liability schedule', entityId: 'ENT-LEASE-SCHEDULE', columns: [{label: 'Due date', field: 'dueDate'}, {label: 'Payment', field: 'payment', numeric: true, format: 'currency'}, {label: 'Interest', field: 'interest', numeric: true, format: 'currency'}, {label: 'Principal', field: 'principal', numeric: true, format: 'currency'}, {label: 'Closing liability', field: 'closingLiability', numeric: true, format: 'currency'}]}],
   coreCommands: [{id: 'CMD-LEASE-JOURNAL', label: 'Prepare Core journal', command: 'accounting.journal.prepare', entityId: 'ENT-LEASE-PROPOSAL', outputField: 'journalRef', mapping: {date: {today: true}, narrative: {field: 'period'}, reference: {source: 'record'}, source: {literal: 'Lease accounting support'}, subtype: {literal: 'Accounting proposal'}, lines: [{account: {field: 'debitAccount'}, debit: {field: 'amount'}, credit: {literal: 0}}, {account: {field: 'creditAccount'}, debit: {literal: 0}, credit: {field: 'amount'}}]}, requiresCore: true}],
   versions: [{version: 1, at: '2026-11-22', status: 'Published', summary: 'Initial lease schedule and proposal support'}],
   createdAt: '2026-11-22', updatedAt: '2026-11-22',
@@ -445,6 +449,7 @@ const shareholderApp = {
   permissions: [{role: 'Company secretary', actions: ['view', 'create', 'edit', 'submit', 'approve', 'export'], entities: ['ENT-SHARE-CLASS', 'ENT-SHARE-HOLDER', 'ENT-SHARE-HOLDING', 'ENT-SHARE-DIVIDEND']}],
   validations: [{id: 'VAL-SHARE-1', entityId: 'ENT-SHARE-DIVIDEND', field: 'ratePerShare', type: 'min', value: 0.01, message: 'Dividend rate must be positive.'}],
   documents: [{id: 'DOC-SHARE-DIV', entityId: 'ENT-SHARE-DIVIDEND', name: 'Dividend resolution', format: 'A4', fields: ['period', 'class', 'ratePerShare', 'totalAmount']}],
+  reports: [{id: 'RPT-SHARE-DIVIDENDS', name: 'Dividend entitlements', entityId: 'ENT-SHARE-DIVIDEND', columns: [{label: 'Period', field: 'period'}, {label: 'Class', field: 'class'}, {label: 'Rate', field: 'ratePerShare', numeric: true, format: 'currency'}, {label: 'Shares', field: 'shares', numeric: true}, {label: 'Total', field: 'totalAmount', numeric: true, format: 'currency'}, {label: 'Payment date', field: 'paymentDate'}]}],
   coreCommands: [{id: 'CMD-SHARE-PAYMENT', label: 'Prepare Core dividend payable', command: 'accounting.journal.prepare', entityId: 'ENT-SHARE-DIVIDEND', outputField: 'journalRef', mapping: {date: {today: true}, narrative: {field: 'period'}, reference: {source: 'record'}, source: {literal: 'Shareholder and dividend management'}, subtype: {literal: 'Dividend proposal'}, lines: [{account: {field: 'debitAccount'}, debit: {field: 'totalAmount'}, credit: {literal: 0}}, {account: {field: 'creditAccount'}, debit: {literal: 0}, credit: {field: 'totalAmount'}}]}, requiresCore: true}],
   versions: [{version: 1, at: '2026-11-25', status: 'Published', summary: 'Initial holdings and dividend proposals'}],
   createdAt: '2026-11-25', updatedAt: '2026-11-25',
@@ -502,11 +507,11 @@ function seedNorthstar() {
       rec('SCHOOL-FEEPLAN', 'FPL-002', {name: 'Grade 2 · Term 2', className: 'Grade 2', term: 'Term 2', tuition: 15000, transport: 2500, dueDay: 10}, 'Active'),
     ],
     'ENT-SCHOOL-FEEBILL': [
-      rec('SCHOOL-FEEBILL', 'FEE-001', {student: 'STU-001', guardian: 'GRD-002', revenueItem: 'Consulting hour', plan: 'FPL-001', period: 'Term 2 2026', amount: 21000, concession: 2100, net: 18900, dueDate: '2026-12-10', internalNote: 'Scholarship approved', coreInvoice: 'SI-2026-301'}, 'Issued'),
+      rec('SCHOOL-FEEBILL', 'FEE-001', {student: 'STU-001', guardian: 'GRD-002', revenueItem: 'Consulting hour', plan: 'FPL-001', period: 'Term 2 2026', amount: 21000, concession: 2100, net: 18900, dueDate: '2026-12-10', internalNote: 'Scholarship approved', coreInvoice: ''}, 'Issued'),
       rec('SCHOOL-FEEBILL', 'FEE-002', {student: 'STU-002', guardian: 'GRD-001', revenueItem: 'Consulting hour', plan: 'FPL-002', period: 'Term 2 2026', amount: 17500, concession: 0, net: 17500, dueDate: '2026-12-10', internalNote: '', coreInvoice: ''}, 'Draft'),
     ],
     'ENT-SCHOOL-PAYMENT': [
-      rec('SCHOOL-PAYMENT', 'FPAY-001', {student: 'STU-001', bill: 'FEE-001', amount: 10000, method: 'Bank transfer', receivedOn: '2026-11-28', guardianName: 'Imran Yousuf', coreReceipt: 'RCPT-11-2026-0001'}, 'Paid'),
+      rec('SCHOOL-PAYMENT', 'FPAY-001', {student: 'STU-001', bill: 'FEE-001', amount: 10000, method: 'Bank transfer', receivedOn: '2026-11-28', guardianName: 'Imran Yousuf', coreReceipt: ''}, 'Paid'),
     ],
     'ENT-BUILD-CONTRACT': [
       rec('BUILD-CONTRACT', 'CON-001', {code: 'CTR-2026-01', project: 'Atlas warehouse fit-out', client: 'Atlas Studio', contractValue: 12500000, startDate: '2026-09-01', endDate: '2027-03-31', retentionPct: 5}, 'Active'),
@@ -596,6 +601,7 @@ if (recruitV1) {
   if (form) form.sections = form.sections.map((section) => ({...section, fields: section.fields.filter((key) => !['rating', 'notes', 'source'].includes(key))}));
   const register = recruitV1.registers.find((r) => r.entityId === 'ENT-RECRUIT-APPLICANT');
   if (register) { register.columns = register.columns.filter((key) => !['rating', 'notes', 'source'].includes(key)); register.filters = register.filters.filter((key) => !['source'].includes(key)); }
+  recruitV1.reports = (recruitV1.reports || []).map((report) => ({...report, columns: (report.columns || []).filter((column) => !['rating', 'notes', 'source'].includes(column.field))}));
   const definition = deepFreeze(deepClone(recruitV1));
   STUDIO_RELEASES.push({id: `REL-${String(++RELEASE_SEQ).padStart(3, '0')}`, appId: recruitV1.id, version: 1, at: '2026-10-20', status: 'Published', publisher: 'Economic Systems', checks: ['Definition validated', 'Representative records tested', 'No customer data included'], notes: 'Initial jobs and applicants', schemaVersion: 1, checksum: checksum(definition), definition});
 }
@@ -846,6 +852,9 @@ export function deleteRecord({installation, app, entityId, recordId, actor = cur
   const record = recordsFor(installation, entityId).find((r) => r.id === recordId);
   if (!record) return {ok: false, reason: 'Record not found.'};
   if (record.deleted) return {ok: true, replayed: true, record};
+  const linkedOutputs = (app.coreCommands || []).filter((command) => command.entityId === entityId && command.outputField && record.values?.[command.outputField]).map((command) => record.values[command.outputField]);
+  const links = [...(record.coreLinks || []), ...linkedOutputs];
+  if (links.length) return {ok: false, reason: `This record is linked to Core transaction(s) ${[...new Set(links)].join(', ')}. Correct or cancel the Core transaction and retain the Studio record for history; logical deletion is blocked.`};
   record.deleted = true;
   record.deletedAt = nowStamp();
   record.deletedBy = actor;
@@ -1181,6 +1190,21 @@ export function integrationPayload(installation, app, integrationId, recordId) {
   return {ok: true, payload, event, message: `${integration.name} payload prepared. No external endpoint was contacted.`};
 }
 
+export function addReport(app, {name, entityId, fields = []} = {}) {
+  if (!studioCan('studio.build').allowed) return {ok: false, reason: 'No Studio builder authority.'};
+  const entity = entityById(app, entityId);
+  if (!entity) return {ok: false, reason: 'Entity not found.'};
+  if (!name) return {ok: false, reason: 'A report name is required.'};
+  const clean = (Array.isArray(fields) ? fields : String(fields).split(',')).map((key) => String(key).trim()).filter(Boolean);
+  const columns = clean.map((key) => fieldByKey(entity, key)).filter(Boolean).map((field) => ({label: field.label, field: field.key, numeric: ['currency', 'decimal', 'integer'].includes(field.type), format: field.format || (field.type === 'currency' ? 'currency' : '')}));
+  if (!columns.length) return {ok: false, reason: 'Choose at least one valid field for the report.'};
+  const report = {id: `RPT-${app.id}-${(app.reports || []).length + 1}`.toUpperCase(), name, entityId, columns};
+  app.reports = [...(app.reports || []), report];
+  app.updatedAt = '2026-12-03';
+  auditStudio('Application report added', `${app.name} · ${name} · ${entity.name}`);
+  return {ok: true, report};
+}
+
 export function validateApp(app) {
   const errors = [];
   const warnings = [];
@@ -1228,6 +1252,16 @@ export function validateApp(app) {
     if (cmd.entityId && !entityIds.has(cmd.entityId)) errors.push(`${cmd.label || 'Core command'} targets an unknown entity.`);
     if (cmd.command && !COMMAND_BY_ID[cmd.command]) errors.push(`${cmd.label || 'Core command'} uses an unconnected command ${cmd.command}.`);
   }
+  for (const report of app.reports || []) {
+    const target = entityById(app, report.entityId);
+    if (!target) errors.push(`Report ${report.name || report.id} targets an unknown entity.`);
+    for (const column of report.columns || []) {
+      if (column.type === 'related-sum') {
+        const related = column.entityId ? entityById(app, column.entityId) : null;
+        if (!related || !fieldByKey(related, column.foreignKey) || !fieldByKey(related, column.field)) errors.push(`Report ${report.name} has an invalid related aggregate.`);
+      } else if (column.field && !fieldByKey(target, column.field)) errors.push(`Report ${report.name} references unknown field ${column.field}.`);
+    }
+  }
   for (const doc of app.documents || []) {
     const target = entityById(app, doc.entityId);
     if (!target) errors.push(`Document ${doc.name || doc.id} targets an unknown entity.`);
@@ -1265,7 +1299,7 @@ export function newApp({name, key, description = '', ownerBusinessId = currentPl
     id, key: key || 'application', name: name || 'Untitled application', description,
     ownerType, ownerBusinessId, publisherName: ownerType === 'publisher' ? businessById(ownerBusinessId)?.name || 'Economic Systems' : businessById(ownerBusinessId)?.name || 'Customer',
     visibility: 'private', status: 'draft', version: 1, template: '',
-    entities: [], forms: [], registers: [], workflows: [], permissions: [], validations: [], documents: [], coreCommands: [], automations: [], integrations: [],
+    entities: [], forms: [], registers: [], workflows: [], permissions: [], validations: [], documents: [], reports: [], coreCommands: [], automations: [], integrations: [],
     versions: [{version: 1, at: '2026-12-03', status: 'Draft', summary: 'Initial draft'}], createdAt: '2026-12-03', updatedAt: '2026-12-03',
   };
   STUDIO_APPS.push(app);
@@ -1402,6 +1436,13 @@ function upgradeIntegrity(installation, targetRelease, migration = {}) {
   const warnings = [];
   for (const entity of def.entities) {
     const rows = migrationValues(installation, entity, migration);
+    for (const row of rows) {
+      const governed = coreGovernedFields(def, entity.id, row.record);
+      for (const key of governed) {
+        const field = fieldByKey(entity, key);
+        if (field && String(row.values[key] ?? '') !== String(row.record.values?.[key] ?? '')) blockers.push(`${entity.name} ${row.record.id} has a Core link; migration cannot change financial field '${field.label}'. Correct the linked Core transaction and issue a replacement record.`);
+      }
+    }
     for (const field of entity.fields) {
       const key = `${entity.id}.${field.key}`;
       for (const row of rows) {
@@ -1441,6 +1482,10 @@ function upgradeIntegrity(installation, targetRelease, migration = {}) {
   return {blockers, warnings};
 }
 
+function commentChanged(prior, target) {
+  return JSON.stringify({command: prior.command, outputField: prior.outputField, mapping: prior.mapping}) !== JSON.stringify({command: target.command, outputField: target.outputField, mapping: target.mapping});
+}
+
 export function upgradePreview(installation, targetVersion = null, migration = {}) {
   const app = appById(installation.appId);
   if (!app) return {ok: false, reason: 'Application not found.'};
@@ -1463,13 +1508,31 @@ export function upgradePreview(installation, targetVersion = null, migration = {
       const currentFields = new Map(currentEntity.fields.map((f) => [f.key, f]));
       for (const field of targetEntity.fields) {
         const prior = currentFields.get(field.key);
-        if (!prior) changes.push(`New field ${targetEntity.name}.${field.label}`);
+        if (!prior) { changes.push(`New field ${targetEntity.name}.${field.label}`); continue; }
         else if (prior.type !== field.type) changes.push(`Field type change ${targetEntity.name}.${field.label}: ${prior.type} → ${field.type}`);
         else if (Boolean(prior.required) !== Boolean(field.required)) changes.push(`Required change ${targetEntity.name}.${field.label}`);
+        if ((prior.formula || '') !== (field.formula || '')) changes.push(`Formula change ${targetEntity.name}.${field.label}: ${prior.formula || '—'} → ${field.formula || '—'}`);
       }
       for (const field of currentEntity.fields) if (!targetEntity.fields.some((f) => f.key === field.key)) changes.push(`Retained historical field ${targetEntity.name}.${field.label} remains readable`);
+      if (JSON.stringify(currentEntity.relationships || []) !== JSON.stringify(targetEntity.relationships || [])) changes.push(`Relationship configuration changed for ${targetEntity.name}`);
     }
     for (const id of currentEntities.keys()) if (!targetEntities.has(id)) changes.push(`Removed entity ${currentEntities.get(id).name} is retained as historical data`);
+    const currentWorkflows = new Map((currentRelease.definition.workflows || []).map((item) => [item.id, item]));
+    for (const workflow of targetRelease.definition.workflows || []) {
+      const prior = currentWorkflows.get(workflow.id);
+      if (!prior) changes.push(`New workflow ${workflow.name}`);
+      else if (JSON.stringify(prior.states) !== JSON.stringify(workflow.states) || JSON.stringify(prior.transitions || []) !== JSON.stringify(workflow.transitions || [])) changes.push(`Workflow configuration changed for ${workflow.name}`);
+    }
+    const currentCommands = new Map((currentRelease.definition.coreCommands || []).map((item) => [item.id, item]));
+    for (const command of targetRelease.definition.coreCommands || []) {
+      const prior = currentCommands.get(command.id);
+      if (!prior) { changes.push(`New Core command ${command.label}`); continue; }
+      if (commentChanged(prior, command)) {
+        changes.push(`Core command mapping changed for ${command.label}`);
+        const linked = recordsFor(installation, command.entityId).some((record) => (currentRelease.definition.coreCommands || []).filter((item) => item.entityId === command.entityId).some((item) => record.values?.[item.outputField]) || (record.coreLinks || []).length);
+        if (linked) blockers.push(`Core command ${command.label} has linked operational records. Correct or close those Core transactions before changing the mapping.`);
+      }
+    }
     if (rollback) changes.push(`Compatible rollback ${current} → ${target}; operational records remain and no destructive schema revert is performed`);
     if (!rollback && target > current) changes.push(`Upgrade ${current} → ${target}; existing records and customer configuration are retained`);
     const integrity = upgradeIntegrity(installation, targetRelease, migration);
@@ -1491,6 +1554,7 @@ function migrateInstallation(installation, targetRelease, migration = {}) {
     for (const record of data[entity.id]) {
       if (!record.values) record.values = {};
       const before = {...record.values};
+      const governedBefore = coreGovernedFields(definition, entity.id, record);
       for (const field of entity.fields) {
         const key = `${entity.id}.${field.key}`;
         const mapped = migration.values?.[key];
@@ -1501,6 +1565,9 @@ function migrateInstallation(installation, targetRelease, migration = {}) {
         if (record.values[field.key] === undefined) record.values[field.key] = field.defaultValue !== undefined && field.defaultValue !== '' ? field.defaultValue : (field.type === 'boolean' ? 'no' : '');
       }
       for (const field of entity.fields.filter((item) => item.type === 'calculated')) record.values[field.key] = evaluateFormula(field.formula, record.values);
+      for (const key of governedBefore) {
+        if (String(record.values[key] ?? '') !== String(before[key] ?? '')) throw new Error(`${entity.name} ${record.id}: migration cannot change Core-linked field ${key}. Correct the linked Core transaction first.`);
+      }
       const mappedState = migration.states?.[`${entity.id}.${record.state}`];
       if (mappedState) record.state = mappedState;
       record.fieldHistory = [...(record.fieldHistory || []), {at: nowStamp(), release: targetRelease.version, before, after: {...record.values}, migration}];

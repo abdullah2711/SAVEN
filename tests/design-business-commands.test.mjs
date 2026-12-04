@@ -6,8 +6,9 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {createScreens, INVOICES} from '../docs/design/save/ui/screens.js';
 import {chart, PARTIES} from '../docs/design/save/ui/accounting-model.js';
+import {setCurrentUser} from '../docs/design/save/ui/access-store.js';
 import {createCoreCommandService, commandEnvelope} from '../docs/design/save/ui/core-command-service.js';
-import {COMMAND_BY_ID, buildPayloadFromMapping, validateCommandPayload, resetCommandState, commandAudit} from '../docs/design/save/ui/business-commands.js';
+import {COMMAND_BY_ID, buildPayloadFromMapping, validateCommandPayload, resetCommandState, commandAudit, businessStateFingerprint} from '../docs/design/save/ui/business-commands.js';
 import * as inventory from '../docs/design/save/ui/inventory.js';
 import * as wip from '../docs/design/save/ui/wip.js';
 import * as assets from '../docs/design/save/ui/assets.js';
@@ -44,6 +45,19 @@ const adapterMap = {
 };
 const service = createCoreCommandService(adapterMap);
 
+
+function postInvoice(id, kind = 'sales') {
+  const invoice = INVOICES.find((row) => row.id === id);
+  assert.ok(invoice, `Invoice ${id} was not created`);
+  setCurrentUser('u-bookkeeper');
+  const request = screens.approvalRequest(invoice, kind);
+  assert.ok(request, `Approval request for ${id} was not created`);
+  setCurrentUser('u-owner');
+  const decision = screens.decideApprovalRequest({requestId: request.id, action: 'approve', remarks: 'Genuine approval workflow'});
+  assert.equal(decision.ok, true, decision.reason);
+  assert.equal(invoice.state, 'posted');
+  return request;
+}
 const base = {businessId: 'BIZ-NORTH', identityId: 'u-owner', membershipId: 'MEM-001', source: {type: 'test'}};
 let seq = 0;
 function env(command, payload, extra = {}) {
@@ -133,7 +147,7 @@ test('receipt and payment commands allocate to open posted documents and refuse 
   const draftPayment = run('payments.receipt.allocate', {party: 'Atlas Studio', date: '2026-11-30', cashAccount: 'CB-0001', allocations: [{document: id, amount: 100}]});
   assert.equal(draftPayment.result.ok, false);
   const invoice = INVOICES.find((x) => x.id === id);
-  invoice.state = 'posted';
+  postInvoice(invoice.id, 'sales');
   const over = run('payments.receipt.allocate', {party: 'Atlas Studio', date: '2026-11-30', cashAccount: 'CB-0001', allocations: [{document: id, amount: 2000}]});
   assert.equal(over.result.ok, false);
   const splitOver = run('payments.receipt.allocate', {party: 'Atlas Studio', date: '2026-11-30', cashAccount: 'CB-0001', allocations: [{document: id, amount: 600}, {document: id, amount: 600}]});
@@ -145,7 +159,7 @@ test('receipt and payment commands allocate to open posted documents and refuse 
   assert.equal(receipt.result.totals.amount, 400);
   const bill = run('purchasing.bill.create', {party: 'Willow Supplies', date: '2026-11-30', due: '2026-12-30', lines: [{item: 'ITM-PACK', qty: 5, price: 20}]});
   const billId = bill.result.documents[0].id;
-  INVOICES.find((x) => x.id === billId).state = 'posted';
+  postInvoice(billId, 'purchase');
   const payment = run('payments.payment.allocate', {party: 'Willow Supplies', date: '2026-11-30', cashAccount: 'CB-0001', allocations: [{document: billId, amount: 100}]});
   assert.equal(payment.result.ok, true, payment.result.reason);
 });
@@ -209,7 +223,7 @@ test('master data, quotations and orders are created through the same command se
 test('returns, cancellation guards, reversals and approval decisions preserve history', () => {
   const invoiceResponse = run('sales.invoice.create', {party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', lines: [{item: 'SRV-CONSULT', qty: 2, price: 500}]});
   const id = invoiceResponse.result.documents[0].id;
-  INVOICES.find((x) => x.id === id).state = 'posted';
+  postInvoice(id, 'sales');
   const returned = run('sales.return.create', {invoice: id, date: '2026-11-30', reason: 'Command return', lines: [{sourceLine: 1, qty: 1, condition: 'sellable'}]});
   assert.equal(returned.result.ok, true, returned.result.reason);
   assert.match(returned.result.documents[0].id, /^SR-2026-/);
@@ -251,7 +265,7 @@ test('the command audit retains actor, source, correlation and idempotency prove
 test('advance creation and application post the correct control-account journals', () => {
   const invoiceResponse = run('sales.invoice.create', {party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', lines: [{item: 'SRV-CONSULT', qty: 1, price: 800}]});
   const invoiceId = invoiceResponse.result.documents[0].id;
-  INVOICES.find((x) => x.id === invoiceId).state = 'posted';
+  postInvoice(invoiceId, 'sales');
   const advance = run('payments.advance.create', {party: 'Atlas Studio', direction: 'receive', date: '2026-11-30', amount: 300, cashAccount: 'CB-0001', method: 'Bank transfer', notes: 'Command advance'});
   assert.equal(advance.result.ok, true, advance.result.reason);
   assert.match(advance.result.documents[0].id, /^ADV-2026-/);
@@ -282,8 +296,8 @@ test('the machine-readable command contract and frontend contract match the runt
   assert.deepEqual(contract.commands.map((c) => c.id).sort(), runtime);
   assert.deepEqual(frontend.studio.coreCommands.sort(), runtime);
   assert.deepEqual(frontend.studio.connectedCoreCommands.sort(), runtime);
-  assert.equal(frontend.version, 35);
-  assert.equal(contract.version, 5);
+  assert.equal(frontend.version, 36);
+  assert.equal(contract.version, 6);
 });
 
 test('preview uses the authoritative discount/tax calculation and refuses a stale effect', () => {
@@ -330,4 +344,37 @@ test('every canonical command has a connected Core adapter and fails closed with
   const preview = isolated.previewEnvelope(envelope);
   assert.equal(preview.ok, false);
   assert.match(preview.reason, /No connected Core adapter/);
+});
+
+test('cancelling an invoice releases every allocation on a split settlement', () => {
+  const invoiceResponse = run('sales.invoice.create', {party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', lines: [{item: 'SRV-CONSULT', qty: 1, price: 1000}]});
+  const id = invoiceResponse.result.documents[0].id;
+  postInvoice(id, 'sales');
+  const receipt = run('payments.receipt.allocate', {party: 'Atlas Studio', date: '2026-11-30', cashAccount: 'CB-0001', allocations: [{document: id, amount: 200}, {document: id, amount: 300}]});
+  assert.equal(receipt.result.ok, true, receipt.result.reason);
+  const paymentRow = (screens.invoiceRows('sales').find((row) => row.id === id) || {});
+  assert.equal(paymentRow.balance, 600);
+  const cancelled = run('document.cancel', {document: id, kind: 'sales', date: '2026-11-30', reason: 'Split allocation cancellation'});
+  assert.equal(cancelled.result.ok, true, cancelled.result.reason);
+  assert.equal(cancelled.result.totals.settlementsUnallocated, 500);
+  const cancelledRow = screens.invoiceRows('sales').find((row) => row.id === id);
+  assert.equal(cancelledRow.state, 'cancelled');
+  assert.equal(cancelledRow.paid, 0);
+});
+
+test('preview leaves no document, sequence, audit or business-state effect', () => {
+  resetCommandState();
+  const beforeState = businessStateFingerprint();
+  const beforeInvoices = INVOICES.length;
+  const beforePayments = screens.payments().length;
+  const envelope = env('sales.invoice.create', {party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', lines: [{item: 'SRV-CONSULT', qty: 1, price: 100}]});
+  const preview = service.previewEnvelope(envelope);
+  assert.equal(preview.ok, true, preview.reason);
+  assert.equal(businessStateFingerprint(), beforeState);
+  assert.equal(INVOICES.length, beforeInvoices);
+  assert.equal(screens.payments().length, beforePayments);
+  const executed = service.executeEnvelope({...envelope, expectedPreview: preview.previewVersion});
+  assert.equal(executed.ok, true, executed.reason);
+  assert.equal(INVOICES.length, beforeInvoices + 1);
+  assert.notEqual(businessStateFingerprint(), beforeState);
 });

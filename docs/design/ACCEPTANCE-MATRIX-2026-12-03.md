@@ -46,6 +46,13 @@ Status: retained self-verification. This is not independent supervisor or owner 
 | 42 | AI canonical confirmation | Confirmed AI journal proposals prepare a canonical draft, not a parallel posting; posting remains separate | `assistant` journey | Pass |
 | 43 | Automation execution and retry | Actions create notifications or queue integration payloads, retain failures/attempts and retry idempotently | `design-studio-automation.test.mjs`; `studio-ai-app` journey | Pass |
 | 44 | Application runtime completion | Search fields, filters, sort direction, paging, reference labels, currency formatting and direct application tabs operate as configured | `studio-ai-app` journey; application register evidence | Pass |
+| 46 | Split-allocation cancellation | Every allocation against a cancelled invoice is summed and released; the payment remains unallocated and the invoice balance is restored | `design-business-commands.test.mjs`; `lifecycle` journey | Pass |
+| 47 | Core-linked deletion guard | A record with a Core output or retained Core link cannot be logically deleted | `design-studio-lifecycle.test.mjs` | Pass |
+| 48 | Seeded cross-system integrity | Every installation's release, records, references, choices, states and Core links resolve; no dangling seeded invoice or receipt reference remains | `design-studio-integrity.test.mjs` | Pass |
+| 49 | Migration financial protection | Migration cannot change Core-linked financial values or calculated dependencies; prior release and records remain intact | `design-studio-lifecycle.test.mjs`; `studio-upgrade` journey | Pass |
+| 50 | Confirmed preview binding | Studio execution uses the reviewed preview token; changed state requires a fresh preview. Preview leaves no business, sequence or audit effect | `design-business-commands.test.mjs`; `studio-core` journey | Pass |
+| 51 | Genuine posting workflow in tests | Test invoices are submitted and approved through the shared approval path; no direct state fabrication | `design-business-commands.test.mjs`; `design-studio-lifecycle.test.mjs` | Pass |
+| 52 | Operational application reports | Configured reports expose fee billing/collection/outstanding, claims/certification, lease schedules, dividend entitlements and recruitment pipelines | `studio-core` journey; report evidence | Pass |
 | 45 | Authority-aware Studio navigation | Builder, Catalogue, Publisher and AI tabs are hidden or refused without the relevant authority | `studio`, `studio-core` journeys | Pass |
 | 36 | AI review of an existing application | A review request returns concrete findings for missing workflows, documents, automations or register coverage and opens the existing application for correction without changing it | `design-studio-ai.test.mjs`; `studio` journey | Pass |
  An outbound field mapping prepares an inspectable payload from authorized records, resolves display values, retains an export event and replays idempotently without contacting an endpoint | `design-studio-automation.test.mjs`; `studio-ai-app` journey | Pass |
@@ -80,5 +87,5 @@ Status: retained self-verification. This is not independent supervisor or owner 
 - `node tools/build-capability-catalog.mjs --check`
 
 Exact pass counts are recorded in `docs/BUILD_STATE.md` and the continuation handoff after the
-final three cycles. The retained counts at this checkpoint are 221 design tests, 49 browser
+final three cycles. The retained counts at this checkpoint are 225 design tests, 49 browser
 journeys, 220 business routes / 1,320 checks at 1440/768/390 light/dark and 102 portal routes.

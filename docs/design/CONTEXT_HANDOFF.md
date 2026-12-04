@@ -7,7 +7,42 @@
 > domain, TLS, tunnel, session or service change is authorized by the frontend assignment.
 > Core and Studio share business identity but use separate host-only sessions; Ops uses the
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
-## Current continuation checkpoint — final integrity and frontend acceptance correction — 4 December 2026
+## Current continuation checkpoint — final cross-system integrity correction — 4 December 2026
+
+Implementation commit: `TO_BE_FILLED` on `opencode/design-theme-v1`. This is the corrective
+submission for the supervisor's review of `2755f59`. Read the completion register, acceptance
+matrix, backend handover, canonical commands v6, frontend contract v36 and Studio application
+schema v4 before continuing.
+
+Completed corrections:
+
+- **Allocation release.** Native and canonical cancellation share one helper that sums every
+  allocation against the document, removes all of them and restores the full unallocated amount.
+- **Core-linked deletion.** Logical deletion is blocked when a record has a Core output reference
+  or retained Core link.
+- **Seeded integrity.** Every installation release, record, reference, choice, workflow state and
+  Core output link is checked; dangling seeded invoice and receipt links were removed.
+- **Migration protection.** Migration cannot change Core-linked financial fields or their calculated
+  dependencies; the Core transaction must be corrected first. The prior release is preserved on
+  refusal.
+- **Preview binding.** Studio execution requires the authoritative preview the user reviewed. A
+  changed state requires a new preview; preview leaves no document, sequence, audit or state effect.
+- **Genuine posting workflow.** Tests submit and approve through the shared approval path instead of
+  setting posted state directly; native and canonical approvals use one decision function.
+- **Operational reporting.** Declarative reports support field, related-record aggregate and variance
+  columns; school fee, construction, lease, shareholder and recruitment reports are seeded.
+- **Professional shell correction.** The unrelated global print icon was removed; print actions are
+  contextual to documents and reports.
+
+Verification: **225 design tests**, **49/49 browser journeys**, **220 business routes / 1,320
+checks**, **102 portal routes**, check, plan validation, capability catalog, print and statutory
+evidence. Three complete cycles were run after the final correction.
+
+Exact next action: independent supervisor review of `TO_BE_FILLED`. Do not claim production
+persistence, live providers, migration/cutover or owner acceptance. Durable records, releases,
+scheduled work and external delivery remain backend responsibilities.
+
+## Previous checkpoint — final integrity and frontend acceptance correction — 4 December 2026
 
 Implementation commit: `e7f2d98` on `opencode/design-theme-v1`. This is the corrective
 submission for the supervisor's final integrity review of `5d12aee`. Read

@@ -13,7 +13,7 @@ import {
   appById, installationById, appsForBusiness, catalogueApps, entityById, fieldByKey, installedDefinition, latestRelease, releaseForVersion,
   registerForEntity, formForEntity, workflowForEntity, recordsFor, auditStudio,
   validateValues, createRecord, updateRecord, transitionRecord, deleteRecord, validateApp,
-  newApp, addEntity, addField, addRelationship, addFormSection, updateRegister, addDocument, addCoreCommand, addPermissionGrant, addValidationRule, addWorkflow, addWorkflowTransition, publishApp, shareApp, installFromCatalogue, upgradePreview,
+  newApp, addEntity, addField, addRelationship, addFormSection, updateRegister, addDocument, addCoreCommand, addPermissionGrant, addValidationRule, addWorkflow, addWorkflowTransition, addReport, publishApp, shareApp, installFromCatalogue, upgradePreview,
   upgradeInstallation, setInstallationStatus, appUsage, studioSummary, evaluateFormula,
   visibleRecordsFor, appAccess, addAutomation, addIntegration, integrationPayload, runAutomations, retryAutomationEvent, fieldVisible, assignAppRole, coreLockedFields,
 } from './studio-model.js';
@@ -149,6 +149,30 @@ function runtimeView(installation, route, ctx) {
   return registerView(installation, app, entity, route, ctx);
 }
 
+function reportMetrics(installation, app, report, record) {
+  const values = {};
+  for (const column of report.columns || []) {
+    if (column.type === 'related-sum') {
+      const related = recordsFor(installation, column.entityId).filter((row) => !row.deleted && String(row.values?.[column.foreignKey] || '') === record.id);
+      values[column.label] = round2(related.reduce((sum, row) => sum + (Number(row.values?.[column.field]) || 0), 0));
+    } else if (column.type === 'difference') {
+      values[column.label] = round2((Number(values[column.left]) || 0) - (Number(values[column.right]) || 0));
+    } else {
+      values[column.label] = record.values?.[column.field] ?? '';
+    }
+  }
+  return values;
+}
+
+function reportTable(installation, app, report) {
+  const entity = entityById(app, report.entityId);
+  if (!entity) return '';
+  const rows = visibleRecordsFor(installation, app, entity.id).map((record) => ({record, values: reportMetrics(installation, app, report, record)}));
+  const numeric = (report.columns || []).filter((column) => column.numeric);
+  const totals = Object.fromEntries(numeric.map((column) => [column.label, round2(rows.reduce((sum, row) => sum + (Number(row.values[column.label]) || 0), 0))]));
+  return panel(report.name, `<div class="table-scroll"><table><thead><tr><th>${e(fieldByKey(entity, entity.labelField)?.label || 'Record')}</th>${(report.columns || []).map((column) => `<th class="${column.numeric ? 'numeric' : ''}">${e(column.label)}</th>`).join('')}<th>State</th></tr></thead><tbody>${rows.map(({record, values}) => `<tr><td>${e(cellText(record, fieldByKey(entity, entity.labelField), app, installation))}</td>${(report.columns || []).map((column) => `<td class="${column.numeric ? 'numeric' : ''}">${e(column.format === 'currency' ? money(values[column.label]) : String(values[column.label] ?? '—'))}</td>`).join('')}<td>${badge(record.state, statusKind(record.state))}</td></tr>`).join('') || `<tr><td colspan="${(report.columns || []).length + 2}">No records for this report.</td></tr>`}</tbody><tfoot><tr><td>Total</td>${(report.columns || []).map((column) => `<td class="${column.numeric ? 'numeric' : ''}">${column.numeric ? e(column.format === 'currency' ? money(totals[column.label]) : String(totals[column.label])) : ''}</td>`).join('')}<td></td></tr></tfoot></table></div><div class="table-footer">Configured report from ${e(entity.plural.toLowerCase())}. Figures are application-owned operational totals, not Core ledger balances.</div>`);
+}
+
 function appReports(installation, app) {
   const rows = app.entities.filter((entity) => appAccess(app, installation, entity.id, 'view').allowed).map((entity) => {
     const records = visibleRecordsFor(installation, app, entity.id);
@@ -159,6 +183,7 @@ function appReports(installation, app) {
   return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)} · ${e(app.name)}</div><h2>Reports and documents</h2><p>Operational totals from this application's own records.</p></div><div class="related">${badge(installation.status, statusKind(installation.status))}<button class="button" data-studio-print>Print report</button>${routeButton({tab: 'applications', code: installation.id}, 'Application home')}</div></div>
   ${applicationTabs(installation, app, 'reports')}
   <div class="stats">${rows.map(({entity, records}) => stat(entity.plural, String(records.length), 'Active records')).join('')}</div>
+  ${(app.reports || []).map((report) => reportTable(installation, app, report)).join('')}
   <section class="panel"><div class="panel-head"><h2>Entity summaries</h2><span class="badge">${rows.length} entities</span></div><div class="table-scroll"><table><thead><tr><th>Entity</th><th>States</th><th>Numeric totals</th></tr></thead><tbody>${rows.map(({entity, states, amounts}) => `<tr><td>${e(entity.name)}</td><td class="secondary">${e(states || 'No records')}</td><td>${amounts.map(({field, total}) => `${e(field.label)} ${money(total)}`).join('<br>') || '—'}</td></tr>`).join('')}</tbody></table></div><div class="table-footer">Filtered registers, aggregations and related-record views read application-owned records. Core financial drill-through is available only through authorized canonical commands and links.</div></section>
   ${panel('Documents', `<div class="table-scroll"><table><thead><tr><th>Document</th><th>Entity</th><th>Format</th><th>Fields</th></tr></thead><tbody>${(app.documents || []).map((doc) => `<tr><td>${e(doc.name)}</td><td>${e(entityName(app, doc.entityId))}</td><td>${e(doc.format)}</td><td class="secondary">${e((doc.fields || []).join(', '))}</td></tr>`).join('') || '<tr><td colspan="4">No document defined.</td></tr>'}</tbody></table></div><div class="table-footer">Open a record to preview and print its configured document. Official statutory references appear only after a real authority acknowledgement.</div>`)}
   ${panel('Automation events', `<div class="table-scroll"><table><thead><tr><th>At</th><th>Automation</th><th>Record</th><th>Execution</th><th>Status</th><th>Attempts</th><th></th></tr></thead><tbody>${(installation.events || []).slice().reverse().map((event) => `<tr><td>${e(event.at)}</td><td>${e(event.automation)}</td><td class="mono">${e(event.recordLabel)}</td><td>${e(event.message)}</td><td>${badge(event.status, event.status === 'completed' ? 'good' : 'warn')}</td><td class="numeric">${event.attempts || 1}</td><td>${event.status === 'failed' && canBuild() ? `<button type="button" class="text-button" data-studio-retry-automation="${e(event.id)}" data-studio-install="${e(installation.id)}">Retry</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7">No automation event recorded.</td></tr>'}</tbody></table></div><div class="panel-body"><div class="related">${canBuild() && (app.automations || []).some((rule) => rule.trigger === 'schedule') ? `<button type="button" class="button primary" data-studio-run-automations="${e(installation.id)}">Run due scheduled actions</button>` : ''}</div><p class="form-note">Actions create an in-application notification or queue an integration payload. Execution is idempotent; failures retain their reason and can be retried without duplicating a completed action.</p></div>`, `<span class="badge">${(installation.events || []).length} events</span>`)}
@@ -247,7 +272,7 @@ function recordFormView(installation, app, entity, route, ctx) {
   ${editing ? relatedRecordsView(installation, app, entity, editing) : ''}
   ${editing ? `<div class="two-column"><section class="panel"><div class="panel-head"><h2>Workflow</h2><span class="badge">${e(editing.state)}</span></div><div class="panel-body">${transitions.length ? `<div class="related">${transitions.map((t) => `<button type="button" class="button primary" data-studio-transition="${e(t.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}">${e(t.label)}</button>`).join('')}</div><p class="form-note">State changes are recorded with the actor and time. Required fields and your permission are rechecked before each transition.</p>` : `<p class="form-note">No transition is available from ${e(editing.state)}. ${wf ? 'A later step or an authorized correction is required.' : 'This entity has no workflow.'}</p>`}</div></section>
   <section class="panel"><div class="panel-head"><h2>History</h2></div><div class="table-scroll"><table><thead><tr><th>At</th><th>Action</th><th>By</th><th>State</th></tr></thead><tbody>${(editing.history || []).slice().reverse().map((h) => `<tr><td>${e(h.at)}</td><td>${e(h.action)}</td><td>${e(h.by)}</td><td>${e(h.state || '')}</td></tr>`).join('')}</tbody></table></div></section></div>` : ''}
-  ${coreCommands.length && canEdit ? `<section class="panel"><div class="panel-head"><h2>Core actions</h2>${badge(currentEnt().core ? 'Core available' : 'Core not entitled', currentEnt().core ? 'good' : 'warn')}</div><div class="table-scroll"><table><thead><tr><th>Action</th><th>Effect</th><th></th></tr></thead><tbody>${coreCommands.map((cmd) => { const preview = UI.corePreview && UI.corePreview.commandId === cmd.id && UI.corePreview.recordId === editing?.id ? UI.corePreview : null; return `<tr><td>${e(cmd.label)}</td><td class="secondary">${e(coreEffect(cmd))}</td><td>${editing ? `<button type="button" class="button" data-studio-core-preview="${e(cmd.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}" ${currentEnt().core ? '' : 'disabled'}>Preview</button> <button type="button" class="button ${currentEnt().core ? 'primary' : ''}" data-studio-core="${e(cmd.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}" ${currentEnt().core ? '' : 'disabled'}>${currentEnt().core ? 'Run command' : 'Core not entitled'}</button>` : 'Save the record first'}</td></tr>${preview ? `<tr><td colspan="3"><div class="callout"><strong>${e(cmd.label)} preview</strong><div class="record-summary">${Object.entries(preview.totals || {}).map(([key, value]) => { const shown = typeof value === 'number' && !Number.isInteger(value) ? money(value) : String(value); return `<div><small>${e(key)}</small>${e(shown)}</div>`; }).join('') || '<div><small>Effect</small>No monetary total</div>'}</div>${preview.blockers?.length ? `<p role="alert">${e(preview.blockers.join(' '))}</p>` : '<p class="form-note">No blocking issue found. Running the command rechecks authority and period and stores the result against this record.</p>'}</div></td></tr>` : ''}`; }).join('')}</tbody></table></div><div class="table-footer">Core rechecks authority, period, approval, limits, valuation and reconciliation before the action completes.</div></section>` : ''}
+  ${coreCommands.length && canEdit ? `<section class="panel"><div class="panel-head"><h2>Core actions</h2>${badge(currentEnt().core ? 'Core available' : 'Core not entitled', currentEnt().core ? 'good' : 'warn')}</div><div class="table-scroll"><table><thead><tr><th>Action</th><th>Effect</th><th></th></tr></thead><tbody>${coreCommands.map((cmd) => { const preview = UI.corePreview && UI.corePreview.commandId === cmd.id && UI.corePreview.recordId === editing?.id ? UI.corePreview : null; return `<tr><td>${e(cmd.label)}</td><td class="secondary">${e(coreEffect(cmd))}</td><td>${editing ? `<button type="button" class="button" data-studio-core-preview="${e(cmd.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}" ${currentEnt().core ? '' : 'disabled'}>Preview</button> <button type="button" class="button ${currentEnt().core ? 'primary' : ''}" data-studio-core="${e(cmd.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}" data-studio-record="${e(editing.id)}" ${currentEnt().core && preview ? '' : 'disabled'}>${currentEnt().core ? (preview ? 'Confirm and run' : 'Preview first') : 'Core not entitled'}</button>` : 'Save the record first'}</td></tr>${preview ? `<tr><td colspan="3"><div class="callout"><strong>${e(cmd.label)} preview</strong><div class="record-summary">${Object.entries(preview.totals || {}).map(([key, value]) => { const shown = typeof value === 'number' && !Number.isInteger(value) ? money(value) : String(value); return `<div><small>${e(key)}</small>${e(shown)}</div>`; }).join('') || '<div><small>Effect</small>No monetary total</div>'}</div>${preview.blockers?.length ? `<p role="alert">${e(preview.blockers.join(' '))}</p>` : '<p class="form-note">No blocking issue found. Running the command rechecks authority and period and stores the result against this record.</p>'}</div></td></tr>` : ''}`; }).join('')}</tbody></table></div><div class="table-footer">Core rechecks authority, period, approval, limits, valuation and reconciliation before the action completes.</div></section>` : ''}
   ${editing && documents.length ? `<section class="panel"><div class="panel-head"><h2>Documents</h2><span class="badge">${documents.length} format${documents.length === 1 ? '' : 's'}</span></div><div class="panel-body"><div class="related">${documents.map((doc) => `<button type="button" class="button" data-studio-document="${e(doc.id)}">Preview ${e(doc.name)}</button>`).join('')}</div>${UI.documentPreview && UI.documentPreview.recordId === editing.id ? `<div class="callout"><strong>${e(UI.documentPreview.name)} · ${e(UI.documentPreview.format)}</strong><div class="record-summary">${UI.documentPreview.rows.map(([label, value]) => `<div><small>${e(label)}</small>${e(value || '—')}</div>`).join('')}</div><div class="related"><button type="button" class="button primary" data-studio-document-print="${e(UI.documentPreview.docId)}">Print ${e(UI.documentPreview.name)}</button></div><p class="form-note">Application document only. No statutory reference or official verification is implied.</p></div>` : '<p class="form-note">Preview a configured document before printing. Print output uses the shared SAVEN document shell.</p>'}</div></section>` : ''}
   ${editing && integrations.length ? `<section class="panel"><div class="panel-head"><h2>Integration payload</h2><span class="badge">Prepared locally</span></div><div class="panel-body"><div class="related">${integrations.map((integration) => `<button type="button" class="button" data-studio-integration="${e(integration.id)}" data-studio-install="${e(installation.id)}" data-studio-record="${e(editing.id)}">Prepare ${e(integration.name)}</button>`).join('')}</div>${UI.integrationPreview && UI.integrationPreview.recordId === editing.id ? `<div class="table-scroll"><table><thead><tr><th>External property</th><th>Value</th></tr></thead><tbody>${Object.entries(UI.integrationPreview.payload).map(([key, value]) => `<tr><td class="mono">${e(key)}</td><td>${e(String(value))}</td></tr>`).join('')}</tbody></table></div><p class="form-note">${e(UI.integrationPreview.message)} The payload is retained in the application export log for an authorized connector.</p>` : '<p class="form-note">Prepare an inspectable outbound payload from the configured mapping. No external endpoint is contacted by this fixture.</p>'}</div></section>` : ''}
   ${editing && canBuild() ? `<div class="panel-body"><button type="button" class="text-button" data-studio-delete="${e(editing.id)}" data-studio-install="${e(installation.id)}" data-studio-entity="${e(entity.id)}">Remove record</button><p class="form-note">The record leaves ordinary registers but its identity and history are retained.</p></div>` : ''}`;
@@ -307,10 +332,10 @@ function builderView(route, ctx) {
   }
   const formName = route.form || 'overview';
   const validation = validateApp(app);
-  const tabs = [['overview', 'Overview'], ['data', 'Data model'], ['forms', 'Forms'], ['registers', 'Registers'], ['workflows', 'Workflows'], ['permissions', 'Permissions'], ['validation', 'Validation'], ['documents', 'Documents'], ['automation', 'Automation'], ['integrations', 'Integrations'], ['core', 'Core commands'], ['publish', 'Publish']];
+  const tabs = [['overview', 'Overview'], ['data', 'Data model'], ['forms', 'Forms'], ['registers', 'Registers'], ['workflows', 'Workflows'], ['permissions', 'Permissions'], ['validation', 'Validation'], ['documents', 'Documents'], ['reports', 'Reports'], ['automation', 'Automation'], ['integrations', 'Integrations'], ['core', 'Core commands'], ['publish', 'Publish']];
   return `<div class="panel-head"><div><div class="eyebrow">${e(app.ownerType === 'publisher' ? 'Publisher library' : currentBusiness().name)} · ${e(app.id)}</div><h1>${e(app.name)}</h1><p>${e(app.description)}</p></div><div class="related">${appBadge(app)}${badge(validation.ok ? 'Definition valid' : validation.errors.length + ' errors', validation.ok ? 'good' : 'warn')}${routeButton({tab: 'builder'}, 'All applications')}${app.status === 'published' ? routeButton({tab: 'catalogue', code: app.id}, 'Preview catalogue') : ''}</div></div>
   <div class="tabs" role="tablist">${tabs.map(([id, label]) => `<button role="tab" aria-selected="${formName === id}" data-studio-nav="${e(nav({module: 'studio', tab: 'builder', code: app.id, form: id}))}">${label}</button>`).join('')}</div>
-  ${formName === 'overview' ? builderOverview(app, validation) : formName === 'data' ? builderData(app, route) : formName === 'forms' ? builderForms(app, route) : formName === 'registers' ? builderRegisters(app, route) : formName === 'workflows' ? builderWorkflows(app, route) : formName === 'permissions' ? builderPermissions(app) : formName === 'validation' ? builderValidation(app) : formName === 'documents' ? builderDocuments(app, route) : formName === 'automation' ? builderAutomation(app) : formName === 'integrations' ? builderIntegrations(app) : formName === 'core' ? builderCore(app) : builderPublish(app, validation)}`;
+  ${formName === 'overview' ? builderOverview(app, validation) : formName === 'data' ? builderData(app, route) : formName === 'forms' ? builderForms(app, route) : formName === 'registers' ? builderRegisters(app, route) : formName === 'workflows' ? builderWorkflows(app, route) : formName === 'permissions' ? builderPermissions(app) : formName === 'validation' ? builderValidation(app) : formName === 'documents' ? builderDocuments(app, route) : formName === 'reports' ? builderReports(app) : formName === 'automation' ? builderAutomation(app) : formName === 'integrations' ? builderIntegrations(app) : formName === 'core' ? builderCore(app) : builderPublish(app, validation)}`;
 }
 
 function builderOverview(app, validation) {
@@ -357,6 +382,10 @@ function builderWorkflows(app, route) {
 function builderPermissions(app) {
   return `${panel('Application roles', `<div class="table-scroll"><table><thead><tr><th>Role</th><th>Entities</th><th>Actions</th><th>Record scope</th></tr></thead><tbody>${(app.permissions || []).map((p) => `<tr><td>${e(p.role)}</td><td>${e(p.entities.map((id) => entityName(app, id)).join(', '))}</td><td>${e(p.actions.join(', '))}</td><td>${e(p.scope === 'own' ? 'Own records' : 'All records')}</td></tr>`).join('') || '<tr><td colspan="4">No role configured.</td></tr>'}</tbody></table></div><form class="panel-body form-grid" data-studio-permission-form="${e(app.id)}"><label>Role name<input name="role" required maxlength="40"></label><label>Entity<select name="entity">${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label class="wide">Actions<input name="actions" value="view, create, edit, submit" placeholder="view, create, edit, submit, approve"></label><label>Record scope<select name="scope"><option value="all">All records</option><option value="own">Own records only</option></select><small class="secondary">Record ownership is stamped on creation.</small></label><div class="related"><button class="button primary">Add role grant</button></div></form>`, `<span class="badge">${(app.permissions || []).length} roles</span>`)}
   ${panel('Authority boundary', '<div class="panel-body"><p>Application roles grant only application-record actions. Platform operators, Studio publishers, business administrators, Core financial users and external participants remain separate authorities. An application role never grants Core accounting access or another business\'s records.</p></div>')}`;
+}
+
+function builderReports(app) {
+  return `${panel('Operational reports', `<div class="table-scroll"><table><thead><tr><th>Report</th><th>Entity</th><th>Columns</th></tr></thead><tbody>${(app.reports || []).map((report) => `<tr><td>${e(report.name)}</td><td>${e(entityName(app, report.entityId))}</td><td class="secondary">${e((report.columns || []).map((column) => column.label).join(', '))}</td></tr>`).join('') || '<tr><td colspan="3">No operational report configured.</td></tr>'}</tbody></table></div><form class="panel-body form-grid" data-studio-report-form="${e(app.id)}"><label>Report name<input name="name" required maxlength="60" placeholder="Fee billing and collection"></label><label>Entity<select name="entity">${app.entities.map((x) => `<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label><label class="wide">Columns<input name="fields" placeholder="dueDate, amount, concession, net"><small class="secondary">Comma-separated field keys. Totals are shown for numeric and currency fields.</small></label><div class="related"><button class="button primary">Add report</button></div><p class="form-note wide">Reports read application-owned records and respect the current role's entity access. Related-record aggregates and variance columns remain inspectable in the shared report runtime.</p></form>`, `<span class="badge">${(app.reports || []).length} reports</span>`)}`;
 }
 
 function builderAutomation(app) {
@@ -653,6 +682,17 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     notify('Workflow transition added.');
     render();
   });
+  document.querySelector('[data-studio-report-form]')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    if (!form.reportValidity()) return;
+    const app = appById(form.dataset.studioReportForm);
+    const v = Object.fromEntries(new FormData(form));
+    const result = addReport(app, {name: v.name, entityId: v.entity, fields: v.fields});
+    if (!result.ok) { notify(result.reason); return; }
+    notify('Application report added.');
+    render();
+  });
   document.querySelector('[data-studio-automation-form]')?.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const form = ev.target;
@@ -811,9 +851,12 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     const command = (app.coreCommands || []).find((c) => c.id === b.dataset.studioCore);
     if (!currentEnt().core) { notify('Core is not entitled for this business. The application remains standalone.'); return; }
     if (!record || !command) return;
+    const reviewed = UI.corePreview && UI.corePreview.commandId === command.id && UI.corePreview.recordId === record.id ? UI.corePreview : null;
+    if (!reviewed?.version) { notify('Preview this command and review the actual effect before executing it.'); return; }
     try {
-      const result = runCoreCommand(command, record, app, installation, ctx);
+      const result = runCoreCommand(command, record, app, installation, ctx, reviewed.version);
       if (!result.ok) { notify(result.reason); return; }
+      UI.corePreview = null;
       notify(result.message);
       if (result.route) navigate(result.route); else render();
     } catch (error) {
@@ -1007,26 +1050,23 @@ function previewCoreCommand(command, record, app, installation, ctx) {
   return {...service.previewEnvelope(built.envelope), envelope: built.envelope, command: built.definition};
 }
 
-function runCoreCommand(command, record, app, installation, ctx) {
+function runCoreCommand(command, record, app, installation, ctx, expectedPreview = '') {
+  if (!expectedPreview) return {ok: false, reason: 'Preview the command effect and confirm the same preview before executing.'};
   if (!ctx?.core?.enabled) return {ok: false, reason: 'Core is not entitled for this business. The application remains standalone.'};
   const service = ctx.core.commands;
   if (!service) return {ok: false, reason: 'The canonical Core command service is unavailable.'};
   const built = coreEnvelope(command, record, app, installation, ctx);
   if (!built.ok) return built;
   const envelope = built.envelope;
-  const preview = service.previewEnvelope(envelope);
-  if (!preview.ok) {
-    const blockers = preview.blockers?.length ? preview.blockers : [preview.reason || 'The command preview is blocked.'];
-    return {ok: false, reason: blockers.filter(Boolean).join(' '), preview};
-  }
-  const result = service.executeEnvelope({...envelope, expectedPreview: preview.previewVersion});
-  if (!result.ok) return {ok: false, reason: result.reason || 'The Core command failed.', preview, result};
+  const result = service.executeEnvelope({...envelope, expectedPreview});
+  if (!result.ok) return {ok: false, reason: result.reason || 'The Core command failed.', result};
   const outputField = command.outputField || OUTPUT_FIELD[command.command] || '';
   const link = result.documents?.[0]?.id || '';
   const entity = (app.entities || []).find((item) => item.id === command.entityId);
   const currentInstallation = installationById(installation.id) || installation;
   const currentRecord = (entity ? recordsFor(currentInstallation, entity.id) : []).find((row) => row.id === record.id && !row.deleted) || record;
   if (outputField && link) currentRecord.values[outputField] = link;
+  if (link) currentRecord.coreLinks = [...(currentRecord.coreLinks || []), {command: command.command, document: link, status: result.status, correlationId: envelope.correlationId, at: nowStampValue(), releaseId: installation.releaseId || ''}];
   currentRecord.history = [...(currentRecord.history || []), {at: nowStampValue(), action: `${command.command} ${result.replayed ? 'replayed' : 'executed'}`, by: currentPlatformIdentity().name, state: currentRecord.state, detail: `${link || result.status} · ${envelope.correlationId}`, idempotencyKey: envelope.idempotencyKey, correlationId: envelope.correlationId, releaseId: installation.releaseId || ''}];
   auditStudio('Canonical Core command', `${app.name} · ${record.id} → ${command.command} · ${link || result.status} · ${envelope.correlationId}`);
   return {
@@ -1034,7 +1074,6 @@ function runCoreCommand(command, record, app, installation, ctx) {
     message: `${result.message || 'Core command completed.'}${result.replayed ? ' Original result retained for this idempotency key.' : ''}`,
     route: commandRoute(command.command, result),
     result,
-    preview,
   };
 }
 

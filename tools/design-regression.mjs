@@ -2158,6 +2158,8 @@ async function studioCoreScenario() {
   await sleep(400);
   await exec(`[...document.querySelectorAll('[data-studio-transition]')].find((b)=>b.innerText==='Approve proposal')?.click(); return true;`);
   await sleep(450);
+  await exec(`document.querySelector('[data-studio-core-preview]')?.click(); return true;`);
+  await sleep(450);
   await exec(`document.querySelector('[data-studio-core]')?.click(); return true;`);
   await sleep(1100);
   const journal = await exec(`return {path:location.pathname,hash:location.hash,narrative:document.querySelector('#accounting-journal [name=narrative]')?.value||''}`);
@@ -2169,12 +2171,16 @@ async function studioCoreScenario() {
 
   await navStudio('module=studio&tab=applications&code=INST-103&screen=ENT-BUILD-CLAIM&mode=CLM-001');
   await sleep(400);
+  await exec(`document.querySelector('[data-studio-core-preview]')?.click(); return true;`);
+  await sleep(450);
   await exec(`document.querySelector('[data-studio-core]')?.click(); return true;`);
   await sleep(1100);
   const claim = await exec(`return {path:location.pathname,h1:document.querySelector('h1')?.innerText||'',description:document.querySelector('[name=description]')?.value||''}`);
   assert(claim.path === '/' && claim.h1 === 'Sales invoice' && claim.description.includes('Construction progress'), `Certified construction claim did not use the Core invoice command: ${JSON.stringify(claim)}`);
 
   await navStudio('module=studio&tab=applications&code=INST-105&screen=ENT-SHARE-DIVIDEND&mode=DIV-001');
+  await sleep(450);
+  await exec(`document.querySelector('[data-studio-core-preview]')?.click(); return true;`);
   await sleep(450);
   await exec(`document.querySelector('[data-studio-core]')?.click(); return true;`);
   await sleep(1100);
@@ -2183,6 +2189,11 @@ async function studioCoreScenario() {
   await navStudio('module=studio&tab=applications&code=INST-105&screen=ENT-SHARE-DIVIDEND&mode=DIV-001');
   await sleep(600);
   assert(/^GL-STU-/.test(await exec(`return document.querySelector('[name=field_journalRef]')?.value||''`)), 'Dividend proposal did not retain its Core journal link');
+
+  await navStudio('module=studio&tab=applications&code=INST-102&form=reports');
+  await sleep(500);
+  const feeReport = await exec(`return document.querySelector('main')?.innerText||''`);
+  assert(feeReport.includes('Fee billing and collection') && feeReport.includes('Charged') && feeReport.includes('Collected') && feeReport.includes('Outstanding') && feeReport.includes('Zara Yousuf'), `School application did not provide fee collection and outstanding reporting: ${feeReport.slice(0,1500)}`);
 
   await navStudio('module=studio&tab=settings');
   await sleep(450);

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://saven.economicsystems.cc/contracts/studio-application-v1.schema.json",
   "title": "SAVEN Studio application definition",
-  "version": 3,
+  "version": 4,
   "status": "DESIGN_CONTRACT_NOT_PRODUCTION_SCHEMA",
   "description": "Inspectable application definition used by Studio and Publisher. Records are stored per installation and execute the installed immutable release.",
   "type": "object",
@@ -143,6 +143,12 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/integration"
+      }
+    },
+    "reports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/report"
       }
     }
   },
@@ -815,6 +821,72 @@
         },
         "active": {
           "type": "boolean"
+        }
+      }
+    },
+    "report": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "entityId",
+        "columns"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "entityId": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "field",
+                  "related-sum",
+                  "difference"
+                ]
+              },
+              "entityId": {
+                "type": "string"
+              },
+              "foreignKey": {
+                "type": "string"
+              },
+              "left": {
+                "type": "string"
+              },
+              "right": {
+                "type": "string"
+              },
+              "numeric": {
+                "type": "boolean"
+              },
+              "format": {
+                "enum": [
+                  "",
+                  "currency",
+                  "decimal"
+                ]
+              }
+            }
+          }
         }
       }
     }

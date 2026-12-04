@@ -893,34 +893,76 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const journal = J.session.find((x) => x.id === r.docId);
     if (journal) journal.state = action === 'approved' ? 'posted' : ['returned', 'rejected'].includes(action) ? 'draft' : 'pending';
   }
+  function decideApprovalRequest({requestId, action, remarks = ''}) {
+    const r = approvalRequestById(requestId);
+    if (!r) return {ok: false, reason: 'Approval request not found.'};
+    if (['approve', 'return', 'reject'].includes(action) && r.status !== 'pending') return {ok: false, reason: `Request ${r.id} is ${r.status}, not pending.`};
+    if (action === 'resubmit' && !['returned', 'rejected'].includes(r.status)) return {ok: false, reason: `Request ${r.id} is not eligible for resubmission.`};
+    if (!currentUser().roleIds.includes('owner') && r.assignedTo && r.assignedTo !== approvalUser()) return {ok: false, reason: `This request is assigned to ${r.assignedTo}.`};
+    if (!accessCan('approvals', 'pending', 'approve') && action !== 'resubmit') return {ok: false, reason: 'The current user has no approval authority for this queue.'};
+    if (action === 'approve' && !withinLimit('approve', r.amount)) return {ok: false, reason: `Approval limit for ${currentUser().name} is ${money(limitFor('approve'))}; ${money(r.amount)} exceeds it.`};
+    if (['return', 'reject'].includes(action) && !String(remarks || '').trim()) return {ok: false, reason: 'Remarks are required before returning or rejecting.'};
+    if (action === 'approve' && r.submittedBy === approvalUser()) {
+      const threshold = Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0;
+      if (APPROVAL_POLICY.selfApproval === 'Not permitted') return {ok: false, reason: 'Self-approval is not permitted by policy.'};
+      if (APPROVAL_POLICY.selfApproval === 'Allowed below the threshold' && r.amount > threshold + 0.005) return {ok: false, reason: 'Self-approval is only allowed below the configured threshold.'};
+      if (APPROVAL_POLICY.selfApproval === 'Allowed with reason' && !String(remarks || '').trim()) return {ok: false, reason: 'Enter a reason for self-approval.'};
+    }
+    try {
+      runTransaction(() => {
+        if (action === 'approve') {
+          if ((r.stage || 1) < (r.maxStage || 1)) {
+            r.stage = (r.stage || 1) + 1;
+            r.assignedTo = r.secondApprover || 'A. Rehman';
+            r.status = 'pending';
+            r.operationalStatus = `Awaiting stage ${r.stage} approval`;
+            approvalHistory(r, 'stage approved', remarks || `Approved at stage ${r.stage - 1}; next approver ${r.assignedTo}.`);
+          } else {
+            r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted';
+            approvalHistory(r, 'approved', remarks || 'Approved.');
+            approvalSyncInvoice(r, 'approved');
+            approvalSyncExternal(r, 'approved');
+            const inv = approvalInvoice(r.docId);
+            if (inv) {
+              freezeInvoicePosting(inv, inv.kind);
+              if (inv.kind === 'sales' && inv.commissionPlan) {
+                const commission = accrueCommissionForInvoice({invoiceId: inv.id, base: inv.net, party: inv.party, date: inv.date, employee: inv.commissionEmployee || 'EMP-003', planCode: inv.commissionPlan, sourceId: 'INV-' + inv.id, notes: `Approved sales invoice ${inv.id}`});
+                if (!commission.ok) throw new Error(commission.reason);
+              }
+            }
+          }
+        } else if (action === 'return') {
+          r.status = 'returned'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft';
+          approvalHistory(r, 'returned', remarks); approvalSyncInvoice(r, 'returned'); approvalSyncExternal(r, 'returned');
+        } else if (action === 'reject') {
+          r.status = 'rejected'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft';
+          approvalHistory(r, 'rejected', remarks); approvalSyncInvoice(r, 'rejected'); approvalSyncExternal(r, 'rejected');
+        } else if (action === 'resubmit') {
+          r.status = 'pending'; r.assignedTo = 'F. Manager'; r.version += 1; r.submittedAt = approvalStamp(); r.operationalStatus = 'Awaiting review';
+          approvalHistory(r, 'submitted', remarks || `Resubmitted as version ${r.version}`); approvalSyncInvoice(r, 'submitted'); approvalSyncExternal(r, 'submitted');
+        } else {
+          throw new Error(`Unknown approval action ${action}.`);
+        }
+      }, 'approval-decision');
+    } catch (error) {
+      return {ok: false, reason: `Approval decision failed: ${error.message}`};
+    }
+    return {ok: true, request: r, status: r.status, stage: r.stage, message: action === 'approve' ? (r.status === 'approved' ? `${r.id} approved.` : `${r.id} moved to stage ${r.stage} for ${r.assignedTo}.`) : action === 'return' ? `${r.id} returned for correction.` : action === 'reject' ? `${r.id} rejected.` : `${r.id} resubmitted as version ${r.version}.`};
+  }
   function bindApprovals(render, notify, navigate) {
     document.querySelectorAll('[data-apr-open]').forEach((tr) => tr.addEventListener('click', () => navigate({module: 'approvals', mode: 'editor', code: tr.dataset.aprOpen})));
     document.querySelector('[data-apr-policy]')?.addEventListener('click', () => navigate({module: 'settings', tab: 'accounting'}));
     document.querySelector('[data-apr-back]')?.addEventListener('click', () => navigate({module: 'approvals', tab: 'pending'}));
     document.querySelector('[data-apr-source]')?.addEventListener('click', () => { const r = approvalRequestById(document.querySelector('[data-apr-form]')?.dataset.aprForm); if (!r) return; navigate({module: r.docModule, tab: r.docTab, mode: 'editor', form: r.form, code: r.docId}); });
     document.querySelectorAll('[data-apr-action]').forEach((b) => b.addEventListener('click', () => {
-      const form = document.querySelector('[data-apr-form]'); const r = approvalRequestById(form?.dataset.aprForm); if (!r) return;
+      const form = document.querySelector('[data-apr-form]');
+      const r = approvalRequestById(form?.dataset.aprForm);
+      if (!r) return;
       const remark = form.querySelector('[name="remark"]')?.value.trim() || '';
-      const action = b.dataset.aprAction;
-      if (!currentUser().roleIds.includes('owner') && r.assignedTo && r.assignedTo !== approvalUser()) { notify(`This request is assigned to ${r.assignedTo}.`); return; }
-      if (!accessCan('approvals', 'pending', 'approve')) { notify('The current user has no approval authority for this queue.'); return; }
-      if (action === 'approve' && !withinLimit('approve', r.amount)) { notify(`Approval limit for ${currentUser().name} is ${money(limitFor('approve'))}; ${money(r.amount)} exceeds it.`); return; }
-      if (['return', 'reject'].includes(action) && !remark) { notify('Enter remarks before returning or rejecting.'); return; }
-      if (action === 'approve' && r.submittedBy === approvalUser()) {
-        const threshold = Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0;
-        if (APPROVAL_POLICY.selfApproval === 'Not permitted') { notify('Self-approval is not permitted by policy. Another approver must decide this request.'); return; }
-        if (APPROVAL_POLICY.selfApproval === 'Allowed below the threshold' && r.amount > threshold + 0.005) { notify('Self-approval is only allowed below the configured threshold.'); return; }
-        if (APPROVAL_POLICY.selfApproval === 'Allowed with reason' && !remark) { notify('Enter a reason for self-approval.'); return; }
-      }
-      try {
-        runTransaction(() => {
-          if (action === 'approve') { if ((r.stage || 1) < (r.maxStage || 1)) { r.stage = (r.stage || 1) + 1; r.assignedTo = r.secondApprover || 'A. Rehman'; r.status = 'pending'; r.operationalStatus = `Awaiting stage ${r.stage} approval`; approvalHistory(r, 'stage approved', remark || `Approved at stage ${r.stage - 1}; next approver ${r.assignedTo}.`); } else { r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted'; approvalHistory(r, 'approved', remark || 'Approved.'); approvalSyncInvoice(r, 'approved'); approvalSyncExternal(r, 'approved'); { const inv = approvalInvoice(r.docId); if (inv) { freezeInvoicePosting(inv, inv.kind); if (inv.kind === 'sales' && inv.commissionPlan) { const commission = accrueCommissionForInvoice({invoiceId: inv.id, base: inv.net, party: inv.party, date: inv.date, employee: inv.commissionEmployee || 'EMP-003', planCode: inv.commissionPlan, sourceId: 'INV-' + inv.id, notes: `Approved sales invoice ${inv.id}`}); if (!commission.ok) throw new Error(commission.reason); } } } } }
-          else if (action === 'return') { r.status = 'returned'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'returned', remark); approvalSyncInvoice(r, 'returned'); approvalSyncExternal(r, 'returned'); }
-          else if (action === 'reject') { r.status = 'rejected'; r.postingStatus = 'unposted'; r.operationalStatus = 'Draft'; approvalHistory(r, 'rejected', remark); approvalSyncInvoice(r, 'rejected'); approvalSyncExternal(r, 'rejected'); }
-          else if (action === 'resubmit') { r.status = 'pending'; r.assignedTo = 'F. Manager'; r.version += 1; r.submittedAt = approvalStamp(); r.operationalStatus = 'Awaiting review'; approvalHistory(r, 'submitted', remark || `Resubmitted as version ${r.version}`); approvalSyncInvoice(r, 'submitted'); approvalSyncExternal(r, 'submitted'); }
-        }, 'approval-decision');
-      } catch (error) { notify(`Approval decision failed: ${error.message}`); return; }
-      notify(action === 'approve' ? (r.status === 'approved' ? `${r.id} approved.` : `${r.id} moved to stage ${r.stage} for ${r.assignedTo}.`) : action === 'return' ? `${r.id} returned for correction.` : action === 'reject' ? `${r.id} rejected.` : `${r.id} resubmitted as version ${r.version}.`);
+      const action = b.dataset.aprAction === 'approve' ? 'approve' : b.dataset.aprAction === 'return' ? 'return' : b.dataset.aprAction === 'reject' ? 'reject' : 'resubmit';
+      const result = decideApprovalRequest({requestId: r.id, action, remarks: remark});
+      if (!result.ok) { notify(result.reason); return; }
+      notify(result.message);
       render();
     }));
   }
@@ -3775,6 +3817,25 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const advances = ADVANCE_APPLIED.filter((a) => !a.releasedAt && a.docId === id);
     return {payments, stock, returns, advances, total: payments.length + stock.length + returns.length + advances.length};
   }
+  function allocationsForInvoice(payment, invoiceId) {
+    return (payment.allocations || []).filter((allocation) => (allocation.id || allocation.documentId) === invoiceId);
+  }
+  function allocatedToInvoice(payments, invoiceId) {
+    return round2((payments || []).reduce((total, payment) => total + allocationsForInvoice(payment, invoiceId).reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0), 0));
+  }
+  function releaseInvoiceAllocations(payments, invoiceId, date, reason) {
+    let released = 0;
+    for (const payment of payments || []) {
+      const matches = allocationsForInvoice(payment, invoiceId);
+      if (!matches.length) continue;
+      const amount = round2(matches.reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
+      payment.allocations = (payment.allocations || []).filter((allocation) => (allocation.id || allocation.documentId) !== invoiceId);
+      payment.unallocated = round2((Number(payment.unallocated) || 0) + amount);
+      payment.history = [...(payment.history || []), {at: date, action: 'unallocated', detail: `${money(amount)} released because ${invoiceId} was cancelled; funds retained. ${reason || ''}`.trim()}];
+      released = round2(released + amount);
+    }
+    return released;
+  }
   function clearInvoiceLinks() {
     return 'Linked records are retained. Cancel the invoice through the document workflow; logical deletion follows successful cancellation and never removes cash, stock, returns or partner evidence.';
   }
@@ -4106,6 +4167,43 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     Object.assign(draft, {party: v.party, date: v.date, due: v.due, terms: v.terms, reference: v.reference, location: v.location, description: v.description, lines, withholding, advances, taxAuthority: v.taxAuthority || draft.taxAuthority || '', stockMove: v.stockMove || 'no', warehouse: v.warehouse || 'HQ', custom});
     return draft;
   }
+  const invoiceCancellationImpact = (target) => {
+    const kind = target?.kind === 'purchase' ? 'purchase' : 'sales';
+    if (!target) return {ok: false, reason: 'Document not found.'};
+    if (target.state === 'cancelled') return {ok: false, reason: 'This document is already cancelled.', reconciled: true};
+    const links = invoiceLinks(target.id, kind);
+    if (links.returns.length) return {ok: false, reason: `Cancellation is blocked while ${links.returns.length} return/credit note remains linked. Resolve the returns first; a genuine return is a subsequent economic event, not a cancellation.`, links};
+    const stockPreview = links.stock.length ? previewInventoryCancellationCollection(links.stock) : {ok: true, movements: 0, affected: 0, removedValue: 0, cogsDelta: 0, stockValueDelta: 0, originalClosingValue: 0, correctedClosingValue: 0, destinations: {}};
+    if (!stockPreview.ok) return {ok: false, reason: `Cancellation blocked: ${stockPreview.reason}`, links};
+    return {ok: true, links, stockPreview, paid: allocatedToInvoice(links.payments, target.id), advanceApplied: round2(links.advances.reduce((n, a) => n + Number(a.amount || 0), 0)), stockValue: stockPreview.removedValue, cogsDelta: stockPreview.cogsDelta, affectedIssues: stockPreview.affected};
+  };
+  const cancelInvoiceDocument = (target, {date = BUSINESS_TODAY, reason = 'Erroneous transaction cancelled'} = {}) => {
+    const kind = target?.kind === 'purchase' ? 'purchase' : 'sales';
+    const impact = invoiceCancellationImpact(target);
+    if (!impact.ok) return impact;
+    const {links, paid} = impact;
+    try {
+      runTransaction(() => {
+        releaseInvoiceAllocations(links.payments, target.id, date, `Invoice ${target.id} cancelled: ${reason}`);
+        links.advances.forEach((a) => {
+          const advance = ADVANCES.find((x) => x.id === a.advanceId);
+          if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0)));
+          a.releasedAt = date; a.releasedBy = target.id; a.releaseReason = 'Invoice cancelled';
+        });
+        if (links.stock.length) {
+          const applied = applyInventoryCancellationCollection(links.stock, {date, source: 'Invoice cancellation', sourceId: target.id});
+          if (!applied.ok) throw new Error(applied.reason);
+        }
+        const commissions = reverseCommissionForSource({sourceDocId: target.id, date, sourceId: 'CANCEL-' + target.id, reason: `Invoice ${target.id} cancelled: ${reason}`});
+        if (!commissions.ok) throw new Error(commissions.reason);
+        target.state = 'cancelled'; target.cancelledAt = date; target.cancellationReason = reason;
+        auditDoc('cancel', target.id, `Cancelled; ${links.payments.length} settlements retained/unallocated, ${links.stock.length} stock movements reversed`, kind);
+      }, 'invoice-cancel');
+    } catch (error) {
+      return {ok: false, reason: `Cancellation failed; nothing was changed: ${error.message}`};
+    }
+    return {ok: true, target, paid, stockMovements: links.stock.length, stockValue: impact.stockValue, cogsDelta: impact.cogsDelta, affectedIssues: impact.affectedIssues};
+  };
   function bindInvoices(kind, rerender, notify, navigate, dirty) {
     const isSales = kind === 'sales';
     const tabOf = kind === 'sales' ? 'invoices' : 'bills';
@@ -4151,43 +4249,12 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     };
     const cancelInvoice = (target) => {
       if (!target) return;
-      if (target.state === 'cancelled') { notify('This document is already cancelled.'); return; }
-      const links = invoiceLinks(target.id, kind);
-      if (links.returns.length) { notify(`Cancellation is blocked while ${links.returns.length} return/credit note remains linked. Resolve the returns first; a genuine return is a subsequent economic event, not a cancellation.`); return; }
-      const paid = links.payments.reduce((n, p) => n + Number(((p.allocations || []).find((a) => a.id === target.id) || {}).amount || 0), 0);
-      const stockPreview = links.stock.length ? previewInventoryCancellationCollection(links.stock) : {ok: true, movements: 0, affected: 0, removedValue: 0, cogsDelta: 0, stockValueDelta: 0, originalClosingValue: 0, correctedClosingValue: 0, destinations: {}};
-      if (!stockPreview.ok) { notify(`Cancellation blocked: ${stockPreview.reason}`); return; }
-      const stockValue = stockPreview.removedValue;
-      const cogsDelta = stockPreview.cogsDelta;
-      const affectedIssues = stockPreview.affected;
-      const advanceApplied = round2(links.advances.reduce((n, a) => n + Number(a.amount || 0), 0));
-      const preview = [`${target.id} cancellation impact`, '', `Receivable/payable effect: ${money(target.netDue ?? target.gross)}`, `Settlements to unallocate (payments are retained): ${money(paid)}`, `Stock movements to reverse: ${links.stock.length} · value ${money(stockValue)}`, `Downstream inventory issues recalculated: ${affectedIssues} · COGS/destination difference ${money(cogsDelta)}`, `Inventory value change: ${money(stockPreview.stockValueDelta)} · closing ${money(stockPreview.originalClosingValue)} → ${money(stockPreview.correctedClosingValue)}`, `Advance applications to release: ${money(advanceApplied)}`, `Returns: ${links.returns.length} (must be resolved first)`, '', 'Confirm cancellation? The document stays in the register as Cancelled; genuine settlements are preserved as unallocated party funds.'].join('\n');
+      const impact = invoiceCancellationImpact(target);
+      if (!impact.ok) { notify(impact.reason); return; }
+      const preview = [`${target.id} cancellation impact`, '', `Receivable/payable effect: ${money(target.netDue ?? target.gross)}`, `Settlements to unallocate (payments are retained): ${money(impact.paid)}`, `Stock movements to reverse: ${impact.links.stock.length} · value ${money(impact.stockValue)}`, `Downstream inventory issues recalculated: ${impact.affectedIssues} · COGS/destination difference ${money(impact.cogsDelta)}`, `Inventory value change: ${money(impact.stockPreview.stockValueDelta)} · closing ${money(impact.stockPreview.originalClosingValue)} → ${money(impact.stockPreview.correctedClosingValue)}`, `Advance applications to release: ${money(impact.advanceApplied)}`, `Returns: ${impact.links.returns.length} (must be resolved first)`, '', 'Confirm cancellation? The document stays in the register as Cancelled; genuine settlements are preserved as unallocated party funds.'].join('\n');
       if (!window.confirm(preview)) return;
-      try {
-        runTransaction(() => {
-          links.payments.forEach((payment) => {
-            const allocation = (payment.allocations || []).find((a) => a.id === target.id);
-            payment.allocations = (payment.allocations || []).filter((a) => a.id !== target.id);
-            payment.unallocated = round2((Number(payment.unallocated) || 0) + Number(allocation?.amount || 0));
-            payment.history = [...(payment.history || []), {at: BUSINESS_TODAY, action: 'unallocated', detail: `Allocation removed because ${target.id} was cancelled; funds retained.`}];
-          });
-          links.advances.forEach((a) => {
-            const advance = ADVANCES.find((x) => x.id === a.advanceId);
-            if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0)));
-            a.releasedAt = BUSINESS_TODAY;
-            a.releasedBy = target.id;
-            a.releaseReason = 'Invoice cancelled';
-          });
-          if (links.stock.length) {
-            const applied = applyInventoryCancellationCollection(links.stock, {date: BUSINESS_TODAY, source: 'Invoice cancellation', sourceId: target.id});
-            if (!applied.ok) throw new Error(applied.reason);
-          }
-          const commissions = reverseCommissionForSource({sourceDocId: target.id, date: BUSINESS_TODAY, sourceId: 'CANCEL-' + target.id, reason: `Invoice ${target.id} cancelled`});
-          if (!commissions.ok) throw new Error(commissions.reason);
-          target.state = 'cancelled'; target.cancelledAt = BUSINESS_TODAY; target.cancellationReason = 'Erroneous transaction cancelled';
-          auditDoc('cancel', target.id, `Cancelled; ${links.payments.length} settlements retained/unallocated, ${links.stock.length} stock movements reversed`, kind);
-        }, 'invoice-cancel');
-      } catch (error) { notify(`Cancellation failed; nothing was changed: ${error.message}`); return; }
+      const result = cancelInvoiceDocument(target, {date: BUSINESS_TODAY, reason: 'Erroneous transaction cancelled'});
+      if (!result.ok) { notify(result.reason); return; }
       notify(`${target.id} cancelled. Settlements were retained as unallocated funds; stock and advances were corrected atomically. The document remains in the register.`);
       goBack();
     };
@@ -4334,7 +4401,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       root.querySelector('[data-inv-menu-submit]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === editingCode); if (!target) return; target.state = 'pending'; const request = approvalRequest(target, kind); auditDoc('submit', target.id, 'Submitted for approval ' + request.id, kind); notify(`${target.id} submitted for approval as ${request.id}.`); goBack(); });
       root.querySelector('[data-inv-menu-approve]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === editingCode); if (!target) return; target.state = 'posted'; approvalRecordDecision(target.id, 'approved', 'Approved and posted from the document.'); auditDoc('approve', target.id, 'Approved and posted', kind); notify(`${target.id} approved and posted.`); goBack(); });
       root.querySelector('[data-inv-menu-return-draft]')?.addEventListener('click', () => { const target = INVOICES.find((x) => x.id === editingCode); if (!target) return; target.state = 'draft'; approvalRecordDecision(target.id, 'returned', 'Returned to draft by approver.'); auditDoc('return', target.id, 'Returned to draft by approver', kind); notify(`${target.id} returned to draft.`); goBack(); });
-      root.querySelector('[data-inv-menu-cancel]')?.addEventListener('click', () => cancelInvoice(INVOICES.find((x) => x.id === editingCode)));
+      root.querySelector('[data-inv-menu-cancel]')?.addEventListener('click', (ev) => { ev.stopImmediatePropagation(); const routeCode = new URLSearchParams(location.hash.slice(1)).get('code'); const target = INVOICES.find((x) => x.id === editingCode) || INVOICES.find((x) => x.id === routeCode); cancelInvoice(target); });
       root.querySelector('[data-inv-menu-delete]')?.addEventListener('click', () => deleteInvoice(INVOICES.find((x) => x.id === editingCode)));
       root.querySelector('[data-inv-menu-payment]')?.addEventListener('click', () => openInvoicePayment(sourceNow));
       root.querySelector('[data-inv-menu-stock]')?.addEventListener('click', () => openInvoiceStock(sourceNow));
@@ -4655,7 +4722,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
     if (!document.querySelector(`[data-invoice-form="${kind}"]`)) {
       const sec = document.querySelector('.form-menu')?.closest('section');
-      const codeNow = sec?.querySelector('.panel-head h2')?.textContent.trim() || '';
+      const routeCode = new URLSearchParams(location.hash.slice(1)).get('code') || '';
+      const codeNow = routeCode || sec?.querySelector('.panel-head h2')?.textContent.trim() || '';
       const src = codeNow ? invoiceRows(kind).find((r) => r.id === codeNow) : null;
       sec?.querySelector('[data-inv-menu-return]')?.addEventListener('click', () => { if (src) navigate({module: docModule, tab: tabOf, mode: 'editor', form: 'return', code: src.id}); });
       sec?.querySelector('[data-inv-menu-payment]')?.addEventListener('click', () => openInvoicePayment(src));
@@ -8414,9 +8482,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
     if (!allocations.length) commandProblem('At least one allocation is required.');
     const total = round2(allocations.reduce((n, a) => n + a.amount, 0));
-    const number = nextDocNumber(isReceipt ? 'receipt' : 'payment', payload.date);
+    const numberingKey = isReceipt ? 'receipt' : 'payment';
+    const number = nextDocNumber(numberingKey, payload.date);
     const entryLines = paymentEntryLines(direction, party.name, allocations);
     runTransaction(() => {
+      NUMBERING[numberingKey].next = (NUMBERING[numberingKey].next || 1) + 1;
       PAYMENTS.push({id: number, date: payload.date, party: party.name, account: cash.name, amount: total, withheld: 0, net: total, direction, method: cash.kind === 'cash' ? 'Cash' : 'Bank transfer', reference: payload.reference || '', notes: payload.notes || '', against: allocations.map((a) => a.doc).join(', '), allocations, advance: 0, tenders: allocations.map((a) => ({method: cash.kind, account: cash.name, accountControl: cash.control, reference: '', amount: a.amount})), files: [], session: true, sourceAttribution: {...source, command: isReceipt ? 'payments.receipt.allocate' : 'payments.payment.allocate'}});
       postJournal({id: 'GL-' + number, date: payload.date, narrative: `${isReceipt ? 'Receipt' : 'Payment'} ${number} · ${party.name}`, party: party.name, source: isReceipt ? 'Customer receipt' : 'Supplier payment', subtype: 'Settlement', reference: payload.reference || number, documentId: number, lines: entryLines});
       const assignments = [...new Set(allocations.map((a) => a.doc))].map((id) => { const invoice = INVOICES.find((x) => x.id === id); return invoice && invoice.commissionPlan ? {invoiceId: id, planCode: invoice.commissionPlan, planSnapshot: invoice.commissionPlanSnapshot || commissionPlanSnapshot(invoice.commissionPlan), employee: invoice.commissionEmployee || '', externalAgent: invoice.commissionExternalAgent || '', party: invoice.party || ''} : null; }).filter(Boolean);
@@ -8588,26 +8658,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const target = INVOICES.find((x) => x.id === payload.document);
       if (!target) commandProblem('Only a session document created in this run can be cancelled through this adapter.');
       if (target.state === 'cancelled') return {ok: true, status: 'reconciled', documents: [{type: kind === 'sales' ? 'sales-invoice' : 'purchase-bill', id: target.id, state: 'cancelled'}], message: `${target.id} was already cancelled.`, reconciled: true};
-      const links = invoiceLinks(target.id, kind);
-      if (links.returns.length) commandProblem(`Cancellation is blocked while ${links.returns.length} return(s) remain linked.`);
-      const paid = links.payments.reduce((n, p) => n + Number(((p.allocations || []).find((a) => a.id === target.id) || {}).amount || 0), 0);
-      const stockPreview = links.stock.length ? previewInventoryCancellationCollection(links.stock) : {ok: true, movements: 0, affected: 0, removedValue: 0, cogsDelta: 0, stockValueDelta: 0, originalClosingValue: 0, correctedClosingValue: 0, destinations: {}};
-      if (!stockPreview.ok) commandProblem(`Cancellation blocked: ${stockPreview.reason}`);
-      runTransaction(() => {
-        links.payments.forEach((payment) => {
-          const allocation = (payment.allocations || []).find((a) => a.id === target.id);
-          payment.allocations = (payment.allocations || []).filter((a) => a.id !== target.id);
-          payment.unallocated = round2((Number(payment.unallocated) || 0) + Number(allocation?.amount || 0));
-          payment.history = [...(payment.history || []), {at: payload.date, action: 'unallocated', detail: `Allocation removed because ${target.id} was cancelled; funds retained.`}];
-        });
-        links.advances.forEach((a) => { const advance = ADVANCES.find((x) => x.id === a.advanceId); if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0))); a.releasedAt = payload.date; a.releasedBy = target.id; a.releaseReason = 'Invoice cancelled'; });
-        if (links.stock.length) { const applied = applyInventoryCancellationCollection(links.stock, {date: payload.date, source: 'Command cancellation', sourceId: target.id}); if (!applied.ok) throw new Error(applied.reason); }
-        const commissions = reverseCommissionForSource({sourceDocId: target.id, date: payload.date, sourceId: 'CANCEL-' + target.id, reason: payload.reason});
-        if (!commissions.ok) throw new Error(commissions.reason);
-        target.state = 'cancelled'; target.cancelledAt = payload.date; target.cancellationReason = payload.reason;
-      }, 'command-cancel-invoice');
+      const result = cancelInvoiceDocument(target, {date: payload.date, reason: payload.reason});
+      if (!result.ok) commandProblem(result.reason);
       auditDoc('command-cancel', target.id, payload.reason, kind);
-      return {ok: true, status: 'cancelled', documents: [{type: kind === 'sales' ? 'sales-invoice' : 'purchase-bill', id: target.id, state: 'cancelled'}], totals: {settlementsUnallocated: paid, stockMovementsReversed: links.stock.length}, message: `${target.id} cancelled; genuine settlements retained and dependent stock/commission effects reversed.`};
+      return {ok: true, status: 'cancelled', documents: [{type: kind === 'sales' ? 'sales-invoice' : 'purchase-bill', id: target.id, state: 'cancelled'}], totals: {settlementsUnallocated: result.paid, stockMovementsReversed: result.stockMovements}, message: `${target.id} cancelled; genuine settlements retained and dependent stock/commission effects reversed.`};
     }
     commandProblem(`Cancellation for ${kind} is not connected in this command version.`);
   }
@@ -8629,26 +8683,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const request = approvalRequestById(payload.request);
     if (!request) commandProblem('Approval request not found.');
     if (!['approve', 'return', 'reject'].includes(payload.decision)) commandProblem('Decision must be approve, return or reject.');
-    if (!accessCan('approvals', 'pending', 'approve')) commandProblem('The current user has no approval authority.');
-    if (request.assignedTo && !currentUser().roleIds.includes('owner') && request.assignedTo !== approvalUser()) commandProblem(`The request is assigned to ${request.assignedTo}.`);
-    if (payload.decision === 'approve' && !withinLimit('approve', request.amount)) commandProblem(`Approval limit is ${money(limitFor('approve'))}; ${money(request.amount)} exceeds it.`);
-    if (payload.decision === 'approve' && request.submittedBy === approvalUser()) {
-      const threshold = Number(String(APPROVAL_POLICY.reviewAbove).replace(/[^0-9.]/g, '')) || 0;
-      if (APPROVAL_POLICY.selfApproval === 'Not permitted') commandProblem('Self-approval is not permitted by policy.');
-      if (APPROVAL_POLICY.selfApproval === 'Allowed below the threshold' && request.amount > threshold + 0.005) commandProblem('Self-approval is only allowed below the configured threshold.');
-      if (APPROVAL_POLICY.selfApproval === 'Allowed with reason' && !payload.remarks) commandProblem('Enter a reason for self-approval.');
-    }
-    if (['return', 'reject'].includes(payload.decision) && !payload.remarks) commandProblem('Remarks are required to return or reject.');
     if (request.status === 'approved' && payload.decision === 'approve') return {ok: true, status: 'reconciled', documents: [{type: 'approval', id: request.id, state: 'approved'}], message: `${request.id} is already approved.`, reconciled: true};
-    runTransaction(() => {
-      if (payload.decision === 'approve') {
-        if ((request.stage || 1) < (request.maxStage || 1)) { request.stage = (request.stage || 1) + 1; request.assignedTo = request.secondApprover || 'A. Rehman'; request.status = 'pending'; request.operationalStatus = `Awaiting stage ${request.stage} approval`; approvalHistory(request, 'stage approved', payload.remarks || `Approved at stage ${request.stage - 1}.`); }
-        else { request.status = 'approved'; request.postingStatus = 'posted'; request.operationalStatus = 'Posted'; approvalHistory(request, 'approved', payload.remarks || 'Approved.'); approvalSyncInvoice(request, 'approved'); approvalSyncExternal(request, 'approved'); const inv = approvalInvoice(request.docId); if (inv) { freezeInvoicePosting(inv, inv.kind); if (inv.kind === 'sales' && inv.commissionPlan) { const commission = accrueCommissionForInvoice({invoiceId: inv.id, base: inv.net, party: inv.party, date: inv.date, employee: inv.commissionEmployee || 'EMP-003', planCode: inv.commissionPlan, sourceId: 'INV-' + inv.id, notes: `Approved sales invoice ${inv.id}`}); if (!commission.ok) throw new Error(commission.reason); } } }
-      } else if (payload.decision === 'return') { request.status = 'returned'; request.postingStatus = 'unposted'; request.operationalStatus = 'Draft'; approvalHistory(request, 'returned', payload.remarks); approvalSyncInvoice(request, 'returned'); approvalSyncExternal(request, 'returned'); }
-      else { request.status = 'rejected'; request.postingStatus = 'unposted'; request.operationalStatus = 'Draft'; approvalHistory(request, 'rejected', payload.remarks); approvalSyncInvoice(request, 'rejected'); approvalSyncExternal(request, 'rejected'); }
-    }, 'command-approval');
-    auditDoc('command-approval', request.id, `${payload.decision} · ${payload.remarks || ''}`, 'approval');
-    return {ok: true, status: request.status, documents: [{type: 'approval', id: request.id, state: request.status}], totals: {amount: request.amount}, message: `${request.id} ${request.status}.`};
+    const decided = decideApprovalRequest({requestId: request.id, action: payload.decision, remarks: payload.remarks || ''});
+    if (!decided.ok) commandProblem(decided.reason);
+    auditDoc('command-approval', request.id, `${payload.decision} · ${payload.remarks || ''} · ${source.type || 'command'}`, 'approval');
+    return {ok: true, status: decided.status, documents: [{type: 'approval', id: request.id, state: decided.status}], totals: {amount: request.amount}, message: decided.message};
   }
 
   function commandAdvanceCreate(payload) {
@@ -8724,6 +8763,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     'tax.entry.prepare': commandTaxEntry,
   };
 
-  return {commands: commandApi, addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  return {commands: commandApi, approvalRequest, decideApprovalRequest, addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }
