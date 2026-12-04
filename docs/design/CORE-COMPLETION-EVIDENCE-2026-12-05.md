@@ -10,7 +10,7 @@ does not claim production readiness.
 |---|---|
 | Previous checkpoint | `2812c09`; accent removal `64d77d9` |
 | Branch | `opencode/design-theme-v1` |
-| Implementation commit | `ce0cade` (core document/print/authorization increment), `1d6d1ed` (report printing) and `017c079` (historical settlement history), `9647ffd` (settlement/reconciliation foundation) and `5361341` (immutable lifecycle and policy snapshots) and `8e5dd64` (effective-dated history and policy finalization) and `f8ca95f` (allocation identity authority, effective document state, lifecycle rollback); this documentation checkpoint follows |
+| Implementation commit | `ce0cade` (core document/print/authorization increment), `1d6d1ed` (report printing) and `017c079` (historical settlement history), `9647ffd` (settlement/reconciliation foundation) and `5361341` (immutable lifecycle and policy snapshots) and `8e5dd64` (effective-dated history and policy finalization) and `f8ca95f` (allocation identity authority and lifecycle rollback) and `c49494e` (populated replay, preview immutability, dated WIP/batches, POS print); this documentation checkpoint follows |
 | Governing register | `docs/design/CORE-COMPLETION-REGISTER-2026-12-05.md` |
 | Governing direction | Owner mandate of 5 December 2026; `AGENTS.md`; engineering standards |
 
