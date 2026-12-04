@@ -3592,7 +3592,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function paidFor(kind, id, asOf = '') {
     const cutoff = asOf || '9999-12-31';
-    const fromSession = PAYMENTS.filter((p) => !p.deleted && p.state !== 'cancelled' && (!p.date || p.date <= cutoff))
+    // Historical as-at: a later cancellation must not erase a payment that was
+    // effective on the reporting date. A payment is excluded only when it was
+    // already cancelled by that date (or logically deleted).
+    const fromSession = PAYMENTS.filter((p) => !p.deleted && (!p.date || p.date <= cutoff) && (p.state !== 'cancelled' || (p.cancelledAt && p.cancelledAt > cutoff)))
       .reduce((n, p) => n + (p.allocations || []).filter((a) => (a.id || a.documentId) === id).reduce((m, a) => m + Number(a.amount || 0), 0), 0);
     const fromAdvance = round2(ADVANCE_APPLIED.filter((a) => !a.releasedAt && a.docId === id && (!a.date || a.date <= cutoff)).reduce((n, a) => n + Number(a.amount || 0), 0));
     const fromFixture = fixture(getCompany())
@@ -5406,7 +5409,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function advanceOpen(a, asOf = '') {
     const cutoff = asOf || '9999-12-31';
-    const all = ADVANCE_APPLIED.filter((x) => !x.releasedAt && x.advanceId === a.id);
+    const all = ADVANCE_APPLIED.filter((x) => x.advanceId === a.id && (!x.releasedAt || x.releasedAt > cutoff));
     const applications = all.filter((x) => !x.date || x.date <= cutoff);
     const applied = all.length ? applications.reduce((n, x) => n + Number(x.amount || 0), 0) : Number(a.applied || 0);
     return round2(Math.max(0, Number(a.amount || 0) - applied));
@@ -8909,6 +8912,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     'tax.entry.prepare': commandTaxEntry,
   };
 
-  return {commands: commandApi, approvalRequest, decideApprovalRequest, addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  return {commands: commandApi, paymentsForAudit: () => PAYMENTS, approvalRequest, decideApprovalRequest, addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }

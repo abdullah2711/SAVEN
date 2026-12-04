@@ -241,3 +241,45 @@ test('payment lifecycle and import services refuse a read-only auditor', () => {
   assert.equal(payment.deleted, undefined);
   assert.throws(() => commitImport({validation: {valid: true, signature: 'aud', rows: []}, apply: () => []}), /not permitted/);
 });
+
+
+test('historical paid amounts survive a later payment cancellation', () => {
+  setCurrentUser('u-owner');
+  const created = screens.commands['sales.invoice.create']({
+    party: 'Atlas Studio', date: '2026-11-10', due: '2026-12-10', reference: 'HIST-ASOF-1',
+    description: 'Historical allocation oracle', lines: [{item: 'ITM-PACK', qty: 1, price: 1000, tax: 0}],
+  });
+  assert.equal(created.ok, true, created.reason);
+  const invoiceId = created.documents?.[0]?.id || created.document?.id;
+  const invoice = INVOICES.find((row) => row.id === invoiceId);
+  assert.ok(invoice, 'The historical invoice was not created');
+  setCurrentUser('u-bookkeeper');
+  const request = screens.approvalRequest(invoice, 'sales');
+  setCurrentUser('u-owner');
+  const decision = screens.decideApprovalRequest({requestId: request.id, action: 'approve', remarks: 'Historical oracle approval'});
+  assert.equal(decision.ok, true, decision.reason);
+
+  const payment = screens.commands['payments.receipt.allocate']({
+    party: 'Atlas Studio', date: '2026-11-20', cashAccount: 'CB-0001', reference: 'HIST-RECEIPT-1',
+    allocations: [{document: invoiceId, amount: 400}],
+  });
+  assert.equal(payment.ok, true, payment.reason);
+  const record = screens.paymentsForAudit().find((row) => (row.allocations || []).some((allocation) => allocation.id === invoiceId));
+  assert.ok(record, 'The historical receipt was not found');
+
+  const beforePay = screens.invoiceRows('sales', '2026-11-15').find((row) => row.id === invoiceId);
+  const afterPay = screens.invoiceRows('sales', '2026-11-22').find((row) => row.id === invoiceId);
+  assert.equal(beforePay.paid, 0, 'A later receipt appeared before its effective date');
+  assert.equal(beforePay.balance, 1000);
+  assert.equal(afterPay.paid, 400);
+  assert.equal(afterPay.balance, 600);
+
+  const cancelled = cancelPaymentRecord(record, {date: '2026-11-25', sourceId: 'HIST-CANCEL'});
+  assert.equal(cancelled.ok, true, cancelled.reason);
+  const beforeCancel = screens.invoiceRows('sales', '2026-11-22').find((row) => row.id === invoiceId);
+  const afterCancel = screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === invoiceId);
+  assert.equal(beforeCancel.paid, 400, 'Cancellation erased the historical paid amount');
+  assert.equal(beforeCancel.balance, 600);
+  assert.equal(afterCancel.paid, 0, 'The cancelled receipt still reduced the current balance');
+  assert.equal(afterCancel.balance, 1000);
+});

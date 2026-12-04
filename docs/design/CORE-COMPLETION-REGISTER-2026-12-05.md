@@ -105,7 +105,7 @@ Status vocabulary: `verified fixture`, `implemented fixture`, `partial`, `open`,
 | Printing | Implemented fixture for key documents; partial breadth | 10 engine renderings; every document type in the addendum not yet wired; PDF not generated here |
 | Print designer consolidation | Partial | Designer edits sync into engine formats; UI is still the legacy designer |
 | Accounting truth/classification | Implemented fixture, partial | Ledger authority; configured account metadata; historical allocation event ledger still incomplete |
-| AR/AP/cash/tax | Implemented fixture, partial | Posted-only reads, as-at ageing; tax authority/component depth remains |
+| AR/AP/cash/tax | Implemented fixture, partial | Posted-only reads, as-at ageing, dated payment/advance effectiveness; full unallocation/write-off event ledger and tax depth remain |
 | Inventory/costing/manufacturing/WIP | Implemented fixture, partial | Signed/WIP separation, canonical costs; correction breadth remains |
 | Payroll/commissions | Implemented fixture, partial | Eligibility, liabilities, canonical commission summary; lifecycle service guards |
 | Approvals/lifecycle | Implemented fixture, partial | Decision guards, cancellation/reversal; not every document kind has a governed command |
