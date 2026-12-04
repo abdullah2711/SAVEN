@@ -11,7 +11,7 @@ readiness.
   Engineering Acceptance Mandate**, 5 December 2026 (recorded in the session and summarised in
   `docs/design/MANDATE-2026-12-05.md`).
 - Previous implementation checkpoint: `2812c09`; selected-module accent removal `64d77d9`.
-- Working branch: `opencode/design-theme-v1`. Implementation commits: `ce0cade` (document/print/authorization), `1d6d1ed` (report printing), `017c079` (historical settlement history).
+- Working branch: `opencode/design-theme-v1`. Implementation commits: `ce0cade` (document/print/authorization), `1d6d1ed` (report printing), `017c079` (historical settlement history), `9647ffd` (settlement ledger, reconciliation, invoice math, print authorization, event outbox).
 - Precedence: newest owner direction > `AGENTS.md` > engineering standards > this register.
   Existing valid accounting, lifecycle, access and Studio scope is retained; advanced dashboards,
   full Studio and general integration expansion are deferred, not deleted.
