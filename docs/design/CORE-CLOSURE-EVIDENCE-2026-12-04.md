@@ -11,7 +11,7 @@ complete. It records what changed, how it was verified and what remains.
 | Independent-review baseline | `1974bac` (dashboard implementation `1c6f1e3`) |
 | Mandate merge before this increment | `1f9d9a5` |
 | Working branch | `opencode/design-theme-v1` |
-| Implementation commit | Recorded by `git log -1` after the code commit; documentation follows in a checkpoint commit |
+| Implementation commit | `fd020a8` (code + tests + evidence); this documentation checkpoint follows |
 | Governing documents | `SAVEN_Core_First_Authoritative_Engine_and_Integration_Mandate.md`, `...-Addendum.md`, `docs/ENGINEERING-STANDARDS.md`, `docs/design/TRANSACTION-LIFECYCLE-2026-12-02.md` |
 
 ## 2. Release-blocking controls implemented
