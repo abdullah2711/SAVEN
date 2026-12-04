@@ -28,7 +28,7 @@ import {currentUser, can as accessCan, canField, withinLimit, limitFor, resource
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
 import {openPrintDialog, buildInvoiceSnapshot, buildPaymentSnapshot, buildJournalSnapshot, buildReportSnapshot, buildSimpleSnapshot, resolvePrintFormat, PRINT_FORMATS, savePrintFormat, createPrintFormat} from './print-engine.js';
-import {backfillSettlementEvents, recordSettlementEvent, releaseSettlementEvents, settledAt, returnedAt, advanceAppliedAt, effectiveSettlementEvents, settlementHistory} from './settlement-events.js';
+import {backfillSettlementEvents, recordSettlementEvent, releaseSettlementEvents, settledAt, returnedAt, advanceAppliedAt, unallocatedAt, effectiveSettlementEvents, settlementHistory} from './settlement-events.js';
 import {lineBase as mathLineBase, lineDiscount as mathLineDiscount, lineNet as mathLineNet, lineTax as mathLineTax, lineGross as mathLineGross, invoiceTotals as mathInvoiceTotals} from './invoice-math.js';
 import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions, customFieldColumns, customFieldCell, customFieldValue, customFieldByKey, customReportFields, customFieldSummary} from './custom-fields.js';
 import {FORM_DEFINITIONS, layoutFor, setFormField, resetFormLayout, formDefinitionSummary, orderedStandardFields} from './form-definitions.js';
@@ -307,6 +307,8 @@ const TAX_OPENING_ENTRIES = [
 
 let TAX_RULE_SEQ = 9;
 let TAX_AFTER_DISCOUNT = true;
+let ALLOCATION_SEQ = 0;
+const nextAllocationId = () => 'ALC-' + String(++ALLOCATION_SEQ).padStart(6, '0');
 const TAX_KINDS = [
   ['input', 'Input tax'],
   ['output', 'Output tax'],
@@ -617,7 +619,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   const logPaymentSettlement = (payment) => {
     (payment?.allocations || []).forEach((allocation, index) => {
       const documentId = allocation.id || allocation.documentId || allocation.doc;
-      recordSettlementEvent({sourceKey: `payment|${payment.id}|${documentId}|${index}`, kind: 'allocation', documentId, settlementId: payment.id, amount: allocation.amount, date: payment.date, source: 'payment', reference: payment.reference});
+      recordSettlementEvent({sourceKey: `payment|${payment.id}|${documentId}|${index}`, kind: 'allocation', documentId, settlementId: payment.id, allocationId: allocation.allocationId || `ALC-LEGACY-${payment.id}-${index}`, amount: allocation.amount, date: payment.date, source: 'payment', reference: payment.reference});
     });
   };
   const logAdvanceApplication = (application) => {
@@ -626,7 +628,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   const logReturn = (credit) => {
     recordSettlementEvent({sourceKey: `return|${credit.id}`, kind: 'return', documentId: credit.invoiceId, settlementId: credit.id, amount: credit.gross, date: credit.date, source: 'return'});
   };
-  const rows = () => trial(postedDocs(), range());
+  const rows = () => trial(postedDocs(range().to), range());
   const accountBalance = (code) => {
     const row = rows().find((r) => r.code === code);
     if (!row) return 0;
@@ -634,17 +636,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   };
   const total = (code, sign = 1) => round2(sign * accountBalance(code));
 
-  const balanceAt = (code, asOf) => round2(postedDocs().filter((d) => !asOf || d.date <= asOf).reduce((n, d) => n + d.lines.filter((l) => l.account === code).reduce((m, l) => m + num(l.debit) - num(l.credit), 0), 0));
+  const balanceAt = (code, asOf) => round2(postedDocs(asOf || '').filter((d) => !asOf || d.date <= asOf).reduce((n, d) => n + d.lines.filter((l) => l.account === code).reduce((m, l) => m + num(l.debit) - num(l.credit), 0), 0));
   const controlAt = (kind, asOf) => round2(kind === 'ar' ? balanceAt('102001', asOf) : -balanceAt('201001', asOf));
 
   function effectiveUnallocated(kind, asOf = '') {
     const cutoff = asOf || '9999-12-31';
     const direction = kind === 'ap' ? 'pay' : 'receive';
     return round2(PAYMENTS.filter((payment) => !payment.deleted && payment.direction === direction && (!payment.date || payment.date <= cutoff) && (payment.state !== 'cancelled' || (payment.cancelledAt && payment.cancelledAt > cutoff)))
-      .reduce((total, payment) => {
-        const allocated = round2((payment.allocations || []).reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
-        return total + Math.max(0, Number(payment.amount || 0) - allocated);
-      }, 0));
+      .reduce((total, payment) => total + unallocatedAt(payment, cutoff), 0));
   }
   function settlementReconciliation(kind, asOf = '') {
     const cutoff = asOf || range().to;
@@ -1589,6 +1588,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
 
   /* --------------------------------------------------------- journal register */
   const CANCELLED = new Set();
+  const CANCELLED_AT = new Map();
   const DELETED = new Set();
   registerSet(CANCELLED, 'cancelled-journals');
   registerSet(DELETED, 'deleted-journals');
@@ -1600,11 +1600,17 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   };
   registerObject(J, 'journal-state');
 
-  function journalDocs() {
-    return fixture(getCompany()).filter((d) => !J.removed.has(d.id) && !DELETED.has(d.id)).concat(J.session).concat(sessionDocs()).concat(SESSION_JOURNALS);
+  function journalDocs(asOf = '') {
+    const docs = fixture(getCompany()).filter((d) => !J.removed.has(d.id) && !DELETED.has(d.id)).concat(J.session).concat(sessionDocs()).concat(SESSION_JOURNALS);
+    if (!asOf) return docs.map((doc) => CANCELLED.has(doc.id) ? {...doc, state: 'cancelled'} : doc);
+    return docs.map((doc) => {
+      if (!CANCELLED.has(doc.id)) return doc;
+      const cancelledAt = CANCELLED_AT.get(doc.id) || BUSINESS_TODAY;
+      return String(asOf) < String(cancelledAt) ? {...doc, state: doc.state && doc.state !== 'cancelled' ? doc.state : 'posted'} : {...doc, state: 'cancelled'};
+    });
   }
 
-  const postedDocs = () => journalDocs().filter((d) => !CANCELLED.has(d.id) && !DELETED.has(d.id) && (d.state || 'posted') === 'posted');
+  const postedDocs = (asOf = '') => journalDocs(asOf).filter((d) => !DELETED.has(d.id) && (d.state || 'posted') === 'posted');
   setJournalProvider(() => postedDocs());
 
   function journalRows() {
@@ -1799,7 +1805,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     ASSET_MOVEMENTS.filter((m) => m.reference === id).forEach((m) => deps.push(`asset movement ${m.id} · ${m.asset}`));
     return deps;
   }
-  function cancelJournalDoc(id) { requireJournalAction(id, 'cancel'); CANCELLED.add(id); }
+  function cancelJournalDoc(id, date = BUSINESS_TODAY) { requireJournalAction(id, 'cancel'); CANCELLED.add(id); CANCELLED_AT.set(id, date); }
   function deleteJournalDoc(id) {
     requireJournalAction(id, 'delete');
     CANCELLED.add(id);
@@ -3319,7 +3325,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             method: (() => { const ids = [...new Set(lines.map((l) => l.doc))]; return ids.length === 1 && lines.length > 1 ? 'Split across methods' : lines.length > 1 ? `${ids.length} documents` : methodLabel(lines[0].method); })(),
             reference: '', notes: v.notes || '',
             against: [...new Set(lines.map((l) => l.doc))].join(', '),
-            allocations: lines.map((l) => ({id: l.doc, amount: round2(Number(l.amount)), method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || ''})),
+            allocations: lines.map((l) => ({allocationId: nextAllocationId(), id: l.doc, amount: round2(Number(l.amount)), method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || ''})),
             advance: 0,
             tenders: lines.map((l) => ({method: l.method, account: l.account, accountControl: (CASH_BANK.find((c) => c.name === l.account) || {}).control || '', reference: '', amount: l.amount})),
             files: PAY_FILES.slice(),
@@ -3611,9 +3617,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function freezeInvoicePosting(inv, kind) {
     if (!inv || (inv.state || 'posted') !== 'posted') return;
     inv.accountingPolicy = inv.accountingPolicy || {taxAfterDiscount: TAX_AFTER_DISCOUNT, capturedAt: BUSINESS_TODAY};
-    const totals = invoiceTotals(kind, inv.lines || []);
+    const policy = inv.accountingPolicy.taxAfterDiscount !== false;
+    const totals = mathInvoiceTotals(inv.lines || [], {taxAfterDiscount: policy});
+    inv.discount = totals.discount;
+    inv.net = totals.net;
+    inv.tax = totals.tax;
+    inv.gross = totals.gross;
+    inv.netDue = invoiceNetDue(totals, inv.withholding || []);
     inv.postingLines = invoiceEntryLines(kind, inv, totals, inv.withholding || []).map((l) => ({...l}));
-    inv.posting = {at: '2026-11-30', taxAccount: kind === 'sales' ? TAX_DEFAULTS.output : TAX_DEFAULTS.input, controlAccount: kind === 'sales' ? '102001' : '201001', taxRate: inv.lines?.length ? round2(totals.tax / Math.max(1, totals.net) * 100) : 0};
+    inv.posting = {at: BUSINESS_TODAY, taxAccount: kind === 'sales' ? TAX_DEFAULTS.output : TAX_DEFAULTS.input, controlAccount: kind === 'sales' ? '102001' : '201001', taxRate: inv.lines?.length ? round2(totals.tax / Math.max(1, totals.net) * 100) : 0, policy};
   }
 
   function returnedFor(kind, id, asOf = '') {
@@ -3706,6 +3718,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       return {...d, returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), project: projects.join(', '), projects, locations, netDue: d.gross};
     });
     return session.concat(fromFixture).concat(operational)
+      .filter((r) => !asOf || String(r.date || '') <= asOf)
       .map((r) => ({...r, balance: round2(Math.max((r.netDue ?? r.gross) - r.returned - (r.paid || 0), 0))}))
       .filter((r) => {
         const partyRec = PARTIES.find((p) => p.name === r.party);
@@ -4762,7 +4775,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
               const amount = round2(Math.min(Number(t.amount) || 0, left));
               left = round2(left - amount);
               const sub = CASH_BANK.find((c) => c.name === t.account);
-              return {id: invId, amount, method: t.method, account: t.account || '', accountControl: sub ? sub.control : ''};
+              return {allocationId: nextAllocationId(), id: invId, amount, method: t.method, account: t.account || '', accountControl: sub ? sub.control : ''};
             }).filter((a) => a.amount > 0);
             const tenderPayment = {id: number, date: draft.date, party: draft.party, account: tenders.length > 1 ? `${tenders.length} accounts` : (tenders[0].account || ''), amount: total, direction: kind === 'sales' ? 'receive' : 'pay', method: tenders.length > 1 ? `${tenders.length} rows` : tenders[0].method, reference: '', notes: '', against: invId, allocations, advance: round2(total - applied), tenders, session: true};
             PAYMENTS.push(tenderPayment);
@@ -7113,7 +7126,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function reportCashflow() {
     const cashSet = new Set(cashFlowAccounts().map((a) => a.code));
-    const docs = postedDocs().slice().sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    const docs = postedDocs(range().to).slice().sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     let opening = 0;
     const flows = {operating: 0, investing: 0, financing: 0};
     const bySource = new Map();
@@ -8455,7 +8468,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       remaining = round2(Math.max(0, remaining - s.amount));
     }
     if (changeLeft > 0.005) throw new Error('Change can only be returned through a cash or change-enabled payment method.');
-    const allocations = settlement.filter((a) => a.amount > 0).map((a) => ({id: '', amount: a.amount, method: a.method, methodId: a.methodId, account: a.account, accountCode: a.accountCode, accountControl: a.accountControl}));
+    const allocations = settlement.filter((a) => a.amount > 0).map((a) => ({allocationId: nextAllocationId(), id: '', amount: a.amount, method: a.method, methodId: a.methodId, account: a.account, accountCode: a.accountCode, accountControl: a.accountControl}));
     const id = nextInvoiceNumber('sales');
     allocations.forEach((a) => { a.id = id; });
     const invoice = {id, kind: 'sales', state: 'posted', party, date, due: date, terms: '0', reference: reference || profile || 'POS', location, description: `POS sale ${profile || ''}`.trim(), lines, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: gross, session: true, source: 'POS', files: [], accountingPolicy: {taxAfterDiscount: TAX_AFTER_DISCOUNT}};
@@ -8659,7 +8672,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (!(amount > 0)) commandProblem('Allocation amount must be greater than zero.');
       const totalForDocument = requested.get(allocation.document);
       if (totalForDocument > invoice.balance + 0.005) commandProblem(`Allocations totalling ${totalForDocument} exceed the ${invoice.balance} balance on ${invoice.id}.`);
-      return {doc: invoice.id, id: invoice.id, documentId: invoice.id, docType: isReceipt ? 'sales-invoice' : 'purchase-bill', amount, method: cash.kind, account: cash.name};
+      return {allocationId: nextAllocationId(), doc: invoice.id, id: invoice.id, documentId: invoice.id, docType: isReceipt ? 'sales-invoice' : 'purchase-bill', amount, method: cash.kind, account: cash.name};
     });
     if (!allocations.length) commandProblem('At least one allocation is required.');
     const total = round2(allocations.reduce((n, a) => n + a.amount, 0));
@@ -8816,7 +8829,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (CANCELLED.has(doc.id)) return {ok: true, status: 'reconciled', documents: [{type: 'journal', id: doc.id, state: 'cancelled'}], message: `${doc.id} was already cancelled.`, reconciled: true};
       const deps = journalDependencies(doc.id);
       if (deps.length) commandProblem(`Journal is linked to ${deps.length} dependent record(s) and cannot be cancelled.`);
-      CANCELLED.add(doc.id);
+      CANCELLED.add(doc.id); CANCELLED_AT.set(doc.id, payload.date);
       doc.cancelledAt = payload.date; doc.cancellationReason = payload.reason;
       auditDoc('command-cancel', doc.id, payload.reason, 'journal');
       return {ok: true, status: 'cancelled', documents: [{type: 'journal', id: doc.id, state: 'cancelled'}], totals: null, message: `${doc.id} cancelled; history retained.`};
@@ -8952,6 +8965,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     'tax.entry.prepare': commandTaxEntry,
   };
 
-  return {commands: commandApi, paymentsForAudit: () => PAYMENTS, settlementReconciliation, settlementEventsFor: (id) => settlementHistory(id), approvalRequest, decideApprovalRequest, addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: () => postedDocs(), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  return {commands: commandApi, paymentsForAudit: () => PAYMENTS, settlementReconciliation, settlementEventsFor: (id) => settlementHistory(id), approvalRequest, decideApprovalRequest, addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: (asOf = '') => postedDocs(asOf), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }

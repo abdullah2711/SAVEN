@@ -104,8 +104,8 @@ Status vocabulary: `verified fixture`, `implemented fixture`, `partial`, `open`,
 | Document toolbar/actions | Implemented for key documents | Journal, invoice, payment, order, stock, asset, payroll, tax; browser `document-actions` |
 | Printing | Implemented fixture for key documents; partial breadth | 10 engine renderings; every document type in the addendum not yet wired; PDF not generated here |
 | Print designer consolidation | Partial | Designer edits sync into engine formats; UI is still the legacy designer |
-| Accounting truth/classification | Implemented fixture, partial | Ledger authority; configured account metadata; historical allocation event ledger still incomplete |
-| AR/AP/cash/tax | Implemented fixture, partial | Immutable dated settlement/lifecycle ledger, multi-invoice-safe cancellation, advance applications in historical settlement, idempotent projection, cross-ledger reconciliation, captured accounting policy; unallocation/write-off breadth and tax depth remain |
+| Accounting truth/classification | Implemented fixture, partial | Ledger authority; configured account metadata; effective-dated invoice/journal history and finalized document policy; broader historical event coverage still incomplete |
+| AR/AP/cash/tax | Implemented fixture, partial | Immutable dated settlement/lifecycle ledger, permanent allocation identities, multi-invoice-safe cancellation, advance applications in historical settlement, historical unallocated balances, idempotent projection, captured/finalized accounting policy, cross-ledger reconciliation; unallocation/write-off breadth and tax depth remain |
 | Inventory/costing/manufacturing/WIP | Implemented fixture, partial | Signed/WIP separation, canonical costs; correction breadth remains |
 | Payroll/commissions | Implemented fixture, partial | Eligibility, liabilities, canonical commission summary; lifecycle service guards |
 | Approvals/lifecycle | Implemented fixture, partial | Decision guards, cancellation/reversal; not every document kind has a governed command |

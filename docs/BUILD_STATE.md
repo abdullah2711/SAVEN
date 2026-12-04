@@ -1811,3 +1811,18 @@ Studio pricing/application-seat packaging remain owner decisions.
   sums and invoice/settlement reconstruction, not the bridge's own formula.
 - Verification: **267/267 design tests**, **54/54 browser journeys**, **220 business routes /
   1,320 checks**, 10 print renderings.
+
+### Effective dates, allocation identities, unallocated history and policy finalization — 5 December 2026
+
+- Invoice as-at reads exclude future-dated session/fixture documents; journal cancellation records an
+  effective date so earlier ledgers retain the posting and later ledgers exclude it.
+- Payment allocations receive permanent `allocationId` values that survive events, cancellation and
+  replay. Settlement events reference them.
+- Historical unallocated payment balances derive from effective allocation events: a cancelled
+  invoice increases unallocated funds only from its cancellation date.
+- Posting finalizes captured `taxAfterDiscount` policy, document totals and frozen posting lines;
+  printing and historical reads use the same captured policy.
+- New end-to-end tests create/post two invoices, settle both with one receipt, cancel one and verify
+  the other remains settled, historical paid values survive, unallocated history changes correctly
+  and allocation identities persist.
+- Verification: **270/270 design tests**, **54/54 browser journeys**, check and plan validation pass.

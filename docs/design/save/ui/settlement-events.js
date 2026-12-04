@@ -22,6 +22,7 @@ const makeEvent = (spec) => Object.freeze({
   kind: spec.kind || 'allocation',
   documentId: spec.documentId || '',
   settlementId: spec.settlementId || '',
+  allocationId: spec.allocationId || '',
   advanceId: spec.advanceId || '',
   amount: round2(spec.amount),
   date: spec.date || spec.recordedAt || stamp(),
@@ -51,14 +52,14 @@ function addLifecycle(event, type, date, reason = '', actor = '') {
   return lifecycle;
 }
 
-export function recordSettlementEvent({sourceKey = '', kind = 'allocation', documentId, settlementId, advanceId = '', amount = 0, date, recordedAt = '', source = '', reference = '', releaseDate = '', deletedDate = ''} = {}) {
+export function recordSettlementEvent({sourceKey = '', kind = 'allocation', documentId, settlementId, allocationId = '', advanceId = '', amount = 0, date, recordedAt = '', source = '', reference = '', releaseDate = '', deletedDate = ''} = {}) {
   if (!documentId && !advanceId) return null;
   if (!Number(amount)) return null;
   if (sourceKey) {
     const existing = SETTLEMENT_EVENTS.find((event) => event.sourceKey === sourceKey);
     if (existing) return existing;
   }
-  const event = makeEvent({sourceKey, kind, documentId, settlementId, advanceId, amount, date, recordedAt, source, reference});
+  const event = makeEvent({sourceKey, kind, documentId, settlementId, allocationId, advanceId, amount, date, recordedAt, source, reference});
   SETTLEMENT_EVENTS.push(event);
   emitBusinessEvent({type: 'settlement.' + event.kind + '.recorded', aggregateId: event.documentId || event.advanceId, aggregateType: 'settlement', source: {settlementId: event.settlementId}, payload: {eventId: event.id, kind: event.kind, amount: event.amount, date: event.date}});
   if (releaseDate) addLifecycle(event, 'release', releaseDate, 'Backfilled from cancelled record');
@@ -76,7 +77,7 @@ export function backfillSettlementEvents({payments = [], applications = [], retu
       if (!documentId) return;
       recordSettlementEvent({
         sourceKey: `payment|${payment.id}|${documentId}|${index}`,
-        kind: 'allocation', documentId, settlementId: payment.id, amount: allocation.amount,
+        kind: 'allocation', documentId, settlementId: payment.id, allocationId: allocation.allocationId || `ALC-LEGACY-${payment.id}-${index}`, amount: allocation.amount,
         date: payment.date, recordedAt: payment.date, source: 'payment', reference: payment.reference,
         releaseDate: payment.state === 'cancelled' ? (payment.cancelledAt || stamp()) : '',
         deletedDate: payment.deleted ? (payment.deletedAt || stamp()) : '',
@@ -158,6 +159,12 @@ export function advanceAppliedToDocumentAt(documentId, asOf = '9999-12-31') {
 
 export function returnedAt(documentId, asOf = '9999-12-31') {
   return sumKind(documentId, ['return'], asOf);
+}
+
+export function unallocatedAt(payment, asOf = '9999-12-31') {
+  if (!payment) return 0;
+  const allocated = round2(SETTLEMENT_EVENTS.filter((event) => event.settlementId === payment.id && event.kind === 'allocation' && effective(event, asOf)).reduce((sum, event) => sum + event.amount, 0));
+  return round2(Math.max(0, Number(payment.amount || 0) - allocated));
 }
 
 export function advanceAppliedAt(advanceId, asOf = '9999-12-31') {

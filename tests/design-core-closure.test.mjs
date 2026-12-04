@@ -19,7 +19,7 @@ import * as manufacturing from '../docs/design/save/ui/manufacturing.js';
 import * as hrm from '../docs/design/save/ui/hrm.js';
 import {isTerminalState, workflowForEntity, STUDIO_APPS} from '../docs/design/save/ui/studio-model.js';
 import {cancelPaymentRecord, deletePaymentRecord} from '../docs/design/save/ui/payment-lifecycle.js';
-import {recordSettlementEvent, releaseSettlementEvents, advanceAppliedAt, allocatedAt, settledAt, returnedAt, settlementEventCount, settlementLifecycleCount, backfillSettlementEvents, SETTLEMENT_EVENTS, SETTLEMENT_LIFECYCLE} from '../docs/design/save/ui/settlement-events.js';
+import {recordSettlementEvent, releaseSettlementEvents, advanceAppliedAt, allocatedAt, settledAt, returnedAt, unallocatedAt, settlementEventCount, settlementLifecycleCount, backfillSettlementEvents, SETTLEMENT_EVENTS, SETTLEMENT_LIFECYCLE} from '../docs/design/save/ui/settlement-events.js';
 import {BUSINESS_EVENTS, businessEventCount, eventsFor} from '../docs/design/save/ui/business-events.js';
 import {commitImport} from '../docs/design/save/ui/import-store.js';
 import * as studioModel from '../docs/design/save/ui/studio-model.js';
@@ -404,4 +404,76 @@ test('advance applications count as historical invoice settlement and release by
   assert.equal(historical.paid, 300, 'Release erased the earlier advance application');
   assert.equal(after.paid, 0);
   assert.equal(after.balance, 500);
+});
+
+
+test('invoice and journal historical effectiveness follows the document date and cancellation date', () => {
+  setCurrentUser('u-owner');
+  const future = screens.commands['sales.invoice.create']({party: 'Atlas Studio', date: '2026-11-29', due: '2026-12-29', reference: 'EFFECTIVE-DATE-ORACLE', lines: [{item: 'ITM-PACK', qty: 1, price: 200, tax: 0}]});
+  assert.equal(future.ok, true, future.reason);
+  const futureId = future.documents[0].id;
+  assert.equal(screens.invoiceRows('sales', '2026-11-20').some((row) => row.id === futureId), false, 'A future-dated invoice appeared in an earlier as-at register');
+  assert.equal(screens.invoiceRows('sales', '2026-11-30').some((row) => row.id === futureId), true);
+  screens.addJournalDoc({id: 'JE-EFFECTIVE-ORACLE', date: '2026-11-05', narrative: 'Effective-date journal', party: '', source: 'Journal', lines: [{account: '502001', debit: 50, credit: 0}, {account: '101001', debit: 0, credit: 50}]});
+  assert.equal(screens.journalDocsForLedger('2026-11-10').some((doc) => doc.id === 'JE-EFFECTIVE-ORACLE'), true);
+  screens.cancelJournalDoc('JE-EFFECTIVE-ORACLE', '2026-11-25');
+  assert.equal(screens.journalDocsForLedger('2026-11-10').some((doc) => doc.id === 'JE-EFFECTIVE-ORACLE'), true, 'A later cancellation removed the journal from an earlier as-at ledger');
+  assert.equal(screens.journalDocsForLedger('2026-11-30').some((doc) => doc.id === 'JE-EFFECTIVE-ORACLE'), false, 'A cancelled journal remained effective after its cancellation date');
+});
+
+test('end-to-end multi-invoice settlement keeps permanent allocation identities and unallocated history', () => {
+  setCurrentUser('u-owner');
+  const makeInvoice = (reference, amount) => {
+    const created = screens.commands['sales.invoice.create']({party: 'Atlas Studio', date: '2026-11-12', due: '2026-12-12', reference, lines: [{item: 'ITM-PACK', qty: 1, price: amount, tax: 0}]});
+    assert.equal(created.ok, true, created.reason);
+    const invoice = INVOICES.find((row) => row.id === created.documents[0].id);
+    setCurrentUser('u-bookkeeper');
+    const request = screens.approvalRequest(invoice, 'sales');
+    setCurrentUser('u-owner');
+    assert.equal(screens.decideApprovalRequest({requestId: request.id, action: 'approve', remarks: 'E2E settlement'}).ok, true);
+    return invoice.id;
+  };
+  const invoiceA = makeInvoice('E2E-MULTI-A', 400);
+  const invoiceB = makeInvoice('E2E-MULTI-B', 300);
+  const payment = screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-15', cashAccount: 'CB-0001', reference: 'E2E-MULTI-PAY', allocations: [{document: invoiceA, amount: 400}, {document: invoiceB, amount: 300}]});
+  assert.equal(payment.ok, true, payment.reason);
+  const paymentId = payment.documents[0].id;
+  const record = screens.paymentsForAudit().find((row) => row.id === paymentId);
+  const allocationIds = (record.allocations || []).map((allocation) => allocation.allocationId);
+  assert.equal(allocationIds.length, 2);
+  assert.equal(new Set(allocationIds).size, 2, 'Allocations do not have permanent distinct identities');
+  assert.ok(SETTLEMENT_EVENTS.filter((event) => event.settlementId === paymentId).every((event) => allocationIds.includes(event.allocationId)), 'Settlement events lost the allocation identity');
+
+  const cancelled = screens.commands['document.cancel']({document: invoiceA, kind: 'sales', reason: 'E2E multi-invoice cancellation', date: '2026-11-20'});
+  assert.equal(cancelled.ok, true, cancelled.reason);
+  assert.equal(screens.invoiceRows('sales', '2026-11-18').find((row) => row.id === invoiceA).paid, 400, 'Historical paid amount before cancellation was lost');
+  assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === invoiceA).paid, 0);
+  assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === invoiceB).paid, 300, 'Cancelling invoice A released invoice B');
+  assert.equal(unallocatedAt(record, '2026-11-18'), 0);
+  assert.equal(unallocatedAt(record, '2026-11-25'), 400, 'Historical unallocated funds did not reflect the released invoice allocation');
+  assert.ok(SETTLEMENT_EVENTS.filter((event) => event.settlementId === paymentId).every((event) => allocationIds.includes(event.allocationId)), 'Cancellation replaced allocation identities');
+});
+
+
+test('posting finalizes the captured accounting policy and recalculates posting lines', () => {
+  setCurrentUser('u-owner');
+  const created = screens.commands['sales.invoice.create']({
+    party: 'Atlas Studio', date: '2026-11-14', due: '2026-12-14', reference: 'POLICY-POST-ORACLE',
+    lines: [{item: 'ITM-PACK', qty: 1, price: 100, discountType: '10', tax: 10}],
+  });
+  assert.equal(created.ok, true, created.reason);
+  const invoice = INVOICES.find((row) => row.id === created.documents[0].id);
+  invoice.accountingPolicy = {taxAfterDiscount: false, capturedAt: '2026-11-14'};
+  setCurrentUser('u-bookkeeper');
+  const request = screens.approvalRequest(invoice, 'sales');
+  setCurrentUser('u-owner');
+  assert.equal(screens.decideApprovalRequest({requestId: request.id, action: 'approve', remarks: 'Policy posting oracle'}).ok, true);
+  assert.equal(invoice.discount, 10);
+  assert.equal(invoice.net, 90);
+  assert.equal(invoice.tax, 10, 'Posting did not apply the captured pre-discount tax policy');
+  assert.equal(invoice.gross, 100);
+  assert.equal(invoice.posting.policy, false);
+  const taxLine = (invoice.postingLines || []).find((line) => line.account === '202001');
+  assert.ok(taxLine && Number(taxLine.credit) === 10, 'The frozen posting line did not use the captured policy');
+  assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === invoice.id).gross, 100);
 });
