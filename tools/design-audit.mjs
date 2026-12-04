@@ -53,7 +53,7 @@ try {
         businessChecks++;
         await exec(`location.hash=arguments[0]; return true;`, [`module=${encodeURIComponent(module)}&tab=${encodeURIComponent(tab)}`]);
         await sleep(120);
-        const info = await exec(`const h1=document.querySelector('.page-heading h1')?.textContent.trim()||''; const headingButtons=[...document.querySelectorAll('.page-heading button')].map((b)=>b.textContent.trim()).filter(Boolean); const formsRows=[...document.querySelectorAll('.forms-register tbody tr')].map((r)=>Math.round(r.getBoundingClientRect().height)); return {h1,main:document.querySelector('main')?.innerText||'',errors:window.__auditErrors.slice(),duplicateHeading:[...document.querySelectorAll('.panel-head h2')].some((h)=>h1&&h.textContent.trim()===h1),duplicateButton:[...document.querySelectorAll('.panel-head button')].some((b)=>headingButtons.includes(b.textContent.trim())),scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,formsRowHeight:formsRows.length?Math.max(...formsRows):0};`);
+        const info = await exec(`const h1=document.querySelector('.page-heading h1')?.textContent.trim()||''; const headingButtons=[...document.querySelectorAll('.page-heading button')].map((b)=>b.textContent.trim()).filter(Boolean); const formsRows=[...document.querySelectorAll('.forms-register tbody tr')].map((r)=>Math.round(r.getBoundingClientRect().height)); return {h1,main:document.querySelector('main')?.innerText||'',errors:window.__auditErrors.slice(),boot:(window.__bootErrors||[]).slice(),duplicateHeading:[...document.querySelectorAll('.panel-head h2')].some((h)=>h1&&h.textContent.trim()===h1),duplicateButton:[...document.querySelectorAll('.panel-head button')].some((b)=>headingButtons.includes(b.textContent.trim())),scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,formsRowHeight:formsRows.length?Math.max(...formsRows):0};`);
         if (!info.h1) failures.push({module, tab, width, theme, error: 'no h1'});
         if (info.formsRowHeight > 90) failures.push({module, tab, width, theme, error: `forms register row too tall: ${info.formsRowHeight}px`});
         if (info.duplicateHeading) failures.push({module, tab, width, theme, error: 'panel repeats page title'});
@@ -63,6 +63,7 @@ try {
         const bad = info.main.match(/.{0,60}(\[object Object\]|undefined|NaN).{0,60}/);
         if (bad) failures.push({module, tab, width, theme, error: 'bad rendered text', sample: bad[0]});
         if (info.errors.length) { failures.push({module, tab, width, theme, error: 'javascript error', sample: info.errors.join(' | ')}); await exec(`window.__auditErrors=[]; return true;`); }
+        if (info.boot.length) failures.push({module, tab, width, theme, error: 'boot javascript error', sample: info.boot.join(' | ')});
       }
     }
   }
@@ -84,7 +85,7 @@ try {
           await request('POST', `/session/${session}/url`, {url});
           await sleep(160);
           await exec(`try { sessionStorage.clear(); } catch {} document.documentElement.dataset.theme=arguments[0]; window.__auditErrors=[];return true;`, [theme]);
-          const info = await exec(`const h1=document.querySelector('.page-heading h1')?.textContent.trim()||''; const headingButtons=[...document.querySelectorAll('.page-heading button')].map((b)=>b.textContent.trim()).filter(Boolean); return {h1,main:document.querySelector('main')?.innerText||'',errors:window.__auditErrors.slice(),duplicateHeading:[...document.querySelectorAll('.panel-head h2')].some((h)=>h1&&h.textContent.trim()===h1),duplicateButton:[...document.querySelectorAll('.panel-head button')].some((b)=>headingButtons.includes(b.textContent.trim())),scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth};`);
+          const info = await exec(`const h1=document.querySelector('.page-heading h1')?.textContent.trim()||''; const headingButtons=[...document.querySelectorAll('.page-heading button')].map((b)=>b.textContent.trim()).filter(Boolean); return {h1,main:document.querySelector('main')?.innerText||'',errors:window.__auditErrors.slice(),boot:(window.__bootErrors||[]).slice(),duplicateHeading:[...document.querySelectorAll('.panel-head h2')].some((h)=>h1&&h.textContent.trim()===h1),duplicateButton:[...document.querySelectorAll('.panel-head button')].some((b)=>headingButtons.includes(b.textContent.trim())),scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth};`);
           if (!info.h1) failures.push({portal: module, tab, width, theme, error: 'no h1'});
           if (info.duplicateHeading) failures.push({portal: module, tab, width, theme, error: 'panel repeats page title'});
           if (info.duplicateButton) failures.push({portal: module, tab, width, theme, error: 'primary action duplicated in panel'});
@@ -93,6 +94,7 @@ try {
           const bad = info.main.match(/.{0,60}(\[object Object\]|undefined|NaN).{0,60}/);
           if (bad) failures.push({portal: module, tab, width, theme, error: 'bad rendered text', sample: bad[0]});
           if (info.errors.length) failures.push({portal: module, tab, width, theme, error: 'javascript error', sample: info.errors.join(' | ')});
+          if (info.boot.length) failures.push({portal: module, tab, width, theme, error: 'boot javascript error', sample: info.boot.join(' | ')});
         }
       }
     }

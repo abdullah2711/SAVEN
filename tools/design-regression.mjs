@@ -1941,8 +1941,9 @@ async function studioScenario() {
 
 async function opsScenario() {
   await navOps('module=operator&tab=workspace');
-  const overview = await exec(`return {h1:document.querySelector('h1')?.innerText||'',body:document.body.innerText,ai:[...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim()).filter((x)=>/assistant|chat|ai/i.test(x))}`);
-  assert(overview.h1 === 'Overview' && overview.body.includes('Core') && overview.body.includes('Studio') && overview.ai.length === 0, `Ops overview is incomplete or exposes AI: ${JSON.stringify(overview.ai)}`);
+  const overview = await exec(`const bar=document.querySelector('.ops-product-row i');return {h1:document.querySelector('h1')?.innerText||'',h1s:document.querySelectorAll('h1').length,body:document.body.innerText,ai:[...document.querySelectorAll('.nav-item .nav-text')].map((x)=>x.textContent.trim()).filter((x)=>/assistant|chat|ai/i.test(x)),bar:bar?{width:getComputedStyle(bar).width,bg:getComputedStyle(bar).backgroundColor}:null,styles:document.querySelectorAll('.dash-header [style],.dash-panel[style],.dash-metric[style]').length};`);
+  assert(overview.h1 === 'Platform operations' && overview.h1s === 1 && overview.body.includes('Core') && overview.body.includes('Studio') && overview.ai.length === 0, `Ops overview is incomplete or exposes AI: ${JSON.stringify(overview)}`);
+  assert(overview.bar && overview.bar.bg !== 'rgba(0, 0, 0, 0)' && overview.styles === 0, `Ops overview lost its visual dashboard treatment: ${JSON.stringify(overview)}`);
   await navOps('module=operator&tab=businesses');
   await sleep(400);
   const businesses = await exec(`return document.body.innerText`);
@@ -2215,8 +2216,79 @@ async function studioCoreScenario() {
   assert((await exec(`return document.body.innerText`)).includes('Builder authority required'), 'Application participant was not denied builder authority');
 }
 
+async function dashboardScenario() {
+  await nav('module=overview&tab=overview');
+  await sleep(350);
+  const overview = await exec(`return {h1:document.querySelector('.page-heading h1')?.textContent||'',h1s:document.querySelectorAll('h1').length,body:document.body.innerText}`);
+  assert(overview.h1 === 'Executive overview' && overview.h1s === 1, `Dashboard overview heading is wrong: ${JSON.stringify(overview)}`);
+  const ids = ['executive', 'performance', 'position', 'cash', 'receivables', 'payables', 'sales', 'purchasing', 'inventory', 'assets', 'manufacturing', 'projects', 'payroll', 'pos', 'tax', 'controls'];
+  for (const id of ids) {
+    await nav(`module=overview&tab=standard&screen=${id}`);
+    await sleep(260);
+    const check = await exec(`const bad=(document.querySelector('main')?.innerText||'').match(/.{0,50}(undefined|NaN|\\[object Object\\]).{0,50}/);return {h1:document.querySelector('.page-heading h1')?.textContent||'',scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,bad:bad?bad[0]:'',styles:document.querySelectorAll('.dash-header [style],.dash-metric[style],.dash-panel[style],.dash-table [style]').length,panels:document.querySelectorAll('.dash-panel').length};`);
+    assert(check.h1 && check.panels > 0, `${id} dashboard did not render a heading and panels`);
+    assert(!check.bad, `${id} dashboard rendered an invalid value: ${check.bad}`);
+    assert(check.styles === 0, `${id} dashboard used an inline style blocked by the preview CSP`);
+    assert(check.scroll <= check.client + 2, `${id} dashboard overflowed horizontally: ${check.scroll}>${check.client}`);
+  }
+  await nav('module=overview&tab=standard&screen=executive');
+  await sleep(300);
+  assert(await exec(`return Boolean(document.querySelector('.dash-span-8') && document.querySelector('.dash-span-4'))`), 'Executive dashboard lost its eight/four-column composition');
+  await exec(`document.documentElement.dataset.theme='dark'; return true;`);
+  await sleep(180);
+  const dark = await exec(`return getComputedStyle(document.querySelector('.dash-panel')).backgroundColor`);
+  assert(dark !== 'rgb(255, 254, 253)', 'Dashboard dark theme did not change the panel surface');
+  await exec(`document.documentElement.dataset.theme='light'; return true;`);
+
+  await nav('module=overview&tab=designer');
+  await sleep(300);
+  await exec(`document.querySelector('[data-dash-name]').value='Regression dashboard'; document.querySelector('[data-dash-template]').value='cash'; document.querySelector('[data-dash-create]').click(); return true;`);
+  await sleep(500);
+  const created = await exec(`return new URLSearchParams(location.hash.slice(1)).get('screen')||''`);
+  assert(created.startsWith('MY-'), `Dashboard create did not open the personal layout: ${created}`);
+  assert(await exec(`return document.body.innerText.includes('Live preview')`), 'Designer did not render its live preview');
+  await exec(`document.querySelector('[data-dash-add-chart="position"]').click(); return true;`);
+  await sleep(300);
+  assert(await exec(`return document.body.innerText.includes('Financial position')`), 'Designer did not add the selected chart');
+  await exec(`document.querySelector('[data-dash-save]').click(); return true;`);
+  await sleep(450);
+  assert((await exec(`return document.querySelector('#toast')?.textContent||''`)).includes('saved'), 'Designer did not confirm the saved layout');
+  await nav('module=overview&tab=mine');
+  await sleep(320);
+  assert(await exec(`return document.body.innerText.includes('Regression dashboard')`), 'Saved personal dashboard did not appear in My dashboards');
+  await nav('module=overview&tab=designer');
+  await sleep(300);
+  await exec(`document.querySelector('[data-dash-new]').click(); return true;`);
+  await sleep(350);
+  assert(await exec(`return Boolean(document.querySelector('[data-dash-create]'))`), 'New dashboard did not return to the create form');
+  await nav('module=overview&tab=standard&screen=cash');
+  await sleep(320);
+  await exec(`document.querySelector('[data-dash-duplicate-standard]').click(); return true;`);
+  await sleep(450);
+  const duplicate = await exec(`return {toast:document.querySelector('#toast')?.textContent||'',body:document.body.innerText}`);
+  assert(duplicate.toast.includes('duplicated') && duplicate.body.includes('Cash and liquidity copy'), `Default dashboard duplication failed: ${duplicate.toast}`);
+  await nav('module=overview&tab=standard&screen=executive');
+  await sleep(320);
+  await exec(`const s=document.querySelector('[data-dash-period]'); s.value='2026-10'; s.dispatchEvent(new Event('change',{bubbles:true})); return true;`);
+  await sleep(450);
+  const period = await exec(`return document.querySelector('main')?.innerText||''`);
+  assert(period.includes('Oct 2026'), 'Dashboard period change did not update the reporting period');
+}
+
+async function studioDashboardScenario() {
+  await navStudio('module=studio&tab=applications&code=INST-102&form=dashboard');
+  await sleep(500);
+  const school = await exec(`return {h1:document.querySelector('.page-heading h1')?.textContent||'',body:document.body.innerText,scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,bad:/undefined|NaN|\\[object Object\\]/.test(document.body.innerText),styles:document.querySelectorAll('.dash-panel[style],.dash-metric[style]').length};`);
+  assert(school.h1 === 'School fees and students' && school.body.includes('Fee billing and collection') && school.body.includes('Outstanding'), `School application dashboard is incomplete: ${JSON.stringify(school)}`);
+  assert(!school.bad && school.styles === 0 && school.scroll <= school.client + 2, `School application dashboard failed the visual gate: ${JSON.stringify(school)}`);
+  await navStudio('module=studio&tab=applications&code=INST-103&form=dashboard');
+  await sleep(450);
+  const construction = await exec(`return {h1:document.querySelector('.page-heading h1')?.textContent||'',body:document.body.innerText};`);
+  assert(construction.h1 === 'Construction progress' && construction.body.includes('Progress claims and certification') && construction.body.includes('Uncertified'), `Construction application dashboard is incomplete: ${JSON.stringify(construction)}`);
+}
+
 const SCENARIO_FILTER = (process.env.DESIGN_SCENARIOS || '').split(',').map((x) => x.trim()).filter(Boolean);
-const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['studio-ai-app', studioAiAppScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario], ['studio-upgrade', studioUpgradeScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
+const scenarios = [['pos', posScenario], ['invoice', invoiceScenario],  ['trial', trialScenario], ['ageing', ageingScenario], ['ledger-columns', ledgerColumnsScenario], ['assets', assetScenario], ['import', importScenario], ['import-lines', importLinesScenario], ['manufacturing', manufacturingScenario], ['pos-profile', posProfileScenario], ['pos-speed', posSpeedScenario], ['access', accessScenario], ['access-ui', accessUiScenario], ['cashier', cashierScenario], ['search', searchScenario], ['integrations', integrationsScenario], ['dimensions', dimensionsScenario], ['custody', custodyScenario], ['tax-integrity', taxIntegrityScenario], ['features', featuresScenario], ['stock', stockScenario], ['projects', projectsScenario], ['settings', settingsScenario], ['print', printScenario], ['comms', communicationsScenario], ['external-sync', externalSyncScenario], ['logs-support', logsSupportScenario], ['wip-release', wipReleaseScenario], ['onboarding', onboardingScenario], ['roundtrip', roundTripScenario], ['assistant', assistantScenario], ['payroll', payrollScenario], ['draft', draftScenario], ['event-date', eventDateScenario], ['approval', approvalScenario], ['approval-two-stage', twoStageApprovalScenario], ['failure', failureScenario], ['historical', historicalScenario], ['payment-lifecycle', paymentLifecycleScenario], ['lifecycle', lifecycleScenario], ['forms', formsScenario], ['registers', registersScenario], ['order-to-cash', orderToCashScenario], ['procure-to-pay', procureToPayScenario], ['studio', studioScenario], ['studio-ai-app', studioAiAppScenario], ['ops', opsScenario], ['studio-core', studioCoreScenario], ['studio-upgrade', studioUpgradeScenario], ['dashboards', dashboardScenario], ['studio-dashboards', studioDashboardScenario]].filter(([name]) => !SCENARIO_FILTER.length || SCENARIO_FILTER.includes(name));
 const results = [];
 try {
   for (const [name, run] of scenarios) {

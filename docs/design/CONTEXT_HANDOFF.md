@@ -7,7 +7,104 @@
 > domain, TLS, tunnel, session or service change is authorized by the frontend assignment.
 > Core and Studio share business identity but use separate host-only sessions; Ops uses the
 > operator realm. See `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md`.
-## Current continuation checkpoint — final cross-system integrity correction — 4 December 2026
+## Current continuation checkpoint — premium business intelligence dashboards — 4 December 2026
+
+Implementation branch/worktree: `opencode/design-theme-v1` at
+`/home/esc/saven/wt-design-theme`. Implementation commit: **recorded after push** (the follow-up
+docs checkpoint records the exact hash). The previous integrity checkpoint is retained below.
+
+Assignment completed in this increment:
+
+- Business Overview is now the dashboard workspace with four destinations: Overview, Standard
+  dashboards, My dashboards and Dashboard designer. The old deferred dashboard contract is removed.
+- 16 default dashboards: executive, financial performance, financial position, cash/liquidity,
+  receivables, payables, sales, purchasing, inventory, fixed assets, manufacturing/WIP, projects,
+  payroll/commissions, POS, tax and controls/exceptions.
+- Reusable visualization system (`dash-ui.js`) shared by Core and Studio: metric tiles, line/area
+  charts with nice axes and tooltips, waterfalls, donut composition with exact legends, stacked
+  ageing bars with bucket tables, horizontal bar lists, compact tables, KPI stacks and empty states.
+- Every metric derives from posted journals, invoice registers, stock movements, asset movements,
+  project BOQ/WIP, payroll runs, commissions, POS sales, tax accounts, approvals/imports or external
+  exceptions. No invented trends or competing balance engine.
+- Period-end historical filtering for open documents, stock, assets, projects and POS; comparison
+  periods show `No prior-period data` or `Prior base too small` instead of fabricated percentages.
+- Dashboard/category/component/field permission gates with direct-link access restriction and
+  sensitive-value redaction. Designer palette and personal components are gated too.
+- Functional designer: create from blank or any default blueprint; duplicate defaults; add metrics,
+  charts, tables and exceptions; reorder, remove, resize; save name/description/visibility;
+  duplicate, restore template and delete. Personal layouts persist in the registered
+  `dashboard-store` for the session, carry an owner, and are visible to another user only when
+  shared; shared views apply the viewer's own permissions and editing is owner-only.
+- Studio application dashboards using application-owned records and configured reports: metrics,
+  state donut, register volume, report table and recent activity, with record drill-through.
+- Studio home upgraded to the shared chart/panel/metric language.
+- Ops overview upgraded to a premium dashboard with one page heading, product-mix bars, operating
+  exceptions and the businesses/products register; no customer accounting data and no AI interface.
+- CSP-safe styling: no generated inline style attributes; class-based spans, widths, series colours
+  and responsive chart text. Preview theme query (`?theme=light|dark`) supports exact 390px evidence.
+- Boot error collector (`ui/boot.js`) and audit checks for initial render exceptions.
+- Topbar identity switching is bound before page-specific handlers, so access review works on the
+  dashboard route as well as operational routes.
+- Dashboard access extended to permitted cashier, salesperson and storekeeper overviews; the
+  library only lists dashboards their roles support.
+
+Retained evidence:
+
+- `tests/design-dashboards.test.mjs` — 6 tests: executive reconciliation, project/asset/tax/
+  inventory/commission reconciliation, all-default render/no-inline-style, historical October data,
+  access/redaction, Studio dashboards.
+- `npm run design:test` — 231 tests pass.
+- `npm run design:browser` — 51/51 journeys pass, including `dashboards` and `studio-dashboards`.
+- `npm run design:audit` — 220 business routes / 1,320 checks at 1440/768/390 light/dark; 102 portal
+  routes; 0 failures; boot-error checks enabled.
+- `npm run check`, `python3 tools/validate_plan.py`, print evidence and statutory evidence pass.
+- `npm run design:dashboard-evidence` — 68 dated screenshots + `dashboard-evidence.json`: 16 defaults
+  × 2 themes at 1440 full-page; representative 1280/768; exact 390px light/dark for six key
+  dashboards; Ops, Studio, designer and My dashboards light/dark.
+
+Primary files:
+
+- `docs/design/save/ui/dash-ui.js` — shared visualization primitives.
+- `docs/design/save/ui/dashboards.js` — metric definitions, data derivation, 16 renderers, library,
+  designer, bindings and component access gates.
+- `docs/design/save/ui/theme.css` — dashboard tokens, responsive composition, CSP-safe classes.
+- `docs/design/save/ui/app.js` — overview routing, topbar bindings, theme query, boot integration.
+- `docs/design/save/ui/studio.js` — Studio application dashboard, shared Studio home visuals.
+- `docs/design/save/ui/portals.js` — premium Ops overview.
+- `docs/design/save/ui/access-store.js` — overview page grants and existing access model.
+- `docs/design/save/ui/boot.js` and `docs/design/save/index.html` — boot error collection.
+- `docs/design/DASHBOARD-SYSTEM-2026-12-04.md` — metric contracts, access, designer, Studio/Ops and
+  backend handover.
+- `docs/design/ACCEPTANCE-MATRIX-2026-12-03.md`, `COMPLETION-REGISTER-2026-12-01.md`,
+  `STUDIO-BACKEND-HANDOVER-2026-12-03.md`, `SYSTEM_LOGIC_MAP.md`, `docs/BUILD_STATE.md`.
+
+Three self-audit cycles performed:
+
+1. Full 16-dashboard render and accounting reconciliation: found comparison, metric formatting,
+   panel-span and mobile metric-layout issues; corrected.
+2. Table overflow, ageing composition, project gross/net reconciliation, POS/controls layout and
+   Studio report-column issues; corrected.
+3. Responsive light/dark inspection at 1440/1280/768/390 plus full regression/audit/evidence; fixed
+   subnav wrapping, chart legibility, tax authority normalization, historical period filtering and
+   access-switch binding.
+
+Outstanding and exact next action:
+
+1. Commit the dashboard increment and push `opencode/design-theme-v1`; do not push `main`.
+2. Add the exact pushed hash to this checkpoint and `BUILD_STATE.md` in the follow-up docs commit.
+3. Request independent project-supervisor visual/functional review and owner acceptance.
+4. Backend follow-up: implement server-side dashboard definitions, personal-layout persistence,
+   as-at open-item/stock/asset queries, row-level scope, field restrictions and reconciliation
+   evidence per `DASHBOARD-SYSTEM-2026-12-04.md`.
+5. Remaining unsupported depth: full per-application Studio dashboard layout editor, durable
+   sharing/collaboration, scheduled refresh, live provider/authority data and production PostgreSQL
+   enforcement. These are not claimed as complete.
+
+Boundaries retained: no production deployment, DNS/TLS/tunnel/service change, customer activation,
+paid service, live provider, database migration/cutover or destructive deletion of retained scope.
+No independent or owner acceptance is claimed.
+
+## Previous continuation checkpoint — final cross-system integrity correction — 4 December 2026
 
 Implementation commit: `46eebb5` on `opencode/design-theme-v1`. This is the corrective
 submission for the supervisor's review of `2755f59`. Read the completion register, acceptance

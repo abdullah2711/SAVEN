@@ -1167,3 +1167,17 @@ entitlement `ai-seat`) with a deterministic local adapter.
 - **Backend handover:** `docs/design/STUDIO-BACKEND-HANDOVER-2026-12-03.md` defines identity,
   entitlement, Studio definition/release/installation, application records, form definitions,
   canonical commands, AI, isolation and operational requirements.
+- **Business intelligence:** Business Overview contains Overview, Standard dashboards, My dashboards
+  and Dashboard designer. Sixteen defaults derive from posted journals, invoice registers, stock and
+  asset movements, project BOQ/WIP, payroll, commissions, POS, tax, approvals and imports. Metrics
+  use period movements or period-end balances according to their meaning; historical dates and
+  comparison honesty are explicit. Dashboard categories, components and sensitive fields are
+  permission-gated. Personal layouts are session-only; production persistence and row-level server
+  enforcement are backend obligations.
+- **Shared visualization:** `dash-ui.js` provides panels, metric tiles, charts, waterfalls, donuts,
+  ageing bars, bar lists and tables for Core and Studio. All generated dashboard markup is
+  class-based to satisfy the preview Content-Security-Policy. Studio application dashboards use
+  application-owned records and configured reports, never Core ledger balances.
+- **Dashboard evidence:** `DASHBOARD-SYSTEM-2026-12-04.md` contains metric contracts, access rules,
+  designer/Studio/Ops behaviour and backend requirements; dated captures and the manifest live under
+  `docs/design/evidence/`.

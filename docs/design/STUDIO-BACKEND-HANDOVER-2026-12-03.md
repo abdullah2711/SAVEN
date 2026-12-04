@@ -220,3 +220,72 @@ Required tables: `ai_run`, `ai_proposal`, `ai_usage`, `ai_consent`, `ai_tool_cal
 - Live identity provider, object storage, scheduled worker, FBR/PRA, R2 or model inference.
 - Production commercial activation/billing.
 - Independent supervisor or owner acceptance.
+
+## 11. Application dashboard and BI handover — 4 December 2026
+
+The Studio application dashboard is part of the runtime, not the Core ledger. It must use the same
+permission filtering and record scope as the application registers.
+
+Required server response for
+`GET /api/studio/installations/:installationId/dashboard?asOf=`:
+
+```json
+{
+  "installationId": "INST-123",
+  "definitionVersion": 4,
+  "businessId": "BIZ-123",
+  "asOf": "2026-11-30T23:59:59Z",
+  "permissionVersion": "role-revision-7",
+  "metrics": [
+    {"key": "records", "label": "Application records", "value": 9, "unit": "count"},
+    {"key": "open", "label": "Open items", "value": 8, "unit": "count"},
+    {"key": "report:net", "label": "Net", "value": "36400.00", "unit": "PKR"}
+  ],
+  "states": [{"label": "Active", "value": 6}, {"label": "Issued", "value": 1}],
+  "registers": [{"entityId": "ENT-STUDENT", "count": 2, "permitted": true}],
+  "report": {
+    "id": "RPT-SCHOOL-COLLECTION",
+    "name": "Fee billing and collection",
+    "columns": ["Net", "Collected", "Outstanding"],
+    "rows": [
+      {"recordId": "FEE-001", "label": "Zara Yousuf", "state": "Issued", "values": {"Net": "18900.00", "Collected": "10000.00", "Outstanding": "8900.00"}}
+    ],
+    "totals": {"Net": "36400.00", "Collected": "10000.00", "Outstanding": "26400.00"}
+  },
+  "recent": [{"entityId": "ENT-FEEBILL", "recordId": "FEE-001", "label": "FEE-001", "state": "Issued", "updatedAt": "2026-11-30T09:00:00Z"}]
+}
+```
+
+Requirements:
+
+- Evaluate application role, record ownership/scope, entity permission, field restriction, workflow
+  state and installation status on every request. The browser's metric strip is not authorization.
+- The first configured operational report supplies the dashboard report table and its currency
+  totals. Related-record aggregates and differences must use the same report engine as the Reports
+  page. Report definitions are versioned; a changed definition requires a new source version.
+- Dashboard totals are application-owned operational totals. They must never be labelled as Core
+  ledger balances and must not feed Core without an authorized canonical command.
+- Do not include records from another installation, unpublished definitions, customer
+  configuration, credentials or a customer's private fields in a shared release/dashboard.
+- A per-application dashboard layout editor is not implemented in the fixture. If added, persist the
+  layout as part of the installation configuration, validate component/data-source permissions and
+  preserve previous versions.
+- Core dashboards and Studio dashboards share presentation primitives only. Their data authorities
+  remain separate.
+
+## 12. Core dashboard backend handover
+
+The complete Core metric, period, permission and endpoint contract is in
+`docs/design/DASHBOARD-SYSTEM-2026-12-04.md`. The backend must:
+
+- return authoritative metric values with `from`, `to`, `asOf`, `sourceVersion`, `calculatedAt`,
+  reconciliation evidence and drill-through metadata;
+- reconstruct historical open-item balances from allocations, returns, write-offs and corrections;
+- use date-aware stock costing and asset events for period-end positions;
+- respect period locks, membership, entitlement, role, resource scope, field restrictions, limits,
+  approval and workflow state on every request;
+- persist personal dashboards and sharing with optimistic versions and access checks;
+- invalidate cached dashboard data on any posting, cancellation, reversal, return, allocation,
+  valuation, depreciation, payroll, tax or configuration event;
+- keep all dashboard definitions and metric calculations in one governed layer, not duplicated in
+  browser code, exports, AI prompts or Studio.

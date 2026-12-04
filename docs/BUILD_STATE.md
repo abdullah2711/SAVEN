@@ -7,6 +7,55 @@
 > migration and cutover. Older domain entries in this file are historical. See
 > `docs/design/DOMAIN-ARCHITECTURE-2026-12-03.md` and `contracts/origins-v1.json` v2.
 
+## Business intelligence and dashboard increment — 4 December 2026
+
+Status: implemented frontend fixture, self-verified and evidence-captured. Not production
+persistence, backend enforcement, independent supervisor acceptance or owner acceptance.
+
+Completed:
+
+- Business Overview destinations: Overview, Standard dashboards, My dashboards, Dashboard designer.
+- 16 default dashboards covering executive, financial performance/position, cash, receivables,
+  payables, sales, purchasing, inventory, assets, manufacturing/WIP, projects, payroll/commissions,
+  POS, tax and controls/exceptions.
+- Reusable visualization primitives in `dash-ui.js` shared by Core and Studio: metric tiles, line
+  and area charts, waterfalls, donuts, ageing bars, bar lists and compact tables.
+- Posted-journal reconciliation, period-end historical filtering for documents/stock/assets/projects,
+  tax and inventory reconciliation, commission liability separation and project
+  invoiced = collected + outstanding.
+- Dashboard category, component and sensitive-field access gates; direct links without access show
+  no figures.
+- Functional session-persisted designer with create, duplicate, add, resize, reorder, save, share,
+  restore and delete.
+- Studio application dashboards from application-owned records and configured reports.
+- Premium Ops overview with product mix, operating exceptions and the businesses/products register;
+  no customer ledger and no AI interface.
+- 68 dated dashboard screenshots plus manifest under `docs/design/evidence/`.
+
+Retained verification at this checkpoint:
+
+- `npm run design:test` — 231 tests pass.
+- `npm run design:browser` — 51/51 journeys pass, including `dashboards` and `studio-dashboards`.
+- `npm run design:audit` — 220 business routes / 1,320 checks at 1440/768/390 light/dark and 102
+  portal routes, 0 failures.
+- `npm run check` — 207 JavaScript files parsed; capability runtime and 269 requirements valid.
+- `python3 tools/validate_plan.py` — PASS.
+- `npm run design:print-evidence` and `npm run design:statutory-evidence` — captured.
+- `npm run design:dashboard-evidence` — 68 captures indexed by `dashboard-evidence.json`.
+
+Boundaries and next actions:
+
+- Personal dashboard definitions/layouts, sharing and refresh are session-only; backend persistence,
+  versioning and server-side row/resource scope are required.
+- Historical open invoice/bill balances use retained current balances in the fixture; the backend
+  must reconstruct as-at balances from allocations and corrections.
+- Project cost, production batches and completed POS sales are empty in the base fixture; those
+  dashboards show honest empty states. Studio school/construction records are operational examples.
+- No production PostgreSQL, live authority, paid inference, customer activation, DNS/TLS/tunnel
+  change or independent acceptance is claimed.
+- Next: record the pushed dashboard commit, then request independent supervisor visual/functional
+  review and owner acceptance.
+
 **Scope:** fixture accounting UI plus a source-only native architecture increment on
 branch `opencode/design-theme-v1`, worktree `/home/esc/saven/wt-design-theme`. This
 checkpoint does **not** change `main`, the live native app, production configuration or

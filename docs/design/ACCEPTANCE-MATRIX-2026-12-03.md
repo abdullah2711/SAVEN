@@ -87,5 +87,27 @@ Status: retained self-verification. This is not independent supervisor or owner 
 - `node tools/build-capability-catalog.mjs --check`
 
 Exact pass counts are recorded in `docs/BUILD_STATE.md` and the continuation handoff after the
-final three cycles. The retained counts at this checkpoint are 225 design tests, 49 browser
+final three cycles. The retained counts at this checkpoint are 231 design tests, 51 browser
 journeys, 220 business routes / 1,320 checks at 1440/768/390 light/dark and 102 portal routes.
+
+## Business intelligence and dashboard increment — 4 December 2026
+
+These rows are retained self-verification for the 4 December dashboard increment. They do not
+replace independent supervisor or owner acceptance.
+
+| # | Scenario | Required outcome | Retained evidence | Status |
+|---|---|---|---|---|
+| 53 | Executive reconciliation | Revenue, gross profit, expenses, net profit, cash, receivables and payables reconcile to posted journals and invoice subledgers | `tests/design-dashboards.test.mjs`; `dashboards` journey | Pass (fixture) |
+| 54 | Standard library | All 16 specified default dashboards render a heading and panels with no invalid value | Dashboard test; `dashboards` journey; route audit | Pass (fixture) |
+| 55 | Historical reporting date | October position shows zero open invoices, zero stock and October depreciation, not November data | Dashboard test historical-period case | Pass (fixture) |
+| 56 | Project and asset reconciliation | Period project invoiced = collections + outstanding; project net revenue + unallocated = period revenue; asset cost/depreciation/NBV reconcile to the ledger | Dashboard test | Pass (fixture) |
+| 57 | Tax and inventory reconciliation | Tax payable less recoverable equals net position; inventory closing equals receipts less issues; normalized FBR document tax equals collected tax | Dashboard test | Pass (fixture) |
+| 58 | Commission liability | Approved outstanding, draft not accrued and paid are distinct | Dashboard test | Pass (fixture) |
+| 59 | Dashboard access | Cashier cannot open executive, payroll or cash dashboards and sees restricted states; storekeeper sees inventory but restricted value fields | Dashboard access test; `access` and `cashier` journeys | Pass (fixture) |
+| 60 | Metadata and comparison truthfulness | Prior zero/small bases show no fabricated percentage; header separates period-end financial position from current workflow state | Dashboard code; route audit; screen inspection | Pass (fixture) |
+| 61 | Designer | Create from a blueprint, add a chart, save, see it in My dashboards, duplicate a default and change period | `dashboards` browser journey | Pass (fixture) |
+| 62 | Studio application dashboards | School and construction records produce report totals, state composition, register volume and direct report/record links | `studio-dashboards` journey; Studio tests; dated captures | Pass (fixture) |
+| 63 | Ops overview | One heading, premium dashboard treatment, product-mix bars, no customer ledger and no AI interface | `ops` journey; route audit; dated captures | Pass (fixture) |
+| 64 | Responsive and visual evidence | Desktop, tablet and mobile layouts inspected in light/dark without page overflow; every default dashboard captured in both themes at 1440 | `dashboard-evidence.json`; 68 dated captures; route audit 1440/768/390 | Pass (self-audit) |
+| 65 | CSP-safe composition | Dashboard markup contains no inline style attributes; class-based spans and bar widths survive the preview CSP | Dashboard test and browser journeys | Pass (fixture) |
+| 66 | Metric contract and handover | Every metric has source, calculation, period, permission, drill-through and backend obligations documented | `docs/design/DASHBOARD-SYSTEM-2026-12-04.md`; Studio handover | Documented |

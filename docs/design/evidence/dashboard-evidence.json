@@ -1,0 +1,620 @@
+{
+  "generatedAt": "2026-12-04T09:41:23.648Z",
+  "evidenceDate": "2026-12-04",
+  "note": "Desktop and tablet captures are full-page WebDriver screenshots at the recorded CSS width. Mobile captures are exact 390px Firefox CLI viewport screenshots. The design fixture is synthetic; no production data or acceptance is claimed. Designer and My dashboards captures use a temporary session layout created by the tool.",
+  "screenshots": [
+    {
+      "name": "2026-12-04-dashboard-executive-1440-light",
+      "route": "overview/standard/executive",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-executive-1440-light.png",
+      "height": 1855
+    },
+    {
+      "name": "2026-12-04-dashboard-executive-1440-dark",
+      "route": "overview/standard/executive",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-executive-1440-dark.png",
+      "height": 1855
+    },
+    {
+      "name": "2026-12-04-dashboard-performance-1440-light",
+      "route": "overview/standard/performance",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-performance-1440-light.png",
+      "height": 2146
+    },
+    {
+      "name": "2026-12-04-dashboard-performance-1440-dark",
+      "route": "overview/standard/performance",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-performance-1440-dark.png",
+      "height": 2146
+    },
+    {
+      "name": "2026-12-04-dashboard-position-1440-light",
+      "route": "overview/standard/position",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-position-1440-light.png",
+      "height": 1791
+    },
+    {
+      "name": "2026-12-04-dashboard-position-1440-dark",
+      "route": "overview/standard/position",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-position-1440-dark.png",
+      "height": 1791
+    },
+    {
+      "name": "2026-12-04-dashboard-cash-1440-light",
+      "route": "overview/standard/cash",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-cash-1440-light.png",
+      "height": 1824
+    },
+    {
+      "name": "2026-12-04-dashboard-cash-1440-dark",
+      "route": "overview/standard/cash",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-cash-1440-dark.png",
+      "height": 1824
+    },
+    {
+      "name": "2026-12-04-dashboard-receivables-1440-light",
+      "route": "overview/standard/receivables",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-receivables-1440-light.png",
+      "height": 2029
+    },
+    {
+      "name": "2026-12-04-dashboard-receivables-1440-dark",
+      "route": "overview/standard/receivables",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-receivables-1440-dark.png",
+      "height": 2029
+    },
+    {
+      "name": "2026-12-04-dashboard-payables-1440-light",
+      "route": "overview/standard/payables",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-payables-1440-light.png",
+      "height": 1992
+    },
+    {
+      "name": "2026-12-04-dashboard-payables-1440-dark",
+      "route": "overview/standard/payables",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-payables-1440-dark.png",
+      "height": 1992
+    },
+    {
+      "name": "2026-12-04-dashboard-sales-1440-light",
+      "route": "overview/standard/sales",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-sales-1440-light.png",
+      "height": 1937
+    },
+    {
+      "name": "2026-12-04-dashboard-sales-1440-dark",
+      "route": "overview/standard/sales",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-sales-1440-dark.png",
+      "height": 1937
+    },
+    {
+      "name": "2026-12-04-dashboard-purchasing-1440-light",
+      "route": "overview/standard/purchasing",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-purchasing-1440-light.png",
+      "height": 1926
+    },
+    {
+      "name": "2026-12-04-dashboard-purchasing-1440-dark",
+      "route": "overview/standard/purchasing",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-purchasing-1440-dark.png",
+      "height": 1926
+    },
+    {
+      "name": "2026-12-04-dashboard-inventory-1440-light",
+      "route": "overview/standard/inventory",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-inventory-1440-light.png",
+      "height": 1663
+    },
+    {
+      "name": "2026-12-04-dashboard-inventory-1440-dark",
+      "route": "overview/standard/inventory",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-inventory-1440-dark.png",
+      "height": 1663
+    },
+    {
+      "name": "2026-12-04-dashboard-assets-1440-light",
+      "route": "overview/standard/assets",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-assets-1440-light.png",
+      "height": 2021
+    },
+    {
+      "name": "2026-12-04-dashboard-assets-1440-dark",
+      "route": "overview/standard/assets",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-assets-1440-dark.png",
+      "height": 2021
+    },
+    {
+      "name": "2026-12-04-dashboard-manufacturing-1440-light",
+      "route": "overview/standard/manufacturing",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-manufacturing-1440-light.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-manufacturing-1440-dark",
+      "route": "overview/standard/manufacturing",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-manufacturing-1440-dark.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-projects-1440-light",
+      "route": "overview/standard/projects",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-projects-1440-light.png",
+      "height": 1748
+    },
+    {
+      "name": "2026-12-04-dashboard-projects-1440-dark",
+      "route": "overview/standard/projects",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-projects-1440-dark.png",
+      "height": 1748
+    },
+    {
+      "name": "2026-12-04-dashboard-payroll-1440-light",
+      "route": "overview/standard/payroll",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-payroll-1440-light.png",
+      "height": 1614
+    },
+    {
+      "name": "2026-12-04-dashboard-payroll-1440-dark",
+      "route": "overview/standard/payroll",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-payroll-1440-dark.png",
+      "height": 1614
+    },
+    {
+      "name": "2026-12-04-dashboard-pos-1440-light",
+      "route": "overview/standard/pos",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-pos-1440-light.png",
+      "height": 1392
+    },
+    {
+      "name": "2026-12-04-dashboard-pos-1440-dark",
+      "route": "overview/standard/pos",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-pos-1440-dark.png",
+      "height": 1392
+    },
+    {
+      "name": "2026-12-04-dashboard-tax-1440-light",
+      "route": "overview/standard/tax",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-tax-1440-light.png",
+      "height": 1770
+    },
+    {
+      "name": "2026-12-04-dashboard-tax-1440-dark",
+      "route": "overview/standard/tax",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-tax-1440-dark.png",
+      "height": 1770
+    },
+    {
+      "name": "2026-12-04-dashboard-controls-1440-light",
+      "route": "overview/standard/controls",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-controls-1440-light.png",
+      "height": 1420
+    },
+    {
+      "name": "2026-12-04-dashboard-controls-1440-dark",
+      "route": "overview/standard/controls",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-controls-1440-dark.png",
+      "height": 1420
+    },
+    {
+      "name": "2026-12-04-dashboard-executive-1280-light",
+      "route": "overview/standard/executive",
+      "viewport": "small desktop",
+      "width": 1280,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-executive-1280-light.png",
+      "height": 1927
+    },
+    {
+      "name": "2026-12-04-dashboard-executive-768-light",
+      "route": "overview/standard/executive",
+      "viewport": "tablet",
+      "width": 768,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-executive-768-light.png",
+      "height": 2981
+    },
+    {
+      "name": "2026-12-04-dashboard-receivables-1280-light",
+      "route": "overview/standard/receivables",
+      "viewport": "small desktop",
+      "width": 1280,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-receivables-1280-light.png",
+      "height": 2081
+    },
+    {
+      "name": "2026-12-04-dashboard-receivables-768-light",
+      "route": "overview/standard/receivables",
+      "viewport": "tablet",
+      "width": 768,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-receivables-768-light.png",
+      "height": 3266
+    },
+    {
+      "name": "2026-12-04-dashboard-inventory-1280-light",
+      "route": "overview/standard/inventory",
+      "viewport": "small desktop",
+      "width": 1280,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-inventory-1280-light.png",
+      "height": 1680
+    },
+    {
+      "name": "2026-12-04-dashboard-inventory-768-light",
+      "route": "overview/standard/inventory",
+      "viewport": "tablet",
+      "width": 768,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-inventory-768-light.png",
+      "height": 2529
+    },
+    {
+      "name": "2026-12-04-dashboard-projects-1280-light",
+      "route": "overview/standard/projects",
+      "viewport": "small desktop",
+      "width": 1280,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-projects-1280-light.png",
+      "height": 1767
+    },
+    {
+      "name": "2026-12-04-dashboard-projects-768-light",
+      "route": "overview/standard/projects",
+      "viewport": "tablet",
+      "width": 768,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-projects-768-light.png",
+      "height": 2756
+    },
+    {
+      "name": "2026-12-04-dashboard-payroll-1280-light",
+      "route": "overview/standard/payroll",
+      "viewport": "small desktop",
+      "width": 1280,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-payroll-1280-light.png",
+      "height": 1650
+    },
+    {
+      "name": "2026-12-04-dashboard-payroll-768-light",
+      "route": "overview/standard/payroll",
+      "viewport": "tablet",
+      "width": 768,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-payroll-768-light.png",
+      "height": 2653
+    },
+    {
+      "name": "2026-12-04-dashboard-controls-1280-light",
+      "route": "overview/standard/controls",
+      "viewport": "small desktop",
+      "width": 1280,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-controls-1280-light.png",
+      "height": 1438
+    },
+    {
+      "name": "2026-12-04-dashboard-controls-768-light",
+      "route": "overview/standard/controls",
+      "viewport": "tablet",
+      "width": 768,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-controls-768-light.png",
+      "height": 2170
+    },
+    {
+      "name": "2026-12-04-dashboard-executive-1280-dark",
+      "route": "overview/standard/executive",
+      "viewport": "small desktop",
+      "width": 1280,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-executive-1280-dark.png",
+      "height": 2026
+    },
+    {
+      "name": "2026-12-04-dashboard-executive-768-dark",
+      "route": "overview/standard/executive",
+      "viewport": "tablet",
+      "width": 768,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-executive-768-dark.png",
+      "height": 3090
+    },
+    {
+      "name": "2026-12-04-dashboard-executive-390-light",
+      "route": "overview/standard/executive",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-executive-390-light.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-executive-390-dark",
+      "route": "overview/standard/executive",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-executive-390-dark.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-receivables-390-light",
+      "route": "overview/standard/receivables",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-receivables-390-light.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-receivables-390-dark",
+      "route": "overview/standard/receivables",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-receivables-390-dark.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-inventory-390-light",
+      "route": "overview/standard/inventory",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-inventory-390-light.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-inventory-390-dark",
+      "route": "overview/standard/inventory",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-inventory-390-dark.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-projects-390-light",
+      "route": "overview/standard/projects",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-projects-390-light.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-projects-390-dark",
+      "route": "overview/standard/projects",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-projects-390-dark.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-payroll-390-light",
+      "route": "overview/standard/payroll",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-payroll-390-light.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-payroll-390-dark",
+      "route": "overview/standard/payroll",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-payroll-390-dark.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-controls-390-light",
+      "route": "overview/standard/controls",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-controls-390-light.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-dashboard-controls-390-dark",
+      "route": "overview/standard/controls",
+      "viewport": "mobile",
+      "width": 390,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-controls-390-dark.png",
+      "height": 1500
+    },
+    {
+      "name": "2026-12-04-ops-overview-1440-light",
+      "route": "operator/workspace",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-ops-overview-1440-light.png",
+      "height": 1232
+    },
+    {
+      "name": "2026-12-04-studio-school-dashboard-1440-light",
+      "route": "studio/applications/INST-102/dashboard",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-studio-school-dashboard-1440-light.png",
+      "height": 1721
+    },
+    {
+      "name": "2026-12-04-studio-construction-dashboard-1440-light",
+      "route": "studio/applications/INST-103/dashboard",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-studio-construction-dashboard-1440-light.png",
+      "height": 1512
+    },
+    {
+      "name": "2026-12-04-ops-overview-1440-dark",
+      "route": "operator/workspace",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-ops-overview-1440-dark.png",
+      "height": 1232
+    },
+    {
+      "name": "2026-12-04-studio-school-dashboard-1440-dark",
+      "route": "studio/applications/INST-102/dashboard",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-studio-school-dashboard-1440-dark.png",
+      "height": 1721
+    },
+    {
+      "name": "2026-12-04-studio-construction-dashboard-1440-dark",
+      "route": "studio/applications/INST-103/dashboard",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-studio-construction-dashboard-1440-dark.png",
+      "height": 1512
+    },
+    {
+      "name": "2026-12-04-dashboard-designer-personal-1440-light",
+      "route": "overview/designer",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-designer-personal-1440-light.png",
+      "height": 2585
+    },
+    {
+      "name": "2026-12-04-dashboard-my-dashboards-1440-light",
+      "route": "overview/mine",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "light",
+      "file": "2026-12-04-dashboard-my-dashboards-1440-light.png",
+      "height": 1024
+    },
+    {
+      "name": "2026-12-04-dashboard-designer-personal-1440-dark",
+      "route": "overview/designer",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-designer-personal-1440-dark.png",
+      "height": 2585
+    },
+    {
+      "name": "2026-12-04-dashboard-my-dashboards-1440-dark",
+      "route": "overview/mine",
+      "viewport": "desktop",
+      "width": 1440,
+      "theme": "dark",
+      "file": "2026-12-04-dashboard-my-dashboards-1440-dark.png",
+      "height": 1024
+    }
+  ],
+  "status": "captured"
+}

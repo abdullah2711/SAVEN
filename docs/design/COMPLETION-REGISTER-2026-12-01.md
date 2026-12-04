@@ -223,3 +223,36 @@ Hand over the 3 December increment for independent project-supervisor review and
 acceptance. The external blockers above remain owner/authority decisions; they do not
 authorize destructive removal of retained scope or historical records.
 Do not treat any row as owner or independent acceptance.
+
+## Business intelligence and dashboard increment — 4 December 2026
+
+Status: implemented frontend fixture, self-verified; not production persistence or independent
+acceptance.
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Business Overview destinations (Overview, Standard, My dashboards, Designer) | Implemented | `dashboards` journey; route audit |
+| 16 default dashboards with executive, financial, working-capital, operational, people and controls coverage | Implemented | `design-dashboards.test.mjs`; 68 dated captures |
+| Posted-journal reconciliation for revenue, profit, cash, tax, assets, inventory and position | Implemented | Dashboard tests; Trial balance source |
+| Invoice, stock, asset, project, payroll, commission, POS, tax and approval datasets | Implemented from authoritative fixture registers | Dashboard tests; source modules |
+| Period-end historical filtering and comparison honesty | Implemented for documents, stock, assets, projects and POS | Historical-period test; header meta |
+| Permissions and field redaction | Implemented for dashboard categories and sensitive fields; backend row scope documented | Dashboard access test; `access`/`cashier` journeys |
+| Functional designer with create, duplicate, add, resize, reorder, save, share, restore and delete | Implemented (session persistence) | `dashboards` journey |
+| Shared visualization primitives across Core and Studio | Implemented in `dash-ui.js`; Studio application dashboards use the same system | Studio dashboard test/journey |
+| Ops premium overview without customer ledger or AI | Implemented | `ops` journey; dated captures |
+| Metric contracts and backend handover | Documented | `DASHBOARD-SYSTEM-2026-12-04.md`; Studio handover |
+| Responsive light/dark evidence | Captured and inspected | 68 captures; route audit 1440/768/390 |
+
+Boundaries retained:
+
+- Personal dashboard persistence, cross-user sharing and durable definitions are session-only.
+- Historical open-item balances use retained current balances; production must reconstruct as-at
+  balances from allocations and corrections.
+- Studio application dashboards use the first configured report and a standard application layout;
+  a full per-application layout editor is not implemented.
+- No production PostgreSQL enforcement, live authority, paid inference, customer activation or
+  independent acceptance is claimed.
+
+Next action: complete final regression after the documentation checkpoint, record the pushed hash in
+`CONTEXT_HANDOFF.md` and `BUILD_STATE.md`, then hand over for independent supervisor visual and
+functional review.

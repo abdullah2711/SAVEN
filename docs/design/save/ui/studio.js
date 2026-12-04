@@ -20,6 +20,7 @@ import {
 import {COMMAND_BY_ID, COMMAND_DEFINITIONS, buildPayloadFromMapping} from './business-commands.js';
 import {printDocument} from './integrations.js';
 import {commandEnvelope} from './core-command-service.js';
+import {metricStrip,metricTile,panel as dashPanel,dataTable as dashTable,donutChart,barList,emptyState as dashEmpty,compactMoney,integer,pct} from './dash-ui.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -99,13 +100,37 @@ function dashboardView(route, ctx) {
   const summary = studioSummary();
   const installed = appsForBusiness();
   const ai = aiSeatAvailable();
-  return studioHeading('Studio home', 'Applications, builder, catalogue, Publisher and native Studio AI in one product context.')+`<div class="callout"><strong>SAVEN Studio workspace.</strong> This portal is independent of Core. Applications own their records; financial actions appear only when the same business has an enabled Core entitlement.</div>
-  <div class="stats">${stat('Installed applications', String(summary.installed), 'Business-specific installations')}${stat('Application records', String(summary.records), 'Across installed applications')}${stat('Catalogue', String(summary.catalogue), 'Official and privately granted')}${stat('Studio AI', ai.allowed ? `${summary.aiSeats} seat${summary.aiSeats === 1 ? '' : 's'}` : 'No seat', ai.allowed ? 'Named seat available' : 'Manual builder remains available')}</div>
-  <div class="two-column">
-    <section class="panel"><div class="panel-head"><h2>Installed applications</h2><div class="related">${canBuild() || canPublish() ? routeButton({tab: 'catalogue'}, 'Open catalogue') : ''}</div></div><div class="panel-body">${installed.map(({installation, app}) => `<div class="quiet-row"><div><strong>${e(app.name)}</strong><small>${e(installation.businessName)} · v${installation.appVersion} · ${e(installation.status)} · ${Object.values(installation.data || {}).reduce((n, rows) => n + rows.filter((r) => !r.deleted).length, 0)} records</small></div>${routeButton({tab: 'applications', code: installation.id}, 'Operate')}</div>`).join('') || '<p class="form-note">No application installed. Open the catalogue or create a private application.</p>'}</div></section>
-    <section class="panel"><div class="panel-head"><h2>Build and publish</h2></div><div class="panel-body"><div class="quiet-row"><div><strong>Application builder</strong><small>Data model, forms, registers, workflows, permissions and Core mappings</small></div>${routeButton({tab: 'builder'}, 'Open builder')}</div><div class="quiet-row"><div><strong>Studio AI</strong><small>${ai.allowed ? 'Describe an application, reuse catalogue functionality or extend an existing definition' : 'AI seat not enabled; all manual builder tools remain available'}</small></div>${routeButton({tab: 'ai'}, ai.allowed ? 'Ask Studio AI' : 'Review AI seat')}</div><div class="quiet-row"><div><strong>Publisher</strong><small>${currentEnt().publisher ? 'Economic Systems publisher workspace' : 'Private sharing and customer-owned applications'}</small></div>${routeButton({tab: 'publisher'}, 'Open publisher')}</div></div></section>
-  </div>
-  <section class="panel"><div class="panel-head"><h2>Recent Studio activity</h2><span class="badge">${STUDIO_AUDIT.length} events</span></div><div class="table-scroll"><table><thead><tr><th>Event</th><th>Action</th><th>Actor</th><th>Detail</th></tr></thead><tbody>${STUDIO_AUDIT.slice().reverse().slice(0, 8).map((a) => `<tr><td>${e(a.at)}</td><td>${e(a.action)}</td><td>${e(a.actor)}</td><td class="secondary">${e(a.detail)}</td></tr>`).join('') || '<tr><td colspan="4">No Studio change recorded.</td></tr>'}</tbody></table></div><div class="table-footer">Application definitions and records are session-only in this fixture. A production backend must isolate definitions, installations, records and audit per business.</div></section>`;
+  const appRows = installed.map(({installation, app}) => ({
+    name: app.name,
+    business: installation.businessName,
+    version: `v${installation.appVersion}`,
+    status: installation.status,
+    records: Object.values(installation.data || {}).reduce((total, rows) => total + rows.filter((row) => !row.deleted).length, 0),
+    route: nav({module: 'studio', tab: 'applications', code: installation.id}),
+  }));
+  const recordItems = appRows.slice().sort((a, b) => b.records - a.records).map((row) => ({label: row.name, value: row.records, display: integer(row.records), detail: `${row.version} · ${row.status}`}));
+  const activity = STUDIO_AUDIT.slice().reverse().slice(0, 8).map((entry) => ({at: entry.at, action: entry.action, actor: entry.actor, detail: entry.detail}));
+  return studioHeading('Studio home', 'Applications, builder, catalogue, Publisher and native Studio AI in one product context.')
+    + `<div class="callout"><strong>SAVEN Studio workspace.</strong> This portal is independent of Core. Applications own their records; financial actions appear only when the same business has an enabled Core entitlement.</div>`
+    + metricStrip([
+      metricTile({label: 'Installed applications', display: integer(summary.installed), detail: 'Business-specific installations'}),
+      metricTile({label: 'Application records', display: integer(summary.records), detail: 'Across installed applications'}),
+      metricTile({label: 'Catalogue', display: integer(summary.catalogue), detail: 'Official and privately granted'}),
+      metricTile({label: 'Studio AI', display: ai.allowed ? `${integer(summary.aiSeats)} seat${summary.aiSeats === 1 ? '' : 's'}` : 'No seat', detail: ai.allowed ? 'Named seat available' : 'Manual builder remains available'}),
+    ])
+    + `<div class="dash-layout">${dashPanel('Installed applications', appRows.length ? dashTable([
+      {label: 'Application', key: 'name'},
+      {label: 'Business', key: 'business'},
+      {label: 'Version', key: 'version'},
+      {label: 'Status', key: 'status', render: (row) => badge(row.status, statusKind(row.status))},
+      {label: 'Records', key: 'records', numeric: true, render: (row) => integer(row.records)},
+    ], appRows, {routeAttr: 'data-studio-nav', empty: 'No application installed.'}) : dashEmpty('No application installed. Open the catalogue or create a private application.'), {span: 7, hint: 'Operate a published application with its isolated records, forms, registers and workflows.'})}${dashPanel('Build and publish', `<div class="dash-quiet-list"><div class="quiet-row"><div><strong>Application builder</strong><small>Data model, forms, registers, workflows, permissions and Core mappings</small></div>${routeButton({tab: 'builder'}, 'Open builder')}</div><div class="quiet-row"><div><strong>Studio AI</strong><small>${ai.allowed ? 'Describe an application, reuse catalogue functionality or extend an existing definition' : 'AI seat not enabled; all manual builder tools remain available'}</small></div>${routeButton({tab: 'ai'}, ai.allowed ? 'Ask Studio AI' : 'Review AI seat')}</div><div class="quiet-row"><div><strong>Publisher</strong><small>${currentEnt().publisher ? 'Economic Systems publisher workspace' : 'Private sharing and customer-owned applications'}</small></div>${routeButton({tab: 'publisher'}, 'Open publisher')}</div></div>`, {span: 5, hint: 'Application design and Publisher remain in Studio; platform operations does not duplicate them.'})}</div>`
+    + `<div class="dash-layout">${dashPanel('Records by application', recordItems.some((item) => item.value) ? barList(recordItems, {format: (value) => integer(value)}) : dashEmpty('No application records have been created yet.'), {span: 5, hint: 'Application-owned records only. Definitions, published releases and customer configuration remain distinct.'})}${dashPanel('Recent Studio activity', activity.length ? dashTable([
+      {label: 'Event', key: 'at'},
+      {label: 'Action', key: 'action'},
+      {label: 'Actor', key: 'actor'},
+      {label: 'Detail', key: 'detail', className: 'wrap'},
+    ], activity, {empty: 'No Studio change recorded.', className: 'dash-table-fixed'}) : dashEmpty('No Studio change recorded.'), {span: 7, hint: 'Definitions, releases, grants and administrative changes are retained as Studio audit events.'})}</div>`;
 }
 
 /* ------------------------------------------------------------- applications */
@@ -123,7 +148,78 @@ function applicationsView(route, ctx) {
 
 function applicationTabs(installation, app, active = '') {
   const items = app.entities.filter((entity) => appAccess(app, installation, entity.id, 'view').allowed).map((entity) => [entity.id, entity.plural]);
-  return `<div class="tabs" role="tablist" aria-label="${e(app.name)} sections">${items.map(([id, label]) => `<button type="button" role="tab" aria-selected="${active === id}" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: id, form: 'register'}))}">${e(label)}</button>`).join('')}<button type="button" role="tab" aria-selected="${active === 'reports'}" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, form: 'reports'}))}">Reports & documents</button></div>`;
+  return `<div class="tabs" role="tablist" aria-label="${e(app.name)} sections"><button type="button" role="tab" aria-selected="${active === 'dashboard'}" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, form: 'dashboard'}))}">Dashboard</button>${items.map(([id, label]) => `<button type="button" role="tab" aria-selected="${active === id}" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: id, form: 'register'}))}">${e(label)}</button>`).join('')}<button type="button" role="tab" aria-selected="${active === 'reports'}" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, form: 'reports'}))}">Reports & documents</button></div>`;
+}
+
+function reportRowsFor(installation, app, report) {
+  const entity = entityById(app, report.entityId);
+  if (!entity) return {entity: null, rows: [], totals: []};
+  const records = visibleRecordsFor(installation, app, entity.id);
+  const rows = records.map((record) => ({record, values: reportMetrics(installation, app, report, record)}));
+  const totals = (report.columns || []).filter((column) => column.numeric).map((column) => ({label: column.label, value: round2(rows.reduce((sum, row) => sum + (Number(row.values[column.label]) || 0), 0)), format: column.format}));
+  return {entity, rows, totals};
+}
+
+function appDashboard(installation, app) {
+  const accessible = app.entities.filter((entity) => appAccess(app, installation, entity.id, 'view').allowed);
+  const records = accessible.flatMap((entity) => visibleRecordsFor(installation, app, entity.id).map((record) => ({entity, record})));
+  const stateMap = new Map();
+  for (const {record} of records) stateMap.set(record.state || 'Unspecified', (stateMap.get(record.state || 'Unspecified') || 0) + 1);
+  const states = [...stateMap.entries()].map(([label, value]) => ({label, value})).sort((a, b) => b.value - a.value);
+  const closedState = /approved|completed|closed|paid|rejected|cancelled|uninstalled|hired|settled/i;
+  const openCount = records.filter(({record}) => !closedState.test(record.state || '')).length;
+  const report = (app.reports || [])[0];
+  const reportModel = report ? reportRowsFor(installation, app, report) : null;
+  const currencyTotals = (reportModel?.totals || []).filter((total) => total.format === 'currency');
+  const firstEntity = reportModel?.entity || accessible[0];
+  const registerRoute = (entity) => nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity?.id || '', form: 'register'});
+  const metrics = [
+    metricTile({label: 'Application records', display: integer(records.length), detail: `${accessible.length} accessible register${accessible.length === 1 ? '' : 's'}`, route: firstEntity ? registerRoute(firstEntity) : '', routeAttr: 'data-studio-nav'}),
+    metricTile({label: 'Open items', display: integer(openCount), detail: 'Not closed, paid or approved', route: firstEntity ? registerRoute(firstEntity) : '', routeAttr: 'data-studio-nav'}),
+  ];
+  if (currencyTotals.length) {
+    for (const total of currencyTotals.slice(-3)) metrics.push(metricTile({label: total.label, display: compactMoney(total.value), detail: 'Report total · application-owned', route: registerRoute(reportModel.entity), routeAttr: 'data-studio-nav', title: `${total.label}: PKR ${money(total.value)}`}));
+  } else {
+    for (const entity of accessible.slice(0, 3)) {
+      const count = visibleRecordsFor(installation, app, entity.id).length;
+      metrics.push(metricTile({label: entity.plural, display: integer(count), detail: 'Records in this register', route: registerRoute(entity), routeAttr: 'data-studio-nav'}));
+    }
+  }
+  const volumeItems = accessible.map((entity) => ({label: entity.plural, value: visibleRecordsFor(installation, app, entity.id).length, display: integer(visibleRecordsFor(installation, app, entity.id).length), detail: entity.name}));
+  const reportColumns = [];
+  const reportColumnsSeen = new Set();
+  const addReportColumn = (column) => { if (column && !reportColumnsSeen.has(column.label)) { reportColumnsSeen.add(column.label); reportColumns.push(column); } };
+  for (const column of (report.columns || []).slice(0, 2)) addReportColumn(column);
+  for (const column of (report.columns || []).filter((column) => column.numeric).slice(-3)) addReportColumn(column);
+  const reportLabelField = reportModel?.entity ? fieldByKey(reportModel.entity, reportModel.entity.labelField) : null;
+  const reportTable = reportModel?.entity ? dashTable([
+    {label: reportLabelField?.label || reportModel.entity.name, key: 'label'},
+    ...reportColumns.map((column) => ({
+      label: column.label,
+      numeric: column.numeric,
+      render: (row) => {
+        const value = row.values[column.label];
+        if (value === undefined || value === null || value === '') return '—';
+        return column.format === 'currency' ? `PKR ${money(value)}` : column.numeric ? e(money(value)) : e(String(value));
+      },
+    })),
+    {label: 'State', key: 'state', render: (row) => badge(row.state, statusKind(row.state))},
+  ], reportModel.rows.map(({record, values}) => ({label: reportLabelField ? cellText(record, reportLabelField, app, installation) || recordLabel(app, reportModel.entity, record) : recordLabel(app, reportModel.entity, record), values, state: record.state, route: nav({module: 'studio', tab: 'applications', code: installation.id, screen: reportModel.entity.id, mode: record.id})})), {routeAttr: 'data-studio-nav', empty: 'No records for this report.'}) : dashEmpty('No operational report is configured for this application. Register records remain available.');
+  const recent = records.slice().sort((a, b) => String(b.record.updatedAt || b.record.createdAt || '').localeCompare(String(a.record.updatedAt || a.record.createdAt || ''))).slice(0, 8);
+  const recordIdentity = (entity, record) => record.values?.name || record.values?.description || record.values?.code || record.values?.admissionNo || record.id || record.values?.period || recordLabel(app, entity, record);
+  const recentTable = dashTable([
+    {label: 'Register', key: 'entityName'},
+    {label: 'Record', key: 'label'},
+    {label: 'State', key: 'state', render: (row) => badge(row.state, statusKind(row.state))},
+    {label: 'Updated', key: 'updated'},
+  ], recent.map(({entity, record}) => ({entityName: entity.plural, label: recordIdentity(entity, record), state: record.state || '—', updated: record.updatedAt || record.createdAt || '—', route: nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity.id, mode: record.id})})), {routeAttr: 'data-studio-nav', empty: 'No application records have been created yet.'});
+  return studioHeading(app.name, `${installation.businessName} · application dashboard from application-owned records`, routeButton({tab: 'applications', code: installation.id}, 'Open registers') + routeButton({tab: 'applications', code: installation.id, form: 'reports'}, 'Reports & documents'))
+    + applicationTabs(installation, app, 'dashboard')
+    + `<div class="dash-meta"><span>${e(installation.businessName)} · ${e(installation.status)} · v${e(installation.appVersion)}</span><span class="dash-freshness"><i></i>Application-owned records · no Core ledger data</span></div>`
+    + metricStrip(metrics)
+    + `<div class="dash-layout">${dashPanel('Records by state', states.length ? donutChart(states, {centerFormat: (value) => integer(value), legendFormat: (value) => integer(value), tipFormat: (value) => `${integer(value)} records`, totalLabel: 'Records'}) : dashEmpty('No records are available in this installation.'), {span: 5, hint: 'Application workflow states, respecting the current role and record scope.'})}${dashPanel('Register volume', volumeItems.some((item) => item.value) ? barList(volumeItems, {format: (value) => integer(value), empty: 'No records are available in this installation.'}) : dashEmpty('No records are available in this installation.'), {span: 7, hint: 'Active application records by register. Definitions, releases and customer records remain distinct.'})}</div>`
+    + `<div class="dash-layout">${dashPanel(report ? report.name : 'Operational report', reportTable, {span: 12, hint: report ? 'Report totals read application-owned records and respect entity access. They are not Core ledger balances.' : 'Configure a report in the Builder to surface application totals here.'})}</div>`
+    + `<div class="dash-layout">${dashPanel('Recent application activity', recentTable, {span: 12, hint: 'Latest retained records across the accessible registers. Definitions and customer records are never shared between businesses.'})}</div>`;
 }
 
 function runtimeView(installation, route, ctx) {
@@ -133,9 +229,10 @@ function runtimeView(installation, route, ctx) {
     return studioHeading(app.name, `${installation.businessName} · application ${installation.status.toLowerCase()}`)+`<section class="panel"><div class="panel-head"><h2>Application ${e(installation.status.toLowerCase())}</h2>${badge(installation.status, 'warn')}</div><div class="panel-body"><p>Ordinary application access and scheduled jobs stop while the installation is ${e(installation.status.toLowerCase())}. Existing records, definitions, history and any posted Core evidence remain retained.</p><div class="related">${canBuild() ? `<button class="button primary" data-studio-install-status="Active" data-studio-install="${e(installation.id)}">Re-enable application</button>` : ''}${routeButton({tab: 'applications'}, 'All applications')}</div></div></section>`;
   }
   const entityId = route.screen || '';
+  if (route.form === 'dashboard') return appDashboard(installation, app);
   if (route.form === 'reports') return appReports(installation, app);
   if (!entityId) {
-    return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)}</div><h1>${e(app.name)}</h1><p>${e(app.description)}</p></div><div class="related">${badge(installation.status, statusKind(installation.status))}${routeButton({tab: 'applications'}, 'All applications')}${routeButton({tab: 'applications', code: installation.id, form: 'reports'}, 'Reports & documents')}</div></div>
+    return `<div class="panel-head"><div><div class="eyebrow">${e(installation.businessName)}</div><h1>${e(app.name)}</h1><p>${e(app.description)}</p></div><div class="related">${badge(installation.status, statusKind(installation.status))}${routeButton({tab: 'applications'}, 'All applications')}${routeButton({tab: 'applications', code: installation.id, form: 'dashboard'}, 'Dashboard')}${routeButton({tab: 'applications', code: installation.id, form: 'reports'}, 'Reports & documents')}</div></div>
     ${applicationTabs(installation, app)}
     <div class="stats">${app.entities.map((entity) => { const records = visibleRecordsFor(installation, app, entity.id); return stat(entity.plural, String(records.length), records.length ? 'Active records' : 'No records yet'); }).join('')}</div>
     <section class="panel"><div class="panel-head"><h2>Operational registers</h2><span class="badge">${app.entities.length} areas</span></div><div class="table-scroll"><table><thead><tr><th>Register</th><th class="numeric">Active records</th><th>Latest update</th><th></th></tr></thead><tbody>${app.entities.filter((entity) => appAccess(app, installation, entity.id, 'view').allowed).map((entity) => { const records = visibleRecordsFor(installation, app, entity.id); const latest = records.map((row) => row.updatedAt).filter(Boolean).sort().at(-1) || '—'; return `<tr class="row-link" data-studio-nav="${e(nav({module: 'studio', tab: 'applications', code: installation.id, screen: entity.id, form: 'register'}))}"><td><strong>${e(entity.plural)}</strong></td><td class="numeric">${records.length}</td><td>${e(latest)}</td><td class="row-go">›</td></tr>`; }).join('')}</tbody></table></div></section>

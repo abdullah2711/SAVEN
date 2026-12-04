@@ -25,6 +25,7 @@
     "design:test": "node --test tests/design-*.test.mjs",
     "design:browser": "node tools/design-regression.mjs",
     "design:evidence": "node tools/design-evidence.mjs",
+    "design:dashboard-evidence": "node tools/dashboard-evidence.mjs",
     "design:audit": "node tools/design-audit.mjs",
     "design:print-evidence": "node tools/design-print-evidence.mjs",
     "design:statutory-evidence": "node tools/design-statutory-evidence.mjs",
