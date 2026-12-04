@@ -75,6 +75,7 @@ Clean-state verification at the implemented head:
 | `npm run check` | **PASS: 210 JavaScript files parsed; package manifest valid; capability runtime matches contract** |
 | `python3 tools/validate_plan.py` | **PASS: 269 unique specified requirements, 20 families, dependencies, scope, references and local links** |
 | `node tools/design-print-output.mjs` | **10 standalone governed document renderings**, all shell-free |
+| Reports print | Profit or loss and financial position print through the shared engine; browser-probed preview contains no application shell |
 | Print evidence | `docs/design/evidence/print-output/manifest.json` |
 
 Browser checks specifically exercised:

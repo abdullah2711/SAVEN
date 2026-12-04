@@ -7022,7 +7022,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const totalExpense = round2(expense.reduce((n, a) => n + amount(a), 0));
     const profit = round2(totalIncome - totalExpense);
     return `<section class="panel">
-      <div class="panel-head"><h2>Profit or loss</h2><span class="badge">${e(range().from)} to ${e(range().to)}</span></div>
+      <div class="panel-head"><h2>Profit or loss</h2><div class="related"><span class="badge">${e(range().from)} to ${e(range().to)}</span><button type="button" class="button" data-report-print="profit">Print</button></div></div>
       <div class="panel-body">
         <div class="section-title">Income</div>
         ${income.map((a) => line(`${a.code} · ${a.name}`, money(amount(a)))).join('') || line('No income accounts', money(0))}
@@ -7050,7 +7050,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const totalEquity = round2(totalCapital + accumulated);
     const balanced = Math.abs(totalAssets - (totalLiabilities + totalEquity)) < 0.01;
     return `<section class="panel">
-      <div class="panel-head"><h2>Financial position</h2><span class="badge ${balanced ? 'good' : 'warn'}">${balanced ? 'Assets = liabilities + equity' : 'Difference to investigate'}</span></div>
+      <div class="panel-head"><h2>Financial position</h2><div class="related"><button type="button" class="button" data-report-print="position">Print</button></div></div>
       <div class="panel-body">
         <div class="section-title">Assets</div>
         ${assets.map((a) => line(`${a.code} · ${a.name}`, money(value(a)))).join('')}
@@ -7143,6 +7143,23 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function bindReports(rerender, navigate) {
+    document.querySelectorAll('[data-report-print]').forEach((button) => button.addEventListener('click', () => {
+      if (!accessCan('reports', button.dataset.reportPrint === 'position' ? 'position' : 'profit', 'view')) { notify('The current user cannot print this report.'); return; }
+      const tb = rows();
+      const kind = button.dataset.reportPrint;
+      let columns; let reportRows; let title;
+      if (kind === 'position') {
+        title = 'Financial position';
+        columns = [{label: 'Type'}, {label: 'Group'}, {label: 'Account'}, {label: 'Name'}, {label: 'Closing balance'}];
+        reportRows = tb.filter((a) => ['asset', 'liability', 'equity'].includes(a.type)).map((a) => [a.type, a.group, a.code, a.name, round2(num(a.closingDebit) - num(a.closingCredit))]);
+      } else {
+        title = 'Profit or loss';
+        columns = [{label: 'Type'}, {label: 'Group'}, {label: 'Account'}, {label: 'Name'}, {label: 'Period amount'}];
+        reportRows = tb.filter((a) => ['income', 'expense'].includes(a.type)).map((a) => [a.type, a.group, a.code, a.name, a.type === 'income' ? round2(num(a.credit) - num(a.debit)) : round2(num(a.debit) - num(a.credit))]);
+      }
+      const snapshot = buildReportSnapshot({title, period: `${range().from} to ${range().to}`, columns, rows: reportRows, notes: kind === 'position' ? 'All history through the end date. Posted documents only.' : 'Income less expenses for the period. Posted documents only.'});
+      openPrintDialog({snapshot, defaultAudience: 'internal', onNotify: notify, format: {...resolvePrintFormat('report'), name: `${title} · A4`, lineColumns: columns.map((c) => c.label), totals: []}});
+    }));
     document.querySelectorAll('[data-report-open]').forEach((b) => b.addEventListener('click', () => { const parts = b.dataset.reportOpen.includes('/') ? b.dataset.reportOpen.split('/') : ['reports', b.dataset.reportOpen]; const module = parts[0] === 'taxes' ? 'tax' : parts[0]; navigate({module, tab: parts[1]}); }));
     document.querySelectorAll('[data-custom-report-form] select[name=form]').forEach((select) => select.addEventListener('change', () => { CUSTOM_REPORT_FORM = select.value; rerender(); }));
     document.querySelectorAll('[data-report-tab]').forEach((b) => b.addEventListener('click', () => {
