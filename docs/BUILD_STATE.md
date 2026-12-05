@@ -1931,3 +1931,12 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Canonical receipts reject allocations against later-dated documents.
 - Verification: **287/287 design tests**, POS/invoice/ageing/import/payment/order/document journeys
   pass; AR reconciles on 10, 12, 15, 22, 29 and 30 November.
+
+### Net tender settlement and immutable reclassification events — 6 December 2026
+
+- Tender postings cap each tender to accepted settlement; excess cash/change is not posted as
+  additional cash. PKR 400 bank + PKR 500 cash with PKR 200 change posts 400 bank + 300 cash.
+- Unbalanced payment projections throw instead of silently disappearing.
+- Allocation release creates a distinct `GL-REL-<receipt>-<allocation>` journal dated at release;
+  the original receipt voucher remains unchanged.
+- Verification: **288/288 design tests**, POS/invoice/payment/ageing/order/document journeys pass.

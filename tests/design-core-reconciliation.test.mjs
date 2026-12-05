@@ -82,9 +82,12 @@ test('cancelling one invoice keeps the full cash receipt and reclassifies only t
   const cash = (doc) => doc.lines.filter((line) => ['101001', '101002'].includes(line.account)).reduce((sum, line) => sum + Number(line.debit || 0) - Number(line.credit || 0), 0);
   assert.equal(cash(before), 700, 'Historical cash receipt changed before cancellation');
   assert.equal(cash(after), 700, 'Cancellation reduced the genuine cash receipt');
-  const arNet = after.lines.filter((line) => line.account === '102001').reduce((sum, line) => sum + Number(line.credit || 0) - Number(line.debit || 0), 0);
-  assert.equal(arNet, 300, 'Released funds were not reclassified out of receivables');
-  assert.equal(after.lines.filter((line) => line.account === '203001').reduce((sum, line) => sum + Number(line.credit || 0), 0), 400);
+  assert.equal(after.lines.filter((line) => line.account === '102001').reduce((sum, line) => sum + Number(line.credit || 0), 0), 700, 'Original receipt receivable posting changed');
+  const reclasses = screens.journalDocsForLedger('2026-11-30').filter((doc) => doc.id.startsWith('GL-REL-' + paymentId));
+  assert.ok(reclasses.length, 'No separately dated reclassification journal exists');
+  assert.ok(reclasses.every((doc) => doc.date === '2026-11-20'));
+  assert.equal(reclasses.flatMap((doc) => doc.lines).filter((line) => line.account === '102001').reduce((sum, line) => sum + Number(line.debit || 0), 0), 400);
+  assert.equal(reclasses.flatMap((doc) => doc.lines).filter((line) => line.account === '203001').reduce((sum, line) => sum + Number(line.credit || 0), 0), 400);
 });
 
 test('opening receivable imports post to opening equity, not revenue', () => {
@@ -108,4 +111,19 @@ test('POS split tender preserves each bank/cash account amount independently', (
   assert.equal(cashLines.find((line) => line.account === '101002')?.debit, '400.00');
   assert.equal(cashLines.find((line) => line.account === '101001')?.debit, '300.00');
   assert.equal(cashLines.reduce((sum, line) => sum + Number(line.debit || 0), 0), 700);
+});
+
+
+test('POS over-tender with cash change posts net settlement per tender', () => {
+  setCurrentUser('u-owner');
+  const sale = screens.addPosSale({date: '2026-11-17', lines: [{item: 'ITM-PACK', qty: 1, price: 700, tax: 0}], tenders: [{method: 'bank', account: 'Standard Bank — current 0123456789', amount: 400}, {method: 'cash', account: 'Front desk — A. Khan', amount: 500}], profile: 'POS-01', reference: 'POS-CHANGE-ORACLE'});
+  assert.equal(sale.change, 200);
+  const journal = screens.journalDocsForLedger('2026-11-17').find((doc) => doc.id === 'GL-' + sale.paymentId);
+  assert.ok(journal, 'Over-tendered POS receipt silently disappeared from the ledger');
+  const debits = journal.lines.reduce((sum, line) => sum + Number(line.debit || 0), 0);
+  const credits = journal.lines.reduce((sum, line) => sum + Number(line.credit || 0), 0);
+  assert.equal(debits, 700);
+  assert.equal(credits, 700);
+  assert.equal(journal.lines.find((line) => line.account === '101002')?.debit, '400.00');
+  assert.equal(journal.lines.find((line) => line.account === '101001')?.debit, '300.00');
 });

@@ -3553,9 +3553,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const remainder = round2(Math.max(0, total - allocated));
         const tenders = (pay.tenders || []).filter((tender) => Number(tender.amount) > 0);
         if (tenders.length) {
+          let accepted = total;
           for (const tender of tenders) {
+            if (accepted <= 0.005) break;
+            const take = round2(Math.min(accepted, Number(tender.amount) || 0));
+            if (!take) continue;
+            accepted = round2(accepted - take);
             const account = tender.accountControl || CASH_BANK.find((c) => c.code === tender.accountCode || c.name === tender.account)?.control || (tender.method === 'cash' ? '101001' : '101002');
-            lines.push({account, party: tender.account || '', debit: pay.direction === 'receive' ? round2(tender.amount) : 0, credit: pay.direction === 'receive' ? 0 : round2(tender.amount)});
+            lines.push({account, party: tender.account || '', debit: pay.direction === 'receive' ? take : 0, credit: pay.direction === 'receive' ? 0 : take});
           }
         } else {
           cashSide(allocations[0] || {}, total, pay.direction === 'receive');
@@ -3566,17 +3571,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         } else {
           if (allocated) lines.push({account: control, party: pay.party, debit: allocated, credit: 0});
           if (remainder) lines.push({account: '102005', party: pay.party, debit: remainder, credit: 0});
-        }
-        for (const allocation of allocations.filter((entry) => entry.releasedAt && (!asOf || String(entry.releasedAt) <= String(asOf)))) {
-          const amount = round2(Number(allocation.amount) || 0);
-          if (!amount) continue;
-          if (pay.direction === 'receive') {
-            lines.push({account: control, party: pay.party, debit: amount, credit: 0});
-            lines.push({account: '203001', party: pay.party, debit: 0, credit: amount});
-          } else {
-            lines.push({account: control, party: pay.party, debit: 0, credit: amount});
-            lines.push({account: '102005', party: pay.party, debit: amount, credit: 0});
-          }
         }
       } else {
         const amount = round2(Number(pay.amount) || 0);
@@ -3591,7 +3585,17 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         else grouped.push({...l});
       }
       const dr = round2(grouped.reduce((n, l) => n + l.debit, 0)), cr = round2(grouped.reduce((n, l) => n + l.credit, 0));
-      if (grouped.length && Math.abs(dr - cr) < 0.005) docs.push({id: 'GL-' + pay.id, date: pay.date, narrative: pay.notes || (refund ? `Refund ${pay.against || ''}` : `Settlement ${pay.against || ''}`), party: pay.party, source: 'Payment', subtype: refund ? 'Refund' : (pay.direction === 'receive' ? 'Receipt' : 'Payment'), lines: serialise(grouped), reference: pay.id, location: '', project: '', session: true});
+      if (grouped.length && Math.abs(dr - cr) >= 0.005) throw new Error(`Ledger projection for ${pay.id} is unbalanced: debit ${dr}, credit ${cr}.`);
+      if (grouped.length) docs.push({id: 'GL-' + pay.id, date: pay.date, narrative: pay.notes || (refund ? `Refund ${pay.against || ''}` : `Settlement ${pay.against || ''}`), party: pay.party, source: 'Payment', subtype: refund ? 'Refund' : (pay.direction === 'receive' ? 'Receipt' : 'Payment'), lines: serialise(grouped), reference: pay.id, location: '', project: '', session: true});
+      for (const allocation of allocations.filter((entry) => entry.releasedAt && (!asOf || String(entry.releasedAt) <= String(asOf)))) {
+        const amount = round2(Number(allocation.amount) || 0);
+        if (!amount) continue;
+        const releaseDate = allocation.releasedAt;
+        const reclassLines = pay.direction === 'receive'
+          ? [{account: control, party: pay.party, debit: amount, credit: 0}, {account: '203001', party: pay.party, debit: 0, credit: amount}]
+          : [{account: control, party: pay.party, debit: 0, credit: amount}, {account: '102005', party: pay.party, debit: amount, credit: 0}];
+        docs.push({id: 'GL-REL-' + pay.id + '-' + (allocation.allocationId || allocation.id || 'line'), date: releaseDate, docType: 'payment-reclassification', documentId: pay.id, narrative: `Allocation released from ${pay.id}`, party: pay.party, source: 'Payment', subtype: 'Allocation release', lines: serialise(reclassLines), reference: pay.id, location: '', project: '', session: true});
+      }
     }
     for (const ret of RETURNS.sales.concat(RETURNS.purchase)) {
       if ((ret.state || 'posted') !== 'posted') continue;
