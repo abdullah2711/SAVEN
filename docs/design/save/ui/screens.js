@@ -1616,7 +1616,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
   }
 
-  const postedDocs = (asOf = '') => journalDocs(asOf).filter((d) => (d.state || 'posted') === 'posted');
+  const postedDocs = (asOf = '') => journalDocs(asOf)
+    .filter((d) => (d.state || 'posted') === 'posted')
+    .map((doc) => ({...doc, lines: (doc.lines || []).map((line) => ({...line, debit: round2(num(line.debit)).toFixed(2), credit: round2(num(line.credit)).toFixed(2)}))}));
   setJournalProvider(() => postedDocs());
 
   function journalRows() {
@@ -7142,7 +7144,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         ${line('Accumulated result', money(accumulated))}
         ${line('Total equity', money(totalEquity), 'total')}
       </div>
-      <div class="table-footer">All history through ${e(range().to)}. Accumulated result is the income less expenses of every period, not just this one.</div>
+      <div class="section-title">Control reconciliation</div>
+      <div class="table-scroll"><table><thead><tr><th>Control</th><th class="numeric">Ledger</th><th class="numeric">Subledger</th><th class="numeric">Difference</th></tr></thead><tbody>${(() => { const r = coreReconciliation(range().to); return [['Receivables', r.receivables.control, r.receivables.open, r.receivables.difference], ['Payables', r.payables.control, r.payables.open, r.payables.difference], ['Inventory', r.inventory.ledger, r.inventory.subledger, r.inventory.difference], ['WIP', r.wip.ledger, r.wip.subledger, r.wip.difference], ['Assets', r.assets.ledger, r.assets.subledger, r.assets.difference]].map(([label, ledger, subledger, difference]) => `<tr><td>${e(label)}</td><td class="numeric">${money(ledger)}</td><td class="numeric">${money(subledger)}</td><td class="numeric"><span class="${difference === 0 ? 'positive' : 'negative'}">${money(difference)}</span></td></tr>`).join(''); })()}</tbody></table></div>
+      <div class="table-footer">All history through ${e(range().to)}. Accumulated result is the income less expenses of every period, not just this one. Control reconciliation uses the same authoritative settlement, stock, WIP and asset evidence as the operational registers.</div>
     </section>`;
   }
 

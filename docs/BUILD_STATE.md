@@ -1880,3 +1880,12 @@ Studio pricing/application-seat packaging remain owner decisions.
   contract before calculation.
 - Verification: **280/280 design tests**, WIP/projects/stock/manufacturing/invoice/POS browser
   journeys pass.
+
+### Unified reconciliation consumer and ledger money precision — 5 December 2026
+
+- `coreReconciliation(asOf)` is rendered in Financial position as a control reconciliation panel covering
+  receivables, payables, inventory, WIP and assets.
+- Posted documents are normalised to two-decimal debit/credit amounts before trial/report calculation,
+  preventing quantity-precision values from entering monetary ledger arithmetic.
+- Added a reconciliation regression for independent reporting dates and explicit AR/AP control bridges.
+- Verification: **281/281 design tests**, 211 JavaScript files parse, targeted browser journeys pass.
