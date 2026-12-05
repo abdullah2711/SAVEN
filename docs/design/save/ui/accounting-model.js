@@ -212,16 +212,13 @@ const amt=(n)=>n.toFixed(2);
 const dayOf=i=>String(1+Math.floor(i*29/195)).padStart(2,'0');
 
 export const ADVANCES_SEED = [
-  {id: 'ADV-2026-0001', party: 'Atlas Studio', direction: 'receive', date: '2026-11-10', amount: 25000, applied: 5000, method: 'Bank transfer', account: 'Standard Bank — current 0123456789', accountControl: '101002', notes: 'Advance against the November programme'},
+  {id: 'ADV-2026-0001', party: 'Atlas Studio', direction: 'receive', date: '2026-11-10', amount: 25000, applied: 0, method: 'Bank transfer', account: 'Standard Bank — current 0123456789', accountControl: '101002', notes: 'Advance against the November programme'},
   {id: 'ADV-2026-0002', party: 'Willow Supplies', direction: 'pay', date: '2026-11-11', amount: 10000, applied: 0, method: 'Bank transfer', account: 'Meezan Bank — current 0987654321', accountControl: '101002', notes: 'Advance for packaging materials'},
   {id: 'ADV-2026-0003', party: 'Sapphire Retail', direction: 'receive', date: '2026-11-14', amount: 4000, applied: 0, method: 'Cash', account: 'Front desk — A. Khan', accountControl: '101001', notes: 'Counter advance'},
 ];
-export const ADVANCE_APPLIED_SEED = [
-  {id: 'ADVA-2026-0001', advanceId: 'ADV-2026-0001', docId: 'DEMO-SI-291', party: 'Atlas Studio', amount: 5000, date: '2026-11-12'},
-];
+export const ADVANCE_APPLIED_SEED = [];
 export const EXTRA_JOURNALS = [
   {id: 'DEMO-ADV-0001', docType: 'advance', documentId: 'ADV-2026-0001', date: '2026-11-10', narrative: 'Customer advance · Atlas Studio', party: 'Atlas Studio', source: 'Advance', subtype: 'Customer advance', lines: [line('101002', '25000.00', '0.00', {party: 'Standard Bank — current 0123456789'}), line('203001', '0.00', '25000.00', {party: 'Atlas Studio'})]},
-  {id: 'DEMO-ADVA-0001', docType: 'advance-application', documentId: 'ADVA-2026-0001', date: '2026-11-12', narrative: 'Apply advance · Atlas Studio', party: 'Atlas Studio', source: 'Advance', subtype: 'Advance application', lines: [line('203001', '5000.00', '0.00', {party: 'Atlas Studio'}), line('102001', '0.00', '5000.00', {party: 'Atlas Studio'})]},
   {id: 'DEMO-ADV-0002', docType: 'advance', documentId: 'ADV-2026-0002', date: '2026-11-11', narrative: 'Supplier advance · Willow Supplies', party: 'Willow Supplies', source: 'Advance', subtype: 'Supplier advance', lines: [line('102005', '10000.00', '0.00', {party: 'Willow Supplies'}), line('101002', '0.00', '10000.00', {party: 'Meezan Bank — current 0987654321'})]},
   {id: 'DEMO-ADV-0003', docType: 'advance', documentId: 'ADV-2026-0003', date: '2026-11-14', narrative: 'Counter advance · Sapphire Retail', party: 'Sapphire Retail', source: 'Advance', subtype: 'Customer advance', lines: [line('101001', '4000.00', '0.00', {party: 'Front desk — A. Khan'}), line('203001', '0.00', '4000.00', {party: 'Sapphire Retail'})]},
   {id: 'GL-ADJ-2026-0001', docType: 'tax-adjustment', documentId: 'ADJ-2026-0001', date: '2026-08-10', narrative: 'Unclaimable input — PRA August', party: 'Cedar Services', source: 'Tax', subtype: 'Tax adjustment', lines: [line('503002', '300.00', '0.00', {party: 'Cedar Services'}), line('104001', '0.00', '300.00', {party: 'Cedar Services'})]},

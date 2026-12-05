@@ -38,12 +38,11 @@ test('a canonical receipt posts exactly one balanced journal of the receipt amou
   assert.equal(Math.round(credit * 100) / 100, 700);
 });
 
-test('AR bridge explains the historical 5,000 advance application instead of hiding it', () => {
+test('AR reconciles on every date after the invalid cross-party advance application is removed', () => {
   setCurrentUser('u-owner');
-  for (const asOf of ['2026-11-10', '2026-11-12', '2026-11-15']) {
+  for (const asOf of ['2026-11-10', '2026-11-12', '2026-11-15', '2026-11-22', '2026-11-29', '2026-11-30']) {
     const ar = screens.coreReconciliation(asOf).receivables;
     assert.equal(ar.difference, 0, `AR bridge does not reconcile at ${asOf}`);
-    if (asOf !== '2026-11-10') assert.equal(ar.advanceApplications, 5000, `Advance application is missing from the ${asOf} bridge`);
   }
 });
 
@@ -63,4 +62,35 @@ test('cancelled receipts and invoices remove effects only from their effective d
   assert.equal(cancelled.ok, true, cancelled.reason);
   assert.equal(screens.journalDocsForLedger('2026-11-18').some((doc) => doc.id === 'GL-' + created.documents[0].id), true, 'Later cancellation removed an earlier invoice posting');
   assert.equal(screens.journalDocsForLedger('2026-11-30').some((doc) => doc.id === 'GL-' + created.documents[0].id), false);
+});
+
+
+test('cancelling one invoice keeps the full cash receipt and reclassifies only the released allocation', () => {
+  setCurrentUser('u-owner');
+  const make = (reference, amount) => {
+    const created = screens.commands['sales.invoice.create']({party: 'Atlas Studio', date: '2026-11-12', due: '2026-12-12', reference, lines: [{item: 'ITM-PACK', qty: 1, price: amount, tax: 0}]});
+    postInvoice(created.documents[0].id); return created.documents[0].id;
+  };
+  const a = make('SPLIT-A', 400); const b = make('SPLIT-B', 300);
+  const receipt = screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-15', cashAccount: 'CB-0001', reference: 'SPLIT-700', allocations: [{document: a, amount: 400}, {document: b, amount: 300}]});
+  const paymentId = receipt.documents[0].id;
+  assert.equal(screens.commands['document.cancel']({document: a, kind: 'sales', reason: 'Split cancellation', date: '2026-11-20'}).ok, true);
+  assert.equal(screens.journalDocsForLedger().some((doc) => doc.id === 'GL-' + a), false, 'Undated ledger retained a cancelled invoice');
+  assert.equal(screens.journalDocsForLedger('2026-11-18').some((doc) => doc.id === 'GL-' + a), true);
+  const before = screens.journalDocsForLedger('2026-11-18').find((doc) => doc.id === 'GL-' + paymentId);
+  const after = screens.journalDocsForLedger('2026-11-30').find((doc) => doc.id === 'GL-' + paymentId);
+  const cash = (doc) => doc.lines.filter((line) => ['101001', '101002'].includes(line.account)).reduce((sum, line) => sum + Number(line.debit || 0) - Number(line.credit || 0), 0);
+  assert.equal(cash(before), 700, 'Historical cash receipt changed before cancellation');
+  assert.equal(cash(after), 700, 'Cancellation reduced the genuine cash receipt');
+  assert.equal(after.lines.filter((line) => line.account === '102001').reduce((sum, line) => sum + Number(line.credit || 0), 0), 300);
+  assert.equal(after.lines.filter((line) => line.account === '203001').reduce((sum, line) => sum + Number(line.credit || 0), 0), 400);
+});
+
+test('opening receivable imports post to opening equity, not revenue', () => {
+  setCurrentUser('u-owner');
+  const id = screens.addImportedInvoice({kind: 'sales', party: 'Atlas Studio', date: '2026-07-01', due: '2026-07-01', amount: 1000, tax: 0, reference: 'OPEN-AR-ORACLE', description: 'Opening receivable', opening: true});
+  const journal = screens.journalDocsForLedger('2026-07-01').find((doc) => doc.id === 'GL-' + id);
+  assert.ok(journal);
+  assert.equal(journal.lines.some((line) => line.account === '301001'), true, 'Opening receivable did not credit opening equity');
+  assert.equal(journal.lines.some((line) => String(line.account).startsWith('4')), false, 'Opening receivable incorrectly credited revenue');
 });

@@ -91,16 +91,13 @@ test('inventory stock value equals the inventory control account', () => {
 });
 
 test('seeded advances and tax adjustments each have exactly one posted journal', () => {
-  const ids = ['ADV-2026-0001', 'ADV-2026-0002', 'ADV-2026-0003', 'ADVA-2026-0001', 'ADJ-2026-0001', 'ADJ-2026-0002', 'ADJ-2026-0003', 'ADJ-2026-0004', 'ADJ-2026-0005', 'ADJ-2026-0006'];
+  const ids = ['ADV-2026-0001', 'ADV-2026-0002', 'ADV-2026-0003', 'ADJ-2026-0001', 'ADJ-2026-0002', 'ADJ-2026-0003', 'ADJ-2026-0004', 'ADJ-2026-0005', 'ADJ-2026-0006'];
   for (const id of ids) {
     const matches = base.filter((d) => d.documentId === id);
     assert.equal(matches.length, 1, `${id} must have exactly one posted journal`);
     const doc = matches[0];
     assert.equal(money(doc.lines.reduce((n, l) => n + Number(l.debit || 0), 0)), money(doc.lines.reduce((n, l) => n + Number(l.credit || 0), 0)), `${id} is not balanced`);
   }
-  const application = base.find((d) => d.documentId === 'ADVA-2026-0001');
-  assert.equal(gross(application, '203001'), 5000);
-  assert.equal(gross(application, '102001', false), 5000);
 });
 
 test('statutory reconciliation keeps FBR and PRA differences separate', () => {

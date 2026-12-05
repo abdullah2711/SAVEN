@@ -658,7 +658,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       .flatMap((doc) => doc.lines || [])
       .filter((line) => line.account === controlAccount)
       .reduce((sum, line) => sum + (kind === 'ar' ? Number(line.credit || 0) - Number(line.debit || 0) : Number(line.debit || 0) - Number(line.credit || 0)), 0));
-    const expected = round2(open - unallocated - advanceApplications);
+    const expected = round2(open - unallocated);
     return {kind, asOf: cutoff, control, open, unallocated, advanceApplications, expected, difference: round2(control - expected)};
   }
   const AR = () => total('102001');
@@ -3500,7 +3500,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const serialise = (rows) => rows.filter((l) => l.account && (Number(l.debit) || Number(l.credit))).map((l) => ({...l, debit: Number(l.debit || 0).toFixed(2), credit: Number(l.credit || 0).toFixed(2)}));
     for (const inv of INVOICES) {
       const state = inv.state || 'posted';
-      const active = state === 'posted' || (state === 'cancelled' && inv.cancelledAt && (!asOf || String(asOf) < String(inv.cancelledAt)));
+      const active = state === 'posted' || (state === 'cancelled' && asOf && inv.cancelledAt && String(asOf) < String(inv.cancelledAt));
       if (!active) continue;
       const totals = invoiceTotals(inv.kind, inv.lines || []);
       if (!inv.postingLines) freezeInvoicePosting(inv, inv.kind);
@@ -3530,7 +3530,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }
     for (const pay of PAYMENTS) {
       if (pay.state === 'cancelled' && (!asOf || !pay.cancelledAt || String(pay.cancelledAt) <= String(asOf))) continue;
-      const allocations = pay.allocations || [];
+      const allocations = (pay.allocations || []).filter((allocation) => (!allocation.releasedAt || (asOf && String(allocation.releasedAt) > String(asOf)) || (!asOf && !allocation.releasedAt)));
       if (!allocations.length && !(Number(pay.amount) > 0)) continue;
       const lines = [];
       const cashFor = (a) => {
@@ -3548,11 +3548,18 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         cashSide(allocations[0] || pay.tenders?.[0], round2(Number(pay.amount) || 0), true);
         lines.push({account: '201001', party: pay.party, debit: 0, credit: round2(Number(pay.amount) || 0)});
       } else if (allocations.length) {
-        for (const a of allocations) {
-          const amount = round2(Number(a.amount) || 0);
-          if (!amount) continue;
-          if (pay.direction === 'receive') { cashSide(a, amount, true); lines.push({account: control, party: pay.party, debit: 0, credit: amount}); }
-          else { lines.push({account: control, party: pay.party, debit: amount, credit: 0}); cashSide(a, amount, false); }
+        const total = round2(Number(pay.amount) || 0);
+        const allocated = round2(allocations.reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
+        const remainder = round2(Math.max(0, total - allocated));
+        const first = allocations[0] || pay.tenders?.[0] || {};
+        if (pay.direction === 'receive') {
+          cashSide(first, total, true);
+          if (allocated) lines.push({account: control, party: pay.party, debit: 0, credit: allocated});
+          if (remainder) lines.push({account: '203001', party: pay.party, debit: 0, credit: remainder});
+        } else {
+          cashSide(first, total, false);
+          if (allocated) lines.push({account: control, party: pay.party, debit: allocated, credit: 0});
+          if (remainder) lines.push({account: '102005', party: pay.party, debit: remainder, credit: 0});
         }
       } else {
         const amount = round2(Number(pay.amount) || 0);
@@ -3719,6 +3726,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     } else lines = isSales
       ? [{account: control, party: partyRec.name, debit: gross, credit: 0}, {account: '402001', party: '', debit: 0, credit: net}, ...(taxAmount ? [{account: '202001', party: '', debit: 0, credit: taxAmount}] : [])]
       : [{account: '501001', party: '', debit: net, credit: 0}, ...(taxAmount ? [{account: '104001', party: '', debit: taxAmount, credit: 0}] : []), {account: control, party: partyRec.name, debit: 0, credit: gross}];
+    inv.postingLines = lines;
+    inv.sourceClassification = opening ? 'opening-balance' : 'imported-document';
+    inv.accountingPolicy = {taxAfterDiscount: TAX_AFTER_DISCOUNT, capturedAt: BUSINESS_TODAY};
     return reference;
   }
 
@@ -3976,7 +3986,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const matches = allocationsForInvoice(payment, invoiceId);
       if (!matches.length) continue;
       const amount = round2(matches.reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
-      payment.allocations = (payment.allocations || []).filter((allocation) => (allocation.id || allocation.documentId) !== invoiceId);
+      for (const allocation of matches) { allocation.releasedAt = date; allocation.releaseReason = reason || 'Invoice cancelled'; }
       payment.unallocated = round2((Number(payment.unallocated) || 0) + amount);
       payment.history = [...(payment.history || []), {at: date, action: 'unallocated', detail: `${money(amount)} released because ${invoiceId} was cancelled; funds retained. ${reason || ''}`.trim()}];
       released = round2(released + amount);

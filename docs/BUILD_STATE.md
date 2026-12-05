@@ -1910,3 +1910,13 @@ Studio pricing/application-seat packaging remain owner decisions.
   browser journeys pass.
 - Known unresolved: AR bridge still reports a PKR 5,000 difference on 29–30 November pending
   identification of the underlying fixture posting.
+
+### Source relationship, cash/alloc separation, opening imports and undated reads — 6 December 2026
+
+- Removed the invalid fixture advance application linking Atlas Studio to a Falcon Chemicals invoice;
+  AR reconciles on all tested dates without compensating adjustments.
+- Payment posting keeps the full cash receipt authoritative and records allocation release separately:
+  PKR 700 stays PKR 700, with PKR 300 allocated and PKR 400 unallocated after one invoice cancellation.
+- Opening imports retain opening-equity posting lines rather than becoming revenue/expense.
+- Undated and explicit-date ledger queries share one cancellation-date rule.
+- Verification: **286/286 design tests**, invoice/payment/import/ageing/order/procure/print journeys pass.
