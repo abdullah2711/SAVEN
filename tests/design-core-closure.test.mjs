@@ -21,7 +21,7 @@ import {isTerminalState, workflowForEntity, STUDIO_APPS} from '../docs/design/sa
 import {cancelPaymentRecord, deletePaymentRecord} from '../docs/design/save/ui/payment-lifecycle.js';
 import {recordSettlementEvent, releaseSettlementEvents, advanceAppliedAt, allocatedAt, settledAt, returnedAt, unallocatedAt, settlementEventCount, settlementLifecycleCount, backfillSettlementEvents, SETTLEMENT_EVENTS, SETTLEMENT_LIFECYCLE} from '../docs/design/save/ui/settlement-events.js';
 import {runTransaction, previewTransaction} from '../docs/design/save/ui/transaction.js';
-import {BATCHES, STOCK_MOVES, openBatches, allocateBatches, batchRemainingAt} from '../docs/design/save/ui/ops-model.js';
+import {BATCHES, STOCK_MOVES, openBatches, allocateBatches, batchRemainingAt, ensureOpeningBatches} from '../docs/design/save/ui/ops-model.js';
 import {wipSources, wipSourceAvailable, commandWipCost, commandWipRelease, wipBalanceAt} from '../docs/design/save/ui/wip.js';
 import {BUSINESS_EVENTS, businessEventCount, eventsFor} from '../docs/design/save/ui/business-events.js';
 import {commitImport} from '../docs/design/save/ui/import-store.js';
@@ -601,4 +601,23 @@ test('populated projection replay after cancellation and allocation reordering i
   assert.equal(screens.invoiceRows('sales', '2026-11-20').find((row) => row.id === invoiceB).paid, 300, 'Replay duplicated the surviving invoice allocation');
   assert.equal(unallocatedAt(record, '2026-11-20'), 400, 'Replay changed the unallocated receipt balance');
   assert.equal(unallocatedAt(record, '2026-11-16'), 0, 'Replay rewrote the pre-cancellation unallocated balance');
+});
+
+
+test('backdated WIP capitalization cannot exceed the original eligible expenditure', () => {
+  setCurrentUser('u-owner');
+  const source = wipSources().find((entry) => Number(entry.amount) >= 110 && wipSourceAvailable(entry.key) >= Number(entry.amount) - 10);
+  assert.ok(source, 'No suitable WIP source was available');
+  const first = commandWipCost({date: '2026-11-20', sourceDocument: source.docId, sourceLine: source.lineNo, amount: Number(source.amount) - 10, classification: 'capitalise', costObject: 'WIP-OVER-ORACLE'});
+  assert.equal(first.ok, true, first.reason);
+  assert.throws(() => commandWipCost({date: '2026-11-10', sourceDocument: source.docId, sourceLine: source.lineNo, amount: 20, classification: 'capitalise', costObject: 'WIP-OVER-ORACLE'}), /original eligible|total allocations/);
+});
+
+test('backdated batch allocation cannot make a later stock balance negative', () => {
+  BATCHES.push({id: 'BAT-ORACLE-BACKDATE', item: 'ITM-INK', warehouse: 'WH-KHI', qty: 1, remaining: 1, status: 'open', unitCost: 10, received: '2026-11-01', expiry: '2027-12-01', source: 'Oracle', reference: 'ORACLE'});
+  STOCK_MOVES.push({id: 'MV-ORACLE-BD1', date: '2026-11-01', type: 'receipt', item: 'ITM-INK', warehouse: 'WH-KHI', qty: 1, value: 10, batch: 'BAT-ORACLE-BACKDATE', source: 'Oracle', reversed: false});
+  STOCK_MOVES.push({id: 'MV-ORACLE-BD2', date: '2026-11-10', type: 'issue', item: 'ITM-INK', warehouse: 'WH-KHI', qty: -0.6, value: -6, batch: 'BAT-ORACLE-BACKDATE', source: 'Oracle', reversed: false});
+  ensureOpeningBatches('ITM-INK');
+  BATCHES.filter((batch) => batch.item === 'ITM-INK' && batch.id !== 'BAT-ORACLE-BACKDATE' && batch.warehouse === 'WH-KHI').forEach((batch) => { batch.status = 'blocked'; });
+  assert.throws(() => allocateBatches('ITM-INK', 'WH-KHI', 0.5, 'fifo', '2026-11-05'), /negative|subsequent/);
 });

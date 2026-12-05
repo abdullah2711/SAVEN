@@ -198,82 +198,57 @@ export function bind(render, notify, navigate) {
     form.elements.amount.value = option.dataset.available || '';
   });
   document.querySelector('[data-wip-cost-form]')?.addEventListener('submit', (ev) => {
-    ev.preventDefault(); if (!accessCan('wip', 'costs', 'create')) { notify('The current user is not permitted to accumulate WIP cost.'); return; } const form = ev.target; if (!form.reportValidity()) return;
-    const v = Object.fromEntries(new FormData(form)); const amount = round2(v.amount);
-    if (!(amount > 0)) { notify('Enter a cost amount greater than zero.'); return; }
-    if (!['capitalise', 'expense', 'wip'].includes(v.classification)) { notify('Choose a valid WIP classification.'); return; }
+    ev.preventDefault();
+    const form = ev.target;
+    if (!form.reportValidity()) return;
+    const v = Object.fromEntries(new FormData(form));
     const source = wipSources().find((entry) => entry.key === v.sourceRef);
     if (!source) { notify('Choose an eligible recorded source document line.'); return; }
-    const available = wipSourceAvailable(source.key);
-    if (amount > available + 0.005) { notify(`The amount exceeds the ${money(available)} remaining eligible amount on ${source.docId} line ${source.lineNo}.`); return; }
-    const lock = postingProblem(v.date); if (lock) { notify(lock); return; }
-    const id = 'WIP-C-' + String(PROJECT_COSTS.length + 1).padStart(4, '0');
     try {
-      runTransaction(() => {
-        let journalId = '';
-        const costObject = String(v.project || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
-        const projectDimension = PROJECTS.some((p) => p.code === costObject) ? costObject : '';
-        if (v.classification !== 'wip') {
-          journalId = 'GL-' + id;
-          const debit = v.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
-          postJournal({id: journalId, date: v.date, narrative: `WIP cost ${costObject} · ${v.description || source.description}`, party: source.party || '', source: 'WIP', subtype: v.classification === 'capitalise' ? 'Cost accumulation' : 'Expense', lines: [{account: debit, project: projectDimension, debit: amount, credit: 0}, {account: source.account, party: source.party || '', project: projectDimension, debit: 0, credit: amount}], reference: source.docId});
-        }
-        PROJECT_COSTS.push({id, costObject, project: projectDimension, date: v.date, description: v.description || source.description, amount, classification: v.classification, sourceType: source.type, sourceId: source.docId, sourceLine: String(source.lineNo), sourceKey: source.key, sourceAmount: source.amount, sourceDate: source.date, sourceAccount: source.account, sourceParty: source.party || '', sourceRef: `${source.docId}:L${source.lineNo}`, journalId});
-      }, 'wip-cost');
-    } catch (error) { notify(`WIP cost was not saved: ${error.message}`); return; }
-    globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: id, action: 'WIP cost accumulated', category: 'Accounting', reason: v.classification});
-    notify('WIP cost entry saved and linked.'); navigate({module: 'wip', tab: 'costs'});
+      const result = commandWipCost({
+        costObject: v.project,
+        sourceDocument: source.docId,
+        sourceLine: source.lineNo,
+        amount: v.amount,
+        date: v.date,
+        classification: v.classification,
+        description: v.description,
+      }, {type: 'ui', actor: currentUser().id});
+      notify(`WIP cost ${result.documents[0].id} saved and accumulated through the canonical service.`);
+      globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: result.documents[0].id, action: 'WIP cost accumulated', category: 'Accounting', reason: v.classification});
+    } catch (error) {
+      notify(`WIP cost was not saved: ${error.message}`);
+      return;
+    }
+    navigate({module: 'wip', tab: 'costs'});
   });
   document.querySelector('[data-wip-release-form]')?.addEventListener('submit', (ev) => {
-    ev.preventDefault(); if (!accessCan('wip', 'release', 'create')) { notify('The current user is not permitted to release WIP.'); return; } const form = ev.target; if (!form.reportValidity()) return;
-    const v = Object.fromEntries(new FormData(form)); const amount = round2(v.amount);
-    if (!v.project) { notify('Choose a WIP cost object.'); return; }
-    if (!(amount > 0)) { notify('Enter a release amount greater than zero.'); return; }
-    if (amount > wipBalance(v.project) + 0.005) { notify(`The release exceeds the ${money(wipBalance(v.project))} WIP balance.`); return; }
-    const lock = postingProblem(v.date); if (lock) { notify(lock); return; }
-    const destination = DESTINATIONS.find(([code]) => code === v.destination);
-    if (!destination) { notify('Choose a valid release destination.'); return; }
-    if (v.destination === '103001') {
-      const item = ITEMS.find((i) => i.code === v.outputItem);
-      if (!item || !item.tracked) { notify('Choose a tracked inventory item for an inventory release.'); return; }
-      if (!(Number(v.outputQty) > 0)) { notify('Inventory quantity must be greater than zero.'); return; }
-      if (!WAREHOUSES.some((w) => w.code === v.outputWarehouse)) { notify('Choose a valid output warehouse.'); return; }
-    }
-    if (v.destination === 'asset:category') {
-      if (!String(v.assetCode || '').trim() || !String(v.assetName || '').trim()) { notify('An asset release needs an asset code and name.'); return; }
-      if (ASSETS.some((a) => a.code === String(v.assetCode).trim())) { notify('That asset code already exists.'); return; }
-      if (!ASSET_CATEGORIES.some((c) => c.code === v.assetCategory)) { notify('Choose a valid asset category.'); return; }
-    }
-    const id = 'WIP-R-' + String(PROJECT_WIP_RELEASES.length + 1).padStart(3, '0');
+    ev.preventDefault();
+    const form = ev.target;
+    if (!form.reportValidity()) return;
+    const v = Object.fromEntries(new FormData(form));
     try {
-      runTransaction(() => {
-        const journalId = 'GL-' + id;
-        const costObject = String(v.project || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
-        const project = PROJECTS.some((p) => p.code === costObject) ? costObject : '';
-        const assetCategory = v.destination === 'asset:category' ? ASSET_CATEGORIES.find((c) => c.code === v.assetCategory) : null;
-        const destinationAccount = v.destination === 'asset:category' ? assetCategory.assetAccount : v.destination;
-        postJournal({id: journalId, date: v.date, narrative: `WIP release ${v.project} · ${v.reason}`, source: 'WIP', subtype: 'Release', reference: v.reference, links: {wipRelease: id}, lines: [{account: destinationAccount, project, debit: amount, credit: 0}, {account: WIP_ACCOUNT, project, debit: 0, credit: amount}]});
-        let outputRef = '';
-        if (v.destination === '103001') {
-          const qty = Number(v.outputQty); const unitCost = amount / qty;
-          const batch = addBatch({item: v.outputItem, warehouse: v.outputWarehouse, qty, unitCost, source: 'WIP release', reference: id, received: v.date});
-          batch.unitCost = unitCost; batch.value = amount;
-          const movement = registerStockMovement({id: 'MV-WIP-' + id, date: v.date, type: 'receipt', item: v.outputItem, warehouse: v.outputWarehouse, qty, unitCost, value: amount, source: 'WIP release', sourceType: 'wip-release-output', sourceDocument: id, reference: id, project, location: v.outputWarehouse, reason: v.reason, batch: batch.id, inventoryAccount: destinationAccount});
-          outputRef = batch.id;
-          PROJECT_WIP_RELEASES.push({id, costObject, project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputMoveId: movement.id, outputItem: v.outputItem || '', outputQty: Number(v.outputQty) || 0, outputWarehouse: v.outputWarehouse || '', assetCode: v.assetCode || '', custom: readCustomFields(form, 'WIP release', {})});
-        } else if (v.destination === 'asset:category') {
-          const asset = {code: String(v.assetCode).trim(), name: String(v.assetName).trim(), category: v.assetCategory, location: 'HQ', custodian: currentUser().name, date: v.date, inService: v.date, cost: amount, residual: 0, life: setting('assets', 'defaultLife', 7), method: setting('assets', 'defaultMethod', 'straight line'), rate: 0, status: 'in use', serial: '', supplier: '', invoiceRef: id};
-          ASSETS.push(asset);
-          ASSET_MOVEMENTS.push({id: 'AM-WIP-' + id, asset: asset.code, date: v.date, type: 'acquisition', amount, source: 'WIP release', sourceType: 'asset-capitalisation', sourceDocument: id, reference: id, notes: v.reason, assetAccount: destinationAccount});
-          outputRef = asset.code;
-          PROJECT_WIP_RELEASES.push({id, costObject, project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputItem: '', outputQty: 0, outputWarehouse: '', assetCode: asset.code, custom: readCustomFields(form, 'WIP release', {})});
-        } else {
-          PROJECT_WIP_RELEASES.push({id, costObject, project, date: v.date, amount, reference: v.reference, reason: v.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputItem: '', outputQty: 0, outputWarehouse: '', assetCode: '', custom: readCustomFields(form, 'WIP release', {})});
-        }
-      }, 'wip-release');
-    } catch (error) { notify(`WIP release failed: ${error.message}`); return; }
-    globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: id, action: 'WIP released', category: 'Accounting', reason: v.reason});
-    notify('WIP released to the selected destination.'); navigate({module: 'wip', tab: 'release'});
+      const result = commandWipRelease({
+        costObject: v.project,
+        amount: v.amount,
+        date: v.date,
+        destination: v.destination,
+        reference: v.reference,
+        reason: v.reason,
+        outputItem: v.outputItem,
+        outputQty: v.outputQty,
+        outputWarehouse: v.outputWarehouse,
+        assetCode: v.assetCode,
+        assetName: v.assetName,
+        assetCategory: v.assetCategory,
+      }, {type: 'ui', actor: currentUser().id});
+      notify(`WIP released: ${result.documents[0].id} posted through the canonical service.`);
+      globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: result.documents[0].id, action: 'WIP released', category: 'Accounting', reason: v.reason});
+    } catch (error) {
+      notify(`WIP release failed: ${error.message}`);
+      return;
+    }
+    navigate({module: 'wip', tab: 'release'});
   });
   document.querySelector('[data-wip-correction-form]')?.addEventListener('submit', (ev) => {
     ev.preventDefault(); if (!accessCan('wip', 'release', 'edit')) { notify('The current user is not permitted to correct WIP releases.'); return; } const form = ev.target; if (!form.reportValidity()) return;
@@ -299,6 +274,8 @@ export function commandWipCost(payload, attribution = {}) {
   if (String(source.date || '') > String(payload.date || '')) throw new Error(`The source line ${source.docId}:L${source.lineNo} is dated ${source.date}; it cannot support an earlier WIP accumulation on ${payload.date}.`);
   const available = wipSourceAvailableAt(source.key, payload.date);
   if (amount > available + 0.005) throw new Error(`The amount exceeds the ${available} remaining eligible amount on ${source.docId} line ${source.lineNo} as at ${payload.date}.`);
+  const totalAllocated = round2(PROJECT_COSTS.filter((cost) => !cost.reversed && sourceKey(cost) === source.key).reduce((sum, cost) => sum + Number(cost.amount || 0), 0));
+  if (totalAllocated + amount > Number(source.amount || 0) + 0.005) throw new Error(`A backdated accumulation would raise total allocations on ${source.docId} line ${source.lineNo} to ${round2(totalAllocated + amount)}, above the original eligible ${source.amount}.`);
   const id = 'WIP-C-' + String(PROJECT_COSTS.length + 1).padStart(4, '0');
   let journalId = '';
   const costObject = String(payload.costObject || GENERAL_OBJECT).trim() || GENERAL_OBJECT;

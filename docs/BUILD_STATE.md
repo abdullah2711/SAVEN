@@ -1861,3 +1861,13 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Historical batch availability derives from receipt/issue evidence rather than current remaining;
   current allocation retains live availability.
 - Verification: **277/277 design tests**, **54/54 browser journeys**.
+
+### Backdated WIP/batch timelines and canonical native WIP forms — 5 December 2026
+
+- WIP accumulation rejects a backdated cost that would raise total source allocations above the
+  original eligible expenditure, even when the proposed date's balance appears sufficient.
+- Backdated batch allocation validates every subsequent batch movement date and refuses allocations
+  that would make later stock negative.
+- Native WIP cost and release forms now invoke the canonical `wip.cost.accumulate` / `wip.release`
+  services instead of duplicating posting and validation.
+- Verification: **279/279 design tests**, **54/54 browser journeys**.

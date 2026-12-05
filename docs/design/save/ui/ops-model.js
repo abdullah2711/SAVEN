@@ -176,10 +176,24 @@ export function allocateBatches(item, warehouse, qty, method = '', asOf = BUSINE
     const effective = availableFor(b);
     if (effective <= tolerance) continue;
     const take = roundQuantity(Math.min(left, effective), item);
-    b.remaining = roundQuantity(Math.max(0, Number(b.remaining || 0) - take), item);
-    if (batchRemainingAt(b, BUSINESS_TODAY) <= tolerance) b.status = 'depleted';
     picks.push({batch: b.id, qty: take, unitCost: b.unitCost, expiry: b.expiry, warehouse: b.warehouse});
-    left = roundQuantity(left - take, item);
+    left = roundQuantity(left - take);
+  }
+  if (String(asOf) < BUSINESS_TODAY) {
+    for (const pick of picks) {
+      const dates = [...new Set(STOCK_MOVES.filter((movement) => movement.batch === pick.batch && !movement.reversed && !movement.cancelled && String(movement.date || '') >= String(asOf)).map((movement) => movement.date))].sort();
+      for (const date of dates) {
+        if (batchRemainingAt(pick.batch, date) - pick.qty < -tolerance) {
+          throw new Error(`Backdated allocation of ${pick.qty} on ${pick.batch} would make stock negative on ${date}. Resolve subsequent movements first.`);
+        }
+      }
+    }
+  }
+  for (const pick of picks) {
+    const b = BATCHES.find((batch) => batch.id === pick.batch);
+    if (!b) continue;
+    b.remaining = roundQuantity(Math.max(0, Number(b.remaining || 0) - pick.qty), item);
+    if (batchRemainingAt(b, BUSINESS_TODAY) <= tolerance) b.status = 'depleted';
   }
   return picks;
 }
