@@ -11,7 +11,7 @@ readiness.
   Engineering Acceptance Mandate**, 5 December 2026 (recorded in the session and summarised in
   `docs/design/MANDATE-2026-12-05.md`).
 - Previous implementation checkpoint: `2812c09`; selected-module accent removal `64d77d9`.
-- Working branch: `opencode/design-theme-v1`. Implementation commits: `ce0cade` (document/print/authorization), `1d6d1ed` (report printing), `017c079` (historical settlement history), `9647ffd` (settlement/reconciliation foundation), `5361341` (immutable lifecycle and policy snapshots), `8e5dd64` (effective-dated history and policy finalization), `f8ca95f` (allocation identity authority and lifecycle rollback), `c49494e` (populated replay, preview immutability, dated WIP/batches, POS print), `fa78f50` (journal deletion history, WIP timeline, POS discounts, evidence-based batches).
+- Working branch: `opencode/design-theme-v1`. Implementation commits: `ce0cade` (document/print/authorization), `1d6d1ed` (report printing), `017c079` (historical settlement history), `9647ffd` (settlement/reconciliation foundation), `5361341` (immutable lifecycle and policy snapshots), `8e5dd64` (effective-dated history and policy finalization), `f8ca95f` (allocation identity authority and lifecycle rollback), `c49494e` (populated replay, preview immutability, dated WIP/batches, POS print), `fa78f50` (journal/WIP/POS/batch corrections), `bbbd92e` (backdated WIP/batch timelines, canonical native WIP forms).
 - Precedence: newest owner direction > `AGENTS.md` > engineering standards > this register.
   Existing valid accounting, lifecycle, access and Studio scope is retained; advanced dashboards,
   full Studio and general integration expansion are deferred, not deleted.
