@@ -25,6 +25,8 @@ export function effectiveAllocations(payments = [], invoiceId = '') {
 export function cancelPaymentRecord(payment, {date, sourceId = '', reason = 'Payment cancelled'} = {}) {
   if (!can('accounting', 'payments', 'cancel')) return {ok: false, reason: 'The current user is not permitted to cancel receipts or payments.'};
   if (!payment) return {ok: false, reason: 'Payment was not found.'};
+  if (!date) return {ok: false, reason: 'A cancellation effective date is required.'};
+  if (payment.date && String(date) < String(payment.date)) return {ok: false, reason: `A cancellation dated ${date} cannot precede the payment dated ${payment.date}.`};
   if (payment.deleted) return {ok: false, reason: 'A deleted payment cannot be cancelled.'};
   if (payment.state === 'cancelled') {
     if (payment.cancellation?.sourceId === sourceId) return {ok: true, replayed: true, payment};
@@ -52,8 +54,10 @@ export function cancelPaymentRecord(payment, {date, sourceId = '', reason = 'Pay
 export function deletePaymentRecord(payment, {date, sourceId = '', reason = 'Logical deletion'} = {}) {
   if (!can('accounting', 'payments', 'delete')) return {ok: false, reason: 'The current user is not permitted to delete receipts or payments.'};
   if (!payment) return {ok: false, reason: 'Payment was not found.'};
+  if (!date) return {ok: false, reason: 'A deletion effective date is required.'};
   if (payment.deleted) return {ok: true, replayed: true, payment};
   if (payment.state !== 'cancelled') return {ok: false, reason: 'Cancel the payment before deleting it. Posted cash and bank records are never physically removed.'};
+  if (payment.cancelledAt && String(date) < String(payment.cancelledAt)) return {ok: false, reason: `A deletion dated ${date} cannot precede the cancellation dated ${payment.cancelledAt}.`};
   payment.deleted = true;
   payment.deletedAt = date;
   payment.deletedBy = sourceId;

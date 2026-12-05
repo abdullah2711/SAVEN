@@ -4412,6 +4412,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   };
   const cancelInvoiceDocument = (target, {date = BUSINESS_TODAY, reason = 'Erroneous transaction cancelled'} = {}) => {
     const kind = target?.kind === 'purchase' ? 'purchase' : 'sales';
+    if (target && target.date && String(date) < String(target.date)) return {ok: false, reason: `A cancellation dated ${date} cannot precede the document dated ${target.date}.`};
     const impact = invoiceCancellationImpact(target);
     if (!impact.ok) return impact;
     const {links, paid} = impact;
@@ -9011,6 +9012,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (kind === 'journal') {
       const doc = J.session.find((d) => d.id === payload.document);
       if (!doc) commandProblem('Journal not found.');
+      if (doc.date && String(payload.date) < String(doc.date)) commandProblem(`A cancellation dated ${payload.date} cannot precede the journal dated ${doc.date}.`);
       if (CANCELLED.has(doc.id)) return {ok: true, status: 'reconciled', documents: [{type: 'journal', id: doc.id, state: 'cancelled'}], message: `${doc.id} was already cancelled.`, reconciled: true};
       const deps = journalDependencies(doc.id);
       if (deps.length) commandProblem(`Journal is linked to ${deps.length} dependent record(s) and cannot be cancelled.`);
@@ -9056,6 +9058,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!payload.reason) commandProblem('A reversal reason is required.');
     const original = journalDocs().find((d) => d.id === payload.journal) || J.session.find((d) => d.id === payload.journal);
     if (!original) commandProblem('Journal not found.');
+    if (original.date && String(payload.date) < String(original.date)) commandProblem(`A reversal dated ${payload.date} cannot precede the original journal dated ${original.date}.`);
     if (CANCELLED.has(original.id)) commandProblem('The original journal is cancelled; no reversal is required.');
     const id = 'JE-2026-R' + String(900 + J.session.length + 1);
     const reversal = {id, date: payload.date, narrative: `Reversal of ${original.id} · ${payload.reason}`, party: original.party || '', source: 'Reversal', subtype: 'Reversal', reference: original.reference || original.id, location: original.location || 'HQ', state: 'draft', reversalOf: original.id, lines: (original.lines || []).map((l) => ({account: l.account, debit: l.credit, credit: l.debit, party: l.party || '', project: l.project || '', location: l.location || 'HQ', costCentre: l.costCentre || ''})), sourceAttribution: {...source, command: 'document.reverse'}};

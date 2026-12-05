@@ -30,6 +30,7 @@ export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TOD
   if (!can('wip', 'release', 'edit') && !can('wip', 'release', 'create')) return {ok: false, reason: 'The current user has no WIP release correction authority.'};
   const release = PROJECT_WIP_RELEASES.find((r) => r.id === releaseId);
   if (!release) return {ok: false, reason: `WIP release ${releaseId} was not found.`};
+  if (String(date) < String(release.date || '')) return {ok: false, reason: `A correction dated ${date} cannot precede the original release dated ${release.date}.`};
   if (!Number.isFinite(Number(newAmount)) || Number(newAmount) <= 0) return {ok: false, reason: 'A positive corrected release amount is required.'};
   const lock = postingProblem(date);
   if (lock) return {ok: false, reason: lock};
@@ -166,6 +167,7 @@ export function reverseWipCost({costId, date = BUSINESS_TODAY, sourceId = '', re
   if (!can('wip', 'costs', 'edit')) return {ok: false, reason: 'The current user has no WIP cost correction authority.'};
   const cost = PROJECT_COSTS.find((entry) => entry.id === costId);
   if (!cost) return {ok: false, reason: `WIP cost ${costId} was not found.`};
+  if (String(date) < String(cost.date || '')) return {ok: false, reason: `A reversal dated ${date} cannot precede the original cost dated ${cost.date}.`};
   const lock = postingProblem(date);
   if (lock) return {ok: false, reason: lock};
   const key = `${sourceId}|${costId}`;
