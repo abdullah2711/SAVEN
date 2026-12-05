@@ -13,7 +13,7 @@ import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BA
 import {icon} from './icons.js';
 import {featureView, bindFeatures} from './features.js';
 import {SETTINGS_CATEGORIES, SETTINGS_TABS, settingsCategoryFor} from './settings-ia.js';
-import {STOCK_MOVES, stockOf, WAREHOUSES, BATCHES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement} from './ops-model.js';
+import {STOCK_MOVES, stockOf, WAREHOUSES, BATCHES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement, roundQuantity} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE, accountSetting} from './settings-store.js';
@@ -8612,7 +8612,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const item = resolveItem(line.item);
       const account = line.account || (isSales ? item.income : (item.tracked ? '204001' : item.expense));
       resolveAccount(account, 'account');
-      const qty = Number(line.qty); const price = Number(line.price);
+      const qty = roundQuantity(Number(line.qty), item.code); const price = Number(line.price);
       if (!(qty > 0)) commandProblem(`Quantity for ${item.code} must be greater than zero.`);
       if (!(price >= 0)) commandProblem(`Price for ${item.code} must not be negative.`);
       return {item: item.code, account, project: line.project || '', qty: String(qty), price: String(price), discountType: line.discountType || '', discountValue: String(line.discountValue || ''), tax: String(resolveTax(kind, item, line.tax)), description: line.description || item.name};

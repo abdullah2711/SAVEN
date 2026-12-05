@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {setCurrentUser, AUTH_DENIALS, authorize, userById, can} from '../docs/design/save/ui/access-store.js';
 import {guardWrite, classifyClick} from '../docs/design/save/ui/write-guard.js';
-import {createScreens, INVOICES} from '../docs/design/save/ui/screens.js';
+import {createScreens, INVOICES, PROJECT_COSTS} from '../docs/design/save/ui/screens.js';
 import {chart} from '../docs/design/save/ui/accounting-model.js';
 import {createCoreCommandService, commandEnvelope} from '../docs/design/save/ui/core-command-service.js';
 import {businessStateFingerprint, COMMAND_BY_ID, resetCommandState, executeBusinessCommand} from '../docs/design/save/ui/business-commands.js';
@@ -620,4 +620,19 @@ test('backdated batch allocation cannot make a later stock balance negative', ()
   ensureOpeningBatches('ITM-INK');
   BATCHES.filter((batch) => batch.item === 'ITM-INK' && batch.id !== 'BAT-ORACLE-BACKDATE' && batch.warehouse === 'WH-KHI').forEach((batch) => { batch.status = 'blocked'; });
   assert.throws(() => allocateBatches('ITM-INK', 'WH-KHI', 0.5, 'fifo', '2026-11-05'), /negative|subsequent/);
+});
+
+
+test('canonical WIP consolidation preserves custom fields and source attribution', () => {
+  setCurrentUser('u-owner');
+  const source = wipSources().find((entry) => wipSourceAvailable(entry.key) >= 10);
+  assert.ok(source);
+  const cost = commandWipCost({date: '2026-11-22', sourceDocument: source.docId, sourceLine: source.lineNo, amount: 10, classification: 'capitalise', costObject: 'WIP-CUSTOM-ORACLE', custom: {site: 'Block A', approvedBy: 'Owner'}}, {type: 'ui', actor: 'u-owner'});
+  assert.equal(cost.ok, true, cost.reason);
+  const record = PROJECT_COSTS.find((entry) => entry.id === cost.documents[0].id);
+  assert.equal(record.custom.site, 'Block A');
+  assert.equal(record.custom.approvedBy, 'Owner');
+  assert.equal(record.sourceAttribution.command, 'wip.cost.accumulate');
+  assert.equal(record.sourceAttribution.actor, 'u-owner');
+  assert.equal(record.sourceId, source.docId);
 });

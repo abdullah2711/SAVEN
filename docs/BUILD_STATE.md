@@ -1871,3 +1871,12 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Native WIP cost and release forms now invoke the canonical `wip.cost.accumulate` / `wip.release`
   services instead of duplicating posting and validation.
 - Verification: **279/279 design tests**, **54/54 browser journeys**.
+
+### Native WIP consolidation and quantity precision — 5 December 2026
+
+- Native WIP forms now call the canonical services; custom fields and source attribution are
+  preserved on the governed records.
+- Canonical sales/purchase command quantities are rounded through the shared item/UOM precision
+  contract before calculation.
+- Verification: **280/280 design tests**, WIP/projects/stock/manufacturing/invoice/POS browser
+  journeys pass.

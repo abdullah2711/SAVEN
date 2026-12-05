@@ -213,6 +213,7 @@ export function bind(render, notify, navigate) {
         date: v.date,
         classification: v.classification,
         description: v.description,
+        custom: readCustomFields(form, 'WIP cost', {}),
       }, {type: 'ui', actor: currentUser().id});
       notify(`WIP cost ${result.documents[0].id} saved and accumulated through the canonical service.`);
       globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: result.documents[0].id, action: 'WIP cost accumulated', category: 'Accounting', reason: v.classification});
@@ -241,6 +242,7 @@ export function bind(render, notify, navigate) {
         assetCode: v.assetCode,
         assetName: v.assetName,
         assetCategory: v.assetCategory,
+        custom: readCustomFields(form, 'WIP release', {}),
       }, {type: 'ui', actor: currentUser().id});
       notify(`WIP released: ${result.documents[0].id} posted through the canonical service.`);
       globalThis.__SAVEN_AUDIT__?.({module: 'wip', record: result.documents[0].id, action: 'WIP released', category: 'Accounting', reason: v.reason});
@@ -286,7 +288,7 @@ export function commandWipCost(payload, attribution = {}) {
       const debit = payload.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
       postJournal({id: journalId, date: payload.date, narrative: `WIP cost ${costObject} · ${payload.description || source.description}`, party: source.party || '', source: 'WIP', subtype: payload.classification === 'capitalise' ? 'Cost accumulation' : 'Expense', lines: [{account: debit, project, debit: amount, credit: 0}, {account: source.account, party: source.party || '', project, debit: 0, credit: amount}], reference: source.docId});
     }
-    PROJECT_COSTS.push({id, costObject, project, date: payload.date, description: payload.description || source.description, amount, classification: payload.classification, sourceType: source.type, sourceId: source.docId, sourceAttribution: {...attribution, command: 'wip.cost.accumulate'}, sourceLine: String(source.lineNo), sourceKey: source.key, sourceAmount: source.amount, sourceDate: source.date, sourceAccount: source.account, sourceParty: source.party || '', sourceRef: `${source.docId}:L${source.lineNo}`, journalId});
+    PROJECT_COSTS.push({id, costObject, project, date: payload.date, description: payload.description || source.description, amount, classification: payload.classification, sourceType: source.type, sourceId: source.docId, sourceAttribution: {...attribution, command: 'wip.cost.accumulate'}, custom: payload.custom || {}, sourceLine: String(source.lineNo), sourceKey: source.key, sourceAmount: source.amount, sourceDate: source.date, sourceAccount: source.account, sourceParty: source.party || '', sourceRef: `${source.docId}:L${source.lineNo}`, journalId});
   }, 'command-wip-cost');
   return {ok: true, status: 'posted', documents: [{type: 'wip-cost', id, journalId}], totals: {amount}, balance: wipBalance(costObject)};
 }
@@ -343,15 +345,15 @@ export function commandWipRelease(payload, attribution = {}) {
       batch.unitCost = unitCost; batch.value = amount;
       const movement = registerStockMovement({id: 'MV-WIP-' + id, date: payload.date, type: 'receipt', item: payload.outputItem, warehouse: payload.outputWarehouse, qty, unitCost, value: amount, source: 'WIP release', sourceType: 'wip-release-output', sourceDocument: id, reference: id, project, location: payload.outputWarehouse, reason: payload.reason, batch: batch.id, inventoryAccount: destinationAccount});
       outputRef = batch.id;
-      PROJECT_WIP_RELEASES.push({id, costObject, project, date: payload.date, amount, reference: payload.reference, reason: payload.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputMoveId: movement.id, outputItem: payload.outputItem || '', outputQty: Number(payload.outputQty) || 0, outputWarehouse: payload.outputWarehouse || '', assetCode: payload.assetCode || ''});
+      PROJECT_WIP_RELEASES.push({id, costObject, project, date: payload.date, amount, reference: payload.reference, reason: payload.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputMoveId: movement.id, outputItem: payload.outputItem || '', outputQty: Number(payload.outputQty) || 0, outputWarehouse: payload.outputWarehouse || '', assetCode: payload.assetCode || '', custom: payload.custom || {}, sourceAttribution: {...attribution, command: 'wip.release'}});
     } else if (payload.destination === 'asset:category') {
       const asset = {code: String(payload.assetCode).trim(), name: String(payload.assetName).trim(), category: payload.assetCategory, location: 'HQ', custodian: currentUser().name, date: payload.date, inService: payload.date, cost: amount, residual: 0, life: setting('assets', 'defaultLife', 7), method: setting('assets', 'defaultMethod', 'straight line'), rate: 0, status: 'in use', serial: '', supplier: '', invoiceRef: id};
       ASSETS.push(asset);
       ASSET_MOVEMENTS.push({id: 'AM-WIP-' + id, asset: asset.code, date: payload.date, type: 'acquisition', amount, source: 'WIP release', sourceType: 'asset-capitalisation', sourceDocument: id, reference: id, notes: payload.reason, assetAccount: destinationAccount});
       outputRef = asset.code;
-      PROJECT_WIP_RELEASES.push({id, costObject, project, date: payload.date, amount, reference: payload.reference, reason: payload.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputItem: '', outputQty: 0, outputWarehouse: '', assetCode: asset.code});
+      PROJECT_WIP_RELEASES.push({id, costObject, project, date: payload.date, amount, reference: payload.reference, reason: payload.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputItem: '', outputQty: 0, outputWarehouse: '', assetCode: asset.code, custom: payload.custom || {}, sourceAttribution: {...attribution, command: 'wip.release'}});
     } else {
-      PROJECT_WIP_RELEASES.push({id, costObject, project, date: payload.date, amount, reference: payload.reference, reason: payload.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputItem: '', outputQty: 0, outputWarehouse: '', assetCode: ''});
+      PROJECT_WIP_RELEASES.push({id, costObject, project, date: payload.date, amount, reference: payload.reference, reason: payload.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputItem: '', outputQty: 0, outputWarehouse: '', assetCode: '', custom: payload.custom || {}, sourceAttribution: {...attribution, command: 'wip.release'}});
     }
   }, 'command-wip-release');
   const releaseRecord = PROJECT_WIP_RELEASES.find((r) => r.id === id);
