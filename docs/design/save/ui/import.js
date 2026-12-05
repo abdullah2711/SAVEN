@@ -228,6 +228,7 @@ function applyRows(typeId, rows, ctx, batchNo) {
       const code = String(v.Code).trim(), category = String(v.Category).trim();
       const cat = ASSET_CATEGORIES.find((c) => c.code === category) || ASSET_CATEGORIES[0];
       const date = String(v['Acquisition date']), inService = String(v['In-service date']);
+      if (inService && date && inService < date) throw new Error(`Asset ${code} has an in-service date before acquisition.`);
       const cost = round2(v.Cost), accum = round2(v['Accumulated depreciation']), revaluation = round2(v.Revaluation), impairment = round2(v.Impairment);
       ASSETS.push({code, name: String(v.Name).trim(), category: cat.code, location: String(v.Location || 'HQ').trim(), custodian: String(v.Custodian || '').trim(), date, inService, cost, residual: 0, life: Number(v['Life years'] || cat.life || 1), method: String(v.Method || cat.method || 'straight line').trim().toLowerCase(), rate: Number(v.Rate || cat.rate || 0), status: 'in use', serial: '', supplier: String(v.Supplier || '').trim(), invoiceRef: String(v.Document || '').trim(), condition: 'good', notes: 'Opening import ' + batchNo, openingImported: true});
       ASSET_MOVEMENTS.push({id: 'AM-IMP-' + batchNo + '-C' + (i + 1), asset: code, date, type: 'acquisition', amount: cost, source: 'Opening import', reference: batchNo, notes: 'Opening acquisition cost'});

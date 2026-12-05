@@ -11,7 +11,7 @@ import {postJournal} from './ledger-store.js';
 import {runTransaction} from './transaction.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {issueValuation, batchIssueCost} from './costing.js';
-import {currentUser, can as accessCan} from './access-store.js';
+import {currentUser, can as accessCan, resourceAllowed} from './access-store.js';
 import {recalculateWipRelease, reverseWipCost} from './wip-recalc.js';
 import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell} from './custom-fields.js';
 
@@ -335,6 +335,7 @@ export function commandWipCost(payload, attribution = {}) {
   let journalId = '';
   let stockMovementIds = [];
   const costObject = String(payload.costObject || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
+  if (PROJECTS.some((p) => p.code === costObject) && !resourceAllowed('projects', costObject)) throw new Error('The cost object is outside the current resource scope.');
   const project = PROJECTS.some((p) => p.code === costObject) ? costObject : '';
   runTransaction(() => {
     let debit = payload.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
@@ -402,6 +403,7 @@ export function commandWipRelease(payload, attribution = {}) {
     if (!item || !item.tracked) throw new Error('Choose a tracked inventory item for an inventory release.');
     if (!(Number(payload.outputQty) > 0)) throw new Error('Inventory quantity must be greater than zero.');
     if (!WAREHOUSES.some((w) => w.code === payload.outputWarehouse)) throw new Error('Choose a valid output warehouse.');
+    if (!resourceAllowed('items', payload.outputItem) || !resourceAllowed('warehouses', payload.outputWarehouse)) throw new Error('The output item or warehouse is outside the current resource scope.');
   }
   if (payload.destination === 'asset:category') {
     if (!String(payload.assetCode || '').trim() || !String(payload.assetName || '').trim()) throw new Error('An asset release needs an asset code and name.');
@@ -410,6 +412,7 @@ export function commandWipRelease(payload, attribution = {}) {
   }
   const id = 'WIP-R-' + String(PROJECT_WIP_RELEASES.length + 1).padStart(3, '0');
   const costObject = object;
+  if (PROJECTS.some((p) => p.code === costObject) && !resourceAllowed('projects', costObject)) throw new Error('The cost object is outside the current resource scope.');
   const project = PROJECTS.some((p) => p.code === costObject) ? costObject : '';
   const assetCategory = payload.destination === 'asset:category' ? ASSET_CATEGORIES.find((c) => c.code === payload.assetCategory) : null;
   const destinationAccount = payload.destination === 'asset:category' ? assetCategory.assetAccount : payload.destination;
