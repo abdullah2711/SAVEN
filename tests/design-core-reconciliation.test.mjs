@@ -159,3 +159,15 @@ test('receipt cancellation after an earlier allocation release preserves the rel
   assert.equal(screens.journalDocsForLedger('2026-11-30').some((doc) => doc.id.startsWith('GL-REL-' + paymentId)), false);
   for (const asOf of ['2026-11-28', '2026-11-30']) assert.equal(screens.coreReconciliation(asOf).receivables.difference, 0, `AR does not reconcile at ${asOf}`);
 });
+
+
+test('advance applications cannot predate the advance or target document', () => {
+  setCurrentUser('u-owner');
+  const advance = screens.commands['payments.advance.create']({party: 'Atlas Studio', direction: 'receive', date: '2026-11-20', amount: 200, cashAccount: 'CB-0001', method: 'Bank transfer'});
+  assert.equal(advance.ok, true, advance.reason);
+  const invoice = screens.commands['sales.invoice.create']({party: 'Atlas Studio', date: '2026-11-25', due: '2026-12-25', reference: 'CHRONO-AR', lines: [{item: 'ITM-PACK', qty: 1, price: 500, tax: 0}]});
+  postInvoice(invoice.documents[0].id);
+  assert.throws(() => screens.commands['payments.advance.apply']({advance: advance.documents?.[0]?.advance || advance.documents?.[0]?.id, document: invoice.documents[0].id, amount: 200, date: '2026-11-10'}), /cannot precede|available as at|not effective/);
+  const valid = screens.commands['payments.advance.apply']({advance: advance.documents?.[0]?.advance || advance.documents?.[0]?.id, document: invoice.documents[0].id, amount: 200, date: '2026-11-26'});
+  assert.equal(valid.ok, true, valid.reason);
+});

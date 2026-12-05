@@ -9001,6 +9001,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     auditDoc('command-advance', id, `${direction} advance recorded via canonical command`, 'advance');
     return {ok: true, status: 'posted', documents: [{type: 'advance', id, direction}], totals: {amount}, message: `Advance ${id} recorded for ${party.name}.`};
   }
+  function requireEventChronology(date, dependencies, label = 'Transaction') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) commandProblem(`${label} needs a valid effective date.`);
+    for (const dependency of dependencies) {
+      if (dependency?.date && String(dependency.date) > String(date)) {
+        commandProblem(`${label} dated ${date} cannot precede ${dependency.label || 'its source'} dated ${dependency.date}.`);
+      }
+    }
+  }
+
   function commandAdvanceApply(payload) {
     const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
     const advance = ADVANCES.find((a) => a.id === payload.advance);
@@ -9012,8 +9021,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const invoice = invoiceRows(kind).find((r) => r.id === payload.document);
     if (!invoice) commandProblem('Document not found.');
     if (invoice.party !== advance.party) commandProblem(`${invoice.id} belongs to ${invoice.party}, not ${advance.party}.`);
-    if (!['posted'].includes(invoice.state)) commandProblem('Only a posted document can receive an advance.');
-    if (amount > invoice.balance + 0.005) commandProblem(`Amount exceeds the ${invoice.balance} balance on ${invoice.id}.`);
+    requireEventChronology(payload.date, [{date: advance.date, label: `advance ${advance.id}`}, {date: invoice.date, label: `document ${invoice.id}`}], 'Advance application');
+    const historical = invoiceRows(kind, payload.date).find((r) => r.id === payload.document);
+    if (!historical) commandProblem(`${invoice.id} is not effective as at ${payload.date}.`);
+    if (!['posted'].includes(historical.state)) commandProblem('Only a posted document can receive an advance.');
+    if (amount > historical.balance + 0.005) commandProblem(`Amount exceeds the ${historical.balance} balance on ${invoice.id} as at ${payload.date}.`);
+    const appliedAt = advanceAppliedAt(advance.id, payload.date);
+    const availableAt = round2(Number(advance.amount) - appliedAt);
+    if (amount > availableAt + 0.005) commandProblem(`Only ${availableAt} of ${advance.id} is available as at ${payload.date}.`);
+    if (Number(advance.applied || 0) + amount > Number(advance.amount) + 0.005) commandProblem(`The application would exceed the original ${advance.amount} advance.`);
     const applicationId = nextAdvanceAppId();
     runTransaction(() => {
       advance.applied = round2(Number(advance.applied || 0) + amount);

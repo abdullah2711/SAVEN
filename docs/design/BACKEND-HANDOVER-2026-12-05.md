@@ -56,7 +56,7 @@ Where this addendum is more specific, it governs new backend work.
 }
 ```
 
-Ordinary transaction posting must validate and persist only the bounded journal and effects of that transaction. Whole-ledger reconstruction during posting is prohibited; ledger projections are read models rebuilt asynchronously or on demand under a separate bounded job.
+Every dependent event must validate source/destination identity, effective dates, historical availability, period state and the affected subsequent timeline. A backdated application may not precede its advance or target document, and may not create an impossible historical balance. Ordinary transaction posting must validate and persist only the bounded journal and effects of that transaction. Whole-ledger reconstruction during posting is prohibited; ledger projections are read models rebuilt asynchronously or on demand under a separate bounded job.
 
 Execution order is fixed: validate → resolve principal → membership/business/entitlement/capability
 → exact operation permission → target ownership/state/period → resource scope → fields → amount limit

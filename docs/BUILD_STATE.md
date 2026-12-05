@@ -1959,3 +1959,11 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Payment validation is bounded to the payment transaction; the Rust/PostgreSQL handover explicitly
   prohibits whole-ledger reconstruction during ordinary posting.
 - Verification: **290/290 design tests**, POS/invoice/payment/ageing/order/document journeys pass.
+
+### Shared dependent-event chronology and advance application validation — 6 December 2026
+
+- Added a shared `requireEventChronology` validator and applied it to advance applications: an
+  application cannot predate the advance receipt or target document, must use a posted document
+  effective on the application date, must fit the historical advance balance and cannot exceed the
+  original advance.
+- Verification: **291/291 design tests**, invoice/payment/ageing/order/document journeys pass.
