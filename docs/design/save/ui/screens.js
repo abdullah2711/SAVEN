@@ -3551,7 +3551,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const total = round2(Number(pay.amount) || 0);
         const allocated = round2(allocations.reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
         const remainder = round2(Math.max(0, total - allocated));
-        const tenders = (pay.tenders || []).filter((tender) => Number(tender.amount) > 0);
+        const tenders = (pay.settledTenders || pay.tenders || []).filter((tender) => Number(tender.amount) > 0);
         if (tenders.length) {
           let accepted = total;
           for (const tender of tenders) {
@@ -4006,8 +4006,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     for (const payment of payments || []) {
       const matches = allocationsForInvoice(payment, invoiceId);
       if (!matches.length) continue;
-      const amount = round2(matches.reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
-      for (const allocation of matches) { allocation.releasedAt = date; allocation.releaseReason = reason || 'Invoice cancelled'; }
+      const amount = round2(matches.filter((allocation) => !allocation.releasedAt).reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
+      if (!amount) continue;
+      for (const allocation of matches.filter((entry) => !entry.releasedAt)) {
+        allocation.releasedAt = date;
+        allocation.releaseReason = reason || 'Invoice cancelled';
+        allocation.releaseHistory = [...(allocation.releaseHistory || []), {date, reason: reason || 'Invoice cancelled'}];
+      }
       payment.unallocated = round2((Number(payment.unallocated) || 0) + amount);
       payment.history = [...(payment.history || []), {at: date, action: 'unallocated', detail: `${money(amount)} released because ${invoiceId} was cancelled; funds retained. ${reason || ''}`.trim()}];
       released = round2(released + amount);
@@ -8551,9 +8556,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     freezeInvoicePosting(invoice, 'sales');
     const number = nextDocNumber('receipt', date);
     NUMBERING.receipt.next = (NUMBERING.receipt.next || 1) + 1;
-    const posPayment = {id: number, date, party, account: allocations.length > 1 ? `${allocations.length} accounts` : (allocations[0]?.account || ''), amount: gross, direction: 'receive', method: allocations.length > 1 ? 'Split tender' : (allocations[0]?.method || 'cash'), reference: reference || '', notes: `POS sale ${profile || ''}`.trim(), against: id, allocations, advance: 0, tenders: (tenders || []).map((t) => ({...t, amount: round2(Number(t.amount) || 0)})), change, session: true};
+    const posPayment = {id: number, date, party, account: allocations.length > 1 ? `${allocations.length} accounts` : (allocations[0]?.account || ''), amount: gross, direction: 'receive', method: allocations.length > 1 ? 'Split tender' : (allocations[0]?.method || 'cash'), reference: reference || '', notes: `POS sale ${profile || ''}`.trim(), against: id, allocations, advance: 0, tenders: (tenders || []).map((t) => ({...t, amount: round2(Number(t.amount) || 0)})), settledTenders: settlement.filter((t) => t.amount > 0), change, session: true};
     PAYMENTS.push(posPayment);
     logPaymentSettlement(posPayment);
+    sessionDocs('');
     auditDoc('pos-sale', id, `${profile || 'POS'} · ${money(gross)}`, 'sales');
     return {id, paymentId: number, totals, change};
   }
@@ -8760,6 +8766,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const commandPaymentRecord = {id: number, date: payload.date, party: party.name, account: cash.name, amount: total, withheld: 0, net: total, direction, method: cash.kind === 'cash' ? 'Cash' : 'Bank transfer', reference: payload.reference || '', notes: payload.notes || '', against: allocations.map((a) => a.doc).join(', '), allocations, advance: 0, tenders: allocations.map((a) => ({method: cash.kind, account: cash.name, accountControl: cash.control, reference: '', amount: a.amount})), files: [], session: true, sourceAttribution: {...source, command: isReceipt ? 'payments.receipt.allocate' : 'payments.payment.allocate'}};
       PAYMENTS.push(commandPaymentRecord);
       logPaymentSettlement(commandPaymentRecord);
+      sessionDocs('');
       const assignments = [...new Set(allocations.map((a) => a.doc))].map((id) => { const invoice = INVOICES.find((x) => x.id === id); return invoice && invoice.commissionPlan ? {invoiceId: id, planCode: invoice.commissionPlan, planSnapshot: invoice.commissionPlanSnapshot || commissionPlanSnapshot(invoice.commissionPlan), employee: invoice.commissionEmployee || '', externalAgent: invoice.commissionExternalAgent || '', party: invoice.party || ''} : null; }).filter(Boolean);
       const settled = applyCommissionForPayment({paymentId: number, allocations: allocations.map((a) => ({invoiceId: a.doc, amount: a.amount})), assignments, date: payload.date, sourceId: 'CMD-' + number});
       if (!settled.ok) throw new Error(settled.reason);

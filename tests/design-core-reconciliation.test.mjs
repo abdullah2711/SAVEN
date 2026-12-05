@@ -127,3 +127,15 @@ test('POS over-tender with cash change posts net settlement per tender', () => {
   assert.equal(journal.lines.find((line) => line.account === '101002')?.debit, '400.00');
   assert.equal(journal.lines.find((line) => line.account === '101001')?.debit, '300.00');
 });
+
+
+test('POS settled tender amounts are independent of tender input order', () => {
+  setCurrentUser('u-owner');
+  const sale = screens.addPosSale({date: '2026-11-18', lines: [{item: 'ITM-PACK', qty: 1, price: 700, tax: 0}], tenders: [{method: 'cash', account: 'Front desk — A. Khan', amount: 500}, {method: 'bank', account: 'Standard Bank — current 0123456789', amount: 400}], profile: 'POS-01', reference: 'POS-ORDER-ORACLE'});
+  assert.equal(sale.change, 200);
+  const journal = screens.journalDocsForLedger('2026-11-18').find((doc) => doc.id === 'GL-' + sale.paymentId);
+  assert.ok(journal);
+  assert.equal(journal.lines.find((line) => line.account === '101001')?.debit, '300.00');
+  assert.equal(journal.lines.find((line) => line.account === '101002')?.debit, '400.00');
+  assert.equal(journal.lines.reduce((sum, line) => sum + Number(line.debit || 0), 0), 700);
+});

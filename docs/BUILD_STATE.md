@@ -1940,3 +1940,12 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Allocation release creates a distinct `GL-REL-<receipt>-<allocation>` journal dated at release;
   the original receipt voucher remains unchanged.
 - Verification: **288/288 design tests**, POS/invoice/payment/ageing/order/document journeys pass.
+
+### Authoritative settled tenders and append-only release history — 6 December 2026
+
+- POS payments store and post the engine's settled tender amounts; tender input order no longer changes
+  account postings. Cash 500 + bank 400 with 200 change posts cash 300 / bank 400.
+- Allocation release history is append-only; an already released allocation is not overwritten by a
+  later cancellation.
+- Payment projection balance is validated inside the atomic POS/canonical payment transaction.
+- Verification: **289/289 design tests**, POS/invoice/payment/ageing/order/document journeys pass.
