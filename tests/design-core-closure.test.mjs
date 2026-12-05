@@ -636,3 +636,6 @@ test('canonical WIP consolidation preserves custom fields and source attribution
   assert.equal(record.sourceAttribution.actor, 'u-owner');
   assert.equal(record.sourceId, source.docId);
 });
+
+
+

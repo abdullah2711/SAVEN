@@ -13,7 +13,7 @@ import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BA
 import {icon} from './icons.js';
 import {featureView, bindFeatures} from './features.js';
 import {SETTINGS_CATEGORIES, SETTINGS_TABS, settingsCategoryFor} from './settings-ia.js';
-import {STOCK_MOVES, stockOf, WAREHOUSES, BATCHES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement, roundQuantity} from './ops-model.js';
+import {STOCK_MOVES, stockOf, WAREHOUSES, BATCHES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement, roundQuantity, assetCarrying} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE, accountSetting} from './settings-store.js';
@@ -3644,6 +3644,27 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function paidFor(kind, id, asOf = '') {
     const cutoff = asOf || '9999-12-31';
     return settledAt(id, cutoff);
+  }
+
+  function coreReconciliation(asOf = '') {
+    const cutoff = asOf || range().to;
+    const tb = trial(postedDocs(cutoff), {from: '1900-01-01', to: cutoff}, accounts());
+    const balance = (row) => round2(num(row.closingDebit) - num(row.closingCredit));
+    const ledgerFor = (predicate) => round2(tb.filter(predicate).reduce((sum, row) => sum + balance(row), 0));
+    const inventoryLedger = ledgerFor((row) => row.type === 'asset' && row.group === 'Inventory' && !row.wip);
+    const wipLedger = ledgerFor((row) => row.type === 'asset' && row.wip);
+    const stockValue = round2(STOCK_MOVES.filter((movement) => !movement.cancelled && !movement.reversed && String(movement.date || '') <= cutoff).reduce((sum, movement) => sum + Number(movement.value || 0), 0));
+    const wipRecords = round2(PROJECT_COSTS.filter((cost) => !cost.reversed && cost.classification === 'capitalise' && String(cost.date || '') <= cutoff).reduce((sum, cost) => sum + Number(cost.amount || 0), 0) - PROJECT_WIP_RELEASES.filter((release) => !release.reversed && String(release.date || '') <= cutoff).reduce((sum, release) => sum + Number(release.amount || 0), 0));
+    const assetsLedger = ledgerFor((row) => row.type === 'asset' && ['Fixed assets', 'Accumulated depreciation'].includes(row.group));
+    const assetValue = round2(ASSETS.filter((asset) => (!asset.date || asset.date <= cutoff) && (!asset.disposedOn || asset.disposedOn > cutoff)).reduce((sum, asset) => sum + assetCarrying(asset, cutoff), 0));
+    return {
+      asOf: cutoff,
+      receivables: settlementReconciliation('ar', cutoff),
+      payables: settlementReconciliation('ap', cutoff),
+      inventory: {ledger: inventoryLedger, subledger: stockValue, difference: round2(inventoryLedger - stockValue)},
+      wip: {ledger: wipLedger, subledger: wipRecords, difference: round2(wipLedger - wipRecords)},
+      assets: {ledger: assetsLedger, subledger: assetValue, difference: round2(assetsLedger - assetValue)},
+    };
   }
 
   function addImportedInvoice({kind, party, date, due, amount, tax = 0, reference, description = '', opening = false, lines: importedLines = []}) {
@@ -8977,6 +8998,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     'tax.entry.prepare': commandTaxEntry,
   };
 
-  return {commands: commandApi, paymentsForAudit: () => PAYMENTS, settlementReconciliation, settlementEventsFor: (id) => settlementHistory(id), approvalRequest, decideApprovalRequest, addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: (asOf = '') => postedDocs(asOf), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
+  return {commands: commandApi, paymentsForAudit: () => PAYMENTS, settlementReconciliation, coreReconciliation, settlementEventsFor: (id) => settlementHistory(id), approvalRequest, decideApprovalRequest, addPosSale, addPosReturn, abortPosSale, addInvoiceFromOrder, addImportedInvoice, approvalsView, approvalDetail, bindApprovals, approvalRequests: () => APPROVAL_REQUESTS, overview, dashboard, gl, bindGL, journalRegister, bindJournal, journalDocById, updateJournalDoc, cancelJournalDoc, deleteJournalDoc, duplicateJournalDoc, reverseJournalDoc, journalDocsForLedger: (asOf = '') => postedDocs(asOf), addJournalDoc: (doc) => J.session.push(doc), setup, bindSetup, bindDimension, taxesView, bindTaxes, taxPage, taxAuthorityEditor, taxEntryEditor, taxEntryDetail, reportPage, advances: advancesView, advanceEditor, advanceRecord, applyAdvanceEditor, stockEditor, bindAdvances, itemDefaults: itemDefaultsView, bindItemDefaults, accountGroups: accountGroupsView, accountGroupEditor, bindAccountGroups, accountGroupFor, cashBank: cashBankView, cashEditor, bindCashBank, cashReconView: () => reconView('cash'), partyReconView: () => reconView('party'), cashReconEditor: (code) => reconEditor('cash', code), partyReconEditor: (code) => reconEditor('party', code), bindRecon, items: itemsView, itemEditor, bindItems, partyEditor, taxEditor, paymentEditor, invoiceEditor, reports: reportsView, bindReports, parties: partiesView, bindParties, payments: paymentsView, bindPayments, invoices: invoicesView, invoiceEditor, invoiceRows, returns: () => RETURNS.sales, returnEditor, bindInvoices, close: closeView, bindClose, settings: settingsView, settingsEditor, chartAccountEditor, bindChartAccount, bindSettings: bindSettingsView, bindSettingsEditors, bindRegisterFilters, bindSelects, bindTableExports, projectsView, bindProjectForm, receivables: () => partyScreen('ar'), payables: () => partyScreen('ap'), ageing, approvals, planned};
 
 }
