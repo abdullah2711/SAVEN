@@ -160,7 +160,7 @@ retained as history; this section records the current implementation position. N
 claimed.
 
 Repository checkpoint at the start of this increment: `d5785c7`. Final implementation checkpoint:
-`2fbaf37` (pushed). Work remains on `opencode/design-theme-v1`; this documentation checkpoint
+`4786c4e` (pushed; substantive closure commit `2fbaf37`).. Work remains on `opencode/design-theme-v1`; this documentation checkpoint
 follows.
 
 ### 8.1 Independently reproduced findings and correction position

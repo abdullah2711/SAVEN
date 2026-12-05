@@ -134,7 +134,7 @@ Browser checks specifically exercised:
 ## 6. Addendum — 6 December 2026 architectural closure
 
 This addendum supersedes the 5 December test counts but retains the prior evidence as history.
-Final implementation checkpoint: `2fbaf37` (pushed); this documentation checkpoint follows.
+Final implementation checkpoint: `4786c4e` (pushed; substantive closure commit `2fbaf37`).; this documentation checkpoint follows.
 
 ### 6.1 Exact accounting and operational oracles
 
