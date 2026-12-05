@@ -137,6 +137,7 @@ function simulateAll(excludeIds = new Set(), scopeStreams = null) {
         }
         corrected = round(-(stream.qty ? stream.value / stream.qty : 0) * issueQty);
       }
+      if (['wip-cost-issue', 'wip-cost-reversal'].includes(movement.sourceType)) corrected = Number(movement.value) || 0;
       if (corrected === null) {
         const failure = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.layers.reduce((n, layer) => n + layer.qty, 0), requested: issueQty};
         if (scopeStreams && !scopeStreams.has(key)) { failedStreams.add(key); unrelatedFailures.push({stream: key, reason: `Insufficient cost layers for ${movement.id}`}); continue; }
@@ -625,4 +626,36 @@ export function recalculateInventory({item = '', warehouse = '', date = BUSINESS
 
 export function recalculateItemWarehouse(item, warehouse, options = {}) {
   return recalculateInventory({item, warehouse, ...options, sourceId: options.sourceId || `ITEM-${item}-${warehouse}`});
+}
+
+// Automatic propagation for a backdated receipt. Only movements after the
+// receipt date can be affected by the revised weighted-average/FIFO position.
+// Corrections are posted on each affected movement date and retain a linked
+// adjustment journal; no posted history is silently rewritten.
+export function propagateDatedValuationCorrections({item = '', warehouse = '', sourceDate = '', sourceId = '', reason = 'Backdated receipt revaluation', actor = 'A. Rehman'} = {}) {
+  if (!item || !warehouse || !sourceDate) return {ok: false, reason: 'A receipt revaluation needs an item, warehouse and receipt date.'};
+  const preview = previewValuationRecalculation({item, warehouse});
+  if (!preview.ok) return preview;
+  const changes = (preview.changes || []).filter((change) => String(change.movement.date || '') > String(sourceDate));
+  if (!changes.length) return {ok: true, changes: 0, journalIds: []};
+  const groups = new Map();
+  for (const change of changes) {
+    const key = String(change.movement.date || sourceDate);
+    groups.set(key, [...(groups.get(key) || []), change]);
+  }
+  const journalIds = [];
+  runTransaction(() => {
+    for (const [date, group] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      const lock = postingProblem(date);
+      if (lock) throw new Error(`Receipt revaluation affects ${date}, which cannot be corrected: ${lock}`);
+      const subset = {...preview, changes: group, cancellationPairs: []};
+      const posted = postValuationAdjustments(subset, {date, source: `Backdated receipt revaluation · ${reason}`, sourceId: `${sourceId}-${date}`, actor});
+      if (posted?.error) throw new Error(posted.error);
+      for (const change of group) recordCorrection(change.movement, change.after, {id: sourceId, date, reason});
+      const assetImpacts = (preview.assetImpacts || []).filter((impact) => group.some((change) => change.movement.id === impact.movementId));
+      if (assetImpacts.length) applyAssetImpacts({...preview, assetImpacts}, {date, sourceId, reason});
+      if (posted?.journalId) journalIds.push(posted.journalId);
+    }
+  }, 'receipt-revaluation-propagation');
+  return {ok: true, changes: changes.length, journalIds};
 }

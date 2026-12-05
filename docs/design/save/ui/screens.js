@@ -7,13 +7,13 @@ import {escape as e} from './model.js';
 import {previewInventoryCancellationCollection, applyInventoryCancellationCollection} from './recalc-engine.js';
 import {reverseCommissionForSource, reverseCommissionsForPayment, applyCommissionForPayment, accrueCommissionForInvoice, recoverCommissionForReturn, commissionPlanSnapshot} from './commission-recalc.js';
 import {COMMISSION_PLANS, EMPLOYEES, COMMISSIONS} from './hrm.js';
-import {issueValuation} from './costing.js';
+import * as inventoryCommands from './inventory.js';
 import {cancelPaymentRecord, deletePaymentRecord, paymentIsEffective, visiblePayments} from './payment-lifecycle.js';
 import {fixture,trial,statements,PROJECTS,LOCATIONS,COST_CENTRES,PARTIES,CASH_BANK,ITEMS,TAX_RULES,BANK_NAMES,CASH_NAMES,CUSTOM_FIELDS,NUMBERING,PARTY_GROUPS,ITEM_GROUPS,CURRENCIES,EXTRA_JOURNALS,chart,ADVANCES_SEED,ADVANCE_APPLIED_SEED} from './accounting-model.js';
 import {icon} from './icons.js';
 import {featureView, bindFeatures} from './features.js';
 import {SETTINGS_CATEGORIES, SETTINGS_TABS, settingsCategoryFor} from './settings-ia.js';
-import {STOCK_MOVES, stockOf, WAREHOUSES, BATCHES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement, roundQuantity, assetCarrying} from './ops-model.js';
+import {STOCK_MOVES, stockOf, stockBalances, WAREHOUSES, BATCHES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement, roundQuantity, quantityPrecision, assetCarrying} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
 import {SETTINGS_STATE, accountSetting} from './settings-store.js';
@@ -29,6 +29,7 @@ import {submissionFor, latestSubmission, simulateSubmission, integrationProblem,
 import {invoicePrintHtml, printDocument} from './integrations.js';
 import {openPrintDialog, buildInvoiceSnapshot, buildPaymentSnapshot, buildJournalSnapshot, buildReportSnapshot, buildSimpleSnapshot, resolvePrintFormat, PRINT_FORMATS, savePrintFormat, createPrintFormat} from './print-engine.js';
 import {backfillSettlementEvents, recordSettlementEvent, releaseSettlementEvents, settledAt, returnedAt, advanceAppliedAt, unallocatedAt, effectiveSettlementEvents, settlementHistory} from './settlement-events.js';
+import {requireEventChronology, settlementCapacityProblem, returnCapacityProblem} from './event-chronology.js';
 import {lineBase as mathLineBase, lineDiscount as mathLineDiscount, lineNet as mathLineNet, lineTax as mathLineTax, lineGross as mathLineGross, invoiceTotals as mathInvoiceTotals} from './invoice-math.js';
 import {customFieldInputs, readCustomFields, activeFields, CUSTOM_FIELD_FORMS, addCustomField, updateCustomField, archiveCustomField, restoreCustomField, allCustomFields, customFieldUsage, customFieldTypeOptions, customFieldColumns, customFieldCell, customFieldValue, customFieldByKey, customReportFields, customFieldSummary} from './custom-fields.js';
 import {FORM_DEFINITIONS, layoutFor, setFormField, resetFormLayout, formDefinitionSummary, orderedStandardFields} from './form-definitions.js';
@@ -690,7 +691,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }
     return [];
   });
-  const s = () => statements(postedDocs(), range(), accounts());
+  const s = () => statements(postedDocs(range().to), range(), accounts());
 
   /* --------------------------------------------------------------- dashboard */
   function cashSeries() {
@@ -3652,16 +3653,25 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         docs.push({id: 'GL-' + a.id, docType: 'advance', documentId: a.id, date: a.date, narrative: a.notes || `Advance paid to ${a.party}`, party: a.party, source: 'Advance', subtype: 'Supplier advance', lines: serialise([{account: '102005', party: a.party, debit: a.amount, credit: 0}, {account: control, party: a.account || '', debit: 0, credit: a.amount}]), reference: a.id, location: '', project: '', session: true});
       }
     }
-    for (const x of ADVANCE_APPLIED.filter((x) => !x.releasedAt)) {
-      if (x.inInvoice || linked.has(x.id)) continue;
+    for (const x of ADVANCE_APPLIED.filter((entry) => !entry.inInvoice && !linked.has(entry.id))) {
+      if (asOf && String(x.date || '') > String(asOf)) continue;
       const a = ADVANCES.find((y) => y.id === x.advanceId);
       if (!a) continue;
-      const target = INVOICES.find((d) => d.id === x.docId) || RETURNS.sales.concat(RETURNS.purchase).find((d) => d.id === x.docId) || OPERATIONAL_DOCUMENTS.find((d) => d.id === x.docId) || fixture(getCompany()).find((d) => d.id === x.docId);
+      const target = INVOICES.find((d) => d.id === x.docId) || fixture(getCompany()).find((d) => d.id === x.docId);
       const sale = target ? (target.kind === 'sales' || target.docType === 'sales-invoice' || target.docType === 'sales-credit-note') : true;
+      const party = x.party || a.party;
       const lines = sale
-        ? [{account: '203001', party: x.party || a.party, debit: x.amount, credit: 0}, {account: '102001', party: x.party || a.party, debit: 0, credit: x.amount}]
-        : [{account: '201001', party: x.party || a.party, debit: x.amount, credit: 0}, {account: '102005', party: x.party || a.party, debit: 0, credit: x.amount}];
-      docs.push({id: 'GL-' + x.id, docType: 'advance-application', documentId: x.id, date: x.date, narrative: `Advance ${x.advanceId} applied to ${x.docId}`, party: x.party || a.party, source: 'Advance', subtype: 'Advance application', lines: serialise(lines), reference: x.id, location: '', project: '', session: true});
+        ? [{account: '203001', party, debit: x.amount, credit: 0}, {account: '102001', party, debit: 0, credit: x.amount}]
+        : [{account: '201001', party, debit: x.amount, credit: 0}, {account: '102005', party, debit: 0, credit: x.amount}];
+      docs.push({id: 'GL-' + x.id, docType: 'advance-application', documentId: x.id, date: x.date, narrative: `Advance ${x.advanceId} applied to ${x.docId}`, party, source: 'Advance', subtype: 'Advance application', lines: serialise(lines), reference: x.id, location: '', project: '', session: true});
+      const releases = (x.releaseHistory && x.releaseHistory.length ? x.releaseHistory : (x.releasedAt ? [{date: x.releasedAt, reason: x.releaseReason || 'Advance released'}] : []));
+      releases.forEach((release, index) => {
+        if (asOf && String(release.date || '') > String(asOf)) return;
+        const reclass = sale
+          ? [{account: '102001', party, debit: x.amount, credit: 0}, {account: '203001', party, debit: 0, credit: x.amount}]
+          : [{account: '102005', party, debit: x.amount, credit: 0}, {account: '201001', party, debit: 0, credit: x.amount}];
+        docs.push({id: `GL-AREL-${x.id}-${release.date}-${index}`, docType: 'advance-reclassification', documentId: x.id, date: release.date, narrative: `Advance application released from ${x.docId}: ${release.reason || ''}`.trim(), party, source: 'Advance', subtype: 'Advance release', lines: serialise(reclass), reference: x.id, location: '', project: '', session: true});
+      });
       linked.add(x.id);
     }
     for (const r of TAX_ADJUSTMENTS.filter((x) => !x.deleted && (x.status || 'posted') === 'posted' && !linked.has(x.id))) {
@@ -3671,6 +3681,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     for (const r of TAX_CLOSINGS.filter((x) => (x.status || 'posted') === 'posted')) {
       if (!r.entry || !r.entry.length) continue;
       docs.push({id: 'GL-' + r.id, docType: 'tax-closing', date: r.effectiveDate, narrative: r.reason || `Tax closing ${r.id}`, party: '', source: 'Tax', subtype: 'Tax closing', lines: serialise(r.entry), reference: r.id, location: '', project: '', session: true});
+    }
+    for (const doc of docs) {
+      const debit = round2((doc.lines || []).reduce((sum, line) => sum + Number(line.debit || 0), 0));
+      const credit = round2((doc.lines || []).reduce((sum, line) => sum + Number(line.credit || 0), 0));
+      if (Math.abs(debit - credit) >= 0.005) throw new Error(`Ledger projection for ${doc.id} is unbalanced: debit ${debit}, credit ${credit}. The transaction is not treated as posted.`);
     }
     return docs;
   }
@@ -3706,7 +3721,16 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const inventoryLedger = ledgerFor((row) => row.type === 'asset' && row.group === 'Inventory' && !row.wip);
     const wipLedger = ledgerFor((row) => row.type === 'asset' && row.wip);
     const stockValue = round2(STOCK_MOVES.filter((movement) => !movement.cancelled && !movement.reversed && String(movement.date || '') <= cutoff).reduce((sum, movement) => sum + Number(movement.value || 0), 0));
-    const wipRecords = round2(PROJECT_COSTS.filter((cost) => !cost.reversed && cost.classification === 'capitalise' && String(cost.date || '') <= cutoff).reduce((sum, cost) => sum + Number(cost.amount || 0), 0) - PROJECT_WIP_RELEASES.filter((release) => !release.reversed && String(release.date || '') <= cutoff).reduce((sum, release) => sum + Number(release.amount || 0), 0));
+    const costEffective = (cost) => String(cost.date || '') <= cutoff && (!cost.reversed || (cost.reversedAt && String(cost.reversedAt) > cutoff));
+    const releaseEffective = (release) => String(release.date || '') <= cutoff && (!release.reversed || (release.reversedAt && String(release.reversedAt) > cutoff));
+    const releaseAmountAt = (release) => {
+      const history = (release.history || []).filter((entry) => entry.at && entry.before !== undefined && entry.after !== undefined).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+      if (!history.length) return Number(release.amount || 0);
+      let amount = Number(history[0].before) || 0;
+      for (const entry of history) if (String(entry.at) <= String(cutoff)) amount = Number(entry.after) || 0;
+      return amount;
+    };
+    const wipRecords = round2(PROJECT_COSTS.filter((cost) => costEffective(cost) && cost.classification === 'capitalise').reduce((sum, cost) => sum + Number(cost.amount || 0), 0) - PROJECT_WIP_RELEASES.filter((release) => releaseEffective(release)).reduce((sum, release) => sum + releaseAmountAt(release), 0));
     const assetsLedger = ledgerFor((row) => row.type === 'asset' && ['Fixed assets', 'Accumulated depreciation'].includes(row.group));
     const assetValue = round2(ASSETS.filter((asset) => (!asset.date || asset.date <= cutoff) && (!asset.disposedOn || asset.disposedOn > cutoff)).reduce((sum, asset) => sum + assetCarrying(asset, cutoff), 0));
     return {
@@ -4174,11 +4198,23 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function defaultReturnLines(inv) {
-    return (inv.lines || []).map((l) => ({item: l.item || '', account: l.account || '', qty: l.qty || '1', returnQty: l.qty || '1', condition: 'sellable', price: String(round2(invLineNet(l) / (Number(l.qty) || 1))), tax: l.tax || '0', discountType: '', discountValue: '', added: false}));
+    return (inv.lines || []).map((l, index) => {
+      const qty = Number(l.qty) || 1;
+      const originalNet = invLineNet(l);
+      const taxPolicy = inv.accountingPolicy?.taxAfterDiscount ?? inv.taxAfterDiscount ?? TAX_AFTER_DISCOUNT;
+      const originalTax = mathLineTax(l, {taxAfterDiscount: taxPolicy});
+      return {sourceLine: l.sourceLine || index + 1, item: l.item || '', account: l.account || '', qty: l.qty || '1', returnQty: l.qty || '1', condition: 'sellable', price: String(round2(originalNet / qty)), unitNet: String(originalNet / qty), originalNet, originalTax, taxAfterDiscount: taxPolicy, tax: l.tax || '0', discountType: l.discountType || '', discountValue: l.discountValue || '', added: false};
+    });
   }
   function retLineCalc(l) {
-    const net = round2((Number(l.returnQty) || 0) * (Number(l.price) || 0));
-    const tax = round2(net * (Number(l.tax) || 0) / 100);
+    const qty = Number(l.returnQty) || 0;
+    const originalQty = Number(l.originalQty ?? l.qty) || 0;
+    const full = l.originalNet !== undefined && originalQty > 0 && Math.abs(qty - originalQty) < 0.000001;
+    const unit = Number(l.unitNet ?? l.price) || 0;
+    const net = full ? round2(Number(l.originalNet)) : round2(qty * unit);
+    const tax = full && l.originalTax !== undefined
+      ? round2(Number(l.originalTax))
+      : (l.originalTax !== undefined && originalQty > 0 ? round2(Number(l.originalTax) * qty / originalQty) : round2(net * (Number(l.tax) || 0) / 100));
     return {net, tax, gross: round2(net + tax)};
   }
   function soldUnitCost(invoiceId, itemCode) {
@@ -4266,7 +4302,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const selected = open.find((r) => r.id === draft.invoice) || null;
     const lines = selected ? (draft.lines.length ? draft.lines : defaultReturnLines(selected)) : [];
     const totals = lines.reduce((n, l) => { const c = retLineCalc(l); return {net: round2(n.net + c.net), tax: round2(n.tax + c.tax), gross: round2(n.gross + c.gross)}; }, {net: 0, tax: 0, gross: 0});
-    const rows = lines.map((l, i) => `<tr data-ret-line="${i}">
+    const rows = lines.map((l, i) => `<tr data-ret-line="${i}" data-source-line="${e(l.sourceLine || i + 1)}">
       <td><select data-ret-field="item" class="inline-input" aria-label="Return line ${i + 1} item"><option value="">Choose item</option>${activeItems().map((it) => `<option value="${e(it.code)}" ${it.code === l.item ? 'selected' : ''}>${e(it.code)} · ${e(it.name)}</option>`).join('')}</select></td>
       <td><select data-ret-field="account" class="inline-input">${accounts().filter((a) => (isSales ? a.type === 'income' : a.type === 'expense')).map((a) => `<option value="${a.code}" ${a.code === l.account ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></td>
       <td class="numeric">${e(l.qty)}</td>
@@ -4387,6 +4423,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           const advance = ADVANCES.find((x) => x.id === a.advanceId);
           if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0)));
           a.releasedAt = date; a.releasedBy = target.id; a.releaseReason = 'Invoice cancelled';
+          a.releaseHistory = [...(a.releaseHistory || []), {date, reason: 'Invoice cancelled', by: target.id}];
           releaseSettlementEvents({settlementId: a.id, documentId: target.id, date, reason: 'Invoice cancelled'});
         });
         if (links.stock.length) {
@@ -4879,7 +4916,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const advLines = (draft.advances || []).filter((a) => a.advance && Number(a.amount) > 0);
         if (advLines.length) {
           if (editing) {
-            ADVANCE_APPLIED.filter((x) => !x.releasedAt && x.docId === editing).forEach((x) => { const a = ADVANCES.find((y) => y.id === x.advanceId); if (a) a.applied = round2(a.applied - x.amount); x.releasedAt = BUSINESS_TODAY; x.releasedBy = 'invoice-edit'; x.releaseReason = 'Replaced during invoice edit'; releaseSettlementEvents({settlementId: x.id, date: BUSINESS_TODAY, reason: 'Replaced during invoice edit'}); });
+            ADVANCE_APPLIED.filter((x) => !x.releasedAt && x.docId === editing).forEach((x) => { const a = ADVANCES.find((y) => y.id === x.advanceId); if (a) a.applied = round2(a.applied - x.amount); x.releasedAt = BUSINESS_TODAY; x.releasedBy = 'invoice-edit'; x.releaseReason = 'Replaced during invoice edit'; x.releaseHistory = [...(x.releaseHistory || []), {date: BUSINESS_TODAY, reason: 'Replaced during invoice edit', by: 'invoice-edit'}]; releaseSettlementEvents({settlementId: x.id, date: BUSINESS_TODAY, reason: 'Replaced during invoice edit'}); });
           }
           const paidByCash = Math.min(round2(INV_TENDERS[kind].reduce((n, t) => n + (Number(t.amount) || 0), 0)), netDue);
           const advTotal = round2(advLines.reduce((n, a) => n + Number(a.amount), 0));
@@ -4920,21 +4957,18 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if ((inv.state || 'posted') !== 'posted') { notify('Only a posted document can move stock.'); return; }
       const tracked = (inv.lines || []).filter((l) => (ITEMS.find((i) => i.code === l.item) || {}).tracked);
       if (!tracked.length) { notify('No tracked items on this document.'); return; }
+      const moveStart = STOCK_MOVES.length;
       try {
         runTransaction(() => {
           for (const line of tracked) {
             const item = ITEMS.find((i) => i.code === line.item) || {};
-            const quantity = round2(Number(line.qty) || 0);
+            const quantity = roundQuantity(Number(line.qty) || 0, line.item);
             if (!quantity) continue;
-            const valuation = kind === 'sales' ? issueValuation({item: line.item, warehouse: v.warehouse, qty: quantity, date: v.date}) : {unitCost: round2(Number(line.price) || item.purchasePrice || 0), value: round2(quantity * (Number(line.price) || item.purchasePrice || 0))};
-            const movement = registerStockMovement({id: 'MV-' + String(11001 + STOCK_MOVES.length), session: true, date: v.date, type: kind === 'sales' ? 'issue' : 'receipt', item: line.item, warehouse: v.warehouse, qty: kind === 'sales' ? -quantity : quantity, unitCost: valuation.unitCost, value: round2(kind === 'sales' ? -valuation.value : valuation.value), costingPolicy: kind === 'sales' ? valuation.method : '', source: kind === 'sales' ? 'Delivery note' : 'Goods receipt', sourceType: kind === 'sales' ? 'sales-invoice' : 'goods-receipt', sourceDocument: inv.id, sourceLine: line.id || '', reference: inv.id, invoice: inv.id, project: line.project || '', location: (WAREHOUSES.find((w) => w.code === v.warehouse) || {}).location || '', reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
-            const value = Math.abs(Number(movement.value) || 0);
-            const cogs = movement.cogsAccount || '501001';
-            const inventory = movement.inventoryAccount || '103001';
-            postJournal({id: 'GL-' + movement.id, date: v.date, narrative: `${kind === 'sales' ? 'Goods issue' : 'Goods receipt'} · ${inv.id}`, source: kind === 'sales' ? 'Cost of sales' : 'Goods receipt', subtype: kind === 'sales' ? 'Cost of sales' : 'Goods receipt', reference: inv.id, documentId: inv.id, links: {invoice: inv.id, stockMove: movement.id}, lines: kind === 'sales'
-              ? [{account: cogs, debit: value, credit: 0, project: line.project || '', location: movement.location, sourceLine: movement.id}, {account: inventory, debit: 0, credit: value, project: line.project || '', location: movement.location, sourceLine: movement.id}]
-              : [{account: inventory, debit: value, credit: 0, project: line.project || '', location: movement.location, sourceLine: movement.id}, {account: itemAccountFor('clearing', item) || '204001', debit: 0, credit: value, project: line.project || '', location: movement.location, sourceLine: movement.id}]});
+            const location = (WAREHOUSES.find((w) => w.code === v.warehouse) || {}).location || '';
+            if (kind === 'sales') inventoryCommands.commandStockIssue({date: v.date, item: line.item, warehouse: v.warehouse, qty: quantity, source: 'Delivery note', reference: inv.id, project: line.project || '', location}, {type: 'ui', command: 'inventory.issue'});
+            else inventoryCommands.commandStockReceipt({date: v.date, item: line.item, warehouse: v.warehouse, qty: quantity, unitCost: Number(line.price) || item.purchasePrice || 0, source: 'Goods receipt', reference: inv.id, project: line.project || '', location}, {type: 'ui', command: 'inventory.receipt'});
           }
+          STOCK_MOVES.slice(moveStart).forEach((movement) => { movement.invoice = inv.id; movement.sourceType = kind === 'sales' ? 'sales-invoice' : 'goods-receipt'; });
         }, 'invoice-stock-post');
       } catch (error) { notify(`Inventory was not recorded; nothing was changed: ${error.message}`); return; }
       notify(`${kind === 'sales' ? 'Goods issue' : 'Goods receipt'} recorded for ${inv.id} on ${v.date}; the inventory ledger and general ledger now share the movement date.`);
@@ -4975,15 +5009,25 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const captureRet = () => {
       if (!retForm) return {v: {}, lines: []};
       const v = Object.fromEntries(new FormData(retForm));
-      const lines = [...retForm.querySelectorAll('[data-ret-line]')].map((tr) => ({
-        item: (tr.querySelector('[data-ret-field="item"]') || {}).value || '',
-        account: (tr.querySelector('[data-ret-field="account"]') || {}).value || '',
-        qty: (tr.querySelector('[data-ret-field="qty"]') || {}).value || '1',
-        returnQty: (tr.querySelector('[data-ret-field="returnQty"]') || {}).value || '',
-        price: (tr.querySelector('[data-ret-field="price"]') || {}).value || (tr.querySelector('[data-price]') || {}).dataset?.price || '0',
-        tax: (tr.querySelector('[data-ret-field="tax"]') || {}).value || '0',
-        condition: (tr.querySelector('[data-ret-field="condition"]') || {}).value || 'sellable',
-      }));
+      const lines = [...retForm.querySelectorAll('[data-ret-line]')].map((tr) => {
+        const sourceLine = Number(tr.dataset.sourceLine || 0) || undefined;
+        const draftLine = (RET_DRAFT[kind].lines || []).find((entry) => Number(entry.sourceLine) === sourceLine) || {};
+        return {
+          sourceLine,
+          item: (tr.querySelector('[data-ret-field="item"]') || {}).value || '',
+          account: (tr.querySelector('[data-ret-field="account"]') || {}).value || '',
+          qty: (tr.querySelector('[data-ret-field="qty"]') || {}).value || draftLine.qty || '1',
+          returnQty: (tr.querySelector('[data-ret-field="returnQty"]') || {}).value || '',
+          price: (tr.querySelector('[data-ret-field="price"]') || {}).value || (tr.querySelector('[data-price]') || {}).dataset?.price || '0',
+          unitNet: draftLine.unitNet,
+          originalQty: draftLine.originalQty,
+          originalNet: draftLine.originalNet,
+          originalTax: draftLine.originalTax,
+          taxAfterDiscount: draftLine.taxAfterDiscount,
+          tax: (tr.querySelector('[data-ret-field="tax"]') || {}).value || '0',
+          condition: (tr.querySelector('[data-ret-field="condition"]') || {}).value || 'sellable',
+        };
+      });
       RET_DRAFT[kind] = {...RET_DRAFT[kind], invoice: v.invoice || '', date: v.date, reason: v.reason, notes: v.notes || '', lines};
       return {v, lines};
     };
@@ -5027,76 +5071,30 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (lockProblem) { notify(lockProblem); return; }
       const missingReturnItem = lines.find((l) => !l.item || !ITEMS.some((i) => i.code === l.item));
       if (missingReturnItem) { notify('Choose an item on every return line.'); return; }
-      const overLine = lines.find((l) => Number(l.returnQty) > Number(l.qty) + 0.005);
-      if (overLine) { notify(`The return quantity for ${overLine.item} is more than the original quantity ${overLine.qty}.`); return; }
+      try { requireEventChronology(v.date, [{date: inv.date, label: `document ${inv.id}`}], 'Return'); } catch (error) { notify(error.message); return; }
+      const referenced = lines.map((l) => Number(l.sourceLine)).filter((value) => Number.isFinite(value) && value > 0);
+      if (new Set(referenced).size !== referenced.length) { notify('Each original line can appear only once in a return transaction.'); return; }
+      const overLine = lines.find((l) => {
+        const sourceLine = Number(l.sourceLine);
+        const original = sourceLine ? (inv.lines || [])[sourceLine - 1] : null;
+        const prior = original ? RETURNS[kind].filter((r) => r.invoiceId === inv.id).flatMap((r) => r.lines || []).filter((entry) => entry.sourceLine !== undefined && entry.sourceLine !== '' ? Number(entry.sourceLine) === sourceLine : entry.item === original.item).reduce((sum, entry) => sum + (Number(entry.returnQty) || 0), 0) : 0;
+        const available = original ? Number(original.qty) - prior : Number(l.qty);
+        return Number(l.returnQty) > available + 0.005;
+      });
+      if (overLine) { notify(`The return quantity for ${overLine.item} is more than the remaining original quantity.`); return; }
       const totals = lines.reduce((n, l) => { const c = retLineCalc(l); return {net: round2(n.net + c.net), tax: round2(n.tax + c.tax), gross: round2(n.gross + c.gross)}; }, {net: 0, tax: 0, gross: 0});
       if (totals.gross <= 0) { notify('Enter at least one returned quantity or amount.'); return; }
       if (totals.gross > inv.gross - inv.returned + 0.005) { notify('The return is more than the document still carries.'); return; }
-      const retId = (kind === 'sales' ? 'SR-2026-' : 'PR-2026-') + String(RET_SEQ[kind]++);
-      const warehouse = ((WAREHOUSES.find((w) => w.location === inv.location) || {}).code) || 'WH-KHI';
-      const trackedBack = (lines || []).filter((l) => {
-        const item = ITEMS.find((i) => i.code === l.item) || {};
-        if (!item.tracked || Number(l.returnQty) <= 0) return false;
-        if (kind === 'sales' && l.condition === 'damaged') return false;
-        return STOCK_MOVES.some((m) => m.invoice === inv.id && m.item === l.item && (kind === 'sales' ? Number(m.qty) < 0 : Number(m.qty) > 0));
-      });
-      const prepared = [];
+      let returned;
       try {
-        for (const l of trackedBack) {
-          const item = ITEMS.find((x) => x.code === l.item) || {};
-          const qty = Number(l.returnQty) || 0;
-          const unitCost = kind === 'sales' ? soldUnitCost(inv.id, l.item) : round2(retLineCalc(l).net / qty);
-          prepared.push({...l, qty, unitCost, cost: round2(unitCost * qty), picks: null});
-        }
-      } catch (error) { notify(error.message); return; }
-      try {
-        runTransaction(() => {
-        auditDoc('return', retId, `Return against ${inv.id}`, kind);
-        for (const l of prepared) {
-          if (kind === 'purchase' && batchPolicyOf(l.item) !== 'none') {
-            const picks = purchaseReturnPicks(inv, l.item, warehouse, l.qty);
-            l.picks = picks;
-            l.cost = round2(picks.reduce((n, pick) => n + Number(pick.qty) * Number(pick.unitCost), 0));
-            l.unitCost = l.qty ? round2(l.cost / l.qty) : 0;
-          }
-        }
-        const stockByAccount = new Map();
-        for (const l of prepared) {
-          const item = ITEMS.find((i) => i.code === l.item) || {};
-          const cost = l.cost !== undefined ? round2(l.cost) : round2((Number(l.qty) || 0) * (Number(l.unitCost) || 0));
-          if (!cost) continue;
-          const key = `${itemAccountFor('inventory', item) || '103001'}|${itemAccountFor('cogs', item) || '501001'}`;
-          stockByAccount.set(key, round2((stockByAccount.get(key) || 0) + cost));
-        }
-        const trackedCost = round2([...stockByAccount.values()].reduce((n, v) => n + v, 0));
-        const trackedInvoiceNet = round2(prepared.reduce((n, l) => n + retLineCalc(l).net, 0));
-        const nonTrackedNet = round2(totals.net - trackedInvoiceNet);
-        const stockPosting = [];
-        for (const [key, cost] of stockByAccount) {
-          const [inventory, cogs] = key.split('|');
-          if (kind === 'sales') stockPosting.push({account: inventory, party: '', debit: cost, credit: 0, project: inv.project || '', location: warehouse}, {account: cogs, party: '', debit: 0, credit: cost, project: inv.project || '', location: warehouse});
-          else stockPosting.push({account: inventory, party: '', debit: 0, credit: cost, project: inv.project || '', location: warehouse});
-        }
-        const valuationDifference = round2(trackedInvoiceNet - trackedCost);
-        const postingLines = kind === 'sales'
-          ? [{account: '404001', party: '', debit: totals.net, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '202001', party: '', debit: totals.tax, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross, project: inv.project || '', location: inv.location || ''}, ...stockPosting]
-          : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0, project: inv.project || '', location: inv.location || ''}, {account: '104001', party: '', debit: 0, credit: totals.tax, project: inv.project || '', location: inv.location || ''}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet, project: inv.project || '', location: inv.location || ''}] : []), ...(valuationDifference > 0.005 ? [{account: '505001', party: '', debit: 0, credit: valuationDifference, project: inv.project || '', location: inv.location || ''}] : valuationDifference < -0.005 ? [{account: '505001', party: '', debit: round2(-valuationDifference), credit: 0, project: inv.project || '', location: inv.location || ''}] : []), ...stockPosting];
-        const returnRecord = {id: retId, kind, docType: kind === 'sales' ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: v.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: v.reason, notes: v.notes || '', custom: readCustomFields(retForm, kind === 'sales' ? 'Sales return' : 'Purchase return', {}), lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[kind === 'sales' ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines, accountingPolicy: inv.accountingPolicy || {taxAfterDiscount: true}};
-        RETURNS[kind].push(returnRecord);
-        logReturn(returnRecord);
-        if (kind === 'sales') { const recovery = recoverCommissionForReturn({invoiceId: inv.id, returnId: retId, base: totals.net, date: v.date, sourceId: 'RET-' + retId, reason: v.reason || 'Sales return'}); if (!recovery.ok) throw new Error(recovery.reason); }
-        for (const l of prepared) {
-          const item = ITEMS.find((i) => i.code === l.item) || {};
-          if (kind === 'sales') {
-            let batch = '';
-            if (batchPolicyOf(l.item) !== 'none') { ensureOpeningBatches(l.item); batch = addBatch({item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, source: 'Sales return', reference: retId, received: v.date}).id; }
-            registerStockMovement({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: v.date, type: 'receipt', item: l.item, warehouse, qty: l.qty, unitCost: l.unitCost, value: round2(l.unitCost * l.qty), source: 'Return', sourceType: kind === 'sales' ? 'sales-return' : 'purchase-return', sourceDocument: retId, reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
-          } else {
-            const picks = l.picks || [{batch: '', qty: l.qty, unitCost: l.unitCost}];
-            for (const pick of picks) registerStockMovement({id: 'MV-' + String(4001 + STOCK_MOVES.length), session: true, returnKind: kind, date: v.date, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.unitCost * pick.qty), source: 'Return', sourceType: kind === 'sales' ? 'sales-return' : 'purchase-return', sourceDocument: retId, reference: retId, invoice: inv.id, project: l.project || '', location: warehouse, reason: v.reason || '', batch: pick.batch || '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
-          }
-        }
-        }, 'return-post');
+        returned = commandReturn(kind, {
+          invoice: inv.id,
+          date: v.date,
+          reason: v.reason,
+          notes: v.notes || '',
+          custom: readCustomFields(retForm, kind === 'sales' ? 'Sales return' : 'Purchase return', {}),
+          lines: lines.map((line) => ({sourceLine: line.sourceLine, qty: line.returnQty, condition: line.condition})),
+        }, {type: 'ui', command: kind === 'sales' ? 'sales.return.create' : 'purchasing.return.create'});
       } catch (error) { notify(`Return was not saved: ${error.message}`); return; }
       INV_TAB[kind] = 'returns';
       notify(`Return saved: ${inv.id} · ${totals.gross.toFixed(2)}. Its balance is now ${round2(inv.balance - totals.gross).toFixed(2)}.`);
@@ -7180,7 +7178,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const assets = tb.filter((a) => a.type === 'asset');
     const liabilities = tb.filter((a) => a.type === 'liability');
     const equity = tb.filter((a) => a.type === 'equity');
-    const st = statements(postedDocs(), range(), accounts());
+    const st = statements(postedDocs(range().to), range(), accounts());
     const totalAssets = round2(assets.reduce((n, a) => n + value(a), 0));
     const totalLiabilities = round2(liabilities.reduce((n, a) => n - value(a), 0));
     const totalCapital = round2(equity.reduce((n, a) => n - value(a), 0));
@@ -7261,7 +7259,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const tb = rows();
     const value = (a) => round2(num(a.closingDebit) - num(a.closingCredit));
     const equity = tb.filter((a) => a.type === 'equity');
-    const st = statements(postedDocs(), range(), accounts());
+    const st = statements(postedDocs(range().to), range(), accounts());
     const capital = round2(equity.reduce((n, a) => n - value(a), 0));
     const accumulated = round2(num(st.accumulatedProfit));
     return `<section class="panel">
@@ -8537,7 +8535,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   function addPosSale({party = 'Walk-in customer', date, lines = [], tenders = [], profile = '', reference = '', location = 'HQ'}) {
-    const totals = invoiceTotals('sales', lines);
+    const saleLines = lines.map((line) => ({...line, account: line.account || (ITEMS.find((item) => item.code === line.item) || {}).income || '402001'}));
+    const totals = invoiceTotals('sales', saleLines);
     const gross = round2(totals.net + totals.tax);
     const paid = round2((tenders || []).reduce((n, t) => n + (Number(t.amount) || 0), 0));
     if (paid + 0.005 < gross) throw new Error(`Tendered ${paid.toFixed(2)} is less than the ${gross.toFixed(2)} sale total.`);
@@ -8565,7 +8564,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const allocations = settlement.filter((a) => a.amount > 0).map((a) => ({allocationId: nextAllocationId(), id: '', amount: a.amount, method: a.method, methodId: a.methodId, account: a.account, accountCode: a.accountCode, accountControl: a.accountControl}));
     const id = nextInvoiceNumber('sales');
     allocations.forEach((a) => { a.id = id; });
-    const invoice = {id, kind: 'sales', state: 'posted', party, date, due: date, terms: '0', reference: reference || profile || 'POS', location, description: `POS sale ${profile || ''}`.trim(), lines, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: gross, session: true, source: 'POS', files: [], accountingPolicy: {taxAfterDiscount: TAX_AFTER_DISCOUNT}};
+    const invoice = {id, kind: 'sales', state: 'posted', party, date, due: date, terms: '0', reference: reference || profile || 'POS', location, description: `POS sale ${profile || ''}`.trim(), lines: saleLines, withholding: [], advances: [], taxAuthority: '', discount: totals.discount, net: totals.net, tax: totals.tax, gross: totals.gross, netDue: gross, session: true, source: 'POS', files: [], accountingPolicy: {taxAfterDiscount: TAX_AFTER_DISCOUNT}};
     INVOICES.push(invoice);
     freezeInvoicePosting(invoice, 'sales');
     const number = nextDocNumber('receipt', date);
@@ -8582,16 +8581,36 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const inv = INVOICES.find((i) => i.id === invoiceId);
     if (!inv || inv.kind !== 'sales') throw new Error('Choose a completed POS sale.');
     if ((inv.state || 'posted') !== 'posted') throw new Error('Only a posted sale can be returned.');
-    const clean = lines.map((l) => ({item: l.item, account: l.account, qty: l.qty, returnQty: l.returnQty, price: l.price, tax: l.tax, discount: Number(l.discount) || 0, restock: l.restock !== false, cost: round2(Number(l.cost) || 0), discountType: '', discountValue: '', added: false})).filter((l) => Number(l.returnQty) > 0);
+    assertChronology(date, [{date: inv.date, label: `POS sale ${inv.id}`}], 'POS return');
+    const sourceLines = inv.lines || [];
+    const priorReturned = (sourceLine, original) => RETURNS.sales
+      .filter((r) => r.invoiceId === inv.id)
+      .flatMap((r) => r.lines || [])
+      .filter((l) => l.sourceLine !== undefined && l.sourceLine !== '' ? Number(l.sourceLine) === Number(sourceLine) : l.item === original.item)
+      .reduce((sum, l) => round2(sum + (Number(l.returnQty) || 0)), 0);
+    const seen = new Set();
+    const clean = lines.map((l) => {
+      const sourceIndex = Number(l.sourceLine) > 0 ? Number(l.sourceLine) - 1 : sourceLines.findIndex((original, index) => original.item === l.item && !seen.has(index + 1));
+      const original = sourceLines[sourceIndex] || l;
+      const sourceLine = sourceIndex >= 0 ? sourceIndex + 1 : 0;
+      if (sourceLine && seen.has(sourceLine)) throw new Error(`Line ${sourceLine} appears more than once in this POS return.`);
+      if (sourceLine) seen.add(sourceLine);
+      const originalQty = Number(original.qty) || Number(l.qty) || 1;
+      const originalNet = invLineNet(original);
+      const taxPolicy = inv.accountingPolicy?.taxAfterDiscount ?? inv.taxAfterDiscount ?? TAX_AFTER_DISCOUNT;
+      const originalTax = mathLineTax(original, {taxAfterDiscount: taxPolicy});
+      const unitNet = originalQty ? originalNet / originalQty : Number(l.price) || 0;
+      return {item: original.item || l.item, account: original.account || l.account, qty: original.qty || l.qty, returnQty: l.returnQty, price: String(round2(unitNet)), unitNet: String(unitNet), originalQty, originalNet, originalTax, taxAfterDiscount: taxPolicy, tax: original.tax ?? l.tax, discount: Number(l.discount) || 0, restock: l.restock !== false, cost: round2(Number(l.cost) || 0), discountType: '', discountValue: '', added: false, sourceLine, condition: l.condition || 'sellable'};
+    }).filter((l) => Number(l.returnQty) > 0);
     if (!clean.length) throw new Error('Choose at least one line and quantity to return.');
-    let net = 0, tax = 0;
     for (const l of clean) {
-      if (Number(l.returnQty) > Number(l.qty) + 0.005) throw new Error(`Return quantity for ${l.item} exceeds the original quantity.`);
-      const lineNet = round2(Number(l.returnQty) * Number(l.price) * (1 - (Number(l.discount) || 0) / 100));
-      net = round2(net + lineNet);
-      tax = round2(tax + round2(lineNet * (Number(l.tax) || 0) / 100));
+      const original = sourceLines[(Number(l.sourceLine) || 0) - 1] || l;
+      const available = Number(original.qty || l.qty) - priorReturned(l.sourceLine, original);
+      if (Number(l.returnQty) > available + 0.005) throw new Error(`Return quantity for ${l.item} exceeds the ${available} remaining on the original line.`);
     }
-    const gross = round2(net + tax);
+    const totals = clean.reduce((sum, line) => { const calc = retLineCalc(line); return {net: round2(sum.net + calc.net), tax: round2(sum.tax + calc.tax), gross: round2(sum.gross + calc.gross)}; }, {net: 0, tax: 0, gross: 0});
+    const net = totals.net, tax = totals.tax;
+    const gross = totals.gross;
     if (gross <= 0) throw new Error('The return has no value.');
     if (gross > inv.gross - returnedFor('sales', inv.id) + 0.005) throw new Error('The return is more than the sale still carries.');
     const retId = 'SR-2026-' + String(RET_SEQ.sales++);
@@ -8762,12 +8781,17 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (!invoice) commandProblem(`Unknown ${isReceipt ? 'sales invoice' : 'purchase bill'} ${allocation.document}.`);
       if (String(invoice.date || '') > String(payload.date || '')) commandProblem(`${allocation.document} is dated ${invoice.date}, after the ${payload.date} receipt/payment date.`);
       if (invoice.party !== party.name) commandProblem(`${allocation.document} belongs to ${invoice.party}, not ${party.name}.`);
-      if ((invoice.state || 'posted') === 'cancelled') commandProblem(`${allocation.document} is cancelled.`);
-      if (['draft', 'pending'].includes(invoice.state)) commandProblem(`${allocation.document} is ${invoice.state}; post it before allocating a settlement.`);
+      if ((invoice.state || 'posted') === 'cancelled') commandProblem(`${allocation.document} is cancelled; a new settlement cannot be allocated to it.`);
+      const historical = invoiceRows(kind, payload.date).find((row) => row.id === allocation.document);
+      const historicalState = historical ? historical.state : invoice.state;
+      if (['draft', 'pending'].includes(historicalState)) commandProblem(`${allocation.document} is ${historicalState} as at ${payload.date}; post it before allocating a settlement.`);
       const amount = round2(allocation.amount);
       if (!(amount > 0)) commandProblem('Allocation amount must be greater than zero.');
       const totalForDocument = requested.get(allocation.document);
-      if (totalForDocument > invoice.balance + 0.005) commandProblem(`Allocations totalling ${totalForDocument} exceed the ${invoice.balance} balance on ${invoice.id}.`);
+      const historicalBalance = historical ? historical.balance : invoice.balance;
+      if (totalForDocument > historicalBalance + 0.005) commandProblem(`Allocations totalling ${totalForDocument} exceed the ${historicalBalance} balance on ${invoice.id} as at ${payload.date}.`);
+      const capacity = settlementCapacityProblem({documentId: invoice.id, documentDate: invoice.date, netDue: invoice.netDue ?? invoice.gross, gross: invoice.gross, candidate: {date: payload.date, amount: totalForDocument, kind: 'allocation'}});
+      if (capacity) commandProblem(capacity);
       return {allocationId: nextAllocationId(), doc: invoice.id, id: invoice.id, documentId: invoice.id, docType: isReceipt ? 'sales-invoice' : 'purchase-bill', amount, method: cash.kind, account: cash.name};
     });
     if (!allocations.length) commandProblem('At least one allocation is required.');
@@ -8815,10 +8839,61 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function commandReport(payload) {
     const token = String(payload.report || '');
-    if (token === 'trial-balance') return {ok: true, status: 'read', documents: [], totals: {rows: rows().length, debit: round2(rows().reduce((n, r) => n + Number(r.closingDebit || 0), 0)), credit: round2(rows().reduce((n, r) => n + Number(r.closingCredit || 0), 0))}, data: rows().slice(0, payload.limit || 200)};
-    if (token === 'invoices') return {ok: true, status: 'read', documents: [], totals: {rows: invoiceRows('sales').length}, data: invoiceRows('sales').slice(0, payload.limit || 200).map((r) => ({id: r.id, party: r.party, balance: r.balance, state: r.state}))};
-    if (token === 'payments') return {ok: true, status: 'read', documents: [], totals: {rows: PAYMENTS.length}, data: PAYMENTS.slice(0, payload.limit || 200)};
-    if (token === 'stock-balances') return {ok: true, status: 'read', documents: [], totals: {rows: STOCK_MOVES.length}, data: STOCK_MOVES.filter((m) => !m.cancelled).slice(-(payload.limit || 200))};
+    const filters = payload.filters && typeof payload.filters === 'object' ? payload.filters : {};
+    const pagePermission = token === 'stock-balances' ? ['inventory', 'balances', 'view']
+      : token === 'payments' ? ['accounting', 'payments', 'view']
+        : token === 'invoices' ? ['sales', 'invoices', 'view']
+          : token === 'bills' ? ['purchases', 'bills', 'view']
+            : token === 'profit-loss' ? ['reports', 'profit', 'view']
+              : token === 'financial-position' ? ['reports', 'position', 'view']
+                : token === 'equity' ? ['reports', 'equity', 'view']
+                  : ['reports', 'trial', 'view'];
+    if (!accessCan(...pagePermission)) return {ok: false, status: 'rejected', reason: `The current user cannot read ${token}.`, documents: []};
+    const limit = Math.min(Math.max(Number(payload.limit) || 200, 1), 1000);
+    const from = filters.from || range().from;
+    const to = filters.to || range().to;
+    const asOf = filters.asOf || to;
+    if (String(asOf) > String(to)) return {ok: false, status: 'rejected', reason: 'The as-at date cannot be after the report end date.', documents: []};
+    const text = String(filters.q || filters.party || filters.account || filters.item || '').toLowerCase();
+    const within = (date) => (!from || String(date || '') >= String(from)) && (!to || String(date || '') <= String(to));
+    const matches = (...parts) => !text || parts.filter(Boolean).join(' ').toLowerCase().includes(text);
+    if (token === 'trial-balance') {
+      const data = trial(postedDocs(asOf), {from, to}, accounts())
+        .filter((row) => (!filters.type || row.type === filters.type) && (!filters.group || row.group === filters.group) && (!filters.account || row.code === filters.account) && matches(row.code, row.name, row.group, row.type));
+      const debit = round2(data.reduce((n, row) => n + Number(row.closingDebit || 0), 0));
+      const credit = round2(data.reduce((n, row) => n + Number(row.closingCredit || 0), 0));
+      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, debit, credit, from, to, asOf}, data: data.slice(0, limit)};
+    }
+    if (token === 'profit-loss') {
+      const tb = trial(postedDocs(asOf), {from, to}, accounts());
+      const income = round2(tb.filter((row) => row.type === 'income').reduce((sum, row) => sum + Number(row.credit || 0) - Number(row.debit || 0), 0));
+      const expense = round2(tb.filter((row) => row.type === 'expense').reduce((sum, row) => sum + Number(row.debit || 0) - Number(row.credit || 0), 0));
+      const data = tb.filter((row) => ['income', 'expense'].includes(row.type) && (!filters.account || row.code === filters.account) && matches(row.code, row.name, row.group, row.type));
+      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, income, expense, profit: round2(income - expense), from, to, asOf}, data: data.slice(0, limit)};
+    }
+    if (token === 'financial-position' || token === 'equity') {
+      const sheet = statements(postedDocs(asOf), {from, to}, accounts());
+      const tb = trial(postedDocs(asOf), {from, to}, accounts());
+      const data = tb.filter((row) => ['asset', 'liability', 'equity'].includes(row.type) && (!filters.account || row.code === filters.account) && (!filters.type || row.type === filters.type) && matches(row.code, row.name, row.group, row.type));
+      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, assets: round2(sheet.assets), liabilities: round2(sheet.liabilities), capital: round2(sheet.capital), accumulatedProfit: round2(sheet.accumulatedProfit), equity: round2(sheet.equity), balanced: sheet.balanced, from, to, asOf}, data: data.slice(0, limit)};
+    }
+    if (token === 'invoices' || token === 'bills') {
+      const kind = token === 'bills' || filters.kind === 'purchase' ? 'purchase' : 'sales';
+      let data = invoiceRows(kind, asOf).filter((row) => within(row.date) && (!filters.state || (row.state || 'posted') === filters.state) && (!filters.party || row.party === filters.party) && matches(row.id, row.party, row.reference, row.description));
+      data = data.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, gross: round2(data.reduce((n, row) => n + Number(row.gross || 0), 0)), balance: round2(data.reduce((n, row) => n + Number(row.balance || 0), 0)), from, to, asOf}, data: data.slice(0, limit).map((row) => ({id: row.id, kind: row.kind, date: row.date, party: row.party, gross: row.gross, returned: row.returned, paid: row.paid, balance: row.balance, state: row.state}))};
+    }
+    if (token === 'payments') {
+      const direction = filters.direction === 'receive' || filters.direction === 'pay' ? filters.direction : '';
+      let data = PAYMENTS.filter((row) => !row.deleted && (!row.cancelledAt || String(row.cancelledAt) > String(asOf)) && ((row.state || 'posted') !== 'cancelled' || (row.cancelledAt && String(row.cancelledAt) > String(asOf))) && within(row.date) && (!direction || row.direction === direction) && (!filters.party || row.party === filters.party) && matches(row.id, row.party, row.reference, row.notes));
+      data = data.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, amount: round2(data.reduce((n, row) => n + Number(row.amount || 0), 0)), from, to, asOf}, data: data.slice(0, limit).map((row) => ({id: row.id, date: row.date, party: row.party, direction: row.direction, amount: row.amount, reference: row.reference, allocations: (row.allocations || []).length}))};
+    }
+    if (token === 'stock-balances') {
+      let data = stockBalances(asOf).filter((row) => resourceAllowed('items', row.item) && resourceAllowed('warehouses', row.warehouse) && (!filters.warehouse || row.warehouse === filters.warehouse) && (!filters.item || row.item === filters.item) && matches(row.item, row.warehouse));
+      data = data.slice().sort((a, b) => String(a.item).localeCompare(String(b.item)) || String(a.warehouse).localeCompare(String(b.warehouse)));
+      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, qty: round2(data.reduce((n, row) => n + Number(row.qty || 0), 0)), value: round2(data.reduce((n, row) => n + Number(row.value || 0), 0)), asOf}, data: data.slice(0, limit).map((row) => ({item: row.item, warehouse: row.warehouse, qty: row.qty, value: row.value, avg: row.avg, last: row.last}))};
+    }
     return {ok: false, status: 'rejected', reason: `Report ${token} is not exposed by this command version.`, documents: []};
   }
   function commandSearch(payload) {
@@ -8845,19 +8920,33 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!inv) commandProblem(`Unknown ${isSales ? 'sales invoice' : 'purchase bill'} ${payload.invoice}.`);
     if ((inv.state || 'posted') !== 'posted') commandProblem('Only a posted document can be returned.');
     const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
-    const returnedByItem = {};
-    RETURNS[kind].filter((r) => r.invoiceId === inv.id).forEach((r) => (r.lines || []).forEach((l) => { returnedByItem[l.item] = round2((returnedByItem[l.item] || 0) + (Number(l.returnQty) || 0)); }));
+    const tolerances = (item) => 0.5 / (10 ** quantityPrecision(item));
+    const priorReturned = (sourceLine, original) => RETURNS[kind]
+      .filter((r) => r.invoiceId === inv.id)
+      .flatMap((r) => r.lines || [])
+      .filter((l) => l.sourceLine !== undefined && l.sourceLine !== '' ? Number(l.sourceLine) === Number(sourceLine) : l.item === original.item)
+      .reduce((sum, l) => round2(sum + (Number(l.returnQty) || 0)), 0);
+    const seenSourceLines = new Set();
     const lines = (payload.lines || []).map((line) => {
       const index = Number(line.sourceLine) - 1;
       const original = (inv.lines || [])[index];
       if (!original) commandProblem(`Original line ${line.sourceLine} does not exist on ${inv.id}.`);
-      const qty = Number(line.qty);
+      if (seenSourceLines.has(index + 1)) commandProblem(`Original line ${index + 1} is referenced more than once in this return. Combine it into one line so each source line is returned only once per transaction.`);
+      seenSourceLines.add(index + 1);
+      const qty = roundQuantity(Number(line.qty), original.item);
       if (!(qty > 0)) commandProblem(`Return quantity for line ${line.sourceLine} must be greater than zero.`);
-      const remaining = round2(Number(original.qty) - (returnedByItem[original.item] || 0));
-      if (qty > remaining + 0.005) commandProblem(`Return quantity ${qty} exceeds the ${remaining} remaining on ${original.item}.`);
-      return {item: original.item, account: original.account, qty: original.qty, returnQty: String(qty), price: original.price, tax: original.tax, condition: line.condition || 'sellable'};
+      const already = priorReturned(index + 1, original);
+      const remaining = roundQuantity(Number(original.qty) - already, original.item);
+      if (qty > remaining + tolerances(original.item)) commandProblem(`Return quantity ${qty} exceeds the ${remaining} remaining on ${original.item} line ${index + 1}.`);
+      const originalQty = Number(original.qty) || 0;
+      const originalNet = invLineNet(original);
+      const taxPolicy = inv.accountingPolicy?.taxAfterDiscount ?? inv.taxAfterDiscount ?? TAX_AFTER_DISCOUNT;
+      const originalTax = mathLineTax(original, {taxAfterDiscount: taxPolicy});
+      const unitNet = originalQty ? originalNet / originalQty : Number(original.price) || 0;
+      return {sourceLine: index + 1, item: original.item, account: original.account, qty: original.qty, returnQty: String(qty), price: String(round2(unitNet)), unitNet: String(unitNet), originalQty, originalNet, originalTax, taxAfterDiscount: taxPolicy, tax: original.tax, discountType: original.discountType || '', discountValue: original.discountValue || '', condition: line.condition || 'sellable'};
     });
     if (!lines.length) commandProblem('At least one return line is required.');
+    assertChronology(payload.date, [{date: inv.date, label: `document ${inv.id}`}], 'Return');
     const totals = lines.reduce((n, l) => { const c = retLineCalc(l); return {net: round2(n.net + c.net), tax: round2(n.tax + c.tax), gross: round2(n.gross + c.gross)}; }, {net: 0, tax: 0, gross: 0});
     if (!(totals.gross > 0)) commandProblem('Return total must be greater than zero.');
     if (totals.gross > inv.gross - inv.returned + 0.005) commandProblem('The return is more than the document still carries.');
@@ -9001,13 +9090,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     auditDoc('command-advance', id, `${direction} advance recorded via canonical command`, 'advance');
     return {ok: true, status: 'posted', documents: [{type: 'advance', id, direction}], totals: {amount}, message: `Advance ${id} recorded for ${party.name}.`};
   }
-  function requireEventChronology(date, dependencies, label = 'Transaction') {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) commandProblem(`${label} needs a valid effective date.`);
-    for (const dependency of dependencies) {
-      if (dependency?.date && String(dependency.date) > String(date)) {
-        commandProblem(`${label} dated ${date} cannot precede ${dependency.label || 'its source'} dated ${dependency.date}.`);
-      }
-    }
+  function assertChronology(date, dependencies, label = 'Transaction') {
+    try { requireEventChronology(date, dependencies, label); } catch (error) { commandProblem(error.message); }
   }
 
   function commandAdvanceApply(payload) {
@@ -9021,7 +9105,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const invoice = invoiceRows(kind).find((r) => r.id === payload.document);
     if (!invoice) commandProblem('Document not found.');
     if (invoice.party !== advance.party) commandProblem(`${invoice.id} belongs to ${invoice.party}, not ${advance.party}.`);
-    requireEventChronology(payload.date, [{date: advance.date, label: `advance ${advance.id}`}, {date: invoice.date, label: `document ${invoice.id}`}], 'Advance application');
+    if ((invoice.state || 'posted') === 'cancelled') commandProblem(`${invoice.id} is cancelled; an advance cannot be applied to it.`);
+    assertChronology(payload.date, [{date: advance.date, label: `advance ${advance.id}`}, {date: invoice.date, label: `document ${invoice.id}`}], 'Advance application');
     const historical = invoiceRows(kind, payload.date).find((r) => r.id === payload.document);
     if (!historical) commandProblem(`${invoice.id} is not effective as at ${payload.date}.`);
     if (!['posted'].includes(historical.state)) commandProblem('Only a posted document can receive an advance.');
@@ -9030,6 +9115,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const availableAt = round2(Number(advance.amount) - appliedAt);
     if (amount > availableAt + 0.005) commandProblem(`Only ${availableAt} of ${advance.id} is available as at ${payload.date}.`);
     if (Number(advance.applied || 0) + amount > Number(advance.amount) + 0.005) commandProblem(`The application would exceed the original ${advance.amount} advance.`);
+    const capacity = settlementCapacityProblem({documentId: invoice.id, documentDate: invoice.date, netDue: invoice.netDue ?? invoice.gross, gross: invoice.gross, candidate: {date: payload.date, amount, kind: 'advance-application'}});
+    if (capacity) commandProblem(capacity);
     const applicationId = nextAdvanceAppId();
     runTransaction(() => {
       advance.applied = round2(Number(advance.applied || 0) + amount);

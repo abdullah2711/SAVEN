@@ -139,6 +139,22 @@ export const COMMAND_DEFINITIONS = [
       location: {type: 'string', required: false, default: ''},
       reason: {type: 'string', required: false, default: ''},
       expiry: {type: 'date', required: false, default: ''},
+      batchId: {type: 'string', required: false, default: ''},
+      creditAccount: {type: 'account', required: false, default: ''},
+      openingEquity: {type: 'boolean', required: false, default: false},
+    },
+  },
+  {
+    id: 'inventory.revalue', version: 1, product: 'core', permission: 'inventory.valuation.edit',
+    summary: 'Record a dated inventory value change without changing quantity, with the linked revaluation journal.',
+    payload: {
+      item: {type: 'item', required: true},
+      warehouse: {type: 'warehouse', required: true},
+      date: {type: 'date', required: true},
+      amount: {type: 'money', required: true},
+      reason: {type: 'string', required: true},
+      reference: {type: 'string', required: false, default: ''},
+      project: {type: 'string', required: false, default: ''},
     },
   },
   {

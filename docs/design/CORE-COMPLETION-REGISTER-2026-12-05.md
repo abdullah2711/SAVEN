@@ -152,3 +152,84 @@ Status vocabulary: `verified fixture`, `implemented fixture`, `partial`, `open`,
    under separate authorization.
 6. Run three fresh cycles after the next correction, then submit the exact commit for independent
    supervisor review.
+
+## 8. 6 December 2026 architectural-closure addendum
+
+Governing direction: the independent supervisor mandate of 6 December 2026. The register above is
+retained as history; this section records the current implementation position. No acceptance is
+claimed.
+
+Repository checkpoint at the start of this increment: `d5785c7`. Work remains on
+`opencode/design-theme-v1`.
+
+### 8.1 Independently reproduced findings and correction position
+
+| # | Finding | Position | Evidence |
+|---|---|---|---|
+| 1 | Backdated issues before available stock | Corrected: issue uses as-at availability and full subsequent stock timeline | architecture test `backdated inventory issues...` |
+| 2 | Backdated issue makes later balance negative | Corrected: shared `stockTimelineProblem` rejects the proposal | same |
+| 3 | Backdated receipt does not propagate COGS | Corrected: receipt triggers dated valuation corrections; issue/COGS and linked journals update | `a backdated receipt revalues...` |
+| 4 | Three-decimal quantities rounded to 2 dp | Corrected: canonical commands use `roundQuantity` and item/UOM precision | `canonical inventory commands retain...` |
+| 5 | Invoice cancellation removes earlier advance application | Corrected: original application remains; release is a separate dated reclassification | `advance release is a separate...` |
+| 6 | Backdated advance over-allocates after later receipts | Corrected: shared settlement-capacity timeline rejects it | `a backdated advance application cannot...` |
+| 7 | Returns before original invoice | Corrected: shared chronology guard in canonical and native returns | `returns cannot precede...` |
+| 8 | Full return of discounted invoice refused | Corrected: historical net/tax snapshot; full return posts exact 180/18/198 in the oracle | `a full return of a discounted invoice...` |
+| 9 | Duplicate return source line over-returns one line | Corrected: one source line per return transaction; remaining quantity per line | `returns cannot precede...` |
+| 10 | WIP inventory capitalization lacks stock effects | Corrected: canonical WIP cost creates the matching issue; WIP/control reconciles | `WIP capitalisation from inventory...` |
+| 11 | Later WIP reversals remove earlier history | Corrected: dated cost/release effects; later reversal affects only its date onward | same plus `a later WIP release correction...` |
+| 12 | Depreciation outside open/future periods | Corrected: canonical run calls period/future guard before posting | `canonical depreciation rejects...` |
+| 13 | Acquisition/in-service chronology | Corrected: in-service cannot precede acquisition; canonical, native and import validation | same; `import-store` rule |
+| 14 | Duplicate payroll runs | Corrected: canonical and native reject a second active run for a period | `canonical payroll creation refuses...` |
+| 15 | Commission recovery uses current accounts | Corrected: commission snapshots expense/payable accounts; recovery reverses them | `commission recovery reverses...` |
+| 16 | Statements mix dated/undated projections | Corrected: position/equity/statements read posted journals through the selected end date | `financial position and canonical report reads...` |
+| 17 | Report filters ignored | Corrected: `report.read` honours from/to/asOf/kind/party/state/item/warehouse/q/limit and report-specific permission | same |
+| 18 | Stock-balances returns raw movements | Corrected: aggregated effective balances by item/warehouse | same |
+
+### 8.2 Architectural consolidation added
+
+- `event-chronology.js`: shared ISO-date, source-date and settlement-capacity validation.
+- `ops-model.js`: as-at stock balances/quantity/availability, shared stock timeline, idempotent
+  opening-batch top-up, batch historical baseline, precision-preserving quantities.
+- `inventory.js`: canonical receipt/issue/transfer/revalue; native inventory, invoice-stock, POS and
+  order fulfilment now call them. Destination/credit accounts and posting-time source relationships
+  are retained on movements.
+- `recalc-engine.js`: backdated receipt corrections are posted by affected movement date; WIP cost
+  movements are fixed-value in general valuation recalculation.
+- `settlement-events.js`: backfill preserves allocation/advance release history and cannot
+  resurrect a released allocation.
+- `wip.js`/`wip-recalc.js`: inventory-related capitalization stock effects; dated reversal and
+  release-correction history; WIP balances as-at faithful to original and corrected amounts.
+- `assets.js`: canonical depreciation from the native form; open-period/future/duplicate guards.
+- `hrm.js`: duplicate period guard.
+- `commission-entitlement.js`: historical expense/payable snapshot for recovery.
+- `screens.js`: session projections now throw on an unbalanced document; report reads are dated,
+  filtered, permission-specific and aggregated; native invoice/bill returns call the canonical command; POS returns still use the retained POS return path.
+- Command catalogue now has 31 commands including `inventory.revalue`; machine-readable command and
+  frontend contracts were updated.
+
+### 8.3 Verification position
+
+- `npm run design:test`: **307 tests / 307 pass / 0 fail**.
+- `npm run check`: 212 JavaScript files parsed; capability contract matches.
+- `npm run native:test`: 71/71 pass (retained native scope).
+- `python3 tools/validate_plan.py`: PASS, 269 requirements.
+- Full browser suite: 54/54 journeys pass (Core, Studio, Ops, mobile, light/dark, print, document
+  actions, authorization, sidebar).
+- `npm run design:audit`: 220 business routes / 1,320 checks; 102 portal routes; 0 failures at
+  1440/768/390, light/dark.
+- Three self-audit cycles: discovery/correction, challenge/regression and full acceptance. Evidence
+  and boundaries are recorded in `CORE-COMPLETION-EVIDENCE-2026-12-05.md` §6 and the architecture
+  test file.
+
+### 8.4 Remaining gaps
+
+- The command catalogue is still not the complete operation catalogue (invoice posting/approval,
+  POS sale/return/void, full lifecycle, settings/access/import/statutory families remain partial).
+- Typed read contracts are not generated for every page; report read coverage is still narrower than
+  the page set.
+- Manufacturing production, asset additions/impairments/disposals and several native payroll/tax
+  paths retain direct domain functions rather than a complete command-per-operation set.
+- The browser fixture is not production persistence; PostgreSQL/Rust enforcement, durable outbox,
+  RLS, migrations, restore and concurrency proof remain external.
+- No production deployment, DNS/TLS/tunnel change, migration/cutover, live provider activation,
+  owner acceptance or independent supervisor acceptance is claimed.

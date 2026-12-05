@@ -75,10 +75,16 @@ export function roundQuantity(qty, itemOrCode) {
   return Math.round((Number(qty) || 0) * factor) / factor;
 }
 
-export function stockBalances() {
+// Dated stock projections. Every operational read uses the same effective
+// movements so a historical balance can never be reconstructed from current
+// configuration or from later transactions.
+export function stockBalances(asOf = '') {
   const map = new Map();
+  const cutoff = asOf || '';
   for (const m of STOCK_MOVES) {
     if (!m.item || !m.warehouse || m.qty === undefined) continue;
+    if (m.cancelled || m.reversed) continue;
+    if (cutoff && String(m.date || '') > String(cutoff)) continue;
     const key = m.item + '|' + m.warehouse;
     const row = map.get(key) || {item: m.item, warehouse: m.warehouse, qty: 0, value: 0, last: ''};
     row.qty += Number(m.qty) || 0;
@@ -86,18 +92,46 @@ export function stockBalances() {
     row.last = String(m.date || '') > row.last ? String(m.date || '') : row.last;
     map.set(key, row);
   }
-  return [...map.values()].map((r) => ({...r, avg: r.qty ? r2(Math.abs(r.value / r.qty)) : 0}));
+  return [...map.values()].map((r) => ({...r, qty: roundQuantity(r.qty, r.item), avg: r.qty ? r2(Math.abs(r.value / r.qty)) : 0}));
 }
-export function averageCost(item) {
-  const rows = stockBalances().filter((r) => r.item === item);
+export function stockQuantityAt(item, warehouse = '', asOf = '') {
+  const rows = stockBalances(asOf).filter((r) => r.item === item && (!warehouse || r.warehouse === warehouse));
+  return roundQuantity(rows.reduce((n, r) => n + r.qty, 0), item);
+}
+export function averageCost(item, asOf = '') {
+  const rows = stockBalances(asOf).filter((r) => r.item === item);
   const qty = rows.reduce((n, r) => n + r.qty, 0);
   const value = rows.reduce((n, r) => n + r.value, 0);
   if (qty > 0.005) return r2(Math.abs(value / qty));
-  const ins = STOCK_MOVES.filter((m) => m.item === item && m.type === 'receipt' && m.qty !== undefined);
+  const ins = STOCK_MOVES.filter((m) => m.item === item && m.type === 'receipt' && m.qty !== undefined && !m.cancelled && !m.reversed && (!asOf || String(m.date || '') <= String(asOf)));
   const inQty = ins.reduce((n, m) => n + (Number(m.qty) || 0), 0);
   return inQty ? r2(ins.reduce((n, m) => n + (Number(m.qty) || 0) * (Number(m.unitCost) || 0), 0) / inQty) : 0;
 }
-export function stockOf(item) { return r2(stockBalances().filter((r) => r.item === item).reduce((n, r) => n + r.qty, 0)); }
+export function stockOf(item, asOf = '') { return roundQuantity(stockBalances(asOf).filter((r) => r.item === item).reduce((n, r) => n + r.qty, 0), item); }
+
+// A proposed dated movement must leave every later stock position valid. This
+// is the shared chronological guard for receipts, issues, transfers, returns,
+// manufacturing and POS. It never repairs a historical negative balance by
+// silently spreading it across later transactions.
+export function stockTimelineProblem({item, warehouse, proposed = null, includeBatch = false} = {}) {
+  const movements = STOCK_MOVES
+    .filter((m) => m.item === item && m.warehouse === warehouse && !m.cancelled && !m.reversed)
+    .slice();
+  if (proposed) movements.push({...proposed, sequence: Number.MAX_SAFE_INTEGER, proposed: true});
+  const ordered = movements
+    .map((m, index) => ({movement: m, order: Number.isFinite(Number(m.sequence)) ? Number(m.sequence) : index}))
+    .sort((a, b) => String(a.movement.date || '').localeCompare(String(b.movement.date || '')) || a.order - b.order || String(a.movement.id || '').localeCompare(String(b.movement.id || '')));
+  const tolerance = 0.5 / (10 ** quantityPrecision(item));
+  let balance = 0;
+  for (const {movement} of ordered) {
+    balance = roundQuantity(balance + (Number(movement.qty) || 0), item);
+    if (balance < -tolerance) {
+      const batchNote = includeBatch && movement.batch ? ` (batch ${movement.batch})` : '';
+      return `The movement would make ${item} negative in ${warehouse} on ${movement.date}${batchNote}: available ${balance}. Resolve the subsequent movements before backdating.`;
+    }
+  }
+  return '';
+}
 export function itemValue(item) { return r2(averageCost(item) * stockOf(item)); }
 
 /* Purchase / production batches. A batch is owned quantity in one warehouse.
@@ -116,7 +150,8 @@ export function batchMethodOf(item) {
   return (rec && rec.batchMethod) || 'fifo';
 }
 export function addBatch({item, warehouse, qty, unitCost, source = 'Purchase receipt', reference = '', received = '', expiry = '', status = 'open', notes = ''}) {
-  const batch = {id: batchId(), item, warehouse, qty: r2(Number(qty) || 0), remaining: r2(Number(qty) || 0), unitCost: r2(Number(unitCost) || 0), source, reference, received: received || '2026-11-01', expiry: expiry || '', status, notes};
+  const batchQty = roundQuantity(Number(qty) || 0, item);
+  const batch = {id: batchId(), item, warehouse, qty: batchQty, remaining: batchQty, unitCost: r2(Number(unitCost) || 0), source, reference, received: received || '2026-11-01', expiry: expiry || '', status, notes};
   BATCHES.push(batch);
   return batch;
 }
@@ -127,10 +162,13 @@ export function forceBatchTracking(item) {
 }
 export function ensureOpeningBatches(item) {
   const rec = ITEMS.find((i) => i.code === item);
-  if (!rec || !rec.tracked || batchPolicyOf(item) === 'none' || rec.batchOpeningDone) return [];
+  if (!rec || !rec.tracked || batchPolicyOf(item) === 'none') return [];
   const created = [];
-  for (const row of stockBalances().filter((r) => r.item === item && r.qty > 0.005)) {
-    created.push(addBatch({item, warehouse: row.warehouse, qty: row.qty, unitCost: row.avg, source: 'Opening batch', reference: 'OPEN-' + item + '-' + row.warehouse, received: '2026-07-01', notes: 'Existing stock captured when batch tracking was enabled.'}));
+  const tolerance = 0.5 / (10 ** quantityPrecision(item));
+  for (const row of stockBalances().filter((r) => r.item === item && r.qty > tolerance)) {
+    const tracked = BATCHES.filter((batch) => batch.item === item && batch.warehouse === row.warehouse).reduce((sum, batch) => sum + Number(batch.remaining || 0), 0);
+    const gap = roundQuantity(row.qty - tracked, item);
+    if (gap > tolerance) created.push(addBatch({item, warehouse: row.warehouse, qty: gap, unitCost: row.avg, source: 'Opening batch', reference: 'OPEN-' + item + '-' + row.warehouse, received: '2026-07-01', notes: 'Existing stock captured when batch tracking was enabled.'}));
   }
   rec.batchOpeningDone = true;
   return created;
@@ -142,8 +180,10 @@ export function batchRemainingAt(batchOrId, asOf = BUSINESS_TODAY) {
   const batch = typeof batchOrId === 'string' ? BATCHES.find((row) => row.id === batchOrId) : batchOrId;
   if (!batch) return 0;
   const movements = STOCK_MOVES.filter((movement) => movement.batch === batch.id && !movement.reversed && (!movement.cancelled) && (!asOf || String(movement.date || '') <= String(asOf)));
+  const opening = batch.source === 'Opening batch' || String(batch.reference || '').startsWith('OPEN-');
+  const baseline = opening && !movements.some((movement) => Number(movement.qty) > 0) ? Number(batch.qty ?? 0) : 0;
   if (!movements.length) return roundQuantity(Number(batch.qty ?? batch.remaining ?? 0), batch.item);
-  return roundQuantity(movements.reduce((sum, movement) => sum + Number(movement.qty || 0), 0), batch.item);
+  return roundQuantity(baseline + movements.reduce((sum, movement) => sum + Number(movement.qty || 0), 0), batch.item);
 }
 export function openBatches(item, warehouse = '', asOf = BUSINESS_TODAY) {
   const tolerance = 0.5 / (10 ** quantityPrecision(item));

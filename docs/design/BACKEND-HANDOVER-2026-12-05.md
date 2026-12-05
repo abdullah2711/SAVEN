@@ -65,7 +65,7 @@ result. Authority is rechecked before an idempotent replay.
 
 ### 2.2 Required command families
 
-Existing 30 commands are insufficient. The catalogue must add, at minimum:
+Existing 31 commands remain insufficient for the whole operation catalogue. The catalogue must add, at minimum:
 
 | Family | Required operations |
 |---|---|
@@ -320,3 +320,262 @@ required, or a durable saga with compensation where not.
 - independent supervisor, accounting and owner acceptance.
 
 The browser fixture and this handover do not constitute that evidence.
+
+## 12. 6 December architectural-closure addendum
+
+This section is authoritative for new backend work from 6 December 2026. It preserves every prior
+contract and adds the chronology, bounded-validation, read-model and lifecycle requirements proved
+necessary by the independent findings.
+
+### 12.1 Bounded transaction and read-model rule
+
+The authoritative command transaction validates and persists only its own document, lines, effects,
+journal, movement/cost-layer changes, settlement/advance events and audit/outbox rows. It may query
+bounded source and dependency records by indexed identities and dates. It must not reconstruct the
+whole ledger, trial balance or whole-warehouse valuation during ordinary posting.
+
+Ledger, trial balance, statements, ageing, stock balances, WIP, asset carrying, commission and
+payroll reads are separate read models. They may be rebuilt from authoritative events under a
+bounded job with checkpoints. A read failure is a read failure; it never justifies omitting an
+effect from a successfully posted transaction or reporting a misleading posted state.
+
+If a transaction cannot calculate and validate its complete bounded effect, the entire transaction
+rolls back. No partial journal, movement, allocation, audit success or document number survives.
+There is no "posted with a missing journal" state.
+
+### 12.2 Precise types and core constraints
+
+Use exact decimal types, never binary floating point:
+
+| Value | Type / rule |
+|---|---|
+| Money | `numeric(20,4)` storage; currency display scale 2; explicit rounding at document line and allocation residual |
+| Quantity | `numeric(20,6)` storage; item/UOM precision from `item.quantity_precision`; never round to a universal 2 dp |
+| Unit cost / rate | `numeric(20,8)` |
+| Tax/commission percentage | `numeric(9,6)` |
+| Exchange rate | `numeric(20,10)` with source/date |
+| Effective date | `date` |
+| Recorded/audit time | `timestamptz` UTC |
+| Revision | `bigint` monotonic per aggregate |
+| Identity | UUIDv7 or equivalent permanent UUID; numbers are human references, never identity |
+
+Minimum additions/constraints:
+
+```sql
+create table stock_movements (
+  movement_id uuid primary key,
+  business_id uuid not null,
+  item_id uuid not null,
+  warehouse_id uuid not null,
+  effective_date date not null,
+  sequence bigint not null,
+  qty numeric(20,6) not null check (qty <> 0),
+  unit_cost numeric(20,8) not null check (unit_cost >= 0),
+  value numeric(20,4) not null,
+  source_type text not null,
+  source_document_id uuid,
+  source_line_no integer,
+  batch_id uuid,
+  inventory_account_id uuid not null,
+  destination_account_id uuid,
+  costing_policy text not null,
+  correction_of uuid references stock_movements(movement_id),
+  cancelled_at date,
+  created_at timestamptz not null,
+  unique (business_id, item_id, warehouse_id, effective_date, sequence)
+);
+create index on stock_movements (business_id, item_id, warehouse_id, effective_date, sequence);
+
+create table cost_layers (
+  layer_id uuid primary key,
+  business_id uuid not null,
+  movement_id uuid not null references stock_movements(movement_id),
+  item_id uuid not null,
+  warehouse_id uuid not null,
+  original_qty numeric(20,6) not null,
+  remaining_qty numeric(20,6) not null check (remaining_qty >= 0),
+  unit_cost numeric(20,8) not null,
+  effective_date date not null,
+  sequence bigint not null
+);
+
+create table allocations (
+  allocation_id uuid primary key,
+  business_id uuid not null,
+  document_id uuid not null,
+  settlement_id uuid not null,
+  amount numeric(20,4) not null check (amount > 0),
+  effective_date date not null,
+  source text not null,
+  status text not null check (status in ('active','released','deleted')),
+  released_at date,
+  release_reason text
+);
+create unique index on allocations (business_id, allocation_id);
+
+create table settlement_lifecycle (
+  lifecycle_id uuid primary key,
+  business_id uuid not null,
+  event_id uuid not null,
+  kind text not null check (kind in ('release','delete')),
+  effective_date date not null,
+  reason text not null,
+  actor_id uuid not null,
+  recorded_at timestamptz not null
+);
+
+create table wip_cost_events (
+  cost_id uuid primary key,
+  business_id uuid not null,
+  cost_object_id uuid not null,
+  effective_date date not null,
+  amount numeric(20,4) not null check (amount > 0),
+  classification text not null,
+  source_document_id uuid not null,
+  source_line_no integer not null,
+  source_key text not null,
+  source_amount numeric(20,4) not null,
+  source_account_id uuid not null,
+  stock_movement_ids uuid[] not null default '{}',
+  journal_id uuid not null,
+  reversed_at date,
+  unique (business_id, source_key, cost_id)
+);
+
+create table wip_release_events (
+  release_id uuid primary key,
+  business_id uuid not null,
+  cost_object_id uuid not null,
+  effective_date date not null,
+  amount numeric(20,4) not null check (amount > 0),
+  original_amount numeric(20,4) not null,
+  destination_account_id uuid not null,
+  output_item_id uuid,
+  output_qty numeric(20,6),
+  journal_id uuid not null,
+  reversed_at date,
+  created_at timestamptz not null
+);
+create table wip_release_history (
+  history_id uuid primary key,
+  release_id uuid not null references wip_release_events(release_id),
+  effective_date date not null,
+  before_amount numeric(20,4) not null,
+  after_amount numeric(20,4) not null,
+  reason text not null,
+  actor_id uuid not null
+);
+
+create table payroll_runs (
+  run_id uuid primary key,
+  business_id uuid not null,
+  period date not null,
+  status text not null,
+  cancelled_at date,
+  deleted_at timestamptz
+);
+create unique index payroll_active_period on payroll_runs (business_id, period)
+  where status <> 'cancelled' and deleted_at is null;
+
+alter table commission_entitlements add column expense_account_id uuid not null;
+alter table commission_entitlements add column payable_account_id uuid not null;
+```
+
+Every document/line/allocation/movement/cost-layer/journal/event table carries `business_id`,
+permanent identity, source identity, effective date, recorded time, revision/version, actor and
+correction/reversal ancestry. Posting-time policy snapshots — tax-after-discount, rounding,
+valuation/costing, accounts, dimensions and approval route — are stored with the document or
+movement; later reads never substitute current settings.
+
+### 12.3 Chronology and dependency validation
+
+Implement these as transaction-callable functions in the owning service, under the same lock as the
+proposed write:
+
+1. **Stock timeline.** Lock the item/warehouse stream (`pg_advisory_xact_lock` on a stable hash or
+   `SELECT ... FOR UPDATE` on a stream head). Compute the proposed movement in effective-date and
+   sequence order. Reject if any running quantity is below zero (or below the configured negative
+   policy) or if a batch/cost layer is insufficient. A backdated issue must have as-at availability
+   and leave every later balance valid. A backdated receipt revalues later issues/COGS through
+   linked dated corrections; it does not rewrite the original issue journal. Opening-balance imports
+   use an explicit opening-equity flag and the designated opening date; they remain authorized,
+   audited and non-future-dated, while ordinary commands stay inside open periods.
+2. **Settlement capacity.** Lock the target document. Project effective allocations, advance
+   applications, returns and lifecycle releases in effective-date order together with the candidate.
+   Reject if cumulative allocation/advance settlement exceeds the document net due at any date, or
+   if a dependent event precedes its source. A current-balance check is insufficient.
+3. **Advance application.** Require application date at or after the advance receipt and target
+   document; require historical available advance and document balance; reject if a later receipt
+   would be over-allocated. Release is a distinct dated reclassification.
+4. **Return.** Require return date at or after the original document; one source line per return
+   transaction; remaining quantity per source line; and gross return capacity. Snapshot the original
+   discount/tax policy and compute the full-return amount exactly.
+5. **WIP.** Require source date and remaining eligible amount; require the complete subsequent
+   release/reversal timeline to stay non-negative; inventory-related capitalization must create the
+   matching operational issue; a later correction affects only its own effective date onward.
+6. **Assets.** Require open period and period-end date for depreciation; require in-service date at
+   or after acquisition; one run per period; component movements and corrections are dated.
+7. **Payroll/commission.** Reject a second active payroll run for the same period. Commission
+   recovery uses the original entitlement's captured expense and payable accounts.
+
+Backdating remains supported where the complete dependent timeline remains valid. If it does not,
+the command fails with the exact affected date/identity; a separate governed correction must resolve
+the consequence first. No silent repair, spreading or rewriting is permitted.
+
+### 12.4 Command and read additions
+
+- Add `inventory.revalue` (v1) with item, warehouse, effective date, signed amount, reason, optional
+  project/reference. It changes value only, posts the linked revaluation journal and is reversible.
+- `report.read` must honour `filters.from`, `filters.to`, `filters.asOf`, `filters.kind`,
+  `filters.party`, `filters.state`, `filters.item`, `filters.warehouse`, `filters.q` and `limit`.
+  It must recheck the permission of the specific report, not only a generic report permission.
+- `stock-balances` reads aggregated effective balances by item/warehouse, never raw movements.
+- Financial statements use posted journals through the selected end date. P&L is period-bounded;
+  position/equity are all-history-through-end. A report cannot mix an undated ledger with a dated
+  period.
+- Read responses carry `asOf`, filters, business revision and row/amount totals so a caller can
+  reproduce the exact projection.
+
+### 12.5 Lifecycle and correction requirements
+
+- Cancellation retains the original document and removes its effective accounting, quantity,
+  valuation, allocation, tax, commission and reporting effects only from the governed cancellation
+  date. Genuine payments/receipts remain; allocations become unallocated/released; returns remain
+  subsequent economic events.
+- Release/unallocation is append-only lifecycle evidence. The original voucher is never mutated.
+  Each release has a stable identity, effective date and separate reclassification journal.
+- Logical deletion is permitted only after cancellation or under the draft policy; it retains the
+  row, identity, audit and number.
+- A correction identifies the affected movement/document/event, the earliest affected date, the
+  before/after values, the destination accounts and the dependent recalculation plan. Inventory,
+  COGS, WIP, asset and commission effects are recalculated from that date, or the correction fails
+  atomically.
+- Closed periods are not silently rewritten. A correction that cannot post its adjustment in a valid
+  period requires an authorized reopen or a current-period governed adjustment.
+
+### 12.6 Concurrency, idempotency, outbox and recovery
+
+- Optimistic document revision plus row/advisory locks on the affected stock stream, document
+  settlement stream, WIP object, asset and payroll period.
+- Idempotency unique `(business_id, idempotency_key, command, version)`; replay returns the
+  retained result only after current authority succeeds. A conflicting payload is refused.
+- One outbox row per committed business event, written in the same transaction. Delivery is
+  at-least-once; consumers deduplicate on event identity. Denials and lifecycle events are audited.
+- Backdated corrections and imports use bounded chunks with resumable checkpoints and explicit
+  failure evidence. No unbounded whole-ledger scan inside a command.
+- Migration/backfill records before/after counts, control-account reconciliation, orphan/FK checks,
+  stock/asset/WIP/AR/AP reconciliation and a tested restore or forward-recovery plan.
+- Restore rehearsal verifies document numbers, identities, allocation releases, settlement
+  lifecycle, stock quantities/values, cost layers, journals, audit and outbox continuity.
+- Studio, AI and integrations call these commands and typed reads. They receive no direct table
+  access and cannot bypass authorization, period, approval or chronology checks.
+
+### 12.7 Production evidence still required
+
+- PostgreSQL implementation, migrations, RLS/tenant enforcement and Rust services under separate
+  authorization.
+- Concurrency/permutation tests on all chronology functions, including backdated inventory and
+  settlement sequences.
+- Independent account-level reconciliation, restore rehearsal, failure injection and performance
+  measurement.
+- PDF/thermal print evidence and live provider/statutory acceptance remain external.

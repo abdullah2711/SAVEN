@@ -205,6 +205,7 @@ export function validateImport({type: typeId, text: csvText, mapping = {}, ctx =
       if (categories.length && !categories.some((c) => c.code === text(v.Category))) rowErrors.push(`Asset category ${text(v.Category) || '(blank)'} was not found`);
       requireDate(v, 'Acquisition date', rowErrors);
       requireDate(v, 'In-service date', rowErrors);
+      if (isDate(v['Acquisition date']) && isDate(v['In-service date']) && text(v['In-service date']) < text(v['Acquisition date'])) rowErrors.push('In-service date cannot precede the acquisition date');
       requireNumber(v, 'Cost', row.row, rowErrors, {positive: true});
       for (const key of ['Accumulated depreciation', 'Revaluation', 'Impairment']) if (text(v[key]) !== '') requireNumber(v, key, row.row, rowErrors);
       if (text(v['Life years']) !== '') requireNumber(v, 'Life years', row.row, rowErrors, {positive: true});

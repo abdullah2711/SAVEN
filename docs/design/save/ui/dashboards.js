@@ -127,18 +127,7 @@ function invoiceAgeing(rows, today = BUSINESS_TODAY) {
 }
 
 function stockBalancesAsOf(to) {
-  const map = new Map();
-  for (const movement of STOCK_MOVES) {
-    if (String(movement.date || '') > to) continue;
-    if (!movement.item || !movement.warehouse || movement.qty === undefined) continue;
-    const key = movement.item + '|' + movement.warehouse;
-    const row = map.get(key) || {item: movement.item, warehouse: movement.warehouse, qty: 0, value: 0, last: ''};
-    row.qty += Number(movement.qty) || 0;
-    row.value = round2(row.value + (Number(movement.value) || 0));
-    row.last = String(movement.date || '') > row.last ? String(movement.date || '') : row.last;
-    map.set(key, row);
-  }
-  return [...map.values()].map((row) => ({...row, avg: row.qty ? round2(Math.abs(row.value / row.qty)) : 0}));
+  return stockBalances(to);
 }
 
 function assetFinancial(asset, to = '9999-12-31') {

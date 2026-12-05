@@ -4,9 +4,10 @@ import {setting} from './settings-store.js';
 import {itemAccountFor} from './item-accounts.js';
 import {registerArray, runTransaction} from './transaction.js';
 import {openPrintDialog, buildStockSnapshot} from './print-engine.js';
-import {ITEMS, LOCATIONS, fixture} from './accounting-model.js';
+import {ITEMS, LOCATIONS, fixture, chart} from './accounting-model.js';
 import {SESSION_JOURNALS, sessionLedgerDocs} from './ledger-store.js';
-import {WAREHOUSES, STOCK_MOVES, stockBalances, averageCost, stockOf, itemValue, BATCHES, addBatch, allocateBatches, ensureAllOpeningBatches, ensureOpeningBatches, openBatches, batchPolicyOf, batchValue, registerStockMovement} from './ops-model.js';
+import {WAREHOUSES, STOCK_MOVES, stockBalances, stockQuantityAt, stockTimelineProblem, averageCost, stockOf, itemValue, BATCHES, addBatch, allocateBatches, ensureAllOpeningBatches, ensureOpeningBatches, openBatches, batchPolicyOf, batchValue, registerStockMovement, roundQuantity, quantityPrecision} from './ops-model.js';
+import {propagateDatedValuationCorrections} from './recalc-engine.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
 import {postJournal} from './ledger-store.js';
@@ -37,7 +38,11 @@ const BF = {q: '', warehouse: '', status: ''};
 const STOCK_AUDIT = [];
 registerArray(STOCK_AUDIT, 'stock-audit');
 const auditStock = (action, reference, detail = '') => STOCK_AUDIT.push({at: new Date().toISOString(), action, reference, detail, actor: 'A. Rehman'});
-const availableAt = (item, warehouse) => round2(stockBalances().filter((r) => r.item === item && r.warehouse === warehouse).reduce((n, r) => n + r.qty, 0));
+const availableAt = (item, warehouse, asOf = '') => stockQuantityAt(item, warehouse, asOf);
+function roundQty(qty, item) { return roundQuantity(qty, item); }
+function chronologyProblem(item, warehouse, movement) {
+  return stockTimelineProblem({item, warehouse, proposed: movement, includeBatch: true});
+}
 function stockIssueBlocked(short, message, notify) {
   if (!short) return false;
   const policy = setting('inventory', 'negative', 'Not allowed');
@@ -46,37 +51,44 @@ function stockIssueBlocked(short, message, notify) {
   return false;
 }
 const usesBatches = (item) => batchPolicyOf(item) !== 'none';
-function pushReceipt({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', expiry = ''}) {
+function pushReceipt({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', expiry = '', creditAccount = '', batchId = ''}) {
   if (batchPolicyOf(item) === 'required' && !expiry && ['Manual receipt', 'Goods receipt', 'Purchase order'].includes(source)) throw new Error(`Batch expiry is required for ${item}.`);
   let batch = '';
-  if (usesBatches(item)) { ensureOpeningBatches(item); batch = addBatch({item, warehouse, qty, unitCost: cost, source, reference, received: date, expiry, notes: reason}).id; }
+  if (usesBatches(item)) {
+    ensureOpeningBatches(item);
+    const record = addBatch({item, warehouse, qty, unitCost: cost, source, reference, received: date, expiry, notes: reason});
+    if (batchId) record.id = batchId;
+    batch = record.id;
+  }
   const value = round2(cost * qty);
-  const sourceType = source === 'Adjustment' ? 'stock-adjustment-in' : source === 'Purchase order' ? 'purchase-receipt' : 'goods-receipt';
-  const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'receipt', item, warehouse, qty, unitCost: cost, value, source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch, inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
+  const sourceType = source === 'Adjustment' ? 'stock-adjustment-in' : source === 'Purchase order' ? 'purchase-receipt' : source === 'Opening import' ? 'opening-import' : 'goods-receipt';
   const gain = /count|adjust|revaluation/i.test(source);
+  const credit = creditAccount || (gain ? '502001' : '204001');
+  const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'receipt', item, warehouse, qty, unitCost: cost, value, source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch, receiptCreditAccount: credit, inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
   try {
-    postJournal({id: 'GL-' + movement.id, date, docType: 'stock-receipt', subtype: source, narrative: `${source} · ${itemName(item)}`, source, reference: reference || movement.id, documentId: reference || '', links: {stockMove: movement.id}, lines: [{account: movement.inventoryAccount || '103001', debit: value, credit: 0, project, location}, {account: gain ? '502001' : '204001', debit: 0, credit: value, project, location}]});
+    postJournal({id: 'GL-' + movement.id, date, docType: 'stock-receipt', subtype: source, narrative: `${source} · ${itemName(item)}`, source, reference: reference || movement.id, documentId: reference || '', links: {stockMove: movement.id}, lines: [{account: movement.inventoryAccount || '103001', debit: value, credit: 0, project, location}, {account: credit, debit: 0, credit: value, project, location}]});
   } catch (error) { STOCK_MOVES.pop(); throw error; }
   return batch;
 }
-function pushIssue({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', allowNegative = false}) {
+function pushIssue({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', allowNegative = false, destinationAccount = ''}) {
   const loss = /count|adjust|write|damage/i.test(source);
+  const destination = destinationAccount || (loss ? '502001' : '');
   const post = (movement) => {
     const value = Math.abs(Number(movement.value) || 0);
     try {
-      postJournal({id: 'GL-' + movement.id, date, docType: 'stock-issue', subtype: source, narrative: `${source} · ${itemName(item)}`, source, reference: reference || movement.id, documentId: reference || '', links: {stockMove: movement.id}, lines: [{account: loss ? '502001' : (movement.cogsAccount || '501001'), debit: value, credit: 0, project, location}, {account: movement.inventoryAccount || '103001', debit: 0, credit: value, project, location}]});
+      postJournal({id: 'GL-' + movement.id, date, docType: 'stock-issue', subtype: source, narrative: `${source} · ${itemName(item)}`, source, reference: reference || movement.id, documentId: reference || '', links: {stockMove: movement.id}, lines: [{account: destination || movement.cogsAccount || '501001', debit: value, credit: 0, project, location}, {account: movement.inventoryAccount || '103001', debit: 0, credit: value, project, location}]});
     } catch (error) { STOCK_MOVES.pop(); throw error; }
   };
   if (!usesBatches(item) || allowNegative) {
     const valuation = allowNegative ? {unitCost: cost, value: round2(cost * qty)} : issueValuation({item, warehouse, qty, date});
-    const sourceType = loss ? 'stock-adjustment-out' : source === 'Transfer' ? 'transfer-out' : source === 'Scrap' ? 'scrap' : 'delivery-note';
-    const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -qty, unitCost: valuation.unitCost, value: round2(-valuation.value), costingPolicy: valuation.method, source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch: '', cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
+    const sourceType = loss ? 'stock-adjustment-out' : source === 'Transfer' ? 'transfer-out' : source === 'Scrap' ? 'scrap' : source === 'POS sale' ? 'pos-sale' : source === 'POS return' ? 'pos-return' : 'delivery-note';
+    const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -qty, unitCost: valuation.unitCost, value: round2(-valuation.value), costingPolicy: valuation.method, source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch: '', destinationAccount, cogsAccount: destination || itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
     post(movement); return [];
   }
   if (costingPolicy(item).includes('specific') || costingPolicy(item).includes('identification')) throw new Error(`Specific identification for ${item} requires an explicit batch or cost layer; use the item's batch issue workflow.`);
-  const picks = allocateBatches(item, warehouse, qty);
+  const picks = allocateBatches(item, warehouse, qty, '', date);
   const costs = batchIssueCost({item, warehouse, qty, date, picks});
-  costs.forEach((pick) => { const sourceType = loss ? 'stock-adjustment-out' : source === 'Transfer' ? 'transfer-out' : 'delivery-note'; const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), costingPolicy: costingPolicy(item), source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch: pick.batch, cogsAccount: itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))}); post(movement); });
+  costs.forEach((pick) => { const sourceType = loss ? 'stock-adjustment-out' : source === 'Transfer' ? 'transfer-out' : 'delivery-note'; const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), costingPolicy: costingPolicy(item), source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch: pick.batch, destinationAccount, cogsAccount: destination || itemAccountFor('cogs', ITEMS.find((x) => x.code === item)), inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))}); post(movement); });
   return picks;
 }
 function transferPair({date, item, from, to, qty, unitCost, value, reference, project = '', batch = '', policy = ''}) {
@@ -96,7 +108,7 @@ function pushTransfer({date, item, from, to, qty, cost, reference, project = ''}
     return;
   }
   if (costingPolicy(item).includes('specific') || costingPolicy(item).includes('identification')) throw new Error(`Specific identification for ${item} requires an explicit transfer batch.`);
-  const picks = allocateBatches(item, from, qty);
+  const picks = allocateBatches(item, from, qty, '', date);
   const costs = batchIssueCost({item, warehouse: from, qty, date, picks});
   for (const pick of costs) {
     const dest = addBatch({item, warehouse: to, qty: pick.qty, unitCost: pick.unitCost, source: 'Transfer', reference, received: date, expiry: pick.expiry});
@@ -520,9 +532,7 @@ export function bind(render, notify, navigate, invoiceRows) {
       const qty = Number(v.qty);
       if (!(qty > 0)) { notify('Enter a quantity greater than zero.'); return; }
       try {
-        runTransaction(() => {
-          pushIssue({date: v.date, item: item.code, warehouse: v.warehouse, qty, cost: averageCost(item.code), source: 'Quick issue', reference: v.reference || '—', project: '', location: v.warehouse, reason: 'Quick issue'});
-        }, 'quick-issue');
+        commandStockIssue({date: v.date, item: item.code, warehouse: v.warehouse, qty, source: 'Quick issue', reference: v.reference || '—', location: v.warehouse, reason: 'Quick issue'}, {type: 'ui', actor: currentUser().id});
       } catch (error) { notify(error.message); return; }
       auditStock('quick-issue', item.code, `${qty} ${item.unit || ''} from ${v.warehouse}${v.reference ? ` · ${v.reference}` : ''}`);
       notify(`${qty} ${item.unit || ''} of ${item.name} issued from ${whName(v.warehouse)}.`);
@@ -553,31 +563,19 @@ export function bind(render, notify, navigate, invoiceRows) {
     const over = moving.find((r) => r.qty > r.remaining + 0.005);
     if (over) { notify(`The quantity for ${over.item} is more than the remaining ${over.remaining}.`); return; }
     if (kind === 'sales') {
-      const short = moving.find((r) => r.qty > availableAt(r.item, warehouse) + 0.005);
-      if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, warehouse)} is on hand in ${warehouse}.` : '', notify)) return;
+      const short = moving.find((r) => r.qty > availableAt(r.item, warehouse, date) + 0.005);
+      if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, warehouse, date)} is on hand in ${warehouse} as at ${date}.` : '', notify)) return;
     }
-    const batchSnapshot = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
     const moveStart = STOCK_MOVES.length;
     try {
       runTransaction(() => {
         for (const r of moving) {
-          if (kind === 'sales') {
-            const start = STOCK_MOVES.length;
-            pushIssue({date, item: r.item, warehouse, qty: r.qty, cost: r.cost || averageCost(r.item), source: 'Delivery note', reference: invId, project: r.project, location: warehouse});
-            STOCK_MOVES.slice(start).forEach((m) => { m.invoice = invId; });
-          } else {
-            const batch = pushReceipt({date, item: r.item, warehouse, qty: r.qty, cost: r.cost, source: 'Goods receipt', reference: invId, project: r.project, location: warehouse, expiry: r.expiry});
-            const move = STOCK_MOVES[STOCK_MOVES.length - 1];
-            move.invoice = invId;
-            if (batch) move.batch = batch;
-          }
+          if (kind === 'sales') commandStockIssue({date, item: r.item, warehouse, qty: r.qty, source: 'Delivery note', reference: invId, project: r.project, location: warehouse}, {type: 'ui', actor: currentUser().id});
+          else commandStockReceipt({date, item: r.item, warehouse, qty: r.qty, unitCost: r.cost, source: 'Goods receipt', reference: invId, project: r.project, location: warehouse, expiry: r.expiry}, {type: 'ui', actor: currentUser().id});
         }
+        STOCK_MOVES.slice(moveStart).forEach((m) => { m.invoice = invId; });
       }, 'invoice-stock');
-    } catch (error) {
-      STOCK_MOVES.splice(moveStart);
-      for (const b of BATCHES) { const snap = batchSnapshot.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }
-      notify(error.message); return;
-    }
+    } catch (error) { notify(error.message); return; }
     auditStock(kind === 'sales' ? 'issue' : 'receipt', invId, `${moving.length} item line${moving.length > 1 ? 's' : ''}; partial quantities allowed`);
     notify(`Inventory movement recorded for ${invId}. ${kind === 'sales' ? 'Issued' : 'Received'} ${moving.length} item line${moving.length > 1 ? 's' : ''}; partial quantities are allowed.`);
     navigate({module: 'inventory', tab: 'movements'});
@@ -629,10 +627,8 @@ export function bind(render, notify, navigate, invoiceRows) {
       if (!Number.isFinite(qty) || qty === 0) { notify('Enter a non-zero quantity change.'); return; }
       const ref = 'ADJ-' + (6000 + STOCK_MOVES.length);
       try {
-        runTransaction(() => {
-          if (qty > 0) pushReceipt({date: v.date, item: v.item, warehouse: v.warehouse, qty, cost: averageCost(v.item), source: 'Adjustment', reference: ref, project: '', location: v.warehouse, reason: v.reason || 'Count difference'});
-          else pushIssue({date: v.date, item: v.item, warehouse: v.warehouse, qty: Math.abs(qty), cost: averageCost(v.item), source: 'Adjustment', reference: ref, project: '', location: v.warehouse, reason: v.reason || 'Count difference'});
-        }, 'stock-adjustment');
+        if (qty > 0) commandStockReceipt({date: v.date, item: v.item, warehouse: v.warehouse, qty, unitCost: averageCost(v.item, v.date), source: 'Adjustment', reference: ref, location: v.warehouse, reason: v.reason || 'Count difference'}, {type: 'ui', actor: currentUser().id});
+        else commandStockIssue({date: v.date, item: v.item, warehouse: v.warehouse, qty: Math.abs(qty), source: 'Adjustment', reference: ref, location: v.warehouse, reason: v.reason || 'Count difference'}, {type: 'ui', actor: currentUser().id});
       } catch (error) { notify(error.message); return; }
       auditStock('adjustment', v.item, `Quantity ${qty}; ${v.reason || 'Count difference'}`);
       notify('Stock adjustment saved. Balances are updated from the movement line.');
@@ -645,11 +641,8 @@ export function bind(render, notify, navigate, invoiceRows) {
       if (!Number.isFinite(amount) || amount === 0) { notify('Enter a non-zero value change.'); return; }
       if (!String(v.reason || '').trim()) { notify('Give the revaluation or NRV reason.'); return; }
       const ref = 'REV-' + (9000 + STOCK_MOVES.length);
-      try { runTransaction(() => {
-        const movement = registerStockMovement({id: 'MV-' + String(9001 + STOCK_MOVES.length), date: v.date, type: 'revaluation', item: v.item, warehouse: v.warehouse, qty: 0, unitCost: averageCost(v.item), value: round2(amount), source: 'Revaluation', sourceType: 'stock-revaluation', sourceDocument: ref, reference: ref, project: '', location: v.warehouse, reason: v.reason, batch: '', inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === v.item))});
-        const value = Math.abs(round2(amount));
-        postJournal({id: 'GL-' + movement.id, date: v.date, docType: 'inventory-revaluation', subtype: 'Revaluation', narrative: `Inventory value adjustment · ${itemName(v.item)}`, source: 'Revaluation', reference: ref, links: {stockMove: movement.id}, lines: amount < 0 ? [{account: '503002', debit: value, credit: 0}, {account: movement.inventoryAccount || '103001', debit: 0, credit: value}] : [{account: movement.inventoryAccount || '103001', debit: value, credit: 0}, {account: '503002', debit: 0, credit: value}]});
-      }, 'stock-revaluation'); } catch (error) { notify(error.message); return; }
+      try { commandStockRevalue({date: v.date, item: v.item, warehouse: v.warehouse, amount, reason: v.reason, reference: ref}, {type: 'ui', actor: currentUser().id}); }
+      catch (error) { notify(error.message); return; }
       auditStock('revaluation', ref, `${v.item}: value change ${round2(amount)}; ${v.reason}`);
       notify('Value adjustment recorded. Quantity is unchanged.');
       navigate({module: 'inventory', tab: 'valuation'}); return;
@@ -675,52 +668,42 @@ export function bind(render, notify, navigate, invoiceRows) {
     const date = v.date;
     if (kind === 'ledger') {
       const direction = v.direction;
-      if (direction === 'issue') { const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005); if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.` : '', notify)) return; }
+      if (direction === 'issue') { const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse, date) + 0.005); if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse, date)} is on hand in ${v.warehouse} as at ${date}.` : '', notify)) return; }
       try {
-        runTransaction(() => {
-          for (const l of lines) {
-            const cost = Number(l.cost) || averageCost(l.item);
-            if (direction === 'issue') pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost, source: 'Delivery note', reference: v.reference || '—', project: '', location: v.warehouse, allowNegative: setting('inventory', 'negative', 'Not allowed') !== 'Not allowed'});
-            else pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost, source: 'Goods receipt', reference: v.reference || '—', project: '', location: v.warehouse, expiry: l.expiry});
-          }
-        }, 'inventory-ledger');
+        for (const l of lines) {
+          const cost = Number(l.cost) || averageCost(l.item, date);
+          if (direction === 'issue') commandStockIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), source: 'Delivery note', reference: v.reference || '—', location: v.warehouse}, {type: 'ui', actor: currentUser().id});
+          else commandStockReceipt({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), unitCost: cost, source: 'Goods receipt', reference: v.reference || '—', location: v.warehouse, expiry: l.expiry}, {type: 'ui', actor: currentUser().id});
+        }
       } catch (error) { notify(error.message); return; }
       notify('Inventory ledger entry saved. Balances are updated from the movement lines.'); navigate({module: 'inventory', tab: 'movements'}); return;
     }
     if (kind === 'receipt') {
-      try { runTransaction(() => { lines.forEach((l) => pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: Number(l.cost) || averageCost(l.item), source: 'Manual receipt', reference: v.reference || '—', project: '', location: '', reason: '', expiry: l.expiry})); }, 'stock-receipt'); }
+      try { lines.forEach((l) => commandStockReceipt({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), unitCost: Number(l.cost) || averageCost(l.item, date), source: 'Manual receipt', reference: v.reference || '—', expiry: l.expiry}, {type: 'ui', actor: currentUser().id})); }
       catch (error) { notify(error.message); return; }
     }
     if (kind === 'issue') {
-      const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse) + 0.005);
-      if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse)} is on hand in ${v.warehouse}.` : '', notify)) return;
-      try { runTransaction(() => { lines.forEach((l) => pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), cost: averageCost(l.item), source: 'Delivery note', reference: v.reference || '—', project: '', location: '', allowNegative: setting('inventory', 'negative', 'Not allowed') !== 'Not allowed'})); }, 'stock-issue'); }
+      const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.warehouse, date) + 0.005);
+      if (stockIssueBlocked(short, short ? `Cannot issue ${short.qty} of ${short.item}: only ${availableAt(short.item, v.warehouse, date)} is on hand in ${v.warehouse} as at ${date}.` : '', notify)) return;
+      try { lines.forEach((l) => commandStockIssue({date, item: l.item, warehouse: v.warehouse, qty: Number(l.qty), source: 'Delivery note', reference: v.reference || '—'}, {type: 'ui', actor: currentUser().id})); }
       catch (error) { notify(error.message); return; }
     }
     if (kind === 'transfer') {
       if (v.from === v.to) { notify('Choose two different warehouses.'); return; }
-      const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.from) + 0.005);
-      if (stockIssueBlocked(short, short ? `Cannot transfer ${short.qty} of ${short.item}: only ${availableAt(short.item, v.from)} is in ${v.from}.` : '', notify)) return;
-      try { runTransaction(() => { lines.forEach((l, i) => pushTransfer({date, item: l.item, from: v.from, to: v.to, qty: Number(l.qty), cost: averageCost(l.item), reference: 'TR-' + (5000 + i), project: ''})); }, 'stock-transfer'); }
+      const short = lines.find((l) => Number(l.qty) > availableAt(l.item, v.from, date) + 0.005);
+      if (stockIssueBlocked(short, short ? `Cannot transfer ${short.qty} of ${short.item}: only ${availableAt(short.item, v.from, date)} is in ${v.from} as at ${date}.` : '', notify)) return;
+      try { lines.forEach((l, i) => commandStockTransfer({date, item: l.item, fromWarehouse: v.from, toWarehouse: v.to, qty: Number(l.qty), reference: 'TR-' + (5000 + i)}, {type: 'ui', actor: currentUser().id})); }
       catch (error) { notify(error.message); return; }
     }
     if (kind === 'count') {
-      const countSnap = BATCHES.map((b) => ({id: b.id, remaining: b.remaining, status: b.status}));
-      const countStart = STOCK_MOVES.length;
       try {
-        runTransaction(() => {
-          lines.forEach((l, i) => {
-            const system = stockBalances().filter((r) => r.item === l.item && r.warehouse === v.warehouse).reduce((n, r) => n + r.qty, 0);
-            const diff = round2(Number(l.counted) - system);
-            if (diff > 0) pushReceipt({date, item: l.item, warehouse: v.warehouse, qty: diff, cost: averageCost(l.item), source: 'Stock count', reference: 'CNT-' + (7000 + i), project: '', location: '', reason: 'Count difference'});
-            else if (diff < 0) pushIssue({date, item: l.item, warehouse: v.warehouse, qty: Math.abs(diff), cost: averageCost(l.item), source: 'Stock count', reference: 'CNT-' + (7000 + i), project: '', location: '', reason: 'Count difference'});
-          });
-        }, 'stock-count');
-      } catch (error) {
-        STOCK_MOVES.splice(countStart);
-        for (const b of BATCHES) { const snap = countSnap.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }
-        notify(error.message); return;
-      }
+        lines.forEach((l, i) => {
+          const system = stockQuantityAt(l.item, v.warehouse, date);
+          const diff = round2(Number(l.counted) - system);
+          if (diff > 0) commandStockReceipt({date, item: l.item, warehouse: v.warehouse, qty: diff, unitCost: averageCost(l.item, date), source: 'Stock count', reference: 'CNT-' + (7000 + i), reason: 'Count difference'}, {type: 'ui', actor: currentUser().id});
+          else if (diff < 0) commandStockIssue({date, item: l.item, warehouse: v.warehouse, qty: Math.abs(diff), source: 'Stock count', reference: 'CNT-' + (7000 + i), reason: 'Count difference'}, {type: 'ui', actor: currentUser().id});
+        });
+      } catch (error) { notify(error.message); return; }
     }
     auditStock(kind, v.reference || '—', `${lines.length} item line${lines.length > 1 ? 's' : ''}`);
     notify('Stock document saved for this session. Balances are updated from the movement lines.');
@@ -733,22 +716,54 @@ function round2(n) { return Math.round(n * 100) / 100; }
 
 /* Canonical command adapters. These are the same stock helpers used by the
    Inventory workspace; a command never writes a second stock or ledger path. */
+export function commandStockRevalue(payload, source = {}) {
+  const item = ITEMS.find((x) => x.code === payload.item);
+  if (!item) throw new Error(`Unknown item ${payload.item}.`);
+  const warehouse = WAREHOUSES.find((w) => w.code === payload.warehouse);
+  if (!warehouse) throw new Error(`Unknown warehouse ${payload.warehouse}.`);
+  const lock = postingProblem(payload.date); if (lock) throw new Error(lock);
+  if (!resourceAllowed('items', item.code)) throw new Error('The item is outside the current resource scope.');
+  if (!resourceAllowed('warehouses', warehouse.code)) throw new Error('The warehouse is outside the current resource scope.');
+  const amount = round2(payload.amount);
+  if (!amount) throw new Error('A revaluation needs a non-zero value change.');
+  if (!String(payload.reason || '').trim()) throw new Error('Give the revaluation or net-realizable-value reason.');
+  const reference = payload.reference || 'REV-' + (9000 + STOCK_MOVES.length);
+  let movement = null;
+  runTransaction(() => {
+    const value = Math.abs(amount);
+    movement = registerStockMovement({id: 'MV-' + String(9001 + STOCK_MOVES.length), date: payload.date, type: 'revaluation', item: item.code, warehouse: warehouse.code, qty: 0, unitCost: averageCost(item.code, payload.date), value: amount, source: 'Revaluation', sourceType: 'stock-revaluation', sourceDocument: reference, reference, project: payload.project || '', location: warehouse.code, reason: payload.reason, batch: '', inventoryAccount: itemAccountFor('inventory', item)});
+    postJournal({id: 'GL-' + movement.id, date: payload.date, docType: 'inventory-revaluation', subtype: 'Revaluation', narrative: `Inventory value adjustment · ${itemName(item.code)}`, source: 'Revaluation', reference, links: {stockMove: movement.id}, lines: amount < 0 ? [{account: '503002', debit: value, credit: 0}, {account: movement.inventoryAccount || '103001', debit: 0, credit: value}] : [{account: movement.inventoryAccount || '103001', debit: value, credit: 0}, {account: '503002', debit: 0, credit: value}]});
+  }, 'command-stock-revalue');
+  if (movement) movement.sourceAttribution = {...source, command: 'inventory.revalue'};
+  return {ok: true, status: 'posted', documents: [{type: 'stock-revaluation', id: movement?.id || '', reference}], totals: {amount}};
+}
+
 export function commandStockReceipt(payload, source = {}) {
   const item = ITEMS.find((x) => x.code === payload.item);
   if (!item) throw new Error(`Unknown item ${payload.item}.`);
   const warehouse = WAREHOUSES.find((w) => w.code === payload.warehouse);
   if (!warehouse) throw new Error(`Unknown warehouse ${payload.warehouse}.`);
-  const qty = round2(payload.qty);
+  const qty = roundQty(payload.qty, item.code);
   if (!(qty > 0)) throw new Error('Receipt quantity must be greater than zero.');
+  const credit = payload.openingEquity ? '301001' : (payload.creditAccount || '');
+  if (credit && !chart.some((account) => account.code === credit && account.active !== false)) throw new Error(`Credit account ${credit} is not active.`);
   const cost = round2(payload.unitCost);
   if (!(cost >= 0)) throw new Error('Unit cost must not be negative.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date || ''))) throw new Error('Receipt date must be an ISO date.');
-  const lock = postingProblem(payload.date); if (lock) throw new Error(lock);
+  const lock = payload.openingEquity
+    ? (String(payload.date) > BUSINESS_TODAY ? 'Do not post a future-dated opening balance.' : '')
+    : postingProblem(payload.date);
+  if (lock) throw new Error(lock);
   if (!resourceAllowed('items', item.code)) throw new Error('The item is outside the current resource scope.');
   if (!resourceAllowed('warehouses', warehouse.code)) throw new Error('The warehouse is outside the current resource scope.');
   let batch = '';
-  runTransaction(() => { batch = pushReceipt({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost, source: payload.source || 'Studio receipt', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || '', expiry: payload.expiry || ''}); }, 'command-stock-receipt');
-  const movement = STOCK_MOVES.at(-1);
+  let movement = null;
+  runTransaction(() => {
+    batch = pushReceipt({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost, source: payload.source || 'Studio receipt', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || '', expiry: payload.expiry || '', creditAccount: credit, batchId: payload.batchId || ''});
+    movement = STOCK_MOVES.at(-1);
+    const revaluation = propagateDatedValuationCorrections({item: item.code, warehouse: warehouse.code, sourceDate: payload.date, sourceId: 'RCV-' + (movement?.id || payload.reference || 'UNKNOWN'), reason: 'Backdated inventory receipt revaluation'});
+    if (!revaluation.ok) throw new Error(revaluation.reason);
+  }, 'command-stock-receipt');
   if (movement) movement.sourceAttribution = {...source, command: 'inventory.receipt'};
   return {ok: true, status: 'posted', documents: [{type: 'stock-receipt', id: movement?.id || '', batch, item: item.code, warehouse: warehouse.code, qty}], totals: {value: round2(qty * cost)}};
 }
@@ -758,16 +773,20 @@ export function commandStockIssue(payload, source = {}) {
   if (!item) throw new Error(`Unknown item ${payload.item}.`);
   const warehouse = WAREHOUSES.find((w) => w.code === payload.warehouse);
   if (!warehouse) throw new Error(`Unknown warehouse ${payload.warehouse}.`);
-  const qty = round2(payload.qty);
+  const qty = roundQty(payload.qty, item.code);
   if (!(qty > 0)) throw new Error('Issue quantity must be greater than zero.');
+  if (payload.destinationAccount && !chart.some((account) => account.code === payload.destinationAccount && account.active !== false)) throw new Error(`Destination account ${payload.destinationAccount} is not active.`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date || ''))) throw new Error('Issue date must be an ISO date.');
   const lock = postingProblem(payload.date); if (lock) throw new Error(lock);
   if (!resourceAllowed('items', item.code)) throw new Error('The item is outside the current resource scope.');
   if (!resourceAllowed('warehouses', warehouse.code)) throw new Error('The warehouse is outside the current resource scope.');
-  const available = availableAt(item.code, warehouse.code);
-  if (qty > available + 0.005 && setting('inventory', 'negative', 'Not allowed') === 'Not allowed') throw new Error(`Only ${available} is available in ${warehouse.code}.`);
+  const available = availableAt(item.code, warehouse.code, payload.date);
+  const negativePolicy = setting('inventory', 'negative', 'Not allowed');
+  if (qty > available + (0.5 / (10 ** quantityPrecision(item.code))) && negativePolicy === 'Not allowed') throw new Error(`Only ${available} is available in ${warehouse.code} as at ${payload.date}.`);
+  const timeline = chronologyProblem(item.code, warehouse.code, {id: 'MV-PROPOSED-' + Date.now(), date: payload.date, type: 'issue', item: item.code, warehouse: warehouse.code, qty: -qty, value: 0, source: 'Proposed issue', sourceType: 'delivery-note'});
+  if (timeline && negativePolicy === 'Not allowed') throw new Error(timeline);
   const before = STOCK_MOVES.length;
-  runTransaction(() => { pushIssue({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost: averageCost(item.code), source: payload.source || 'Studio issue', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || ''}); }, 'command-stock-issue');
+  runTransaction(() => { pushIssue({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost: averageCost(item.code), source: payload.source || 'Studio issue', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || '', destinationAccount: payload.destinationAccount || ''}); }, 'command-stock-issue');
   const movements = STOCK_MOVES.slice(before);
   movements.forEach((movement) => { movement.sourceAttribution = {...source, command: 'inventory.issue'}; });
   return {ok: true, status: 'posted', documents: movements.map((m) => ({type: 'stock-issue', id: m.id, item: m.item, warehouse: m.warehouse, qty: Math.abs(m.qty), value: Math.abs(m.value), batch: m.batch || ''})), totals: {value: round2(movements.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0))}};
@@ -780,13 +799,20 @@ export function commandStockTransfer(payload, source = {}) {
   const to = WAREHOUSES.find((w) => w.code === payload.toWarehouse);
   if (!from || !to) throw new Error('Choose valid source and destination warehouses.');
   if (from.code === to.code) throw new Error('Source and destination warehouses must differ.');
-  const qty = round2(payload.qty);
+  const qty = roundQty(payload.qty, item.code);
   if (!(qty > 0)) throw new Error('Transfer quantity must be greater than zero.');
-  const lock = postingProblem(payload.date || BUSINESS_TODAY); if (lock) throw new Error(lock);
-  const available = availableAt(item.code, from.code);
-  if (qty > available + 0.005 && setting('inventory', 'negative', 'Not allowed') === 'Not allowed') throw new Error(`Only ${available} is available in ${from.code}.`);
+  const transferDate = payload.date || BUSINESS_TODAY;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(transferDate))) throw new Error('Transfer date must be an ISO date.');
+  const lock = postingProblem(transferDate); if (lock) throw new Error(lock);
+  const available = availableAt(item.code, from.code, transferDate);
+  const negativePolicy = setting('inventory', 'negative', 'Not allowed');
+  if (qty > available + (0.5 / (10 ** quantityPrecision(item.code))) && negativePolicy === 'Not allowed') throw new Error(`Only ${available} is available in ${from.code} as at ${transferDate}.`);
+  const sourceTimeline = chronologyProblem(item.code, from.code, {id: 'MV-PROPOSED-TRANSFER', date: transferDate, type: 'transfer', item: item.code, warehouse: from.code, qty: -qty, value: 0, source: 'Proposed transfer', sourceType: 'transfer-out'});
+  if (sourceTimeline && negativePolicy === 'Not allowed') throw new Error(sourceTimeline);
+  const destinationTimeline = chronologyProblem(item.code, to.code, {id: 'MV-PROPOSED-TRANSFER-IN', date: transferDate, type: 'transfer', item: item.code, warehouse: to.code, qty, value: 0, source: 'Proposed transfer', sourceType: 'transfer-in'});
+  if (destinationTimeline) throw new Error(destinationTimeline);
   const before = STOCK_MOVES.length;
-  runTransaction(() => { pushTransfer({date: payload.date || BUSINESS_TODAY, item: item.code, from: from.code, to: to.code, qty, cost: averageCost(item.code), reference: payload.reference || '', project: payload.project || ''}); }, 'command-stock-transfer');
+  runTransaction(() => { pushTransfer({date: transferDate, item: item.code, from: from.code, to: to.code, qty, cost: averageCost(item.code, transferDate), reference: payload.reference || '', project: payload.project || ''}); }, 'command-stock-transfer');
   const moves = STOCK_MOVES.slice(before);
   moves.forEach((movement) => { movement.sourceAttribution = {...source, command: 'inventory.transfer'}; });
   return {ok: true, status: 'posted', documents: moves.map((m) => ({type: 'stock-transfer', id: m.id, item: m.item, warehouse: m.warehouse, qty: m.qty, value: m.value})), totals: {qty, value: round2(moves.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0) / 2)}};

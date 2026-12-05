@@ -1,7 +1,7 @@
 // WIP release correction. A release may be corrected after capitalization; the
 // original release, output movement and asset evidence remain, and the
 // difference is posted as a linked adjustment through the same WIP control.
-import {ASSETS, ASSET_MOVEMENTS, ASSET_CATEGORIES, BATCHES, STOCK_MOVES} from './ops-model.js';
+import {ASSETS, ASSET_MOVEMENTS, ASSET_CATEGORIES, BATCHES, STOCK_MOVES, addBatch, batchPolicyOf, registerStockMovement, roundQuantity} from './ops-model.js';
 import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './screens.js';
 import {postJournal, SESSION_JOURNALS} from './ledger-store.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
@@ -100,6 +100,68 @@ export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TOD
 }
 
 
+function reversalTimelineValid(cost, date) {
+  if (cost.classification !== 'capitalise') return true;
+  const object = costObjectOf(cost);
+  const events = [];
+  for (const entry of PROJECT_COSTS.filter((row) => row.classification === 'capitalise' && costObjectOf(row) === object)) {
+    if (entry.reversed && !entry.reversedAt) continue;
+    events.push({date: String(entry.date || ''), delta: Number(entry.amount || 0), order: 0});
+    if (entry.reversed && entry.reversedAt) events.push({date: String(entry.reversedAt), delta: -Number(entry.amount || 0), order: 3});
+  }
+  for (const release of PROJECT_WIP_RELEASES.filter((row) => costObjectOf(row) === object)) {
+    if (release.reversed && !release.reversedAt) continue;
+    const history = (release.history || []).filter((entry) => entry.at && entry.before !== undefined && entry.after !== undefined).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const dates = [...new Set([String(release.date || ''), ...history.map((entry) => String(entry.at))].filter(Boolean))].sort();
+    const amountAt = (date) => {
+      if (!history.length) return Number(release.amount || 0);
+      let amount = Number(history[0].before) || 0;
+      for (const entry of history) if (String(entry.at) <= String(date)) amount = Number(entry.after) || 0;
+      return amount;
+    };
+    let previous = 0;
+    for (const date of dates) {
+      const amount = amountAt(date);
+      events.push({date, delta: -(amount - previous), order: 2});
+      previous = amount;
+    }
+    if (release.reversed && release.reversedAt) events.push({date: String(release.reversedAt), delta: previous, order: 3});
+  }
+  events.push({date: String(date || ''), delta: -Number(cost.amount || 0), order: 1});
+  let balance = 0;
+  for (const event of events.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order)) {
+    balance = money(balance + event.delta);
+    if (balance < -0.005) return false;
+  }
+  return true;
+}
+
+function restoreWipStock(cost, date, sourceId) {
+  const ids = cost.stockMovementIds || [];
+  const created = [];
+  ids.forEach((movementId, index) => {
+    const original = STOCK_MOVES.find((movement) => movement.id === movementId);
+    if (!original || original.cancelled || original.reversed) return;
+    const qty = Math.abs(Number(original.qty) || 0);
+    const value = Math.abs(Number(original.value) || 0);
+    if (!(qty > 0) || !(value > 0)) return;
+    let batch = original.batch || '';
+    if (batch) {
+      const record = BATCHES.find((entry) => entry.id === batch);
+      if (record) { record.remaining = roundQuantity(Number(record.remaining || 0) + qty, original.item); record.status = 'open'; }
+    } else if (batchPolicyOf(original.item) !== 'none') {
+      batch = addBatch({item: original.item, warehouse: original.warehouse, qty, unitCost: value / qty, source: 'WIP cost reversal', reference: sourceId || cost.id, received: date}).id;
+    }
+    created.push(registerStockMovement({
+      id: `MV-WIP-REV-${cost.id}-${index + 1}`, date, type: 'receipt', item: original.item, warehouse: original.warehouse,
+      qty, unitCost: value / qty, value, source: 'WIP cost reversal', sourceType: 'wip-cost-reversal',
+      sourceDocument: cost.id, reference: sourceId || cost.id, project: cost.project || '', location: original.warehouse,
+      reason: 'WIP cost reversed', batch, wipAccount: WIP_ACCOUNT, inventoryAccount: cost.sourceAccount, cogsAccount: WIP_ACCOUNT,
+    }).id);
+  });
+  return created;
+}
+
 export function reverseWipCost({costId, date = BUSINESS_TODAY, sourceId = '', reason = 'WIP cost reversed'} = {}) {
   if (!can('wip', 'costs', 'edit')) return {ok: false, reason: 'The current user has no WIP cost correction authority.'};
   const cost = PROJECT_COSTS.find((entry) => entry.id === costId);
@@ -117,9 +179,13 @@ export function reverseWipCost({costId, date = BUSINESS_TODAY, sourceId = '', re
     const releases = PROJECT_WIP_RELEASES.filter((r) => !r.reversed && costObjectOf(r) === costObject && r.amount > 0);
     return {ok: false, reason: `Reversing ${costId} would make ${costObject} WIP negative (${balanceBefore.toFixed(2)} before, ${balanceAfter.toFixed(2)} after). Correct or reverse the linked releases first.`, dependencies: releases.map((r) => ({id: r.id, amount: r.amount, destination: r.destinationAccount || r.destination}))};
   }
+  if (cost.classification === 'capitalise' && !reversalTimelineValid(cost, date)) {
+    return {ok: false, reason: `Reversing ${costId} on ${date} would make ${costObject} WIP negative on a later date. Correct or reverse the dependent releases first.`};
+  }
   const journalId = 'WIP-COST-REV-' + (sourceId || costId);
   try {
     runTransaction(() => {
+      const restoredStock = cost.classification === 'wip' ? [] : restoreWipStock(cost, date, sourceId || costId);
       if (cost.classification === 'capitalise') {
         postJournal({id: journalId, date, narrative: `WIP cost reversal · ${costId} · ${reason}`, party: cost.sourceParty || '', source: 'WIP', subtype: 'Cost reversal', reference: sourceId || costId, links: {wipCost: costId}, lines: [{account: cost.sourceAccount, party: cost.sourceParty || '', project: cost.project || '', debit: cost.amount, credit: 0}, {account: WIP_ACCOUNT, project: cost.project || '', debit: 0, credit: cost.amount}]});
       } else if (cost.classification === 'expense') {
@@ -130,6 +196,7 @@ export function reverseWipCost({costId, date = BUSINESS_TODAY, sourceId = '', re
       cost.reversedBy = sourceId || 'WIP reversal';
       cost.reversalReason = reason;
       cost.reversalJournalId = cost.classification === 'wip' ? '' : journalId;
+      cost.reversalStockMovementIds = restoredStock;
       cost.history = [...(cost.history || []), {at: date, action: 'reversed', by: sourceId || 'WIP reversal', before: cost.amount, after: 0, reason}];
       if (cost.classification === 'capitalise' && wipBalanceFor(costObject) < -0.005) throw new Error(`Reversal leaves ${costObject} WIP negative; nothing was changed.`);
       const result = {ok: true, costId, journalId: cost.reversalJournalId, amount: cost.amount};

@@ -4,12 +4,13 @@
 import {escape as e} from './model.js';
 import {PROJECTS, chart, fixture, ITEMS} from './accounting-model.js';
 import {SESSION_JOURNALS} from './ledger-store.js';
-import {WAREHOUSES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, STOCK_MOVES, OPERATIONAL_DOCUMENTS, addBatch, registerStockMovement} from './ops-model.js';
+import {WAREHOUSES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, STOCK_MOVES, OPERATIONAL_DOCUMENTS, addBatch, registerStockMovement, allocateBatches, roundQuantity, quantityPrecision, stockQuantityAt, stockTimelineProblem, batchPolicyOf} from './ops-model.js';
 import {setting, accountSetting} from './settings-store.js';
 import {PROJECT_COSTS, PROJECT_WIP_RELEASES, INVOICES} from './screens.js';
 import {postJournal} from './ledger-store.js';
 import {runTransaction} from './transaction.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
+import {issueValuation, batchIssueCost} from './costing.js';
 import {currentUser, can as accessCan} from './access-store.js';
 import {recalculateWipRelease, reverseWipCost} from './wip-recalc.js';
 import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell} from './custom-fields.js';
@@ -27,7 +28,26 @@ const DESTINATIONS = [
 ];
 const objectName = (code) => code === GENERAL_OBJECT ? 'General WIP — no project' : ((PROJECTS.find((p) => p.code === code) || {}).name || code || 'Unassigned WIP');
 const costObjectOf = (record) => record.costObject || record.project || GENERAL_OBJECT;
-export const wipBalance = (object) => round2(PROJECT_COSTS.filter((c) => !c.reversed && (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => !r.reversed && (!object || costObjectOf(r) === object)).reduce((n, r) => n + r.amount, 0));
+export function wipCostEffectiveAt(cost, asOf = '') {
+  if (asOf && String(cost.date || '') > String(asOf)) return false;
+  if (!cost.reversed) return true;
+  return Boolean(asOf && cost.reversedAt && String(cost.reversedAt) > String(asOf));
+}
+export function wipReleaseEffectiveAt(release, asOf = '') {
+  if (asOf && String(release.date || '') > String(asOf)) return false;
+  if (!release.reversed) return true;
+  return Boolean(asOf && release.reversedAt && String(release.reversedAt) > String(asOf));
+}
+export function wipReleaseAmountAt(release, asOf = '') {
+  if (!release) return 0;
+  const history = (release.history || []).filter((entry) => entry.at && entry.before !== undefined && entry.after !== undefined).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  if (!history.length) return round2(Number(release.amount) || 0);
+  let amount = round2(Number(history[0].before) || 0);
+  if (!asOf) return round2(Number(release.amount) || amount);
+  for (const entry of history) if (String(entry.at) <= String(asOf)) amount = round2(Number(entry.after) || 0);
+  return amount;
+}
+export const wipBalance = (object) => round2(PROJECT_COSTS.filter((c) => wipCostEffectiveAt(c, '9999-12-31') && (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => wipReleaseEffectiveAt(r, '9999-12-31') && (!object || costObjectOf(r) === object)).reduce((n, r) => n + Number(r.amount || 0), 0));
 export const wipTotal = () => wipBalance('');
 function controlWip(company = 'Northstar Trading', asOf = '2026-11-30') {
   return round2(fixture(company).concat(SESSION_JOURNALS)
@@ -91,29 +111,27 @@ function sourceLineAmount(line) {
   const factor = line.discountType === 'percent' ? (1 - discount / 100) : 1;
   return round2(Math.max(0, qty * price * factor - (line.discountType === 'amount' ? discount : 0)));
 }
+function sourceDescriptor(doc, line, index) {
+  const amount = sourceLineAmount(line);
+  if (!(amount > 0.005)) return null;
+  const warehouse = doc.warehouse || ((WAREHOUSES.find((w) => w.location === doc.location) || {}).code) || 'WH-KHI';
+  return {key: `${doc.id}|${index + 1}`, docId: doc.id, lineNo: index + 1, date: doc.date, party: doc.party, description: line.description || line.item || 'Purchase line', account: line.account, amount, type: doc.docType || 'purchase-bill', item: line.item || '', qty: Number(line.qty) || 0, warehouse, inventoryRelated: /^103/.test(String(line.account || ''))};
+}
 export function wipSources() {
   const sources = [];
   for (const doc of OPERATIONAL_DOCUMENTS.filter((d) => d.kind === 'purchase' && d.state === 'posted')) {
-    (doc.lines || []).forEach((line, index) => {
-      const amount = sourceLineAmount(line);
-      if (!(amount > 0.005)) return;
-      sources.push({key: `${doc.id}|${index + 1}`, docId: doc.id, lineNo: index + 1, date: doc.date, party: doc.party, description: line.description || line.item || 'Purchase line', account: line.account, amount, type: doc.docType || 'purchase-bill'});
-    });
+    (doc.lines || []).forEach((line, index) => { const source = sourceDescriptor(doc, line, index); if (source) sources.push(source); });
   }
   for (const doc of INVOICES.filter((d) => d.kind === 'purchase' && (d.state || 'posted') === 'posted' && !d.deleted)) {
-    (doc.lines || []).forEach((line, index) => {
-      const amount = sourceLineAmount(line);
-      if (!(amount > 0.005)) return;
-      sources.push({key: `${doc.id}|${index + 1}`, docId: doc.id, lineNo: index + 1, date: doc.date, party: doc.party, description: line.description || line.item || 'Purchase line', account: line.account, amount, type: 'purchase-bill'});
-    });
+    (doc.lines || []).forEach((line, index) => { const source = sourceDescriptor(doc, line, index); if (source) sources.push(source); });
   }
   return sources;
 }
 function sourceKey(cost) { return cost.sourceKey || cost.sourceRef || `${cost.sourceId || ''}|${cost.sourceLine || ''}`; }
-function sourceAllocated(key, asOf = '') { return round2(PROJECT_COSTS.filter((c) => !c.reversed && sourceKey(c) === key && (!asOf || String(c.date || '') <= asOf)).reduce((n, c) => n + Number(c.amount || 0), 0)); }
+function sourceAllocated(key, asOf = '') { return round2(PROJECT_COSTS.filter((c) => wipCostEffectiveAt(c, asOf || '9999-12-31') && sourceKey(c) === key).reduce((n, c) => n + Number(c.amount || 0), 0)); }
 export function wipSourceAvailableAt(key, asOf = '') { const source = wipSources().find((s) => s.key === key); if (!source) return 0; if (asOf && String(source.date || '') > asOf) return 0; return round2(Math.max(0, source.amount - sourceAllocated(key, asOf))); }
 export function wipSourceAvailable(key) { return wipSourceAvailableAt(key, ''); }
-export const wipBalanceAt = (object, asOf = '') => round2(PROJECT_COSTS.filter((c) => !c.reversed && (!object || costObjectOf(c) === object) && c.classification === 'capitalise' && (!asOf || String(c.date || '') <= asOf)).reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => !r.reversed && (!object || costObjectOf(r) === object) && (!asOf || String(r.date || '') <= asOf)).reduce((n, r) => n + r.amount, 0));
+export const wipBalanceAt = (object, asOf = '') => round2(PROJECT_COSTS.filter((c) => wipCostEffectiveAt(c, asOf) && (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => wipReleaseEffectiveAt(r, asOf) && (!object || costObjectOf(r) === object)).reduce((n, r) => n + wipReleaseAmountAt(r, asOf), 0));
 
 function costEditor() {
   const objectCodes = [...new Set([GENERAL_OBJECT, ...PROJECTS.filter((p) => p.status !== 'closed').map((p) => p.code), ...PROJECT_COSTS.map(costObjectOf)])];
@@ -266,6 +284,41 @@ export function bind(render, notify, navigate) {
 
 /* Canonical command adapters. Same source eligibility, period and control
    logic as the dedicated WIP workspace. */
+function issueInventoryForWip({source, amount, date, id}) {
+  if (!source.inventoryRelated) return [];
+  const item = ITEMS.find((entry) => entry.code === source.item);
+  if (!item || !item.tracked) throw new Error(`Source line ${source.docId}:L${source.lineNo} credits an inventory account but has no tracked item. Link a tracked stock source before capitalising it.`);
+  if (!(Number(source.qty) > 0)) throw new Error(`Source line ${source.docId}:L${source.lineNo} has no quantity to issue from inventory.`);
+  const issueQty = roundQuantity(Number(source.qty) * (Number(amount) / Number(source.amount)), source.item);
+  if (!(issueQty > 0)) throw new Error('The capitalised amount is too small for the item quantity precision; adjust the amount or quantity.');
+  const tolerance = 0.5 / (10 ** quantityPrecision(source.item));
+  let warehouse = source.warehouse;
+  if (stockQuantityAt(source.item, warehouse, date) + tolerance < issueQty) {
+    const alternative = WAREHOUSES.map((entry) => entry.code).find((code) => stockQuantityAt(source.item, code, date) + tolerance >= issueQty);
+    if (alternative) warehouse = alternative;
+  }
+  const available = stockQuantityAt(source.item, warehouse, date);
+  if (issueQty > available + tolerance) throw new Error(`Only ${available} of ${source.item} is available in ${warehouse} as at ${date}; the WIP capitalisation needs ${issueQty}.`);
+  const timeline = stockTimelineProblem({item: source.item, warehouse, proposed: {id: 'MV-WIP-PROPOSED-' + id, date, type: 'issue', item: source.item, warehouse, qty: -issueQty, value: -Number(amount), source: 'WIP cost', sourceType: 'wip-cost-issue'}});
+  if (timeline) throw new Error(timeline);
+  const picks = batchPolicyOf(source.item) === 'none'
+    ? [{batch: '', qty: issueQty, unitCost: Number(amount) / issueQty}]
+    : allocateBatches(source.item, warehouse, issueQty, '', date);
+  let left = round2(amount);
+  const movements = picks.map((pick, index) => {
+    const value = index === picks.length - 1 ? left : round2(Number(amount) * (Number(pick.qty) / issueQty));
+    left = round2(left - value);
+    return registerStockMovement({
+      id: `MV-WIP-${id}-${index + 1}`, date, type: 'issue', item: source.item, warehouse,
+      qty: -Number(pick.qty), unitCost: Number(pick.qty) ? value / Number(pick.qty) : 0, value: -value,
+      source: 'WIP cost', sourceType: 'wip-cost-issue', sourceDocument: source.docId, reference: id,
+      project: '', location: warehouse, reason: `WIP cost ${id}`, batch: pick.batch || '',
+      wipAccount: WIP_ACCOUNT, inventoryAccount: source.account, cogsAccount: WIP_ACCOUNT,
+    });
+  });
+  return movements;
+}
+
 export function commandWipCost(payload, attribution = {}) {
   const amount = round2(payload.amount);
   if (!(amount > 0)) throw new Error('WIP amount must be greater than zero.');
@@ -280,24 +333,49 @@ export function commandWipCost(payload, attribution = {}) {
   if (totalAllocated + amount > Number(source.amount || 0) + 0.005) throw new Error(`A backdated accumulation would raise total allocations on ${source.docId} line ${source.lineNo} to ${round2(totalAllocated + amount)}, above the original eligible ${source.amount}.`);
   const id = 'WIP-C-' + String(PROJECT_COSTS.length + 1).padStart(4, '0');
   let journalId = '';
+  let stockMovementIds = [];
   const costObject = String(payload.costObject || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
   const project = PROJECTS.some((p) => p.code === costObject) ? costObject : '';
   runTransaction(() => {
+    let debit = payload.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
+    if (source.inventoryRelated && payload.classification !== 'wip') {
+      stockMovementIds = issueInventoryForWip({source, amount, date: payload.date, id}).map((movement) => movement.id);
+      debit = payload.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
+    }
     if (payload.classification !== 'wip') {
       journalId = 'GL-' + id;
-      const debit = payload.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
       postJournal({id: journalId, date: payload.date, narrative: `WIP cost ${costObject} · ${payload.description || source.description}`, party: source.party || '', source: 'WIP', subtype: payload.classification === 'capitalise' ? 'Cost accumulation' : 'Expense', lines: [{account: debit, project, debit: amount, credit: 0}, {account: source.account, party: source.party || '', project, debit: 0, credit: amount}], reference: source.docId});
     }
-    PROJECT_COSTS.push({id, costObject, project, date: payload.date, description: payload.description || source.description, amount, classification: payload.classification, sourceType: source.type, sourceId: source.docId, sourceAttribution: {...attribution, command: 'wip.cost.accumulate'}, custom: payload.custom || {}, sourceLine: String(source.lineNo), sourceKey: source.key, sourceAmount: source.amount, sourceDate: source.date, sourceAccount: source.account, sourceParty: source.party || '', sourceRef: `${source.docId}:L${source.lineNo}`, journalId});
+    PROJECT_COSTS.push({id, costObject, project, date: payload.date, description: payload.description || source.description, amount, classification: payload.classification, sourceType: source.type, sourceId: source.docId, sourceAttribution: {...attribution, command: 'wip.cost.accumulate'}, custom: payload.custom || {}, sourceLine: String(source.lineNo), sourceKey: source.key, sourceAmount: source.amount, sourceDate: source.date, sourceAccount: source.account, sourceParty: source.party || '', sourceRef: `${source.docId}:L${source.lineNo}`, journalId, stockMovementIds});
   }, 'command-wip-cost');
   return {ok: true, status: 'posted', documents: [{type: 'wip-cost', id, journalId}], totals: {amount}, balance: wipBalance(costObject)};
 }
 
-function wipTimelineValid(object, candidateDate, candidateAmount) {
+function wipTimelineEvents(object) {
+  const events = [];
+  for (const cost of PROJECT_COSTS.filter((entry) => entry.classification === 'capitalise' && costObjectOf(entry) === object)) {
+    if (cost.reversed && !cost.reversedAt) continue;
+    events.push({date: String(cost.date || ''), delta: Number(cost.amount || 0), order: 0});
+    if (cost.reversed && cost.reversedAt) events.push({date: String(cost.reversedAt), delta: -Number(cost.amount || 0), order: 3});
+  }
+  for (const release of PROJECT_WIP_RELEASES.filter((entry) => costObjectOf(entry) === object)) {
+    if (release.reversed && !release.reversedAt) continue;
+    const history = (release.history || []).filter((entry) => entry.at && entry.before !== undefined && entry.after !== undefined).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const dates = [...new Set([String(release.date || ''), ...history.map((entry) => String(entry.at))].filter(Boolean))].sort();
+    let previous = 0;
+    for (const date of dates) {
+      const amount = wipReleaseAmountAt(release, date);
+      events.push({date, delta: -(amount - previous), order: 2});
+      previous = amount;
+    }
+    if (release.reversed && release.reversedAt) events.push({date: String(release.reversedAt), delta: previous, order: 3});
+  }
+  return events;
+}
+function wipTimelineValid(object, candidateDate, candidateAmount, candidateDelta = -1) {
   const events = [
-    ...PROJECT_COSTS.filter((cost) => !cost.reversed && cost.classification === 'capitalise' && costObjectOf(cost) === object).map((cost) => ({date: String(cost.date || ''), delta: Number(cost.amount || 0), order: 0})),
-    ...PROJECT_WIP_RELEASES.filter((release) => !release.reversed && costObjectOf(release) === object).map((release) => ({date: String(release.date || ''), delta: -Number(release.amount || 0), order: 2})),
-    {date: String(candidateDate || ''), delta: -Number(candidateAmount || 0), order: 1},
+    ...wipTimelineEvents(object),
+    {date: String(candidateDate || ''), delta: Number(candidateDelta) * Number(candidateAmount || 0), order: 1},
   ].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
   let balance = 0;
   for (const event of events) {
@@ -340,12 +418,12 @@ export function commandWipRelease(payload, attribution = {}) {
     const journalId = 'GL-' + id;
     postJournal({id: journalId, date: payload.date, narrative: `WIP release ${costObject} · ${payload.reason}`, source: 'WIP', subtype: 'Release', reference: payload.reference, links: {wipRelease: id}, lines: [{account: destinationAccount, project, debit: amount, credit: 0}, {account: WIP_ACCOUNT, project, debit: 0, credit: amount}]});
     if (payload.destination === '103001') {
-      const qty = Number(payload.outputQty); const unitCost = amount / qty;
+      const qty = roundQuantity(Number(payload.outputQty), payload.outputItem); const unitCost = amount / qty;
       const batch = addBatch({item: payload.outputItem, warehouse: payload.outputWarehouse, qty, unitCost, source: 'WIP release', reference: id, received: payload.date});
       batch.unitCost = unitCost; batch.value = amount;
       const movement = registerStockMovement({id: 'MV-WIP-' + id, date: payload.date, type: 'receipt', item: payload.outputItem, warehouse: payload.outputWarehouse, qty, unitCost, value: amount, source: 'WIP release', sourceType: 'wip-release-output', sourceDocument: id, reference: id, project, location: payload.outputWarehouse, reason: payload.reason, batch: batch.id, inventoryAccount: destinationAccount});
       outputRef = batch.id;
-      PROJECT_WIP_RELEASES.push({id, costObject, project, date: payload.date, amount, reference: payload.reference, reason: payload.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputMoveId: movement.id, outputItem: payload.outputItem || '', outputQty: Number(payload.outputQty) || 0, outputWarehouse: payload.outputWarehouse || '', assetCode: payload.assetCode || '', custom: payload.custom || {}, sourceAttribution: {...attribution, command: 'wip.release'}});
+      PROJECT_WIP_RELEASES.push({id, costObject, project, date: payload.date, amount, reference: payload.reference, reason: payload.reason, destination: destination[1], destinationAccount, journalId, outputRef, outputMoveId: movement.id, outputItem: payload.outputItem || '', outputQty: qty, outputWarehouse: payload.outputWarehouse || '', assetCode: payload.assetCode || '', custom: payload.custom || {}, sourceAttribution: {...attribution, command: 'wip.release'}});
     } else if (payload.destination === 'asset:category') {
       const asset = {code: String(payload.assetCode).trim(), name: String(payload.assetName).trim(), category: payload.assetCategory, location: 'HQ', custodian: currentUser().name, date: payload.date, inService: payload.date, cost: amount, residual: 0, life: setting('assets', 'defaultLife', 7), method: setting('assets', 'defaultMethod', 'straight line'), rate: 0, status: 'in use', serial: '', supplier: '', invoiceRef: id};
       ASSETS.push(asset);

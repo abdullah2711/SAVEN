@@ -130,3 +130,80 @@ Browser checks specifically exercised:
    no-state-change tests.
 5. Complete the Rust/PostgreSQL handover and implement backend enforcement under separate
    authorization; then run three fresh cycles and submit for independent review.
+
+## 6. Addendum — 6 December 2026 architectural closure
+
+This addendum supersedes the 5 December test counts but retains the prior evidence as history.
+
+### 6.1 Exact accounting and operational oracles
+
+`tests/design-core-architecture.test.mjs` independently calculates the expected outcome rather than
+trusting a balanced total or a posted status:
+
+| Oracle | Exact expectation |
+|---|---|
+| Backdated issue before stock | refused; no movement retained |
+| Backdated issue invalidating a later issue | refused with the later date |
+| Backdated receipt revaluation | issue changes from 50 to 100; linked 50 COGS/inventory adjustment dated at the issue |
+| Quantity precision | 0.125 remains 0.125 |
+| Advance release | original 200 application remains; separate 200 reclassification dated at release; AR reconciles on 24/25 Nov |
+| Backdated advance over-allocation | 300 receipt + 200 backdated application against a 300 invoice is refused |
+| Return chronology | return before the invoice is refused |
+| Duplicate return line | two references to source line 1 are refused |
+| Discounted full return | invoice net 180, tax 18, gross 198; return posts exactly debit 404001 180, debit 202001 18, credit 102001 198 |
+| WIP inventory capitalization | matching −5 / −50 stock movement; WIP 50; reversal/release history preserved |
+| WIP release correction | 80 release corrected to 60; 22 Nov balance stays 20; 26 Nov becomes 40 |
+| Depreciation | future and closed-period runs refused; seeded November run cannot duplicate; in-service before acquisition refused |
+| Payroll | second active run for 2026-11 refused |
+| Commission recovery | historical 502001/205003 used after defaults are changed to 509999/209999 |
+| Report dates/filters | position differs at 21 vs 30 Nov; 1–5 Nov trial differs from full month; invoice range filter honoured |
+| Stock-balances read | one aggregated item/warehouse row, not raw movements |
+| Tender permutations | six tender orders all post exactly the POS engine's accepted amounts, debit = credit = 700 |
+| Payment backfill | replay preserves pre-cancellation allocation and does not resurrect the released allocation |
+
+### 6.2 Three fresh audit cycles
+
+1. **Discovery and correction.** Inspected the actual inventory, settlement, return, WIP, asset,
+   payroll, commission and report paths. Reproduced the 18 supervisor findings and the additional
+   lifecycle cases (WIP release correction history, payment backfill release history, native return
+   duplication, unbalanced projected documents). Corrections were made at the shared
+   chronology/quantity/projection layer, not as isolated examples.
+2. **Challenge and regression.** Ran adversarial sequences: backdated receipt before later issues,
+   backdated issue after later stock, advance application after later receipts, invoice cancellation
+   after an earlier release, full discounted return, duplicate source lines, WIP capitalization and
+   reversal, future/closed depreciation, duplicate payroll, changed commission defaults, report
+   period filters, tender permutations and payment backfill replay. Exact account lines, quantities,
+   values and dates were asserted.
+3. **Full acceptance preparation.** Ran the complete design suite, static parse/capability checks,
+   plan validation and the selected browser journeys (POS, POS-speed, invoice, stock,
+   order-to-cash, procure-to-pay, payment-lifecycle, lifecycle, WIP release, payroll, assets,
+   event-date, historical, document-actions, sidebar, authorization, trial, ageing, import,
+   manufacturing). Two browser regressions found during this cycle (WIP reconciliation and
+   purchase-return trial balance) were corrected at the shared layer and the journeys rerun.
+
+### 6.3 Clean-state verification
+
+| Check | Result |
+|---|---|
+| `npm run design:test` | **307 tests / 307 pass / 0 fail** |
+| `npm run check` | PASS: 212 JavaScript files parsed; capability runtime matches contract |
+| `npm run native:test` | 71 tests / 71 pass / 0 fail (retained native scope) |
+| `python3 tools/validate_plan.py` | PASS: 269 requirements, 20 families |
+| Browser journeys rerun after corrections | 54/54 browser journeys pass |
+| `npm run design:audit` | 220 business routes / 1,320 checks; 102 portal routes; 0 failures at 1440/768/390, light/dark |
+| Command contract | 31 commands; canonical/frontend/schema registries synchronized |
+| New retained regressions | `tests/design-core-architecture.test.mjs` (16 tests) |
+
+### 6.4 Honest boundaries
+
+- This is still the browser reference implementation. PostgreSQL/Rust production enforcement,
+  durable outbox/inbox, RLS, migrations, restore rehearsal, concurrency measurements and live
+  provider/statutory activation are not implemented here.
+- Native manufacturing production, asset additions/impairments/disposals and several payroll/tax
+  paths still use direct domain functions; they are not yet all separate command-per-operation
+  endpoints.
+- The command/read catalogue is broader but not complete. Typed read contracts for every page and
+  generated conformance tests for every operation remain.
+- Print PDF/thermal output was not generated in this environment.
+- No production deployment, DNS/TLS/tunnel change, customer migration, cutover, owner acceptance or
+  independent supervisor acceptance is claimed.

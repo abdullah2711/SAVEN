@@ -3,10 +3,11 @@
 // and posts stock through the shared movement ledger.
 import {escape as e} from './model.js';
 import {ITEMS, TAX_RULES, PARTIES, CASH_BANK, LOCATIONS} from './accounting-model.js';
-import {WAREHOUSES, STOCK_MOVES, stockBalances, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, openBatches, registerStockMovement} from './ops-model.js';
+import {WAREHOUSES, STOCK_MOVES, stockBalances, stockOf, stockQuantityAt, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, openBatches, registerStockMovement} from './ops-model.js';
 import {postingProblem} from './periods.js';
 import {itemAccountFor} from './item-accounts.js';
 import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
+import {commandStockIssue} from './inventory.js';
 import {registerArray, registerObject, runTransaction} from './transaction.js';
 import {currentUser, can, resourceAllowed, limitFor, withinLimit, canField} from './access-store.js';
 import {simulateSubmission, submissionFor, isEnabled as integrationEnabled, integrationProblem, INTEGRATION_CONFIG} from './integrations-store.js';
@@ -76,8 +77,8 @@ registerArray(POS_DISCOUNT_OVERRIDES, 'pos-discount-overrides');
 registerArray(POS_DISCOUNT_APPLICATIONS, 'pos-discount-applications');
 const F = {q: '', category: '', sale: '', line: '0', qty: '1', reason: 'Customer return'};
 
-function availableAt(item, warehouse) {
-  return round2(stockBalances().filter((r) => r.item === item && r.warehouse === warehouse).reduce((n, r) => n + r.qty, 0));
+function availableAt(item, warehouse, asOf = today) {
+  return stockQuantityAt(item, warehouse, asOf);
 }
 function activeTill() { return TILLS.find((t) => t.id === CART.till && t.status === 'open'); }
 function profileOf(code) { return POS_PROFILES.find((p) => p.code === code) || POS_PROFILES[0]; }
@@ -379,15 +380,13 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
     try {
       sale = runTransaction(() => {
         const saleResult = posSale({party: CART.customer || 'Walk-in customer', date: today, lines, tenders, profile: CART.profile, reference: v.reference, location: profileOf(CART.profile).location || 'HQ'});
+        const moveStart = STOCK_MOVES.length;
         for (const l of CART.lines) {
           const item = itemOf(l.item); if (!item.tracked) continue;
           if (costingPolicy(l.item).includes('specific') || costingPolicy(l.item).includes('identification')) throw new Error(`Specific identification for ${l.item} requires a selected batch; use the batch issue workflow.`);
-          if (batchPolicyOf(l.item) !== 'none') {
-            const picks = allocateBatches(l.item, warehouse, l.qty);
-            const costs = batchIssueCost({item: l.item, warehouse, qty: l.qty, date: today, picks});
-            for (const pick of costs) registerStockMovement({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), session: true, date: today, type: 'issue', item: l.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), costingPolicy: costingPolicy(l.item), source: 'POS sale', sourceType: 'pos-sale', sourceDocument: saleResult.id, reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: pick.batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)});
-          } else { const valuation = issueValuation({item: l.item, warehouse, qty: l.qty, date: today}); registerStockMovement({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), session: true, date: today, type: 'issue', item: l.item, warehouse, qty: -l.qty, unitCost: valuation.unitCost, value: round2(-valuation.value), costingPolicy: valuation.method, source: 'POS sale', sourceType: 'pos-sale', sourceDocument: saleResult.id, reference: saleResult.id, invoice: saleResult.id, project: '', location: warehouse, reason: '', batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)}); }
+          commandStockIssue({date: today, item: l.item, warehouse, qty: l.qty, source: 'POS sale', reference: saleResult.id, location: warehouse, reason: ''}, {type: 'pos', command: 'inventory.issue'});
         }
+        STOCK_MOVES.slice(moveStart).forEach((movement) => { movement.invoice = saleResult.id; movement.source = 'POS sale'; movement.sourceType = 'pos-sale'; });
         const change = round2(Math.max(paid - gross, 0));
         const completed = {id: saleResult.id, date: today, time: new Date().toISOString().slice(11, 19), profile: CART.profile, till: CART.till, operator: currentUser().name, customer: CART.customer || 'Walk-in customer', lines: CART.lines.slice(), net: t.net, tax: t.tax, gross, tenders, paid, change, status: 'completed', reference: v.reference || '', paymentId: saleResult.paymentId};
         POS_SALES.push(completed);
@@ -486,7 +485,7 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
     let result;
     try {
       result = runTransaction(() => {
-        const created = posReturn({invoiceId: sale.id, date: today, lines: lines.map(({l, qty, restock}) => ({item: l.item, account: l.account, qty: l.qty, returnQty: qty, price: l.price, tax: l.tax, discount: l.discount, restock, cost: costFor({l, qty})})), reason: v.reason, refund: method ? {method: method.type, methodId: method.id, methodName: method.name, account: method.account, accountCode: method.accountCode, amount: refund} : null, till: session ? session.id : '', warehouse: profile.warehouse, restock: lines.every((x) => x.restock), cost: totalCost});
+        const created = posReturn({invoiceId: sale.id, date: today, lines: lines.map(({index, l, qty, restock}) => ({sourceLine: index + 1, item: l.item, account: l.account, qty: l.qty, returnQty: qty, price: l.price, tax: l.tax, discount: l.discount, restock, cost: costFor({l, qty})})), reason: v.reason, refund: method ? {method: method.type, methodId: method.id, methodName: method.name, account: method.account, accountCode: method.accountCode, amount: refund} : null, till: session ? session.id : '', warehouse: profile.warehouse, restock: lines.every((x) => x.restock), cost: totalCost});
         for (const {index, l, qty, restock} of lines) {
           const item = itemOf(l.item);
           if (item.tracked && restock) {

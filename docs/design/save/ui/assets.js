@@ -30,7 +30,7 @@ const BASIC_ASSET_COLUMNS = new Set(['code', 'name', 'category', 'date', 'inServ
 const AS_SORT = {key: 'code', dir: 'asc'};
 let AS_PAGE = 1;
 const AS_PAGE_SIZE = 50;
-const DEP_RUNS = [{id: 'DEP-2026-11', period: 'November 2026', date: '2026-11-30', status: 'posted', source: 'Seeded operational run'}];
+const DEP_RUNS = [{id: 'DEP-2026-11', period: '2026-11', date: '2026-11-30', status: 'posted', source: 'Seeded operational run'}];
 export const DEPRECIATION_RUNS = DEP_RUNS;
 let MOVESEQ = ASSET_MOVEMENTS.length;
 registerArray(DEP_RUNS, 'asset-depreciation-runs');
@@ -334,6 +334,7 @@ export function bind(render, notify, navigate, dirty) {
           const life = Number(v.life) || 0, rate = Number(v.rate) || 0;
           if (!(life > 0)) { notify('Useful life must be greater than zero years.'); return; }
           if (rate < 0 || rate > 100) { notify('Depreciation rate must be between 0 and 100 percent per year.'); return; }
+          if (v.inService && v.date && String(v.inService) < String(v.date)) { notify('The in-service date cannot precede the acquisition date.'); return; }
           if (editing) {
             const a = ASSETS.find((x) => x.code === editing); if (!a) { notify('That asset no longer exists.'); return; }
             const policyChanged = Number(a.life) !== life || a.method !== v.method || Number(a.rate) !== rate || Number(a.residual || 0) !== (Number(v.residual) || 0);
@@ -392,30 +393,8 @@ export function bind(render, notify, navigate, dirty) {
           if (dirty) dirty(false); navigate({module: 'assets', tab: 'acquisitions'}); return;
         }
         if (kind === 'depreciation') {
-          const runProblem = depreciationRunProblem(v.date, DEP_RUNS);
-          if (runProblem) { notify(runProblem); return; }
-          const period = v.date.slice(0, 7);
-          let total = 0, failed = '';
-          for (const a of ASSETS) {
-            if ((a.inService || a.date) > v.date) continue;
-            if (chargedInPeriod(a.code, period)) continue;
-            const charge = monthlyDepreciationForPeriod(a, v.date); if (!(charge > 0)) continue;
-            const baseCost = assetOriginalCost(a), baseAdd = assetAdditions(a), baseRev = Math.max(0, assetRevaluation(a));
-            const base = round2(baseCost + baseAdd + baseRev);
-            const costPart = base > 0 ? round2((charge * baseCost) / base) : charge;
-            const addPart = base > 0 ? round2((charge * baseAdd) / base) : 0;
-            const revPart = round2(charge - costPart - addPart);
-            const movement = addMovement({asset: a.code, date: v.date, type: 'depreciation', amount: charge, component: 'cost', source: 'Depreciation run', reference: v.reference, notes: 'Monthly charge'});
-            movement.components = {cost: costPart, additions: addPart, revaluation: revPart};
-            const c = cat(a.category);
-            const result = postAssetJournal('GL-' + movement.id, v.date, `Depreciation · ${a.name}`, '', [{account: c.expenseAccount, party: '', debit: charge, credit: 0}, {account: c.depAccount, party: '', debit: 0, credit: charge}], 'Depreciation', movement.id);
-            if (result.error) { failed = result.error; break; }
-            total = round2(total + charge);
-          }
-          if (failed) throw new Error(`Depreciation stopped: ${failed}`);
-          if (!(total > 0)) { notify('No eligible asset has a depreciation charge for that period.'); return; }
-          DEP_RUNS.push({period, date: v.date, charge: total});
-          notify(`Depreciation run ${period} posted ${money(total)} as component movements and journals.`);
+          const run = commandDepreciationRun({date: v.date, reference: v.reference}, {type: 'ui', actor: currentUser().id});
+          notify(`Depreciation run ${v.date.slice(0, 7)} posted ${money(run.totals.charge)} across ${run.totals.assets} assets as component movements and journals.`);
           if (dirty) dirty(false); navigate({module: 'assets', tab: 'depreciation'}); return;
         }
         if (kind === 'impair') {
@@ -487,7 +466,9 @@ export function commandAssetAcquire(payload, source = {}) {
   if (rate < 0 || rate > 100) throw new Error('Depreciation rate must be between 0 and 100 percent per year.');
   const residual = round2(payload.residual || 0);
   if (residual < 0 || residual > cost) throw new Error('Residual value must be between zero and cost.');
-  const assetRecord = {code: payload.code, name: payload.name, serial: payload.serial || '', supplier: payload.supplier || '', invoiceRef: payload.invoiceRef || '', category: category.code, location: payload.location || 'HQ', custodian: payload.custodian || '', date, inService: payload.inService || date, cost, residual, life, method: payload.method || category.method, rate, condition: 'good', notes: '', status: 'in use', registerOnly: Boolean(payload.registerOnly)};
+  const inService = payload.inService || date;
+  if (String(inService) < String(date)) throw new Error(`In-service date ${inService} cannot precede the acquisition date ${date}.`);
+  const assetRecord = {code: payload.code, name: payload.name, serial: payload.serial || '', supplier: payload.supplier || '', invoiceRef: payload.invoiceRef || '', category: category.code, location: payload.location || 'HQ', custodian: payload.custodian || '', date, inService, cost, residual, life, method: payload.method || category.method, rate, condition: 'good', notes: '', status: 'in use', registerOnly: Boolean(payload.registerOnly)};
   runTransaction(() => {
     ASSETS.push(assetRecord);
     assetRecord.sourceAttribution = {...source, command: 'assets.acquire'};
@@ -504,6 +485,8 @@ export function commandAssetAcquire(payload, source = {}) {
 
 export function commandDepreciationRun(payload, source = {}) {
   const date = payload.date;
+  const lock = postingProblem(date);
+  if (lock) throw new Error(lock);
   const problem = depreciationRunProblem(date, DEP_RUNS);
   if (problem) throw new Error(problem);
   const period = date.slice(0, 7);
@@ -512,7 +495,7 @@ export function commandDepreciationRun(payload, source = {}) {
   const assets = [];
   runTransaction(() => {
     for (const a of ASSETS) {
-      if ((a.inService || a.date) > date) continue;
+      if (String(a.date || '') > String(date) || String(a.inService || a.date || '') > String(date)) continue;
       if (chargedInPeriod(a.code, period)) continue;
       const charge = monthlyDepreciationForPeriod(a, date);
       if (!(charge > 0)) continue;

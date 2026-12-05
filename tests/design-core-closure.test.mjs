@@ -42,6 +42,7 @@ const adapterMap = {
   'inventory.receipt': inventory.commandStockReceipt,
   'inventory.issue': inventory.commandStockIssue,
   'inventory.transfer': inventory.commandStockTransfer,
+  'inventory.revalue': inventory.commandStockRevalue,
   'wip.cost.accumulate': wip.commandWipCost,
   'wip.release': wip.commandWipRelease,
   'assets.acquire': assets.commandAssetAcquire,
@@ -625,8 +626,13 @@ test('backdated batch allocation cannot make a later stock balance negative', ()
 
 test('canonical WIP consolidation preserves custom fields and source attribution', () => {
   setCurrentUser('u-owner');
-  const source = wipSources().find((entry) => wipSourceAvailable(entry.key) >= 10);
+  const created = screens.commands['purchasing.bill.create']({party: 'Willow Supplies', date: '2026-11-12', due: '2026-12-12', reference: 'WIP-CUSTOM-SERVICE', lines: [{item: 'SRV-CONSULT', account: '502001', qty: 1, price: 10, tax: 0}]});
+  const bill = INVOICES.find((row) => row.id === created.documents[0].id);
+  setCurrentUser('u-bookkeeper'); const request = screens.approvalRequest(bill, 'purchase'); setCurrentUser('u-owner');
+  assert.equal(screens.decideApprovalRequest({requestId: request.id, action: 'approve', remarks: 'WIP custom source'}).ok, true);
+  const source = wipSources().find((entry) => entry.docId === bill.id && entry.lineNo === 1);
   assert.ok(source);
+  assert.equal(source.inventoryRelated, false, 'The custom-field oracle must not consume stock');
   const cost = commandWipCost({date: '2026-11-22', sourceDocument: source.docId, sourceLine: source.lineNo, amount: 10, classification: 'capitalise', costObject: 'WIP-CUSTOM-ORACLE', custom: {site: 'Block A', approvedBy: 'Owner'}}, {type: 'ui', actor: 'u-owner'});
   assert.equal(cost.ok, true, cost.reason);
   const record = PROJECT_COSTS.find((entry) => entry.id === cost.documents[0].id);
@@ -636,6 +642,3 @@ test('canonical WIP consolidation preserves custom fields and source attribution
   assert.equal(record.sourceAttribution.actor, 'u-owner');
   assert.equal(record.sourceId, source.docId);
 });
-
-
-

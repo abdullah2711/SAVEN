@@ -1967,3 +1967,43 @@ Studio pricing/application-seat packaging remain owner decisions.
   effective on the application date, must fit the historical advance balance and cannot exceed the
   original advance.
 - Verification: **291/291 design tests**, invoice/payment/ageing/order/document journeys pass.
+
+### Core architectural closure — 6 December 2026
+
+- Shared chronology and dependency validation: `event-chronology.js`, `ops-model.js`
+  (`stockQuantityAt`, `stockTimelineProblem`, dated balances, idempotent opening-batch top-up).
+  Backdated issues use as-at availability and cannot invalidate later stock; backdated receipts
+  propagate revised issue/COGS values through linked dated corrections.
+- Quantity precision: canonical inventory receipt/issue/transfer and WIP capitalization preserve
+  item/UOM precision (e.g. 0.125 remains 0.125).
+- Settlement/advance lifecycle: original application/receipt vouchers remain; release creates a
+  separate dated reclassification. Backdated advance applications and payments validate subsequent
+  settlement capacity. Payment backfill preserves release history and cannot resurrect a released
+  allocation.
+- Returns: canonical and native returns enforce source-date chronology, one source-line reference per
+  transaction, per-line remaining quantity, and historical discount/tax snapshots for exact full
+  returns. POS returns retain the same return record and posting model; full command consolidation remains on the remaining-work list.
+- WIP: inventory-related capitalization creates the matching operational stock issue; reversal and
+  release corrections are effective-dated and preserve earlier balances. WIP cost movements are
+  fixed-value in ordinary valuation recalculation to keep WIP control reconciled.
+- Assets: canonical depreciation guards future/closed periods and duplicate seeded periods;
+  in-service cannot precede acquisition in command, native and import paths.
+- Payroll/commission: duplicate active period runs refused; commission recovery reverses the
+  original captured expense/payable accounts.
+- Reporting: financial statements use posted journals through the requested end date; `report.read`
+  honours period/state/party/item/warehouse/text filters and report-specific permissions;
+  `stock-balances` returns aggregated effective balances, not raw movements.
+- Native inventory, invoice-stock, POS sale, order fulfilment and returns now call canonical
+  commands. Session ledger projections throw on any unbalanced document instead of omitting it.
+- Command catalogue is now 31 commands (`inventory.revalue` added); canonical, frontend and Studio
+  schema contracts updated.
+- Verification: **307/307 design tests**; `npm run check` PASS (212 JS files); native tests 71/71; plan validation PASS.
+  Full browser suite: 54/54 journeys pass (Core, Studio, Ops, mobile, light/dark, print, document
+  actions, authorization, sidebar).
+- Retained regressions: `tests/design-core-architecture.test.mjs`; register
+  `docs/design/CORE-COMMAND-REGISTER-2026-12-06.md`; evidence and backend addendum updated.
+- Next: complete the remaining command/read catalogue (invoice posting/approval, POS lifecycle,
+  manufacturing production, asset additions/impairments/disposals, payroll/tax), then run the full
+  54-journey browser suite and submit the exact commit for independent review. PostgreSQL/Rust
+  implementation remains separately authorized; no production migration, cutover or deployment is
+  claimed.

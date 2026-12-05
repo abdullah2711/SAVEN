@@ -32,6 +32,7 @@ const adapterMap = {
   'inventory.receipt': inventory.commandStockReceipt,
   'inventory.issue': inventory.commandStockIssue,
   'inventory.transfer': inventory.commandStockTransfer,
+  'inventory.revalue': inventory.commandStockRevalue,
   'wip.cost.accumulate': wip.commandWipCost,
   'wip.release': wip.commandWipRelease,
   'assets.acquire': assets.commandAssetAcquire,

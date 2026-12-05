@@ -8,7 +8,8 @@ import {postingProblem} from './periods.js';
 import {WAREHOUSES, STOCK_MOVES, BATCHES, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, averageCost, registerStockMovement} from './ops-model.js';
 import {itemAccountFor} from './item-accounts.js';
 import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
-import {registerArray, registerValue} from './transaction.js';
+import {registerArray, registerValue, runTransaction} from './transaction.js';
+import {commandStockIssue, commandStockReceipt} from './inventory.js';
 import {openPrintDialog, buildOrderSnapshot} from './print-engine.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -488,30 +489,22 @@ export function bind(render, notify, navigate, invoiceFromOrder, invoiceRows, di
       const fulfilledSnapshot = order.lines.map((l) => Number(l.fulfilled) || 0);
       const fLines = [];
       try {
-        for (const x of moving) {
-          const batches = [];
-          if (module === 'sales') {
-            if (costingPolicy(x.line.item).includes('specific') || costingPolicy(x.line.item).includes('identification')) throw new Error(`Specific identification for ${x.line.item} requires an explicit batch; use the batch issue workflow.`);
-            if (batchPolicyOf(x.line.item) !== 'none') {
-              const picks = allocateBatches(x.line.item, warehouse, x.qty);
-              const costs = batchIssueCost({item: x.line.item, warehouse, qty: x.qty, date: v.date, picks});
-              for (const pick of costs) {
-                batches.push(pick.batch);
-                registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), costingPolicy: costingPolicy(x.line.item), source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: pick.batch, order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
-              }
+        runTransaction(() => {
+          for (const x of moving) {
+            const batches = [];
+            if (module === 'sales') {
+              if (costingPolicy(x.line.item).includes('specific') || costingPolicy(x.line.item).includes('identification')) throw new Error(`Specific identification for ${x.line.item} requires an explicit batch; use the batch issue workflow.`);
+              const issued = commandStockIssue({date: v.date, item: x.line.item, warehouse, qty: x.qty, source: 'Delivery note', reference: id, location: warehouse, reason: v.reference || ''}, {type: 'ui', command: 'inventory.issue'});
+              issued.documents.forEach((document) => { if (document.batch) batches.push(document.batch); });
             } else {
-              const valuation = issueValuation({item: x.line.item, warehouse, qty: x.qty, date: v.date});
-              registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'issue', item: x.line.item, warehouse, qty: -x.qty, unitCost: valuation.unitCost, value: round2(-valuation.value), costingPolicy: valuation.method, source: 'Delivery note', sourceType: 'delivery-note', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch: '', order: id, cogsAccount: itemAccountFor('cogs', x.line.item), inventoryAccount: itemAccountFor('inventory', x.line.item)});
+              const received = commandStockReceipt({date: v.date, item: x.line.item, warehouse, qty: x.qty, unitCost: Number(x.line.price) || averageCost(x.line.item), source: 'Goods receipt', reference: id, location: warehouse, reason: v.reference || '', expiry: x.expiry}, {type: 'ui', command: 'inventory.receipt'});
+              if (received.documents[0]?.batch) batches.push(received.documents[0].batch);
             }
-          } else {
-            ensureOpeningBatches(x.line.item);
-            let batch = '';
-            if (batchPolicyOf(x.line.item) !== 'none') { batch = addBatch({item: x.line.item, warehouse, qty: x.qty, unitCost: Number(x.line.price) || averageCost(x.line.item), source: 'Purchase order', reference: id, received: v.date, expiry: x.expiry}).id; batches.push(batch); }
-            registerStockMovement({id: 'MV-' + String(8101 + STOCK_MOVES.length), date: v.date, type: 'receipt', item: x.line.item, warehouse, qty: x.qty, unitCost: Number(x.line.price) || averageCost(x.line.item), value: round2((Number(x.line.price) || averageCost(x.line.item)) * x.qty), source: 'Goods receipt', sourceType: 'goods-receipt', sourceDocument: id, reference: id, project: '', location: warehouse, reason: v.reference || '', batch, order: id, inventoryAccount: itemAccountFor('inventory', x.line.item)});
+            x.line.fulfilled = round2((Number(x.line.fulfilled) || 0) + x.qty);
+            fLines.push({item: x.line.item, qty: x.qty, batches});
           }
-          x.line.fulfilled = round2((Number(x.line.fulfilled) || 0) + x.qty);
-          fLines.push({item: x.line.item, qty: x.qty, batches});
-        }
+          STOCK_MOVES.slice(moveStart).forEach((movement) => { movement.order = id; });
+        }, 'order-fulfilment');
       } catch (error) {
         STOCK_MOVES.splice(moveStart);
         for (const b of BATCHES) { const snap = batchSnapshot.find((x) => x.id === b.id); if (snap) { b.remaining = snap.remaining; b.status = snap.status; } }

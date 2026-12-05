@@ -72,7 +72,7 @@ export function commissionRecord({plan, employee = '', externalAgent = '', party
   return {
     id: nextCommissionId(), employee: external ? '' : employee, externalAgent: externalAgent || '',
     recipientType: external ? 'external-agent' : 'employee', recipientName: external ? externalAgent : (employee || ''), party: party || '',
-    recipientAccount: recipientAccount(), plan: snapshot.code, planVersion: snapshot.version, planSnapshot: snapshot,
+    recipientAccount: recipientAccount(), expenseAccount: accountSetting('payroll', 'commissionExpenseAccount', '502001'), plan: snapshot.code, planVersion: snapshot.version, planSnapshot: snapshot,
     period: date.slice(0, 7), metric: snapshot.metric, base: money(base), amount: money(amount),
     earnedAmount: recognition === 'earned' ? money(amount) : 0, collectedAmount: 0,
     paidAmount: 0, recoveredAmount: 0, entitlementAmount: money(amount), outstandingAmount: money(amount),
@@ -85,8 +85,8 @@ export function commissionRecord({plan, employee = '', externalAgent = '', party
 
 export function postCommissionJournal({id, date, amount, record, sourceId, reason, actor = 'A. Rehman', cashAccount = '', payableOverride = ''}) {
   if (Math.abs(amount) < EPS) return '';
-  const expense = accountSetting('payroll', 'commissionExpenseAccount', '502001');
-  const payable = payableOverride || recipientAccount();
+  const expense = record?.expenseAccount || accountSetting('payroll', 'commissionExpenseAccount', '502001');
+  const payable = payableOverride || record?.recipientAccount || recipientAccount();
   const party = recipientName(record || {});
   const lines = cashAccount
     ? amount > 0
@@ -302,6 +302,8 @@ export function recoverCommissionEvent({commission, eventType, eventId, correcti
       notes: reason,
     }),
     id: recoveryId,
+    recipientAccount: commission.recipientAccount || recipientAccount(),
+    expenseAccount: commission.expenseAccount || accountSetting('payroll', 'commissionExpenseAccount', '502001'),
     recoveryOf: commission.id,
     clawbackOf: eventType === 'invoice-reversal' || eventType === 'clawback' ? commission.id : undefined,
     correctionSource: correctionSource || eventId,

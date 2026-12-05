@@ -7,6 +7,7 @@ import {ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, WAREHOUSES, BATCHES, STOCK_MO
 import {itemAccountFor} from './item-accounts.js';
 import {EMPLOYEES} from './hrm.js';
 import {postJournal} from './ledger-store.js';
+import {commandStockReceipt} from './inventory.js';
 import {
   IMPORT_TYPES, IMPORT_BATCHES, IMPORT_ATTEMPTS, templateFor, templateCsv,
   validateImport, commitImport, recordAttempt, importSummary, autoMapping, batchByNumber, parseCsv,
@@ -220,11 +221,8 @@ function applyRows(typeId, rows, ctx, batchNo) {
       const qty = Number(v.Quantity), unitCost = round2(v['Unit cost']);
       const batchRef = String(v.Batch || '').trim() || 'IMP-' + batchNo + '-B' + (i + 1);
       if (item.tracked) forceBatchTracking(item.code);
-      const batch = addBatch({item: item.code, warehouse: String(v.Warehouse).trim(), qty, unitCost, source: 'Opening import', reference: String(v.Reference || batchNo), received: date, expiry: String(v.Expiry || '')});
-      if (String(v.Batch || '').trim()) batch.id = String(v.Batch).trim();
-      registerStockMovement({id: 'MV-IMP-' + batchNo + '-' + (i + 1), date, type: 'receipt', item: item.code, warehouse: String(v.Warehouse).trim(), qty, unitCost, value: round2(qty * unitCost), source: 'Opening import', sourceType: 'opening-import', sourceDocument: String(v.Reference || batchNo), reference: String(v.Reference || batchNo), project: '', location: String(v.Warehouse).trim(), reason: 'Opening stock', batch: batch.id, inventoryAccount: itemAccountFor('inventory', item)});
-      postJournal({id: 'IMP-' + batchNo + '-INV' + (i + 1), date, narrative: 'Opening inventory · ' + item.name, party: '', source: 'Import', subtype: 'Opening', lines: [{account: '103001', party: '', debit: round2(qty * unitCost), credit: 0}, {account: '301001', party: '', debit: 0, credit: round2(qty * unitCost)}], reference: batchNo});
-      return batch.id;
+      const received = commandStockReceipt({item: item.code, warehouse: String(v.Warehouse).trim(), qty, unitCost, date, source: 'Opening import', reference: String(v.Reference || batchNo), reason: 'Opening stock', expiry: String(v.Expiry || ''), batchId: batchRef, openingEquity: true}, {type: 'import', recordId: batchNo});
+      return received.documents[0].batch || batchRef;
     }
     if (typeId === 'assets') {
       const code = String(v.Code).trim(), category = String(v.Category).trim();

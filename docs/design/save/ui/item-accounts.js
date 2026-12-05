@@ -33,6 +33,8 @@ export const MOVEMENT_RELATIONSHIPS = {
   'sales-return': {flow: 'receipt', destination: 'item:cogs'},
   'purchase-return': {flow: 'issue', destination: 'item:clearing'},
   'work-order-issue': {flow: 'issue', destination: 'setting:manufacturing.wipAccount'},
+  'wip-cost-issue': {flow: 'issue', destination: 'setting:wip.controlAccount'},
+  'wip-cost-reversal': {flow: 'receipt', destination: 'setting:wip.controlAccount'},
   'simple-production-input': {flow: 'issue', destination: 'production:linked-output'},
   'production-receipt': {flow: 'receipt', destination: 'item:inventory'},
   'production-output': {flow: 'receipt', destination: 'item:inventory'},
@@ -88,6 +90,7 @@ export function inventoryAccountFor(movement, item) {
 }
 
 export function destinationAccountFor(movement, item) {
+  if (movement?.receiptCreditAccount) return movement.receiptCreditAccount;
   if (movement?.posting?.destinationAccount) return movement.posting.destinationAccount;
   if (movement?.destinationAccount) return movement.destinationAccount;
   const relationship = movementRelationship(movement);
@@ -99,6 +102,7 @@ export function destinationAccountFor(movement, item) {
   if (destination === 'item:inventory') return inventoryAccountFor(movement, item);
   if (destination === 'item:revaluation') return movement.revaluationAccount || '503002';
   if (destination === 'setting:manufacturing.wipAccount') return movement.wipAccount || accountSetting('manufacturing', 'wipAccount', '103002');
+  if (destination === 'setting:wip.controlAccount') return movement.wipAccount || accountSetting('wip', 'controlAccount', '103004');
   if (destination === 'asset:category') return movement.assetAccount || movement.destinationAccount || '';
   if (destination === 'inventory:self') return inventoryAccountFor(movement, item);
   return '';

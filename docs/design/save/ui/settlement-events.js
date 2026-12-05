@@ -81,23 +81,39 @@ export function backfillSettlementEvents({payments = [], applications = [], retu
     (payment.allocations || []).forEach((allocation, index) => {
       const documentId = allocation.id || allocation.documentId || allocation.doc;
       if (!documentId) return;
-      recordSettlementEvent({
+      const event = recordSettlementEvent({
         sourceKey: `payment|${payment.id}|${documentId}|${index}`,
         kind: 'allocation', documentId, settlementId: payment.id, allocationId: allocation.allocationId || `ALC-LEGACY-${payment.id}-${index}`, amount: allocation.amount,
         date: payment.date, recordedAt: payment.date, source: 'payment', reference: payment.reference,
-        releaseDate: payment.state === 'cancelled' ? (payment.cancelledAt || stamp()) : '',
         deletedDate: payment.deleted ? (payment.deletedAt || stamp()) : '',
       });
+      const releases = allocation.releaseHistory?.length
+        ? allocation.releaseHistory
+        : allocation.releasedAt ? [{date: allocation.releasedAt, reason: allocation.releaseReason || 'Allocation released'}]
+          : payment.state === 'cancelled' ? [{date: payment.cancelledAt || stamp(), reason: payment.cancellationReason || 'Payment cancelled'}] : [];
+      for (const release of releases) {
+        if (!event || !release?.date) continue;
+        if (SETTLEMENT_LIFECYCLE.some((entry) => entry.eventId === event.id && entry.type === 'release' && entry.date === release.date)) continue;
+        releaseSettlementEvents({settlementId: payment.id, documentId, date: release.date, reason: release.reason || 'Allocation released'});
+      }
     });
   }
   for (const application of applications || []) {
     if (!application?.advanceId && !application?.docId) continue;
-    recordSettlementEvent({
+    const event = recordSettlementEvent({
       sourceKey: `advance-application|${application.id || application.advanceId + '|' + application.docId + '|' + application.date}`,
       kind: 'advance-application', advanceId: application.advanceId, documentId: application.docId,
       settlementId: application.id, amount: application.amount, date: application.date,
-      recordedAt: application.date, source: 'advance', releaseDate: application.releasedAt || '',
+      recordedAt: application.date, source: 'advance',
     });
+    const releases = application.releaseHistory?.length
+      ? application.releaseHistory
+      : (application.releasedAt ? [{date: application.releasedAt, reason: application.releaseReason || 'Advance released'}] : []);
+    for (const release of releases) {
+      if (!release?.date || !event) continue;
+      if (SETTLEMENT_LIFECYCLE.some((entry) => entry.eventId === event.id && entry.type === 'release' && entry.date === release.date)) continue;
+      releaseSettlementEvents({settlementId: application.id, date: release.date, reason: release.reason || 'Advance released'});
+    }
   }
   for (const kind of ['sales', 'purchase']) {
     for (const credit of returns?.[kind] || []) {

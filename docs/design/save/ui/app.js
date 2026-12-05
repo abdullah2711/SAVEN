@@ -73,6 +73,7 @@ const coreCommandService=createCoreCommandService({
   'inventory.receipt':(payload,source)=>inventory.commandStockReceipt(payload,source),
   'inventory.issue':(payload,source)=>inventory.commandStockIssue(payload,source),
   'inventory.transfer':(payload,source)=>inventory.commandStockTransfer(payload,source),
+  'inventory.revalue':(payload,source)=>inventory.commandStockRevalue(payload,source),
   'wip.cost.accumulate':(payload,source)=>wipModule.commandWipCost(payload,source),
   'wip.release':(payload,source)=>wipModule.commandWipRelease(payload,source),
   'assets.acquire':(payload,source)=>assets.commandAssetAcquire(payload,source),

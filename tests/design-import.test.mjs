@@ -125,6 +125,9 @@ test('asset opening balances reject carrying below zero and retain components se
   assert.equal(good.valid, true);
   assert.equal(good.totals.cost, 1000);
   assert.equal(good.totals.carrying, 650);
+  const chronology = validateImport({type: 'assets', text: header + 'AST-901,Press,CAT-FF,2026-07-01,2026-06-01,1000,0,0,0,7,straight line,15,HQ,,,IMP-2\n', ctx: baseCtx()});
+  assert.equal(chronology.valid, false);
+  assert.match(chronology.errors.map((x) => x.message).join(' '), /In-service date cannot precede/);
 });
 
 test('transaction documents require matching party type and tax within amount', () => {

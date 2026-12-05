@@ -3,7 +3,7 @@
 import {ITEMS, chart} from './accounting-model.js';
 import {itemAccountFor, inventoryAccountFor} from './item-accounts.js';
 import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
-import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, forceBatchTracking, registerStockMovement} from './ops-model.js';
+import {WAREHOUSES, WORK_CENTRES, BOMS, WORK_ORDERS, STOCK_MOVES, BATCHES, stockOf, stockQuantityAt, stockTimelineProblem, averageCost, addBatch, allocateBatches, roundQuantity, batchPolicyOf, ensureOpeningBatches, forceBatchTracking, registerStockMovement} from './ops-model.js';
 import {postJournal} from './ledger-store.js';
 import {setting, accountSetting} from './settings-store.js';
 import {registerArray, runTransaction} from './transaction.js';
@@ -38,9 +38,13 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 function issueComponent({date, item, warehouse, qty, cost, reference, reason = '', sourceType = 'work-order-issue', sourceDocument = '', collect = null}) {
   forceBatchTracking(item);
   const itemRecord = ITEMS.find((i) => i.code === item);
+  qty = roundQuantity(Number(qty) || 0, item);
+  if (!(qty > 0)) throw new Error('Issue quantity must be greater than zero.');
   if (costingPolicy(item).includes('specific') || costingPolicy(item).includes('identification')) throw new Error(`Specific identification for ${item} requires an explicit production cost layer.`);
+  const timeline = stockTimelineProblem({item, warehouse, proposed: {id: 'MV-WO-PROPOSED', date, type: 'issue', item, warehouse, qty: -Number(qty), value: 0, source: sourceType, sourceType}});
+  if (timeline) throw new Error(timeline);
   if (batchPolicyOf(item) !== 'none') {
-    const picks = allocateBatches(item, warehouse, qty);
+    const picks = allocateBatches(item, warehouse, qty, '', date);
     const costs = batchIssueCost({item, warehouse, qty, date, picks});
     costs.forEach((pick) => {
       const movement = registerStockMovement({id: 'MV-WO-' + STOCK_MOVES.length, date, type: 'issue', item, warehouse, qty: -pick.qty, unitCost: pick.unitCost, value: round2(-pick.value), costingPolicy: costingPolicy(item), source: sourceType === 'simple-production-input' ? 'Simple production input' : 'Work order issue', sourceType, sourceDocument: sourceDocument || reference, reference, project: '', location: warehouse, reason, batch: pick.batch, inventoryAccount: inventoryAccountFor({}, itemRecord)});
@@ -57,6 +61,8 @@ function issueComponent({date, item, warehouse, qty, cost, reference, reason = '
 function receiveOutput({date, item, warehouse, qty, unitCost, value, reference, source = 'Production receipt', sourceType = 'production-receipt', costLinks = []}) {
   forceBatchTracking(item);
   ensureOpeningBatches(item);
+  qty = roundQuantity(Number(qty) || 0, item);
+  if (!(qty > 0)) throw new Error('Output quantity must be greater than zero.');
   const exactUnit = value !== undefined && qty ? Number(value) / Number(qty) : Number(unitCost);
   const exactValue = value !== undefined ? round2(value) : round2(exactUnit * qty);
   const batch = addBatch({item, warehouse, qty, unitCost: exactUnit, source, reference, received: date}).id;
@@ -71,7 +77,7 @@ function receiveOutput({date, item, warehouse, qty, unitCost, value, reference, 
   return {batch, movement};
 }
 function absorbingCost(o) { return round2((o.absorbedCosts || []).reduce((n, x) => n + (Number(x.amount) || 0), 0)); }
-function stockBalancesAt(item, warehouse) { return round2(STOCK_MOVES.filter((m) => m.item === item && m.warehouse === warehouse).reduce((n, m) => n + m.qty, 0)); }
+function stockBalancesAt(item, warehouse, asOf = '') { return stockQuantityAt(item, warehouse, asOf); }
 
 const filterBar = (ph, extra = '') => `<form class="filterbar" data-mf-filter><label>Search<input type="search" name="q" value="${esc(F.q)}" placeholder="${esc(ph)}"></label>${extra}<button class="button" type="button" data-mf-reset>Reset</button></form>`;
 const exportBtn = '<button class="button" data-export-table>Export CSV</button>';
@@ -548,8 +554,8 @@ export function bind(render, notify, navigate) {
       if (!inputs.length) { notify('Add at least one material input.'); return; }
       const inputTotals = new Map();
       inputs.forEach((x) => inputTotals.set(x.item, round2((inputTotals.get(x.item) || 0) + x.qty)));
-      const short = [...inputTotals].find(([item, qty]) => qty > stockBalancesAt(item, warehouse) + 0.005);
-      if (short) { notify(`Only ${stockBalancesAt(short[0], warehouse)} of ${short[0]} is in ${warehouse}; ${short[1]} is required across the input lines.`); return; }
+      const short = [...inputTotals].find(([item, qty]) => qty > stockBalancesAt(item, warehouse, v.date) + 0.005);
+      if (short) { notify(`Only ${stockBalancesAt(short[0], warehouse, v.date)} of ${short[0]} is in ${warehouse} as at ${v.date}; ${short[1]} is required across the input lines.`); return; }
       const costs = [...form.querySelectorAll('[data-prod-cost]')].map((tr) => ({account: tr.querySelector('[data-prod-cost-field=account]').value, amount: Number(tr.querySelector('[data-prod-cost-field=amount]').value) || 0, treatment: tr.querySelector('[data-prod-cost-field=treatment]').value, source: tr.querySelector('[data-prod-cost-field=source]').value || ''})).filter((x) => x.amount > 0);
       const badCost = costs.find((c) => !['incur', 'recorded', 'wip'].includes(c.treatment) || !chart.some((a) => a.code === c.account && a.active !== false));
       if (badCost) { notify(`Source account ${badCost.account || '(blank)'} is not an active chart account, or its classification is missing.`); return; }
@@ -607,7 +613,7 @@ export function commandWorkOrder(payload, source = {}) {
   const item = ITEMS.find((i) => i.code === payload.item);
   if (!item) throw new Error('Choose a valid item.');
   if (bom.item !== item.code) throw new Error(`The BOM produces ${itemName(bom.item)}, not ${itemName(item.code)}.`);
-  const qty = Number(payload.qty);
+  const qty = roundQuantity(Number(payload.qty), item.code);
   if (!(qty > 0)) throw new Error('Work-order quantity must be greater than zero.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.due || ''))) throw new Error('Work-order due date must be an ISO date.');
   if (!WAREHOUSES.some((w) => w.code === payload.warehouse)) throw new Error('Choose a valid warehouse.');

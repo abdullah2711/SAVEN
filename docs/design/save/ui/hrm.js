@@ -903,7 +903,7 @@ function save(form, notify, navigate, render, dirty) {
   }
   if (kind === 'run') {
     if (!v.period || !v.date) { notify('Period and pay date are required.'); return; }
-    if (PAYROLL_RUNS.some((r) => r.id !== v.editingCode && r.period === v.period && r.status !== 'cancelled')) { notify('A payroll run already exists for that period.'); return; }
+    if (PAYROLL_RUNS.some((r) => r.id !== v.editingCode && r.period === v.period && r.status !== 'cancelled' && !r.deleted)) { notify('A payroll run already exists for that period.'); return; }
     const rec = {id: v.id, period: v.period, date: v.date, bankAccount: v.bankAccount || 'CB-0001', status: 'draft', payslips: [], approvedBy: '', paidOn: '', notes: v.notes || '', custom: readCustomFields(form, 'Payroll run', v.editingCode ? (PAYROLL_RUNS.find((r) => r.id === v.editingCode)?.custom || {}) : {})};
     if (v.editingCode) { Object.assign(PAYROLL_RUNS.find((r) => r.id === v.editingCode), rec); notify('Payroll draft updated.'); }
     else { PAYROLL_RUNS.push(rec); notify('Payroll run created as a draft.'); }
@@ -1031,6 +1031,7 @@ export function commandPayrollRun(payload, source = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date || ''))) throw new Error('Pay date must be an ISO date.');
   if (!CASH_BANK.some((c) => c.code === payload.bankAccount || c.name === payload.bankAccount)) throw new Error('Choose a valid bank account.');
   const bank = CASH_BANK.find((c) => c.code === payload.bankAccount || c.name === payload.bankAccount);
+  if (PAYROLL_RUNS.some((r) => r.period === period && r.status !== 'cancelled' && !r.deleted)) throw new Error(`A payroll run already exists for ${period}; cancel it before creating a replacement.`);
   const id = 'PR-2026-' + String(PAYROLL_RUNS.length + 1).padStart(3, '0');
   if (PAYROLL_RUNS.some((r) => r.id === id)) throw new Error('That payroll run number already exists.');
   PAYROLL_RUNS.push({id, period, date: payload.date, bankAccount: bank.code, notes: payload.notes || '', status: 'draft', payslips: [], history: [{at: '2026-12-03', action: 'Draft created by canonical command', by: currentUser().name}], sourceAttribution: {...source, command: 'payroll.run.create'}});
