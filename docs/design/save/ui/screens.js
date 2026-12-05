@@ -652,8 +652,14 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const invoiceKind = kind === 'ar' ? 'sales' : 'purchase';
     const open = round2(invoiceRows(invoiceKind, cutoff).filter((row) => (row.state || 'posted') === 'posted' && String(row.date || '') <= cutoff).reduce((sum, row) => sum + Number(row.balance || 0), 0));
     const unallocated = effectiveUnallocated(kind, cutoff);
-    const expected = round2(open - unallocated);
-    return {kind, asOf: cutoff, control, open, unallocated, expected, difference: round2(control - expected)};
+    const controlAccount = kind === 'ar' ? '102001' : '201001';
+    const advanceApplications = round2(fixture(getCompany())
+      .filter((doc) => doc.docType === 'advance-application' && String(doc.date || '') <= cutoff)
+      .flatMap((doc) => doc.lines || [])
+      .filter((line) => line.account === controlAccount)
+      .reduce((sum, line) => sum + (kind === 'ar' ? Number(line.credit || 0) - Number(line.debit || 0) : Number(line.debit || 0) - Number(line.credit || 0)), 0));
+    const expected = round2(open - unallocated - advanceApplications);
+    return {kind, asOf: cutoff, control, open, unallocated, advanceApplications, expected, difference: round2(control - expected)};
   }
   const AR = () => total('102001');
   const AP = () => total('201001', -1);
@@ -919,7 +925,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       <div class="table-scroll" data-hscroll><table><thead><tr><th>Party code</th><th>Party name</th>${buckets.map(([, l]) => `<th class="numeric">${l}</th>`).join('')}<th class="numeric">Total outstanding</th></tr></thead>
       <tbody>${summary.parts.map((p) => `<tr class="row-link" data-ageing-party="${e(p.name)}"><td class="mono">${e(p.id || '—')}</td><td>${e(p.name)}</td>${buckets.map(([k]) => `<td class="numeric">${p.buckets[k] ? money(p.buckets[k]) : '—'}</td>`).join('')}<td class="numeric"><strong>${money(p.balance)}</strong></td></tr>`).join('') || `<tr><td colspan="8">No open ${label.toLowerCase()} as at ${e(asOf)}.</td></tr>`}</tbody>
       <tfoot><tr><td colspan="2">Grand total</td>${buckets.map(([k]) => `<td class="numeric"><strong>${money(summary.out[k] || 0)}</strong></td>`).join('')}<td class="numeric"><strong>${money(summary.total)}</strong></td></tr></tfoot></table></div>
-      <div class="table-footer">Open documents only, aged from due date. ${(() => { const bridge = settlementReconciliation(kind, asOf); return `Control account ${kind === 'ar' ? '102001' : '201001'} is ${money(bridge.control)}; scoped open-document total ${money(bridge.open)}; unallocated ${kind === 'ar' ? 'receipts' : 'payments'} ${money(bridge.unallocated)}; expected control ${money(bridge.expected)}; unexplained difference ${money(bridge.difference)}.`; })()} Unallocated funds and control differences are reported separately, never distributed across parties.</div></section>`;
+      <div class="table-footer">Open documents only, aged from due date. ${(() => { const bridge = settlementReconciliation(kind, asOf); return `Control account ${kind === 'ar' ? '102001' : '201001'} is ${money(bridge.control)}; scoped open-document total ${money(bridge.open)}; unallocated ${kind === 'ar' ? 'receipts' : 'payments'} ${money(bridge.unallocated)}; linked advance applications ${money(bridge.advanceApplications)}; expected control ${money(bridge.expected)}; unexplained difference ${money(bridge.difference)}.`; })()} Unallocated funds and control differences are reported separately, never distributed across parties.</div></section>`;
     const detailTable = party ? `<section class="panel"><div class="panel-head"><h2>${e(party)} · underlying records</h2><div class="related"><button type="button" class="text-button" data-ageing-clear>Clear party</button></div></div><div class="table-scroll"><table><thead><tr><th>Reference</th><th>Document date</th><th>Due date</th><th class="numeric">Original amount</th><th class="numeric">Allocations</th><th class="numeric">Adjustments</th><th class="numeric">Outstanding</th><th class="numeric">Days overdue</th></tr></thead><tbody>${detail.map((d) => `<tr><td class="mono">${e(d.id)}</td><td>${e(d.date)}</td><td>${e(d.due)}</td><td class="numeric">${money(d.original)}</td><td class="numeric">${money(d.allocations)}</td><td class="numeric">${money(d.adjustments)}</td><td class="numeric"><strong>${money(d.outstanding)}</strong></td><td class="numeric">${d.days > 0 ? d.days : '—'}</td></tr>`).join('') || '<tr><td colspan="8">No open records.</td></tr>'}</tbody></table></div><div class="table-footer">Each row is an actual simulated invoice, bill or opening obligation. Allocations and adjustments are dated at the selected as-at date; unallocated advances are not attributed to a party without evidence.</div></section>` : '';
     return `<div class="tabs" role="tablist" aria-label="Ageing views"><button type="button" role="tab" aria-selected="${kind === 'ar'}" data-ageing-tab="ar">Receivables</button><button type="button" role="tab" aria-selected="${kind === 'ap'}" data-ageing-tab="ap">Payables</button></div>
       <form class="filterbar" data-ageing-filter><label>As at<input type="date" name="asof" value="${e(asOf)}"></label><button class="button" type="button" data-ageing-refresh>Refresh</button><span class="badge">Open documents dated on or before the as-at date</span></form>
@@ -3522,6 +3528,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }
     for (const pay of PAYMENTS) {
       if (pay.state === 'cancelled') continue;
+      if (SESSION_JOURNALS.some((journal) => journal.id === 'GL-' + pay.id)) continue;
       const allocations = pay.allocations || [];
       if (!allocations.length && !(Number(pay.amount) > 0)) continue;
       const lines = [];
@@ -3591,7 +3598,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       }
       docs.push({id: 'GL-' + ret.id, date: ret.date, narrative: `Return against ${ret.invoiceId}`, party: ret.party, source: 'Return', subtype: sale ? 'Sales return' : 'Purchase return', docType: ret.docType, lines: serialise(lines), reference: ret.id, location: ret.warehouse || '', project: '', session: true});
     }
-    const linked = new Set([...fixture(getCompany()).filter((d) => d.documentId).map((d) => d.documentId), ...docs.filter((d) => d.documentId).map((d) => d.documentId)]);
+    const linked = new Set([...fixture(getCompany()).filter((d) => d.documentId).map((d) => d.documentId), ...docs.filter((d) => d.documentId).map((d) => d.documentId), ...SESSION_JOURNALS.filter((d) => d.documentId).map((d) => d.documentId)]);
     for (const a of ADVANCES) {
       if (linked.has(a.id)) continue;
       const sub = CASH_BANK.find((c) => c.name === a.account);

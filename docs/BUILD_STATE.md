@@ -1889,3 +1889,13 @@ Studio pricing/application-seat packaging remain owner decisions.
   preventing quantity-precision values from entering monetary ledger arithmetic.
 - Added a reconciliation regression for independent reporting dates and explicit AR/AP control bridges.
 - Verification: **281/281 design tests**, 211 JavaScript files parse, targeted browser journeys pass.
+
+### Single authoritative posting, receipt duplicate fix and AR bridge — 5 December 2026
+
+- Canonical receipt/payment postings are no longer duplicated by the derived session projection. A
+  PKR 700 receipt produces exactly one balanced journal of PKR 700.
+- The reconciliation bridge reports unallocated funds and linked fixture advance applications; the
+  historical PKR 5,000 AR difference is shown as an explained reconciling item.
+- Ledger money remains normalised to two decimals at posting/report boundaries.
+- Verification: **283/283 design tests**, invoice/payment-lifecycle/ageing/order-to-cash/procure-to-pay/
+  document-actions browser journeys pass.
