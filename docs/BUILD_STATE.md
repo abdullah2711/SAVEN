@@ -1920,3 +1920,14 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Opening imports retain opening-equity posting lines rather than becoming revenue/expense.
 - Undated and explicit-date ledger queries share one cancellation-date rule.
 - Verification: **286/286 design tests**, invoice/payment/import/ageing/order/procure/print journeys pass.
+
+### Tender-level splitting, immutable receipt reclassification and chronology — 6 December 2026
+
+- Payment postings use each tender's account and amount: PKR 400 bank + PKR 300 cash posts to
+  those accounts independently.
+- Allocation release is a dated reclassification event over the immutable original receipt, not a
+  reconstruction of the original voucher. Receivables and customer-advance classification reconcile
+  on every tested date.
+- Canonical receipts reject allocations against later-dated documents.
+- Verification: **287/287 design tests**, POS/invoice/ageing/import/payment/order/document journeys
+  pass; AR reconciles on 10, 12, 15, 22, 29 and 30 November.

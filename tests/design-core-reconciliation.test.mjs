@@ -82,7 +82,8 @@ test('cancelling one invoice keeps the full cash receipt and reclassifies only t
   const cash = (doc) => doc.lines.filter((line) => ['101001', '101002'].includes(line.account)).reduce((sum, line) => sum + Number(line.debit || 0) - Number(line.credit || 0), 0);
   assert.equal(cash(before), 700, 'Historical cash receipt changed before cancellation');
   assert.equal(cash(after), 700, 'Cancellation reduced the genuine cash receipt');
-  assert.equal(after.lines.filter((line) => line.account === '102001').reduce((sum, line) => sum + Number(line.credit || 0), 0), 300);
+  const arNet = after.lines.filter((line) => line.account === '102001').reduce((sum, line) => sum + Number(line.credit || 0) - Number(line.debit || 0), 0);
+  assert.equal(arNet, 300, 'Released funds were not reclassified out of receivables');
   assert.equal(after.lines.filter((line) => line.account === '203001').reduce((sum, line) => sum + Number(line.credit || 0), 0), 400);
 });
 
@@ -93,4 +94,18 @@ test('opening receivable imports post to opening equity, not revenue', () => {
   assert.ok(journal);
   assert.equal(journal.lines.some((line) => line.account === '301001'), true, 'Opening receivable did not credit opening equity');
   assert.equal(journal.lines.some((line) => String(line.account).startsWith('4')), false, 'Opening receivable incorrectly credited revenue');
+});
+
+
+test('POS split tender preserves each bank/cash account amount independently', () => {
+  setCurrentUser('u-owner');
+  const sale = screens.addPosSale({date: '2026-11-16', lines: [{item: 'ITM-PACK', qty: 1, price: 700, tax: 0}], tenders: [{method: 'bank', account: 'Standard Bank — current 0123456789', amount: 400}, {method: 'cash', account: 'Front desk — A. Khan', amount: 300}], profile: 'POS-01', reference: 'POS-SPLIT-ORACLE'});
+  const paymentId = sale.paymentId;
+  assert.ok(paymentId);
+  const journal = screens.journalDocsForLedger('2026-11-16').find((doc) => doc.id === 'GL-' + paymentId);
+  assert.ok(journal);
+  const cashLines = journal.lines.filter((line) => ['101001', '101002'].includes(line.account));
+  assert.equal(cashLines.find((line) => line.account === '101002')?.debit, '400.00');
+  assert.equal(cashLines.find((line) => line.account === '101001')?.debit, '300.00');
+  assert.equal(cashLines.reduce((sum, line) => sum + Number(line.debit || 0), 0), 700);
 });

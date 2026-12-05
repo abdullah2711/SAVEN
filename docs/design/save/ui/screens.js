@@ -658,7 +658,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       .flatMap((doc) => doc.lines || [])
       .filter((line) => line.account === controlAccount)
       .reduce((sum, line) => sum + (kind === 'ar' ? Number(line.credit || 0) - Number(line.debit || 0) : Number(line.debit || 0) - Number(line.credit || 0)), 0));
-    const expected = round2(open - unallocated);
+    const expected = round2(open);
     return {kind, asOf: cutoff, control, open, unallocated, advanceApplications, expected, difference: round2(control - expected)};
   }
   const AR = () => total('102001');
@@ -3530,7 +3530,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }
     for (const pay of PAYMENTS) {
       if (pay.state === 'cancelled' && (!asOf || !pay.cancelledAt || String(pay.cancelledAt) <= String(asOf))) continue;
-      const allocations = (pay.allocations || []).filter((allocation) => (!allocation.releasedAt || (asOf && String(allocation.releasedAt) > String(asOf)) || (!asOf && !allocation.releasedAt)));
+      const allocations = pay.allocations || [];
       if (!allocations.length && !(Number(pay.amount) > 0)) continue;
       const lines = [];
       const cashFor = (a) => {
@@ -3551,15 +3551,32 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const total = round2(Number(pay.amount) || 0);
         const allocated = round2(allocations.reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
         const remainder = round2(Math.max(0, total - allocated));
-        const first = allocations[0] || pay.tenders?.[0] || {};
+        const tenders = (pay.tenders || []).filter((tender) => Number(tender.amount) > 0);
+        if (tenders.length) {
+          for (const tender of tenders) {
+            const account = tender.accountControl || CASH_BANK.find((c) => c.code === tender.accountCode || c.name === tender.account)?.control || (tender.method === 'cash' ? '101001' : '101002');
+            lines.push({account, party: tender.account || '', debit: pay.direction === 'receive' ? round2(tender.amount) : 0, credit: pay.direction === 'receive' ? 0 : round2(tender.amount)});
+          }
+        } else {
+          cashSide(allocations[0] || {}, total, pay.direction === 'receive');
+        }
         if (pay.direction === 'receive') {
-          cashSide(first, total, true);
           if (allocated) lines.push({account: control, party: pay.party, debit: 0, credit: allocated});
           if (remainder) lines.push({account: '203001', party: pay.party, debit: 0, credit: remainder});
         } else {
-          cashSide(first, total, false);
           if (allocated) lines.push({account: control, party: pay.party, debit: allocated, credit: 0});
           if (remainder) lines.push({account: '102005', party: pay.party, debit: remainder, credit: 0});
+        }
+        for (const allocation of allocations.filter((entry) => entry.releasedAt && (!asOf || String(entry.releasedAt) <= String(asOf)))) {
+          const amount = round2(Number(allocation.amount) || 0);
+          if (!amount) continue;
+          if (pay.direction === 'receive') {
+            lines.push({account: control, party: pay.party, debit: amount, credit: 0});
+            lines.push({account: '203001', party: pay.party, debit: 0, credit: amount});
+          } else {
+            lines.push({account: control, party: pay.party, debit: 0, credit: amount});
+            lines.push({account: '102005', party: pay.party, debit: amount, credit: 0});
+          }
         }
       } else {
         const amount = round2(Number(pay.amount) || 0);
@@ -8719,6 +8736,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const allocations = (payload.allocations || []).map((allocation) => {
       const invoice = invoiceRows(kind).find((r) => r.id === allocation.document);
       if (!invoice) commandProblem(`Unknown ${isReceipt ? 'sales invoice' : 'purchase bill'} ${allocation.document}.`);
+      if (String(invoice.date || '') > String(payload.date || '')) commandProblem(`${allocation.document} is dated ${invoice.date}, after the ${payload.date} receipt/payment date.`);
       if (invoice.party !== party.name) commandProblem(`${allocation.document} belongs to ${invoice.party}, not ${party.name}.`);
       if ((invoice.state || 'posted') === 'cancelled') commandProblem(`${allocation.document} is cancelled.`);
       if (['draft', 'pending'].includes(invoice.state)) commandProblem(`${allocation.document} is ${invoice.state}; post it before allocating a settlement.`);
