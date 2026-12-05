@@ -39,7 +39,9 @@ export function cancelPaymentRecord(payment, {date, sourceId = '', reason = 'Pay
   payment.cancelledBy = sourceId;
   payment.cancellationReason = reason;
   payment.cancellation = {at: date, by: sourceId, sourceId, reason, allocations: (payment.allocations || []).map((allocation) => ({...allocation}))};
-  payment.allocations = (payment.allocations || []).map((allocation) => ({...allocation, releasedAt: date, releaseReason: reason}));
+  payment.allocations = (payment.allocations || []).map((allocation) => allocation.releasedAt
+    ? allocation
+    : {...allocation, releasedAt: date, releaseReason: reason, releaseHistory: [...(allocation.releaseHistory || []), {date, reason}]});
   payment.history = [...(payment.history || []), {at: date, action: 'cancelled', by: sourceId, detail: reason}];
   releaseSettlementEvents({settlementId: payment.id, date, reason});
   const result = {ok: true, payment, previousState: payment.originalState};

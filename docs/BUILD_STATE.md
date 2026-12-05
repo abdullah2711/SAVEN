@@ -1949,3 +1949,13 @@ Studio pricing/application-seat packaging remain owner decisions.
   later cancellation.
 - Payment projection balance is validated inside the atomic POS/canonical payment transaction.
 - Verification: **289/289 design tests**, POS/invoice/payment/ageing/order/document journeys pass.
+
+### Append-only payment-lifecycle releases and bounded posting validation — 6 December 2026
+
+- `cancelPaymentRecord()` no longer overwrites an existing allocation `releasedAt`; earlier release dates
+  and history survive later receipt cancellation.
+- Retained regression covers receipt 15 Nov, release 25 Nov, receipt cancellation 29 Nov, historical
+  ledger 28 Nov and reconciliation 28/30 Nov.
+- Payment validation is bounded to the payment transaction; the Rust/PostgreSQL handover explicitly
+  prohibits whole-ledger reconstruction during ordinary posting.
+- Verification: **290/290 design tests**, POS/invoice/payment/ageing/order/document journeys pass.

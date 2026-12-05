@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createScreens, INVOICES} from '../docs/design/save/ui/screens.js';
 import {chart} from '../docs/design/save/ui/accounting-model.js';
 import {setCurrentUser} from '../docs/design/save/ui/access-store.js';
+import {cancelPaymentRecord} from '../docs/design/save/ui/payment-lifecycle.js';
 
 const screens = createScreens({getCompany: () => 'Northstar Trading', range: () => ({from: '2026-11-01', to: '2026-11-30'}), navigate: () => {}, notify: () => {}, accounts: () => chart, trialView: () => ''});
 
@@ -138,4 +139,23 @@ test('POS settled tender amounts are independent of tender input order', () => {
   assert.equal(journal.lines.find((line) => line.account === '101001')?.debit, '300.00');
   assert.equal(journal.lines.find((line) => line.account === '101002')?.debit, '400.00');
   assert.equal(journal.lines.reduce((sum, line) => sum + Number(line.debit || 0), 0), 700);
+});
+
+
+test('receipt cancellation after an earlier allocation release preserves the release history', () => {
+  setCurrentUser('u-owner');
+  const make = (reference, amount) => {
+    const created = screens.commands['sales.invoice.create']({party: 'Atlas Studio', date: '2026-11-12', due: '2026-12-12', reference, lines: [{item: 'ITM-PACK', qty: 1, price: amount, tax: 0}]});
+    postInvoice(created.documents[0].id); return created.documents[0].id;
+  };
+  const a = make('LIFE-A', 400); const b = make('LIFE-B', 300);
+  const receipt = screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-15', cashAccount: 'CB-0001', reference: 'LIFE-PAY', allocations: [{document: a, amount: 400}, {document: b, amount: 300}]});
+  const paymentId = receipt.documents[0].id;
+  assert.equal(screens.commands['document.cancel']({document: a, kind: 'sales', reason: 'Release first', date: '2026-11-25'}).ok, true);
+  assert.equal(screens.journalDocsForLedger('2026-11-28').some((doc) => doc.id.startsWith('GL-REL-' + paymentId)), true);
+  const record = screens.paymentsForAudit().find((row) => row.id === paymentId);
+  assert.equal(cancelPaymentRecord(record, {date: '2026-11-29', sourceId: 'LIFE-CANCEL'}).ok, true);
+  assert.equal(screens.journalDocsForLedger('2026-11-28').some((doc) => doc.id.startsWith('GL-REL-' + paymentId)), true, 'Later receipt cancellation removed the 25 Nov reclassification from the 28 Nov ledger');
+  assert.equal(screens.journalDocsForLedger('2026-11-30').some((doc) => doc.id.startsWith('GL-REL-' + paymentId)), false);
+  for (const asOf of ['2026-11-28', '2026-11-30']) assert.equal(screens.coreReconciliation(asOf).receivables.difference, 0, `AR does not reconcile at ${asOf}`);
 });

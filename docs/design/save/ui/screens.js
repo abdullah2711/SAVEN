@@ -3495,6 +3495,20 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   // Every session document produces exactly one balanced ledger voucher.
   // Vouchers are derived from the current document state, so edits and
   // cancellations cannot leave stale postings behind.
+  function validatePaymentProjection(payment) {
+    if (!payment) throw new Error('A payment projection needs a payment.');
+    const total = round2(Number(payment.amount) || 0);
+    const allocated = round2((payment.allocations || []).reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
+    if (allocated > total + 0.005) throw new Error(`Payment ${payment.id} allocates ${allocated}, above the ${total} receipt.`);
+    const settled = payment.settledTenders?.length
+      ? round2(payment.settledTenders.reduce((sum, tender) => sum + Number(tender.amount || 0), 0))
+      : total;
+    if (Math.abs(settled - total) > 0.005) throw new Error(`Payment ${payment.id} settled ${settled} but records ${total}.`);
+    for (const allocation of payment.allocations || []) {
+      if (round2(Number(allocation.amount) || 0) <= 0) throw new Error(`Payment ${payment.id} has a non-positive allocation.`);
+    }
+  }
+
   function sessionDocs(asOf = '') {
     const docs = [];
     const serialise = (rows) => rows.filter((l) => l.account && (Number(l.debit) || Number(l.credit))).map((l) => ({...l, debit: Number(l.debit || 0).toFixed(2), credit: Number(l.credit || 0).toFixed(2)}));
@@ -8559,7 +8573,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const posPayment = {id: number, date, party, account: allocations.length > 1 ? `${allocations.length} accounts` : (allocations[0]?.account || ''), amount: gross, direction: 'receive', method: allocations.length > 1 ? 'Split tender' : (allocations[0]?.method || 'cash'), reference: reference || '', notes: `POS sale ${profile || ''}`.trim(), against: id, allocations, advance: 0, tenders: (tenders || []).map((t) => ({...t, amount: round2(Number(t.amount) || 0)})), settledTenders: settlement.filter((t) => t.amount > 0), change, session: true};
     PAYMENTS.push(posPayment);
     logPaymentSettlement(posPayment);
-    sessionDocs('');
+    validatePaymentProjection(posPayment);
     auditDoc('pos-sale', id, `${profile || 'POS'} · ${money(gross)}`, 'sales');
     return {id, paymentId: number, totals, change};
   }
@@ -8766,7 +8780,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const commandPaymentRecord = {id: number, date: payload.date, party: party.name, account: cash.name, amount: total, withheld: 0, net: total, direction, method: cash.kind === 'cash' ? 'Cash' : 'Bank transfer', reference: payload.reference || '', notes: payload.notes || '', against: allocations.map((a) => a.doc).join(', '), allocations, advance: 0, tenders: allocations.map((a) => ({method: cash.kind, account: cash.name, accountControl: cash.control, reference: '', amount: a.amount})), files: [], session: true, sourceAttribution: {...source, command: isReceipt ? 'payments.receipt.allocate' : 'payments.payment.allocate'}};
       PAYMENTS.push(commandPaymentRecord);
       logPaymentSettlement(commandPaymentRecord);
-      sessionDocs('');
+      validatePaymentProjection(commandPaymentRecord);
       const assignments = [...new Set(allocations.map((a) => a.doc))].map((id) => { const invoice = INVOICES.find((x) => x.id === id); return invoice && invoice.commissionPlan ? {invoiceId: id, planCode: invoice.commissionPlan, planSnapshot: invoice.commissionPlanSnapshot || commissionPlanSnapshot(invoice.commissionPlan), employee: invoice.commissionEmployee || '', externalAgent: invoice.commissionExternalAgent || '', party: invoice.party || ''} : null; }).filter(Boolean);
       const settled = applyCommissionForPayment({paymentId: number, allocations: allocations.map((a) => ({invoiceId: a.doc, amount: a.amount})), assignments, date: payload.date, sourceId: 'CMD-' + number});
       if (!settled.ok) throw new Error(settled.reason);
