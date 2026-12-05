@@ -46,3 +46,21 @@ test('AR bridge explains the historical 5,000 advance application instead of hid
     if (asOf !== '2026-11-10') assert.equal(ar.advanceApplications, 5000, `Advance application is missing from the ${asOf} bridge`);
   }
 });
+
+
+test('cancelled receipts and invoices remove effects only from their effective date', async () => {
+  setCurrentUser('u-owner');
+  const created = screens.commands['sales.invoice.create']({party: 'Atlas Studio', date: '2026-11-12', due: '2026-12-12', reference: 'CANCEL-POST', lines: [{item: 'ITM-PACK', qty: 3, price: 100, tax: 0}]});
+  postInvoice(created.documents[0].id);
+  const receipt = screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-15', cashAccount: 'CB-0001', reference: 'CANCEL-PAY', allocations: [{document: created.documents[0].id, amount: 100}]});
+  const paymentId = receipt.documents[0].id;
+  const record = screens.paymentsForAudit().find((row) => row.id === paymentId);
+  const {cancelPaymentRecord} = await import('../docs/design/save/ui/payment-lifecycle.js');
+  cancelPaymentRecord(record, {date: '2026-11-20', sourceId: 'CANCEL-EFFECTIVE'});
+  assert.equal(screens.journalDocsForLedger('2026-11-18').some((doc) => doc.id === 'GL-' + paymentId), true);
+  assert.equal(screens.journalDocsForLedger('2026-11-30').some((doc) => doc.id === 'GL-' + paymentId), false, 'Cancelled receipt retained its ledger effect');
+  const cancelled = screens.commands['document.cancel']({document: created.documents[0].id, kind: 'sales', reason: 'Historical posting probe', date: '2026-11-22'});
+  assert.equal(cancelled.ok, true, cancelled.reason);
+  assert.equal(screens.journalDocsForLedger('2026-11-18').some((doc) => doc.id === 'GL-' + created.documents[0].id), true, 'Later cancellation removed an earlier invoice posting');
+  assert.equal(screens.journalDocsForLedger('2026-11-30').some((doc) => doc.id === 'GL-' + created.documents[0].id), false);
+});

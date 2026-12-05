@@ -1613,7 +1613,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function journalDocs(asOf = '') {
     const deletedAt = (id) => DELETED_AT.get(id) || '';
     const isDeleted = (id) => DELETED.has(id) && (!asOf || !deletedAt(id) || String(asOf) >= deletedAt(id));
-    const docs = fixture(getCompany()).filter((d) => !J.removed.has(d.id) && !isDeleted(d.id)).concat(J.session).concat(sessionDocs()).concat(SESSION_JOURNALS).filter((d) => !isDeleted(d.id));
+    const docs = fixture(getCompany()).filter((d) => !J.removed.has(d.id) && !isDeleted(d.id)).concat(J.session).concat(sessionDocs(asOf)).concat(SESSION_JOURNALS).filter((d) => !isDeleted(d.id));
     if (!asOf) return docs.map((doc) => CANCELLED.has(doc.id) ? {...doc, state: 'cancelled'} : doc);
     return docs.map((doc) => {
       if (!CANCELLED.has(doc.id)) return doc;
@@ -3495,11 +3495,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   // Every session document produces exactly one balanced ledger voucher.
   // Vouchers are derived from the current document state, so edits and
   // cancellations cannot leave stale postings behind.
-  function sessionDocs() {
+  function sessionDocs(asOf = '') {
     const docs = [];
     const serialise = (rows) => rows.filter((l) => l.account && (Number(l.debit) || Number(l.credit))).map((l) => ({...l, debit: Number(l.debit || 0).toFixed(2), credit: Number(l.credit || 0).toFixed(2)}));
     for (const inv of INVOICES) {
-      if ((inv.state || 'posted') !== 'posted') continue;
+      const state = inv.state || 'posted';
+      const active = state === 'posted' || (state === 'cancelled' && inv.cancelledAt && (!asOf || String(asOf) < String(inv.cancelledAt)));
+      if (!active) continue;
       const totals = invoiceTotals(inv.kind, inv.lines || []);
       if (!inv.postingLines) freezeInvoicePosting(inv, inv.kind);
       const lines = (inv.postingLines && inv.postingLines.length) ? inv.postingLines.map((l) => ({...l})) : invoiceEntryLines(inv.kind, inv, totals, inv.withholding || []);
@@ -3527,8 +3529,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       });
     }
     for (const pay of PAYMENTS) {
-      if (pay.state === 'cancelled') continue;
-      if (SESSION_JOURNALS.some((journal) => journal.id === 'GL-' + pay.id)) continue;
+      if (pay.state === 'cancelled' && (!asOf || !pay.cancelledAt || String(pay.cancelledAt) <= String(asOf))) continue;
       const allocations = pay.allocations || [];
       if (!allocations.length && !(Number(pay.amount) > 0)) continue;
       const lines = [];
@@ -3600,7 +3601,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     }
     const linked = new Set([...fixture(getCompany()).filter((d) => d.documentId).map((d) => d.documentId), ...docs.filter((d) => d.documentId).map((d) => d.documentId), ...SESSION_JOURNALS.filter((d) => d.documentId).map((d) => d.documentId)]);
     for (const a of ADVANCES) {
-      if (linked.has(a.id)) continue;
+      if (linked.has(a.id) || (a.state === 'cancelled' && (!asOf || String(a.cancelledAt || '') <= String(asOf)))) continue;
       const sub = CASH_BANK.find((c) => c.name === a.account);
       const control = a.accountControl || (sub ? sub.control : (a.method === 'Cash' ? '101001' : '101002'));
       if (a.direction === 'receive') {
@@ -3718,7 +3719,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     } else lines = isSales
       ? [{account: control, party: partyRec.name, debit: gross, credit: 0}, {account: '402001', party: '', debit: 0, credit: net}, ...(taxAmount ? [{account: '202001', party: '', debit: 0, credit: taxAmount}] : [])]
       : [{account: '501001', party: '', debit: net, credit: 0}, ...(taxAmount ? [{account: '104001', party: '', debit: taxAmount, credit: 0}] : []), {account: control, party: partyRec.name, debit: 0, credit: gross}];
-    postJournal({id: 'IMP-' + reference, date, narrative: (opening ? 'Opening document · ' : 'Imported document · ') + partyRec.name, party: partyRec.name, source: 'Import', subtype: opening ? 'Opening' : 'Document', lines, reference});
     return reference;
   }
 
@@ -8728,7 +8728,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const commandPaymentRecord = {id: number, date: payload.date, party: party.name, account: cash.name, amount: total, withheld: 0, net: total, direction, method: cash.kind === 'cash' ? 'Cash' : 'Bank transfer', reference: payload.reference || '', notes: payload.notes || '', against: allocations.map((a) => a.doc).join(', '), allocations, advance: 0, tenders: allocations.map((a) => ({method: cash.kind, account: cash.name, accountControl: cash.control, reference: '', amount: a.amount})), files: [], session: true, sourceAttribution: {...source, command: isReceipt ? 'payments.receipt.allocate' : 'payments.payment.allocate'}};
       PAYMENTS.push(commandPaymentRecord);
       logPaymentSettlement(commandPaymentRecord);
-      postJournal({id: 'GL-' + number, date: payload.date, narrative: `${isReceipt ? 'Receipt' : 'Payment'} ${number} · ${party.name}`, party: party.name, source: isReceipt ? 'Customer receipt' : 'Supplier payment', subtype: 'Settlement', reference: payload.reference || number, documentId: number, lines: entryLines});
       const assignments = [...new Set(allocations.map((a) => a.doc))].map((id) => { const invoice = INVOICES.find((x) => x.id === id); return invoice && invoice.commissionPlan ? {invoiceId: id, planCode: invoice.commissionPlan, planSnapshot: invoice.commissionPlanSnapshot || commissionPlanSnapshot(invoice.commissionPlan), employee: invoice.commissionEmployee || '', externalAgent: invoice.commissionExternalAgent || '', party: invoice.party || ''} : null; }).filter(Boolean);
       const settled = applyCommissionForPayment({paymentId: number, allocations: allocations.map((a) => ({invoiceId: a.doc, amount: a.amount})), assignments, date: payload.date, sourceId: 'CMD-' + number});
       if (!settled.ok) throw new Error(settled.reason);
@@ -8945,7 +8944,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const control = direction === 'receive' ? '203001' : '102005';
     runTransaction(() => {
       ADVANCES.push({id, party: party.name, direction, date: payload.date, amount, applied: 0, method: payload.method || (cash.kind === 'cash' ? 'Cash' : 'Bank transfer'), account: cash.name, accountControl: cash.control, notes: payload.notes || ''});
-      postJournal({id: 'GL-' + id, date: payload.date, narrative: `${direction === 'receive' ? 'Customer' : 'Supplier'} advance · ${party.name}`, party: party.name, source: 'Advance', subtype: direction === 'receive' ? 'Customer advance' : 'Supplier advance', reference: id, documentId: id, lines: direction === 'receive' ? [{account: cash.control, party: cash.name, debit: amount, credit: 0}, {account: '203001', party: party.name, debit: 0, credit: amount}] : [{account: '102005', party: party.name, debit: amount, credit: 0}, {account: cash.control, party: cash.name, debit: 0, credit: amount}]});
     }, 'command-advance-create');
     auditDoc('command-advance', id, `${direction} advance recorded via canonical command`, 'advance');
     return {ok: true, status: 'posted', documents: [{type: 'advance', id, direction}], totals: {amount}, message: `Advance ${id} recorded for ${party.name}.`};
@@ -8969,7 +8967,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const commandApplication = {id: applicationId, advanceId: advance.id, docId: invoice.id, party: advance.party, amount, date: payload.date};
       ADVANCE_APPLIED.push(commandApplication);
       logAdvanceApplication(commandApplication);
-      postJournal({id: 'GL-' + applicationId, date: payload.date, narrative: `Apply advance ${advance.id} · ${invoice.id}`, party: advance.party, source: 'Advance', subtype: 'Advance application', reference: invoice.id, documentId: applicationId, lines: kind === 'sales' ? [{account: '203001', party: advance.party, debit: amount, credit: 0}, {account: '102001', party: advance.party, debit: 0, credit: amount}] : [{account: '201001', party: advance.party, debit: amount, credit: 0}, {account: '102005', party: advance.party, debit: 0, credit: amount}]});
     }, 'command-advance-apply');
     auditDoc('command-advance', applicationId, `Advance ${advance.id} applied to ${invoice.id}`, kind);
     return {ok: true, status: 'posted', documents: [{type: 'advance-application', id: applicationId, advance: advance.id, document: invoice.id}], totals: {amount}, message: `Advance ${advance.id} applied to ${invoice.id}.`};

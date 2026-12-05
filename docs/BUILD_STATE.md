@@ -1899,3 +1899,14 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Ledger money remains normalised to two decimals at posting/report boundaries.
 - Verification: **283/283 design tests**, invoice/payment-lifecycle/ageing/order-to-cash/procure-to-pay/
   document-actions browser journeys pass.
+
+### Single derived posting architecture and effective cancellations — 5 December 2026
+
+- Removed competing explicit postings for canonical payments, advances and imported invoices; the
+  effective-dated derived projection is the single posting source.
+- Cancelled payments/invoices remain posted before their cancellation date and are excluded from
+  later as-at ledgers.
+- Verification: **284/284 design tests**, invoice/payment-lifecycle/ageing/import/order-to-cash
+  browser journeys pass.
+- Known unresolved: AR bridge still reports a PKR 5,000 difference on 29–30 November pending
+  identification of the underlying fixture posting.
