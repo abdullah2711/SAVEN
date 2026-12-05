@@ -138,9 +138,22 @@ export function ensureOpeningBatches(item) {
 export function ensureAllOpeningBatches() {
   for (const rec of ITEMS) if (rec.tracked && batchPolicyOf(rec.code) !== 'none') ensureOpeningBatches(rec.code);
 }
+export function batchRemainingAt(batchOrId, asOf = BUSINESS_TODAY) {
+  const batch = typeof batchOrId === 'string' ? BATCHES.find((row) => row.id === batchOrId) : batchOrId;
+  if (!batch) return 0;
+  const movements = STOCK_MOVES.filter((movement) => movement.batch === batch.id && !movement.reversed && (!movement.cancelled) && (!asOf || String(movement.date || '') <= String(asOf)));
+  if (!movements.length) return roundQuantity(Number(batch.qty ?? batch.remaining ?? 0), batch.item);
+  return roundQuantity(movements.reduce((sum, movement) => sum + Number(movement.qty || 0), 0), batch.item);
+}
 export function openBatches(item, warehouse = '', asOf = BUSINESS_TODAY) {
   const tolerance = 0.5 / (10 ** quantityPrecision(item));
-  return BATCHES.filter((b) => b.item === item && (!warehouse || b.warehouse === warehouse) && b.remaining > tolerance && b.status === 'open' && (!b.received || String(b.received) <= String(asOf)) && (!b.expiry || b.expiry >= asOf));
+  const remainingFor = (batch) => String(asOf) >= BUSINESS_TODAY ? Number(batch.remaining || 0) : batchRemainingAt(batch, asOf);
+  return BATCHES.filter((b) => b.item === item
+    && (!warehouse || b.warehouse === warehouse)
+    && remainingFor(b) > tolerance
+    && b.status !== 'blocked'
+    && (!b.received || String(b.received) <= String(asOf))
+    && (!b.expiry || b.expiry >= asOf));
 }
 export function allocateBatches(item, warehouse, qty, method = '', asOf = BUSINESS_TODAY) {
   ensureOpeningBatches(item);
@@ -151,7 +164,8 @@ export function allocateBatches(item, warehouse, qty, method = '', asOf = BUSINE
   const rows = openBatches(item, warehouse, asOf).sort((a, b) => use === 'fefo'
     ? String(a.expiry || '9999-12-31').localeCompare(String(b.expiry || '9999-12-31')) || a.received.localeCompare(b.received) || a.id.localeCompare(b.id)
     : a.received.localeCompare(b.received) || a.id.localeCompare(b.id));
-  const available = roundQuantity(rows.reduce((n, b) => n + b.remaining, 0), item);
+  const availableFor = (batch) => String(asOf) >= BUSINESS_TODAY ? Number(batch.remaining || 0) : batchRemainingAt(batch, asOf);
+  const available = roundQuantity(rows.reduce((n, b) => n + availableFor(b), 0), item);
   if (available + tolerance < need) {
     throw new Error(`Only ${available} batch-tracked ${item} is available in ${warehouse} as at ${asOf}; ${need} was requested.`);
   }
@@ -159,9 +173,11 @@ export function allocateBatches(item, warehouse, qty, method = '', asOf = BUSINE
   let left = need;
   for (const b of rows) {
     if (left <= tolerance) break;
-    const take = roundQuantity(Math.min(left, b.remaining), item);
-    b.remaining = roundQuantity(b.remaining - take, item);
-    if (b.remaining <= tolerance) b.status = 'depleted';
+    const effective = availableFor(b);
+    if (effective <= tolerance) continue;
+    const take = roundQuantity(Math.min(left, effective), item);
+    b.remaining = roundQuantity(Math.max(0, Number(b.remaining || 0) - take), item);
+    if (batchRemainingAt(b, BUSINESS_TODAY) <= tolerance) b.status = 'depleted';
     picks.push({batch: b.id, qty: take, unitCost: b.unitCost, expiry: b.expiry, warehouse: b.warehouse});
     left = roundQuantity(left - take, item);
   }

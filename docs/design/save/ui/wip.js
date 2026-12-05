@@ -314,13 +314,29 @@ export function commandWipCost(payload, attribution = {}) {
   return {ok: true, status: 'posted', documents: [{type: 'wip-cost', id, journalId}], totals: {amount}, balance: wipBalance(costObject)};
 }
 
+function wipTimelineValid(object, candidateDate, candidateAmount) {
+  const events = [
+    ...PROJECT_COSTS.filter((cost) => !cost.reversed && cost.classification === 'capitalise' && costObjectOf(cost) === object).map((cost) => ({date: String(cost.date || ''), delta: Number(cost.amount || 0), order: 0})),
+    ...PROJECT_WIP_RELEASES.filter((release) => !release.reversed && costObjectOf(release) === object).map((release) => ({date: String(release.date || ''), delta: -Number(release.amount || 0), order: 2})),
+    {date: String(candidateDate || ''), delta: -Number(candidateAmount || 0), order: 1},
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+  let balance = 0;
+  for (const event of events) {
+    balance = round2(balance + event.delta);
+    if (balance < -0.005) return false;
+  }
+  return true;
+}
+
 export function commandWipRelease(payload, attribution = {}) {
   const amount = round2(payload.amount);
   if (!(amount > 0)) throw new Error('WIP release amount must be greater than zero.');
   if (!payload.reference) throw new Error('A WIP release reference is required.');
   if (!payload.reason) throw new Error('A WIP release reason is required.');
-  const availableAt = wipBalanceAt(String(payload.costObject || GENERAL_OBJECT).trim() || GENERAL_OBJECT, payload.date);
+  const object = String(payload.costObject || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
+  const availableAt = wipBalanceAt(object, payload.date);
   if (!(amount <= availableAt + 0.005)) throw new Error(`The release exceeds the ${availableAt} WIP balance available as at ${payload.date}.`);
+  if (!wipTimelineValid(object, payload.date, amount)) throw new Error(`The release would make WIP negative at a later date. Review the complete subsequent release timeline before correcting this transaction.`);
   const lock = postingProblem(payload.date); if (lock) throw new Error(lock);
   const destination = DESTINATIONS.find(([code]) => code === payload.destination);
   if (!destination) throw new Error('Choose a valid release destination.');
@@ -336,7 +352,7 @@ export function commandWipRelease(payload, attribution = {}) {
     if (!ASSET_CATEGORIES.some((c) => c.code === payload.assetCategory)) throw new Error('Choose a valid asset category.');
   }
   const id = 'WIP-R-' + String(PROJECT_WIP_RELEASES.length + 1).padStart(3, '0');
-  const costObject = String(payload.costObject || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
+  const costObject = object;
   const project = PROJECTS.some((p) => p.code === costObject) ? costObject : '';
   const assetCategory = payload.destination === 'asset:category' ? ASSET_CATEGORIES.find((c) => c.code === payload.assetCategory) : null;
   const destinationAccount = payload.destination === 'asset:category' ? assetCategory.assetAccount : payload.destination;

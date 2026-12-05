@@ -1818,7 +1818,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     CANCELLED_AT.set(id, CANCELLED_AT.get(id) || date);
     DELETED.add(id);
     DELETED_AT.set(id, date);
-    J.session = J.session.filter((x) => x.id !== id);
+    const record = J.session.find((x) => x.id === id);
+    if (record) { record.deleted = true; record.deletedAt = date; }
   }
   function reverseJournalDoc(id) {
     const src = requireJournalAction(id, 'cancel');

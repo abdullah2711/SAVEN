@@ -86,7 +86,7 @@ function currentProfile() { const allowed = allowedProfiles(); if (!allowed.some
 function effectiveDiscountLimit() { const profile = currentProfile(); const limit = limitFor('discountPercent'); return round2(Math.min(Number(profile.discountMax) || 0, limit === Infinity ? 100 : limit)); }
 function conditionLabel(restock) { return restock ? 'Sellable — restocked' : 'Damaged / scrap — not restocked'; }
 function posInvoiceRecord(sale) {
-  return {id: sale.id, kind: 'sales', state: 'posted', date: sale.date, time: sale.time, party: sale.customer || 'Walk-in customer', net: sale.net, tax: sale.tax, gross: sale.gross, paid: sale.paid, change: sale.change, tenders: sale.tenders || [], operator: sale.operator, till: sale.till, profile: sale.profile, lines: (sale.lines || []).map((l) => ({item: l.item, description: itemOf(l.item).name || l.item, qty: l.qty, price: l.price, discount: l.discount || 0, tax: l.tax || 0})), buyerRegistrationType: 'Unregistered'};
+  return {id: sale.id, kind: 'sales', state: 'posted', date: sale.date, time: sale.time, party: sale.customer || 'Walk-in customer', net: sale.net, tax: sale.tax, gross: sale.gross, paid: sale.paid, change: sale.change, tenders: sale.tenders || [], operator: sale.operator, till: sale.till, profile: sale.profile, lines: (sale.lines || []).map((l) => ({item: l.item, description: itemOf(l.item).name || l.item, qty: l.qty, price: l.price, discount: l.discount || 0, discountType: l.discountType || '', discountValue: l.discount || 0, tax: l.tax || 0})), buyerRegistrationType: 'Unregistered'};
 }
 function posStatutoryPanel(sale) {
   if (!sale) return '';

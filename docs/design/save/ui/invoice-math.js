@@ -8,9 +8,11 @@ export function lineBase(line = {}) {
 
 export function lineDiscount(line = {}) {
   const base = lineBase(line);
-  if (line.discountType === 'customPct') return round2(base * (Number(line.discountValue) || 0) / 100);
-  if (line.discountType === 'customAmt') return round2(Math.min(Number(line.discountValue) || 0, base));
-  if (line.discountType) return round2(base * (Number(line.discountType) || 0) / 100);
+  const type = String(line.discountType ?? '');
+  const value = Number(line.discountValue ?? line.discount ?? 0);
+  if (type === 'percent' || type === 'customPct') return round2(base * value / 100);
+  if (type === 'amount' || type === 'customAmt') return round2(Math.min(value, base));
+  if (/^\d+(\.\d+)?$/.test(type)) return round2(base * Number(type) / 100);
   return 0;
 }
 

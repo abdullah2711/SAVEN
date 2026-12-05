@@ -21,7 +21,7 @@ import {isTerminalState, workflowForEntity, STUDIO_APPS} from '../docs/design/sa
 import {cancelPaymentRecord, deletePaymentRecord} from '../docs/design/save/ui/payment-lifecycle.js';
 import {recordSettlementEvent, releaseSettlementEvents, advanceAppliedAt, allocatedAt, settledAt, returnedAt, unallocatedAt, settlementEventCount, settlementLifecycleCount, backfillSettlementEvents, SETTLEMENT_EVENTS, SETTLEMENT_LIFECYCLE} from '../docs/design/save/ui/settlement-events.js';
 import {runTransaction, previewTransaction} from '../docs/design/save/ui/transaction.js';
-import {BATCHES, openBatches, allocateBatches} from '../docs/design/save/ui/ops-model.js';
+import {BATCHES, STOCK_MOVES, openBatches, allocateBatches, batchRemainingAt} from '../docs/design/save/ui/ops-model.js';
 import {wipSources, wipSourceAvailable, commandWipCost, commandWipRelease, wipBalanceAt} from '../docs/design/save/ui/wip.js';
 import {BUSINESS_EVENTS, businessEventCount, eventsFor} from '../docs/design/save/ui/business-events.js';
 import {commitImport} from '../docs/design/save/ui/import-store.js';
@@ -422,6 +422,12 @@ test('invoice and journal historical effectiveness follows the document date and
   screens.cancelJournalDoc('JE-EFFECTIVE-ORACLE', '2026-11-25');
   assert.equal(screens.journalDocsForLedger('2026-11-10').some((doc) => doc.id === 'JE-EFFECTIVE-ORACLE'), true, 'A later cancellation removed the journal from an earlier as-at ledger');
   assert.equal(screens.journalDocsForLedger('2026-11-30').some((doc) => doc.id === 'JE-EFFECTIVE-ORACLE'), false, 'A cancelled journal remained effective after its cancellation date');
+  screens.addJournalDoc({id: 'JE-DELETE-ORACLE', date: '2026-11-04', narrative: 'Deletion history journal', party: '', source: 'Journal', lines: [{account: '502001', debit: 25, credit: 0}, {account: '101001', debit: 0, credit: 25}]});
+  screens.cancelJournalDoc('JE-DELETE-ORACLE', '2026-11-20');
+  screens.deleteJournalDoc('JE-DELETE-ORACLE', '2026-11-25');
+  assert.equal(screens.journalDocsForLedger('2026-11-10').some((doc) => doc.id === 'JE-DELETE-ORACLE'), true, 'Logical deletion removed a session-created journal from an earlier historical ledger');
+  assert.equal(screens.journalDocsForLedger('2026-11-22').some((doc) => doc.id === 'JE-DELETE-ORACLE'), false);
+  assert.equal(screens.journalDocsForLedger('2026-11-30').some((doc) => doc.id === 'JE-DELETE-ORACLE'), false);
 });
 
 test('end-to-end multi-invoice settlement keeps permanent allocation identities and unallocated history', () => {
@@ -520,6 +526,12 @@ test('batch availability is bounded by the reporting date and quantity precision
   const picks = allocateBatches('ITM-INK', 'WH-KHI', 0.125, 'fifo', '2026-11-30');
   const picked = picks.reduce((sum, pick) => sum + pick.qty, 0);
   assert.equal(Math.round(picked * 1000) / 1000, 0.125, 'Three-decimal quantity was rounded away during batch allocation');
+  BATCHES.push({id: 'BAT-ORACLE-HISTORY', item: 'ITM-INK', warehouse: 'WH-KHI', qty: 1, remaining: 0, status: 'depleted', unitCost: 10, received: '2026-11-01', expiry: '2027-12-01', source: 'Oracle', reference: 'ORACLE'});
+  STOCK_MOVES.push({id: 'MV-ORACLE-B1', date: '2026-11-01', type: 'receipt', item: 'ITM-INK', warehouse: 'WH-KHI', qty: 1, value: 10, batch: 'BAT-ORACLE-HISTORY', source: 'Oracle', reversed: false});
+  STOCK_MOVES.push({id: 'MV-ORACLE-B2', date: '2026-11-10', type: 'issue', item: 'ITM-INK', warehouse: 'WH-KHI', qty: -0.5, value: -5, batch: 'BAT-ORACLE-HISTORY', source: 'Oracle', reversed: false});
+  assert.equal(batchRemainingAt('BAT-ORACLE-HISTORY', '2026-11-05'), 1, 'Historical availability ignored received evidence');
+  assert.equal(batchRemainingAt('BAT-ORACLE-HISTORY', '2026-11-12'), 0.5, 'Historical availability ignored issue evidence');
+  assert.equal(openBatches('ITM-INK', 'WH-KHI', '2026-11-05').some((batch) => batch.id === 'BAT-ORACLE-HISTORY'), true, 'A historically available batch was hidden by current depleted status');
 });
 
 
@@ -536,6 +548,12 @@ test('WIP accumulation and release cannot use future-dated source costs', () => 
   assert.throws(() => commandWipRelease({date: '2026-11-19', amount: 10, costObject: 'GENERAL', destination: '502001', reference: 'WIP-ORACLE', reason: 'Future release probe'}), /available as at/);
   const release = commandWipRelease({date: '2026-11-21', amount: 10, costObject: 'GENERAL', destination: '502001', reference: 'WIP-ORACLE', reason: 'Dated release oracle'});
   assert.equal(release.ok, true, release.reason);
+  const source2 = wipSources().find((entry) => wipSourceAvailable(entry.key) >= 100 && String(entry.date) <= '2026-11-10');
+  assert.ok(source2, 'No source was available for the WIP timeline oracle');
+  const timelineCost = commandWipCost({date: '2026-11-10', sourceDocument: source2.docId, sourceLine: source2.lineNo, amount: 100, classification: 'capitalise', costObject: 'WIP-ORACLE-TIMELINE'});
+  assert.equal(timelineCost.ok, true, timelineCost.reason);
+  assert.equal(commandWipRelease({date: '2026-11-20', amount: 80, costObject: 'WIP-ORACLE-TIMELINE', destination: '502001', reference: 'WIP-TL-1', reason: 'Later release'}).ok, true);
+  assert.throws(() => commandWipRelease({date: '2026-11-15', amount: 30, costObject: 'WIP-ORACLE-TIMELINE', destination: '502001', reference: 'WIP-TL-2', reason: 'Backdated release'}), /negative at a later date/);
 });
 
 

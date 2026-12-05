@@ -1850,3 +1850,14 @@ Studio pricing/application-seat packaging remain owner decisions.
   quantities.
 - POS receipt printing consumes discounted authoritative lines, tax and totals.
 - Verification: **277/277 design tests**, check and plan validation pass.
+
+### Journal deletion history, WIP timeline validation, POS discounts and batch evidence — 5 December 2026
+
+- Session-created journals retained on logical deletion with a deletion date; earlier as-at ledgers
+  keep the posting.
+- WIP release validates the complete subsequent timeline; a backdated release that would make a
+  later release negative is refused (regression uses an isolated cost object).
+- POS receipt printing uses actual POS percentage/fixed discount fields and authoritative totals.
+- Historical batch availability derives from receipt/issue evidence rather than current remaining;
+  current allocation retains live availability.
+- Verification: **277/277 design tests**, **54/54 browser journeys**.
