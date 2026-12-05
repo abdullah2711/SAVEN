@@ -159,8 +159,9 @@ Governing direction: the independent supervisor mandate of 6 December 2026. The 
 retained as history; this section records the current implementation position. No acceptance is
 claimed.
 
-Repository checkpoint at the start of this increment: `d5785c7`. Work remains on
-`opencode/design-theme-v1`.
+Repository checkpoint at the start of this increment: `d5785c7`. Final implementation checkpoint:
+`2fbaf37` (pushed). Work remains on `opencode/design-theme-v1`; this documentation checkpoint
+follows.
 
 ### 8.1 Independently reproduced findings and correction position
 

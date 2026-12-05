@@ -2002,6 +2002,8 @@ Studio pricing/application-seat packaging remain owner decisions.
   actions, authorization, sidebar).
 - Retained regressions: `tests/design-core-architecture.test.mjs`; register
   `docs/design/CORE-COMMAND-REGISTER-2026-12-06.md`; evidence and backend addendum updated.
+- Final implementation checkpoint for this increment: `2fbaf37` (pushed); this documentation
+  checkpoint follows. No production deployment or acceptance is implied.
 - Next: complete the remaining command/read catalogue (invoice posting/approval, POS lifecycle,
   manufacturing production, asset additions/impairments/disposals, payroll/tax), then run the full
   54-journey browser suite and submit the exact commit for independent review. PostgreSQL/Rust
