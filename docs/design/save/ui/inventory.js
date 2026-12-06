@@ -51,9 +51,9 @@ function stockIssueBlocked(short, message, notify) {
   return false;
 }
 const usesBatches = (item) => batchPolicyOf(item) !== 'none';
-function pushReceipt({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', expiry = '', creditAccount = '', batchId = ''}) {
-  const inheritedBatchEvidence = /opening|transfer|return|import/i.test(String(source || ''));
-  if (batchPolicyOf(item) === 'required' && !expiry && !inheritedBatchEvidence) throw new Error(`Batch expiry is required for ${item}; the item's required-batch policy applies to every ordinary receipt source.`);
+function pushReceipt({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', expiry = '', creditAccount = '', batchId = '', openingEquity = false}) {
+  if (batchPolicyOf(item) === 'required' && !expiry && !openingEquity) throw new Error(`Batch expiry is required for ${item}; the item's required-batch policy applies to every ordinary receipt source.`);
+  if (batchPolicyOf(item) === 'required' && !expiry && openingEquity && !batchId) throw new Error(`A required-batch opening receipt for ${item} needs retained batch evidence.`);
   let batch = '';
   if (usesBatches(item)) {
     ensureOpeningBatches(item);
@@ -769,7 +769,7 @@ export function commandStockReceipt(payload, source = {}) {
   let batch = '';
   let movement = null;
   runTransaction(() => {
-    batch = pushReceipt({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost, source: payload.source || 'Studio receipt', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || '', expiry: payload.expiry || '', creditAccount: credit, batchId: payload.batchId || ''});
+    batch = pushReceipt({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost, source: payload.source || 'Studio receipt', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || '', expiry: payload.expiry || '', creditAccount: credit, batchId: payload.batchId || '', openingEquity: Boolean(payload.openingEquity)});
     movement = STOCK_MOVES.at(-1);
     const revaluation = propagateDatedValuationCorrections({item: item.code, warehouse: warehouse.code, sourceDate: payload.date, sourceSequence: movement?.sequence ?? null, sourceMovementId: movement?.id || '', sourceId: 'RCV-' + (movement?.id || payload.reference || 'UNKNOWN'), reason: 'Backdated inventory receipt revaluation'});
     if (!revaluation.ok) throw new Error(revaluation.reason);

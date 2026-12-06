@@ -19,6 +19,7 @@ import {
 } from './studio-model.js';
 import {COMMAND_BY_ID, COMMAND_DEFINITIONS, buildPayloadFromMapping} from './business-commands.js';
 import {printDocument} from './integrations.js';
+import {openPrintDialog, buildReportSnapshot} from './print-engine.js';
 import {commandEnvelope} from './core-command-service.js';
 import {metricStrip,metricTile,panel as dashPanel,dataTable as dashTable,donutChart,barList,emptyState as dashEmpty,compactMoney,integer,pct} from './dash-ui.js';
 
@@ -1022,7 +1023,19 @@ export function bind(render, notify, navigate, route = {}, ctx = {}) {
     if (!doc || !entity || !record) { notify('Document or record not found.'); return; }
     printDocument(studioDocumentHtml(installation, app, entity, doc, record));
   }));
-  document.querySelector('[data-studio-print]')?.addEventListener('click', () => window.print());
+  document.querySelector('[data-studio-print]')?.addEventListener('click', () => {
+    const tables = [...document.querySelectorAll('.dash-table')];
+    const rows = [];
+    for (const table of tables) {
+      const section = table.closest('.dash-panel')?.querySelector('.dash-panel-head h3')?.textContent || 'Studio';
+      for (const tr of table.querySelectorAll('tbody tr')) {
+        const cells = [...tr.children].map((cell) => cell.innerText.replace(/\s+/g, ' ').trim());
+        if (cells.length) rows.push([section, cells[0], cells.slice(1).join(' · ')]);
+      }
+    }
+    if (!rows.length) { notify('No tabular Studio data is visible to print.'); return; }
+    openPrintDialog({snapshot: buildReportSnapshot({title: document.querySelector('h1')?.textContent || 'Studio dashboard', columns: ['Section', 'Item', 'Value'], rows, notes: 'Authorized Studio projection; no private Core journal or restricted data is included.'}), defaultAudience: 'internal', onNotify: notify});
+  });
   document.querySelectorAll('[data-studio-export]').forEach((b) => b.addEventListener('click', () => {
     const table = b.closest('section')?.querySelector('table');
     if (!table) return;

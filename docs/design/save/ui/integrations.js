@@ -4,6 +4,7 @@ import {escape as e} from './model.js';
 import {LOCATIONS, chart} from './accounting-model.js';
 import {SETTINGS_STATE} from './settings-store.js';
 import {currentUser, can as accessCan, resourceAllowed} from './access-store.js';
+import {printStandaloneHtml, openPrintDialog, buildReportSnapshot} from './print-engine.js';
 import {
   AUTHORITIES, INTEGRATION_CONFIG, PACKAGE_ENTITLEMENTS, INTEGRATION_HISTORY, SUBMISSIONS,
   submissionsFor, submissionFor, latestSubmission, integrationProblem, integrationSummary,
@@ -163,7 +164,21 @@ export function bind(render, notify, navigate, ctx = {}) {
     const text = data.map((row) => row.map((x) => '"' + String(x ?? '').replaceAll('"', '""') + '"').join(',')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'text/csv'})); a.download = `SA7EN-${authority}-statutory-register.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }));
-  document.querySelectorAll('[data-int-print-register]').forEach((b) => b.addEventListener('click', () => window.print()));
+  document.querySelectorAll('[data-int-print-register]').forEach((b) => b.addEventListener('click', () => {
+    const authority = TAB === 'pra-register' ? 'PRA' : 'FBR';
+    const {rows} = registerRows(authority, ctx);
+    openPrintDialog({
+      snapshot: buildReportSnapshot({
+        title: `${authority} invoice register`,
+        period: '',
+        columns: ['SAVEN invoice', 'Date', 'Customer', 'Registration', 'Net', 'Tax', 'Gross', 'Authority reference', 'Submitted on', 'Status'],
+        rows: rows.map(({invoice, submission, status, registration}) => [invoice.id, invoice.date, invoice.party, registration, invoice.net, invoice.tax, invoice.gross, submission?.authorityReference || '', submission?.submittedOn || '', status]),
+        notes: 'Statutory register. References remain simulated unless an authorized backend records a real authority acknowledgement.',
+      }),
+      defaultAudience: 'internal',
+      onNotify: notify,
+    });
+  }));
   document.querySelectorAll('[data-int-config]').forEach((form) => form.addEventListener('submit', (ev) => {
     ev.preventDefault(); if (!form.reportValidity()) return;
     const authority = form.dataset.intConfig;
@@ -242,7 +257,7 @@ export function invoicePrintHtml(invoice, format = 'standard', submission = null
   const sellerAddress = authority ? (config?.sellerAddress || `${company.address}, ${company.city}`) : `${company.address}, ${company.city}, ${company.country}`;
   const sellerTax = authority === 'FBR' ? config?.sellerNTNCNIC : authority === 'PRA' ? config?.registrationNo : company.taxId;
   const accountLabel = (code) => (chart.find((a) => a.code === code) || {}).name || '';
-  const lineLabel = (line) => line.description || line.item || ((invoice.lines || []).length === 1 && invoice.description ? invoice.description : line.account ? `${accountLabel(line.account) || 'Account'} · ${line.account}` : 'Line item');
+  const lineLabel = (line) => line.description || line.item || ((invoice.lines || []).length === 1 && invoice.description ? invoice.description : 'Line item');
   const docLabel = invoice.kind === 'credit-note' ? 'credit note' : invoice.kind === 'debit-note' ? 'debit note' : 'invoice';
   const title = authority ? `${authority} electronic ${docLabel}` : (template?.name || 'SAVEN tax invoice');
   const simulated = submission?.simulated;
@@ -259,11 +274,8 @@ export function invoicePrintHtml(invoice, format = 'standard', submission = null
 }
 
 export function printDocument(html) {
-  const root = document.createElement('div');
-  root.className = 'statutory-print-root';
-  root.innerHTML = html;
-  document.body.appendChild(root);
-  document.body.classList.add('printing-statutory');
-  window.print();
-  setTimeout(() => { document.body.classList.remove('printing-statutory'); root.remove(); }, 800);
+  const source = String(html || '');
+  globalThis.__SAVEN_LAST_PRINT_HTML__ = source;
+  if (globalThis.__SAVEN_PRINT_CAPTURE__ || document.documentElement.dataset.printCapture === 'true') return null;
+  return printStandaloneHtml(source, {title: 'SAVEN statutory document'});
 }

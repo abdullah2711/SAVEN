@@ -12,7 +12,7 @@ import {registerArray, registerObject, runTransaction} from './transaction.js';
 import {currentUser, can, resourceAllowed, limitFor, withinLimit, canField} from './access-store.js';
 import {simulateSubmission, submissionFor, isEnabled as integrationEnabled, integrationProblem, INTEGRATION_CONFIG} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
-import {openPrintDialog, buildPosSnapshot} from './print-engine.js';
+import {openPrintDialog, buildPosSnapshot, buildReportSnapshot} from './print-engine.js';
 import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell} from './custom-fields.js';
 
 const money = (n) => Number(n || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -422,7 +422,15 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
   });
   document.querySelector('[data-pos-tx-filter]')?.addEventListener('submit', (ev) => { ev.preventDefault(); const v = Object.fromEntries(new FormData(ev.target)); TX.q = v.q || ''; TX.type = v.type || ''; TX.profile = v.profile || ''; TX_PAGE = 1; render(); });
   document.querySelectorAll('[data-tx-page]').forEach((b) => b.addEventListener('click', () => { TX_PAGE = Math.max(1, TX_PAGE + (b.dataset.txPage === 'next' ? 1 : -1)); render(); }));
-  document.querySelector('[data-pos-tx-print]')?.addEventListener('click', () => window.print());
+  document.querySelector('[data-pos-tx-print]')?.addEventListener('click', () => {
+    const columns = ['Number', 'Date', 'Type', 'Profile', 'Operator', 'Customer', 'Net', 'Discount', 'Tax', 'Gross', 'Status'];
+    const rows = [
+      ...POS_SALES.map((sale) => [sale.id, sale.date, 'Sale', sale.profile, sale.operator || '', sale.customer || 'Walk-in customer', sale.net, sale.discount || 0, sale.tax, sale.gross, sale.status]),
+      ...POS_RETURNS.map((ret) => [ret.id, ret.date, 'Return', saleById(ret.sale)?.profile || '', ret.operator || '', saleById(ret.sale)?.customer || '', -Number(ret.net || 0), 0, -Number(ret.tax || 0), -Number(ret.refund || 0), ret.status]),
+    ];
+    if (!rows.length) { notify('No POS transactions are available to print.'); return; }
+    openPrintDialog({snapshot: buildReportSnapshot({title: 'POS transaction register', period: today, columns, rows, notes: 'Authorized POS transaction projection. Returns are shown as negative values.'}), defaultAudience: 'internal', onNotify: notify});
+  });
   document.querySelector('[data-pos-tx-export]')?.addEventListener('click', () => {
     const rows = [['Number', 'Date / time', 'Type', 'Profile', 'Operator', 'Customer', 'Net', 'Discount', 'Tax', 'Total', 'Settlement', 'Status', 'Linked record']];
     const lineDiscount = (sale) => round2((sale.lines || []).reduce((n, l) => n + (l.discountType === 'amount' ? Number(l.discount) || 0 : round2((Number(l.qty) || 0) * (Number(l.price) || 0) * (Number(l.discount) || 0) / 100)), 0));

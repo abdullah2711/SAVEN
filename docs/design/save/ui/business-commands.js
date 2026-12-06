@@ -6,7 +6,7 @@
 // production identity, database or message-bus implementation.
 
 import {BUSINESS_TODAY} from './periods.js';
-import {snapshotStores, serializeStoreSnapshot} from './transaction.js';
+import {snapshotStores, serializeStoreSnapshot, runTransaction, registerArray, registerValue} from './transaction.js';
 import {emitBusinessEvent} from './business-events.js';
 
 export const COMMAND_SCHEMA_VERSION = 1;
@@ -600,6 +600,8 @@ const hash = (value) => {
 const now = () => new Date().toISOString();
 const IDEMPOTENCY = new Map();
 const COMMAND_AUDIT = [];
+registerValue(() => [...IDEMPOTENCY.entries()], (entries) => { IDEMPOTENCY.clear(); (entries || []).forEach(([key, value]) => IDEMPOTENCY.set(key, value)); }, 'command-idempotency');
+registerArray(COMMAND_AUDIT, 'command-audit');
 
 function fieldProblem(type, value, spec) {
   if (value === undefined || value === null || value === '') return spec.required ? 'is required' : '';
@@ -655,7 +657,7 @@ export function validateCommandEnvelope(envelope) {
 export function businessStateFingerprint() {
   // Append-only audit/outbox stores do not constitute business-state changes
   // for preview freshness or denial rollback checks.
-  return hash(serializeStoreSnapshot(snapshotStores().filter((store) => !['business-events', 'authorization-denials', 'allocation-sequence', 'settlement-event-sequence', 'settlement-lifecycle-sequence', 'business-event-sequence', 'journal-cancellation-dates', 'journal-deletion-dates'].includes(store.label))));
+  return hash(serializeStoreSnapshot(snapshotStores().filter((store) => !['business-events', 'authorization-denials', 'command-audit', 'command-idempotency', 'allocation-sequence', 'settlement-event-sequence', 'settlement-lifecycle-sequence', 'business-event-sequence', 'journal-cancellation-dates', 'journal-deletion-dates'].includes(store.label))));
 }
 
 function quoteShape(quote) {
@@ -721,31 +723,47 @@ export function executeBusinessCommand(envelope, service) {
   if (envelope.expectedPreview && envelope.expectedPreview !== previewVersion(envelope, quote)) {
     return {ok: false, status: 'stale-preview', reason: 'The command preview is stale because the transaction, balances, configuration or authority changed. Review the current effect and confirm again.', correlationId: envelope.correlationId};
   }
-  let result;
-  try {
-    result = service.execute(envelope);
-  } catch (error) {
-    result = {ok: false, status: 'failed', reason: error.message};
-  }
-  const response = {
-    ...result,
-    command: envelope.command,
-    commandVersion: envelope.commandVersion,
-    idempotencyKey: envelope.idempotencyKey,
-    correlationId: envelope.correlationId,
-    source: envelope.source || {},
-    executedAt: now(),
-    authority: authority.reason || 'Authorized',
+  const failure = (result) => {
+    COMMAND_AUDIT.push({
+      at: now(), identityId: envelope.identityId, businessId: envelope.businessId, membershipId: envelope.membershipId,
+      command: envelope.command, status: 'failed',
+      correlationId: envelope.correlationId, idempotencyKey: envelope.idempotencyKey,
+      source: envelope.source || {}, payloadHash, result: {reason: result?.reason || 'Command failed'},
+    });
+    emitBusinessEvent({type: 'command.failed', aggregateId: envelope.command, aggregateType: 'command', actor: envelope.identityId, origin: envelope.origin || envelope.source?.type || 'ui', source: envelope.source || {}, correlationId: envelope.correlationId, payload: {command: envelope.command, status: result?.status || 'failed', reason: result?.reason || 'Command failed'}});
+    return {...result, ok: false, status: result?.status || 'failed', command: envelope.command, commandVersion: envelope.commandVersion, idempotencyKey: envelope.idempotencyKey, correlationId: envelope.correlationId, source: envelope.source || {}, executedAt: now(), authority: authority.reason || 'Authorized'};
   };
-  emitBusinessEvent({type: result.ok ? 'command.executed' : 'command.failed', aggregateId: envelope.command, aggregateType: 'command', actor: envelope.identityId, origin: envelope.origin || envelope.source?.type || 'ui', source: envelope.source || {}, correlationId: envelope.correlationId, payload: {command: envelope.command, status: result.status || (result.ok ? 'completed' : 'failed'), documents: (result.documents || []).map((document) => document.id || document), reason: result.reason || ''}});
-  COMMAND_AUDIT.push({
-    at: now(), identityId: envelope.identityId, businessId: envelope.businessId, membershipId: envelope.membershipId,
-    command: envelope.command, status: result.ok ? (result.status || 'completed') : 'failed',
-    correlationId: envelope.correlationId, idempotencyKey: envelope.idempotencyKey,
-    source: envelope.source || {}, payloadHash, result: result.ok ? {documents: result.documents || [], totals: result.totals || null} : {reason: result.reason},
-  });
-  if (result.ok && !readOnly) IDEMPOTENCY.set(idKey, {payloadHash, result: JSON_SAFE(response), at: now()});
-  return response;
+  try {
+    return runTransaction(() => {
+      const result = service.execute(envelope);
+      if (!result || result.ok === false) {
+        const rejected = new Error(result?.reason || 'The authoritative command was rejected.');
+        rejected.commandResult = result || {ok: false, status: 'failed', reason: rejected.message};
+        throw rejected;
+      }
+      const response = {
+        ...result,
+        command: envelope.command,
+        commandVersion: envelope.commandVersion,
+        idempotencyKey: envelope.idempotencyKey,
+        correlationId: envelope.correlationId,
+        source: envelope.source || {},
+        executedAt: now(),
+        authority: authority.reason || 'Authorized',
+      };
+      emitBusinessEvent({type: 'command.executed', aggregateId: envelope.command, aggregateType: 'command', actor: envelope.identityId, origin: envelope.origin || envelope.source?.type || 'ui', source: envelope.source || {}, correlationId: envelope.correlationId, payload: {command: envelope.command, status: result.status || 'completed', documents: (result.documents || []).map((document) => document.id || document)}});
+      COMMAND_AUDIT.push({
+        at: now(), identityId: envelope.identityId, businessId: envelope.businessId, membershipId: envelope.membershipId,
+        command: envelope.command, status: result.status || 'completed',
+        correlationId: envelope.correlationId, idempotencyKey: envelope.idempotencyKey,
+        source: envelope.source || {}, payloadHash, result: {documents: result.documents || [], totals: result.totals || null},
+      });
+      if (!readOnly) IDEMPOTENCY.set(idKey, {payloadHash, result: JSON_SAFE(response), at: now()});
+      return response;
+    }, `command-${envelope.command}`);
+  } catch (error) {
+    return failure(error.commandResult || {ok: false, status: 'failed', reason: error.message});
+  }
 }
 
 export function commandAudit() { return COMMAND_AUDIT.slice(); }

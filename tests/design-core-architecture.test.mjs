@@ -3,6 +3,7 @@
 // operational outcome; a balanced ledger or successful status is not enough.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
 import {createScreens, INVOICES, PROJECT_COSTS, PROJECT_WIP_RELEASES} from '../docs/design/save/ui/screens.js';
 import {chart, ITEMS} from '../docs/design/save/ui/accounting-model.js';
 import {setCurrentUser} from '../docs/design/save/ui/access-store.js';
@@ -670,7 +671,7 @@ test('INV-03 zero-value quantity events are retained without fabricated journals
 test('INV-04 required-batch expiry applies to every ordinary receipt source and permits inherited evidence', () => {
   setCurrentUser('u-owner');
   assert.throws(() => inventory.commandStockReceipt({item: 'ITM-BATCH', warehouse: 'WH-BATCH', qty: 1, unitCost: 10, date: '2026-11-21', reference: 'INV04-DEFAULT'}), /expiry is required/i);
-  const opening = inventory.commandStockReceipt({item: 'ITM-BATCH', warehouse: 'WH-BATCH', qty: 1, unitCost: 10, date: '2026-11-21', reference: 'INV04-OPENING', source: 'Opening import'});
+  const opening = inventory.commandStockReceipt({item: 'ITM-BATCH', warehouse: 'WH-BATCH', qty: 1, unitCost: 10, date: '2026-11-21', reference: 'INV04-OPENING', source: 'Opening import', openingEquity: true, batchId: 'OPEN-BATCH-INV04'});
   assert.equal(opening.ok, true, opening.reason);
   assert.equal(stockQuantityAt('ITM-BATCH', 'WH-BATCH', '2026-11-21'), 1);
 });
@@ -765,9 +766,12 @@ test('PRT-02 a reprinted document retains its original issued identity unless ex
     const historical = buildInvoiceSnapshot(invoice, {kind: 'sales'});
     assert.equal(historical.business.legalName, original);
     assert.equal(historical.identityMode, 'original-issued');
+    assert.equal(historical.renderingVersion, 1);
     const explicit = buildInvoiceSnapshot(invoice, {kind: 'sales', currentIdentity: true});
     assert.equal(explicit.business.legalName, 'Renamed Later Ltd');
     assert.equal(explicit.identityMode, 'explicit-current-reissue');
+    assert.equal(explicit.renderingVersion, 2);
+    assert.equal(explicit.originalIdentity.legalName, original);
   } finally {
     SETTINGS_STATE.company.legalName = previous;
   }
@@ -833,4 +837,39 @@ test('seeded inventory sequence conserves quantity and value against an independ
   const balance = stockBalances('2026-11-30').find((row) => row.item === item && row.warehouse === warehouse);
   assert.ok(balance);
   assert.ok(Math.abs(Number(balance.value) - value) <= 0.10, `Seeded valuation drifted: system ${balance.value} vs oracle ${value} (seed 20261206)`);
+});
+
+test('JRN-01 posting rechecks one active reversal and leaves a competing draft without effect', () => {
+  screens.addJournalDoc({id: 'JE-REV-SOURCE-2', date: '2026-11-20', narrative: 'Reversal source', party: 'Internal', state: 'posted', lines: [{account: '503002', debit: 100, credit: 0}, {account: '101001', debit: 0, credit: 100}]});
+  screens.addJournalDoc({id: 'JE-REV-DRAFT-A', date: '2026-11-21', narrative: 'Reversal A', party: 'Internal', state: 'draft', reversalOf: 'JE-REV-SOURCE-2', lines: [{account: '101001', debit: 100, credit: 0}, {account: '503002', debit: 0, credit: 100}]});
+  screens.addJournalDoc({id: 'JE-REV-DRAFT-B', date: '2026-11-21', narrative: 'Reversal B', party: 'Internal', state: 'draft', reversalOf: 'JE-REV-SOURCE-2', lines: [{account: '101001', debit: 100, credit: 0}, {account: '503002', debit: 0, credit: 100}]});
+  setCurrentUser('u-bookkeeper');
+  const requestA = screens.approvalRequest({id: 'JE-REV-DRAFT-A', party: 'Internal', netDue: 100, gross: 100, lines: [{description: 'Reversal A', qty: 1, price: 100, tax: 0}]}, 'purchase');
+  setCurrentUser('u-owner');
+  const approvedA = screens.decideApprovalRequest({requestId: requestA.id, action: 'approve', remarks: 'First active reversal'});
+  assert.equal(approvedA.ok, true, approvedA.reason);
+  assert.equal(screens.journalDocById('JE-REV-DRAFT-A').state, 'posted');
+  setCurrentUser('u-bookkeeper');
+  const requestB = screens.approvalRequest({id: 'JE-REV-DRAFT-B', party: 'Internal', netDue: 100, gross: 100, lines: [{description: 'Reversal B', qty: 1, price: 100, tax: 0}]}, 'purchase');
+  setCurrentUser('u-owner');
+  const approvedB = screens.decideApprovalRequest({requestId: requestB.id, action: 'approve', remarks: 'Competing reversal must fail'});
+  assert.equal(approvedB.ok, false);
+  assert.match(approvedB.reason, /already retained|only one active reversal/i);
+  assert.equal(screens.journalDocById('JE-REV-DRAFT-B').state, 'draft');
+});
+
+
+test('business print routes use standalone document output and never expose internal account codes', () => {
+  const uiDir = new URL('../docs/design/save/ui/', import.meta.url);
+  const source = readdirSync(uiDir).filter((name) => name.endsWith('.js')).map((name) => [name, readFileSync(new URL(name, uiDir), 'utf8')]);
+  const offenders = source.filter(([, text]) => /(^|[^.A-Za-z])window\.print\s*\(/.test(text)).map(([name]) => name);
+  assert.deepEqual(offenders, [], 'Business routes still print the application shell');
+  const integrations = source.find(([name]) => name === 'integrations.js')[1];
+  assert.match(integrations, /printStandaloneHtml\(source/);
+  assert.equal(/document\.body\.appendChild\(root\)/.test(integrations), false, 'Statutory print still injects into the application shell');
+  const invoice = buildInvoiceSnapshot({id: 'PRT-CODE-1', date: '2026-11-20', due: '2026-12-20', party: 'Atlas Studio', net: 100, tax: 10, gross: 110, lines: [{account: '402001', qty: 1, price: 100, tax: 10}], accountingPolicy: {taxAfterDiscount: true}}, {kind: 'sales'});
+  assert.equal(invoice.lines[0].description.includes('402001'), false);
+  assert.equal(String(invoice.lines[0].code || '').includes('402001'), false);
+  const pos = buildPosSnapshot({id: 'PRT-CODE-2', date: '2026-11-20', net: 100, tax: 0, gross: 100, lines: [{item: 'ITM-PACK', qty: 1, price: 100, tax: 0}]});
+  assert.equal(pos.lines[0].description, 'Packaging carton');
 });

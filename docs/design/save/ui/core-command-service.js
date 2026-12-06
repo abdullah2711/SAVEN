@@ -87,7 +87,7 @@ export function createCoreCommandService(adapters = {}) {
     const limitAction = envelope.command === 'approval.decide' ? 'approve'
       : /^(assets|inventory|wip|manufacturing|payroll|tax|document)/.test(envelope.command) ? 'post'
       : 'submit';
-    if (amount > 0 && !withinLimit(limitAction, amount)) return {ok: false, reason: `The authoritative transaction value ${money(amount)} is above the current ${limitAction} authority.`};
+    if (amount > 0 && !withinLimit(limitAction, amount, principal)) return {ok: false, reason: `The authoritative transaction value ${money(amount)} is above ${principal.name}'s ${limitAction} authority.`};
     return {ok: true, reason: `${effectivePermission} granted to ${principal.name} via ${membership.id}; Core entitlement active; authoritative value ${money(amount)}.`, membership, business, entitlement, amount};
   }
 

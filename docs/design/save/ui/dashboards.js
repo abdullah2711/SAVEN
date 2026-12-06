@@ -22,6 +22,7 @@ import {EXTERNAL_EXCEPTIONS, SUBMISSIONS, INTEGRATION_CONFIG} from './integratio
 import {can, canField, currentUser, fieldDenials, visibleModules} from './access-store.js';
 import {businessStateFingerprint} from './business-commands.js';
 import {registerObject} from './transaction.js';
+import {openPrintDialog, buildReportSnapshot} from './print-engine.js';
 import {
   money, integer, pct, round2, compactMoney, shortMoney,
   panel, metricTile, metricStrip, sparkline, kpiStack, emptyState, dataTable,
@@ -1562,7 +1563,25 @@ export function createDashboards(ctx) {
         navigate({module: 'overview', tab: 'designer', screen: copy.id});
       } else navigate({module: 'overview', tab: 'designer'});
     }));
-    document.querySelector('[data-dash-print]')?.addEventListener('click', () => { if (!can('overview', 'standard', 'export')) { notify('The current role cannot print or export this dashboard.'); return; } window.print(); });
+    document.querySelector('[data-dash-print]')?.addEventListener('click', () => {
+      if (!can('overview', 'standard', 'export')) { notify('The current role cannot print or export this dashboard.'); return; }
+      const tables = [...document.querySelectorAll('.dash-table')];
+      const columns = ['Section', 'Item', 'Value'];
+      const rows = [];
+      for (const table of tables) {
+        const section = table.closest('.dash-panel')?.querySelector('.dash-panel-head h3')?.textContent || 'Dashboard';
+        for (const tr of table.querySelectorAll('tbody tr')) {
+          const cells = [...tr.children].map((cell) => cell.innerText.replace(/\s+/g, ' ').trim());
+          if (cells.length) rows.push([section, cells[0], cells.slice(1).join(' · ')]);
+        }
+      }
+      if (!rows.length) { notify('No tabular dashboard data is visible to print.'); return; }
+      openPrintDialog({
+        snapshot: buildReportSnapshot({title: document.querySelector('h1')?.textContent || 'Business dashboard', period: UI.period, columns, rows, notes: 'Authorized dashboard projection. Private or restricted metrics are excluded before this snapshot is built.'}),
+        defaultAudience: 'internal',
+        onNotify: notify,
+      });
+    });
     document.querySelector('[data-dash-export]')?.addEventListener('click', () => {
       if (!can('overview', 'standard', 'export')) { notify('The current role cannot export this dashboard.'); return; }
       const tables = [...document.querySelectorAll('.dash-table')];

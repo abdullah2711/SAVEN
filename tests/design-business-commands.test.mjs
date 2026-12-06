@@ -5,10 +5,10 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {createScreens, INVOICES} from '../docs/design/save/ui/screens.js';
-import {chart, PARTIES} from '../docs/design/save/ui/accounting-model.js';
+import {chart, PARTIES, ITEMS} from '../docs/design/save/ui/accounting-model.js';
 import {setCurrentUser} from '../docs/design/save/ui/access-store.js';
 import {createCoreCommandService, commandEnvelope} from '../docs/design/save/ui/core-command-service.js';
-import {COMMAND_BY_ID, buildPayloadFromMapping, validateCommandPayload, resetCommandState, commandAudit, businessStateFingerprint} from '../docs/design/save/ui/business-commands.js';
+import {COMMAND_BY_ID, buildPayloadFromMapping, validateCommandPayload, resetCommandState, commandAudit, businessStateFingerprint, commandIdempotencySize} from '../docs/design/save/ui/business-commands.js';
 import * as inventory from '../docs/design/save/ui/inventory.js';
 import * as wip from '../docs/design/save/ui/wip.js';
 import * as assets from '../docs/design/save/ui/assets.js';
@@ -408,4 +408,23 @@ test('document submit, delete and order conversion use the canonical command cat
   const converted = run('sales.order.invoice.create', {kind: 'sales', party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', reference: 'CMD-ORDER-INVOICE', order: ordered, lines: [{item: 'SRV-CONSULT', qty: 2, price: 100, tax: 0}]});
   assert.equal(converted.result.ok, true, converted.result.reason);
   assert.equal(converted.result.status, 'draft');
+});
+
+
+test('a rejected adapter mutation is rolled back with its audit/idempotency side effects', () => {
+  const code = 'ITM-REJECT-ROLLBACK';
+  const beforeItems = ITEMS.filter((item) => item.code === code).length;
+  const beforeIdempotency = commandIdempotencySize();
+  const rejecting = createCoreCommandService({
+    'master.item.upsert': (payload) => {
+      ITEMS.push({code: payload.code, name: payload.name, group: 'Test', unit: 'piece', tracked: false});
+      return {ok: false, status: 'rejected', reason: 'Simulated adapter rejection after mutation'};
+    },
+  });
+  const envelope = commandEnvelope({...base, command: 'master.item.upsert', payload: {code, name: 'Rejected rollback item'}, idempotencyKey: 'reject-rollback-1', correlationId: 'REJECT-ROLLBACK'});
+  const result = rejecting.executeEnvelope(envelope);
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /Simulated adapter rejection/);
+  assert.equal(ITEMS.filter((item) => item.code === code).length, beforeItems, 'Rejected adapter left a business mutation');
+  assert.equal(commandIdempotencySize(), beforeIdempotency, 'Rejected command retained an idempotency record');
 });

@@ -48,7 +48,6 @@ try {
       await sleep(180);
       await exec(`const r=document.querySelector('[data-feature-reason]'); if(r) r.value='Audit coverage'; document.querySelector('[data-feature-apply="AI-ASSISTANT"]')?.click(); return true;`);
       await sleep(220);
-      console.log(`audit ${width}px ${theme}: ${businessChecks} checks, ${failures.length} failures`);
       for (const {module, tab} of ROUTES) {
         businessChecks++;
         await exec(`location.hash=arguments[0]; return true;`, [`module=${encodeURIComponent(module)}&tab=${encodeURIComponent(tab)}`]);
@@ -65,6 +64,7 @@ try {
         if (info.errors.length) { failures.push({module, tab, width, theme, error: 'javascript error', sample: info.errors.join(' | ')}); await exec(`window.__auditErrors=[]; return true;`); }
         if (info.boot.length) failures.push({module, tab, width, theme, error: 'boot javascript error', sample: info.boot.join(' | ')});
       }
+      console.log(`audit ${width}px ${theme}: ${businessChecks} checks, ${failures.length} failures`);
     }
   }
   const origin = new URL(BASE).origin;

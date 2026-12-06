@@ -579,10 +579,12 @@ async function integrationsScenario() {
   await sleep(450);
   const submitted = await exec(`return document.body.innerText`);
   assert(submitted.includes('SIM-FBR-') && submitted.includes('Simulated acknowledgement'), 'FBR simulation acknowledgement was not linked to the invoice');
-  await exec(`window.print=()=>{}; document.querySelector('[data-stat-print="FBR"]').click(); return true;`);
+  await exec(`document.documentElement.dataset.printCapture='true'; document.querySelector('[data-stat-print="FBR"]').click(); return true;`);
   await sleep(250);
-  const print = await exec(`const r=document.querySelector('.statutory-print-root'); return {text:r?.innerText||'',images:r?.querySelectorAll('img').length||0};`);
-  assert(print.text.includes('SIMULATED STATUTORY DOCUMENT') && print.text.includes('SIM-FBR-') && print.text.includes('verification QR is not available') && print.images === 0, 'FBR print format claims unsupported official verification');
+  const print = await exec(`const html=globalThis.__SAVEN_LAST_PRINT_HTML__||''; const r=document.createElement('div'); r.innerHTML=html; return {text:r.textContent||'',images:r.querySelectorAll('img').length||0,html};`);
+  assert(print.text.includes('SIM-FBR-') && print.text.includes('verification QR is not available') && print.images === 0, 'FBR print format claims unsupported official verification');
+  assert(print.html.includes('NOT SUBMITTED TO FBR') || print.html.includes('SIMULATED'), 'FBR print does not label its simulated status');
+  await exec(`delete document.documentElement.dataset.printCapture; return true;`);
   await nav('module=integrations&tab=fbr-register');
   await sleep(350);
   const register = await exec(`return document.body.innerText`);
@@ -610,10 +612,11 @@ async function integrationsScenario() {
   const rejected = await exec(`return document.body.innerText`);
   assert(rejected.includes('Rejected (simulated)'), 'A rejected statutory submission is not labelled as rejected');
   assert(!rejected.includes('Simulated acknowledgement'), 'A rejected submission is incorrectly labelled as acknowledged');
-  await exec(`window.print=()=>{};const rt=window.setTimeout;window.setTimeout=(fn,ms,...a)=>ms===800?rt(fn,600000,...a):rt(fn,ms,...a);document.querySelector('[data-stat-print="FBR"]').click();return true;`);
+  await exec(`document.documentElement.dataset.printCapture='true';document.querySelector('[data-stat-print="FBR"]').click();return true;`);
   await sleep(250);
-  const rejectedPrint = await exec(`return document.querySelector('.statutory-print-root')?.innerText || ''`);
+  const rejectedPrint = await exec(`const html=globalThis.__SAVEN_LAST_PRINT_HTML__||'';const r=document.createElement('div');r.innerHTML=html;return r.textContent||'';`);
   assert(rejectedPrint.includes('NOT SUBMITTED TO FBR') && rejectedPrint.includes('HS-code classification'), 'Rejected FBR print does not state the true status and reason');
+  await exec(`delete document.documentElement.dataset.printCapture;return true;`);
 }
 
 async function printScenario() {

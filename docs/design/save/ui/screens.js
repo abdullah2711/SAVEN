@@ -28,7 +28,7 @@ import {PAGE} from './pages-map.js';
 import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed, saveRole, saveUser, delegateAdmin, adminCan} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
-import {openPrintDialog, buildInvoiceSnapshot, buildPaymentSnapshot, buildJournalSnapshot, buildReportSnapshot, buildSimpleSnapshot, resolvePrintFormat, PRINT_FORMATS, savePrintFormat, createPrintFormat, businessIdentity, bankDetails} from './print-engine.js';
+import {openPrintDialog, buildInvoiceSnapshot, buildPaymentSnapshot, buildJournalSnapshot, buildReportSnapshot, buildSimpleSnapshot, resolvePrintFormat, PRINT_FORMATS, savePrintFormat, createPrintFormat, businessIdentity, bankDetails, printStandaloneHtml} from './print-engine.js';
 import {backfillSettlementEvents, recordSettlementEvent, releaseSettlementEvents, settledAt, returnedAt, advanceAppliedAt, unallocatedAt, effectiveSettlementEvents, settlementHistory} from './settlement-events.js';
 import {requireEventChronology, settlementCapacityProblem, returnCapacityProblem} from './event-chronology.js';
 import {lineBase as mathLineBase, lineDiscount as mathLineDiscount, lineNet as mathLineNet, lineTax as mathLineTax, lineGross as mathLineGross, invoiceTotals as mathInvoiceTotals} from './invoice-math.js';
@@ -986,6 +986,31 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       <div class="panel-body"><div class="section-title">Decision</div><form data-apr-form="${e(r.id)}" class="form-grid"><label class="wide">Remarks<textarea name="remark" maxlength="300" placeholder="Required to return or reject; optional when approving"></textarea></label><div class="related">${canDecide ? `<button type="button" class="button primary" data-apr-action="approve">Approve</button><button type="button" class="button" data-apr-action="return">Return for correction</button><button type="button" class="button" data-apr-action="reject">Reject</button>` : ''}${canResubmit ? `<button type="button" class="button primary" data-apr-action="resubmit">Resubmit</button>` : ''}${inv ? `<button type="button" class="button" data-apr-source>Open source document</button>` : ''}<button type="button" class="button" data-apr-back>Back</button></div></form><p class="form-note">A decision records the reviewer, timestamp and remarks. Returning or rejecting preserves the request and its history. Resubmitting creates a new version with the same source reference.</p></div>
       <div class="panel-body"><div class="section-title">History</div><div class="table-scroll"><table><thead><tr><th>When</th><th>By</th><th>Action</th><th>Remarks</th></tr></thead><tbody>${r.history.slice().reverse().map((h) => `<tr><td>${e(h.at)}</td><td>${e(h.by)}</td><td>${e(h.action)}</td><td>${e(h.text || '—')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
   }
+  function journalPostingProblem(journal) {
+    if (!journal) return 'Journal was not found.';
+    if (!['draft', 'pending'].includes(journal.state || 'draft')) return `Journal ${journal.id} is ${journal.state || 'posted'} and cannot be posted again.`;
+    const lock = postingProblem(journal.date);
+    if (lock) return lock;
+    const lines = journal.lines || [];
+    if (lines.length < 2) return 'A journal needs at least two lines.';
+    for (const line of lines) {
+      if (!line.account || !accounts().some((account) => account.code === line.account && account.active !== false)) return `Journal line account ${line.account || '(blank)'} is not active.`;
+      const debit = Number(line.debit) || 0, credit = Number(line.credit) || 0;
+      if (debit < 0 || credit < 0 || (debit > 0 && credit > 0) || (!debit && !credit)) return 'Every journal line needs one non-negative debit or credit.';
+    }
+    const debit = round2(lines.reduce((sum, line) => sum + (Number(line.debit) || 0), 0));
+    const credit = round2(lines.reduce((sum, line) => sum + (Number(line.credit) || 0), 0));
+    if (Math.abs(debit - credit) > 0.005) return `Journal does not balance: debit ${debit}, credit ${credit}.`;
+    if (!(debit > 0)) return 'Journal total must be greater than zero.';
+    if (journal.reversalOf) {
+      const source = journalDocs().find((row) => row.id === journal.reversalOf);
+      if (!source || (source.state || 'posted') !== 'posted' || CANCELLED.has(source.id)) return `Reversal source ${journal.reversalOf} is not an effective posted journal.`;
+      const competing = J.session.filter((row) => row.id !== journal.id && row.reversalOf === source.id && (row.state || 'posted') === 'posted' && !CANCELLED.has(row.id) && !DELETED.has(row.id));
+      if (competing.length) return `A posted reversal for ${source.id} is already retained. One source can have only one active reversal.`;
+    }
+    return '';
+  }
+
   function approvalSyncExternal(r, action) {
     const tax = [...TAX_ADJUSTMENTS, ...TAX_CLOSINGS].find((x) => x.id === r.docId);
     if (tax) { tax.status = action === 'approved' ? 'posted' : ['returned', 'rejected'].includes(action) ? 'draft' : 'pending'; return; }
@@ -1017,6 +1042,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
             r.operationalStatus = `Awaiting stage ${r.stage} approval`;
             approvalHistory(r, 'stage approved', remarks || `Approved at stage ${r.stage - 1}; next approver ${r.assignedTo}.`);
           } else {
+            const journal = J.session.find((row) => row.id === r.docId);
+            if (journal) {
+              const journalProblem = journalPostingProblem(journal);
+              if (journalProblem) throw new Error(journalProblem);
+            }
             r.status = 'approved'; r.postingStatus = 'posted'; r.operationalStatus = 'Posted';
             approvalHistory(r, 'approved', remarks || 'Approved.');
             approvalSyncInvoice(r, 'approved');
@@ -2344,7 +2374,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <button class="button" type="button" data-recon-reset>Reset</button>
       </form>
       <section class="panel">
-      <div class="panel-head"><h2>${isCash ? 'Cash and bank reconciliations' : 'Party reconciliations'}</h2><div class="related"><span class="badge">${rows.length} records</span><button class="button" data-export-table>Export CSV</button><button class="button" data-recon-print-all>Print register</button><button class="button" data-recon-new="${kind}">New reconciliation</button></div></div>
+      <div class="panel-head"><h2>${isCash ? 'Cash and bank reconciliations' : 'Party reconciliations'}</h2><div class="related"><span class="badge">${rows.length} records</span><button class="button" data-export-table>Export CSV</button><button class="button" data-recon-print-all="${kind}">Print register</button><button class="button" data-recon-new="${kind}">New reconciliation</button></div></div>
       <div class="table-scroll" data-hscroll><table><thead><tr>${cols.map(([key, label, cls]) => {
         const sel = (rf.cf && rf.cf[key]) || [];
         return `<th class="col col-${key} ${cls || ''}"><div class="th-flex"><button class="sortable" data-recon-sort="${key}" aria-sort="${rf.sort.key === key ? (rf.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}<span class="sort-mark">${rf.sort.key === key ? (rf.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></button><button type="button" class="col-filter-btn" data-reconf="${key}" aria-label="Filter ${e(label)}" aria-expanded="false">${icon('chevron')}${sel.length ? `<b>${sel.length}</b>` : ''}</button></div>
@@ -2388,7 +2418,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <div class="wide"><div class="record-summary recon-summary" id="recon-summary"><div><small>System</small>${money(system)}</div><div><small>Differences</small>${money(total)}</div><div><small>Original</small>${money(Number(f.original) || 0)}</div><div><small>Unreconciled</small><span class="badge ${Math.abs(unrec) < 0.01 ? 'good' : 'warn'}">${money(unrec)}</span></div></div></div>
         <div class="wide"><span class="ms-label">Supporting files</span><div class="related"><label class="button">Choose files<input type="file" multiple data-recon-files class="sr-only"></label><span class="form-note">PDF, image or CSV</span></div></div>
         ${f.files.length ? `<div class="wide"><ul class="contract-list file-list">${f.files.map((n, i) => `<li><span>${e(n)}</span>${button('Remove', 'recon-file', 'data-value="' + i + '"')}</li>`).join('')}</ul></div>` : ''}
-        <div class="related"><button class="button primary">Save reconciliation</button>${editing ? `<button type="button" class="button" data-recon-cancel-rec>Cancel record</button><button type="button" class="button" data-recon-delete-rec>Delete record</button>` : ''}<button type="button" class="button" data-recon-cancel>Close</button><button type="button" class="button" onclick="window.print()">Print</button></div>
+        <div class="related"><button class="button primary">Save reconciliation</button>${editing ? `<button type="button" class="button" data-recon-cancel-rec>Cancel record</button><button type="button" class="button" data-recon-delete-rec>Delete record</button>` : ''}<button type="button" class="button" data-recon-cancel>Close</button><button type="button" class="button" data-recon-print="${kind}">Print</button></div>
       </form>
     </section>`;
   }
@@ -2497,7 +2527,24 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const kind = document.querySelector('[data-recon-form]')?.dataset.reconForm || 'cash';
       navigate({module: 'accounting', tab: kind === 'cash' ? 'cash' : 'parties'});
     });
-    document.querySelector('[data-recon-print-all]')?.addEventListener('click', () => window.print());
+    document.querySelectorAll('[data-recon-print-all]').forEach((button) => button.addEventListener('click', () => {
+      const kind = button.dataset.reconPrintAll === 'party' ? 'party' : 'cash';
+      const rows = reconRows(kind).map((row) => [row.date, row.account, row.system, row.diffTotal, row.original, row.unreconciled, reconState(row)]);
+      if (!rows.length) { notify('No reconciliations are available to print.'); return; }
+      openPrintDialog({snapshot: buildReportSnapshot({title: kind === 'cash' ? 'Cash and bank reconciliation register' : 'Party reconciliation register', period: RECON_FILTER.from || RECON_FILTER.to || '', columns: ['Date', 'Account', 'System', 'Differences', 'Original', 'Unreconciled', 'State'], rows, notes: 'Reconciliation register. Each difference retains its reason and reference in the saved record.'}), defaultAudience: 'internal', onNotify: notify});
+    }));
+    document.querySelectorAll('[data-recon-print]').forEach((button) => button.addEventListener('click', () => {
+      const form = button.closest('[data-recon-form]');
+      if (!form) return;
+      const kind = form.dataset.reconForm === 'party' ? 'party' : 'cash';
+      captureRecon(kind, form);
+      const f = RECON_FORM[kind];
+      const system = f.account ? reconSystem(kind, f.account, f.date) : 0;
+      const diffTotal = reconTotal(f);
+      const unrec = round2((Number(f.original) || 0) - (system + diffTotal));
+      const rows = [['System balance', '', system], ['Difference total', '', diffTotal], ['Original balance', '', Number(f.original) || 0], ['Unreconciled', '', unrec], ...f.diffs.filter((d) => d.reason || d.reference || Number(d.amount)).map((d) => [d.reason || 'Difference', d.reference || '', Number(d.amount) || 0])];
+      openPrintDialog({snapshot: buildReportSnapshot({title: `${kind === 'cash' ? 'Cash / bank' : 'Party'} reconciliation`, period: f.date, columns: ['Description', 'Reference', 'Amount'], rows, notes: `${f.account || 'No account selected'} · Reconciled difference is explained, not spread or hidden.`}), defaultAudience: 'internal', onNotify: notify});
+    }));
     document.querySelector('[data-recon-cancel-rec]')?.addEventListener('click', () => {
       const form = document.querySelector('[data-recon-form]'); if (!form) return;
       const kind = form.dataset.reconForm, id = RECON_FORM[kind].editingId;
@@ -7854,7 +7901,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       printForm.addEventListener('input', refresh);
       printForm.addEventListener('change', refresh);
       document.querySelector('[data-print-designer-back]')?.addEventListener('click', backToPrint);
-      document.querySelector('[data-print-preview-print]')?.addEventListener('click', () => window.print());
+      document.querySelector('[data-print-preview-print]')?.addEventListener('click', () => { const preview = document.querySelector('[data-print-preview]'); if (!preview || !preview.innerHTML.trim()) { notify('The print preview is empty.'); return; } printStandaloneHtml(preview.innerHTML, {title: printForm.elements.name?.value || 'Print preview'}); });
       printForm.addEventListener('submit', (ev) => {
         ev.preventDefault();
         if (!printForm.reportValidity()) return;

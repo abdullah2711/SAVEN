@@ -6,7 +6,7 @@ import {escape as e} from './model.js';
 import {currentUser, canField, fieldDenials, authorize} from './access-store.js';
 import {registerArray} from './transaction.js';
 import {SETTINGS_STATE} from './settings-store.js';
-import {CASH_BANK} from './accounting-model.js';
+import {CASH_BANK, ITEMS} from './accounting-model.js';
 import {lineBase, lineDiscount as mathLineDiscount, lineNet, lineTax, lineGross, invoiceTotals} from './invoice-math.js';
 
 const PRINT_PERMISSION = {
@@ -42,6 +42,7 @@ const PRINT_PERMISSION = {
 const money = (value) => Number(value || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
 const nowStamp = () => '2026-11-30';
+const itemLabel = (code) => (code ? ((ITEMS.find((item) => item.code === code) || {}).name || code) : '');
 export function businessIdentity() {
   const company = SETTINGS_STATE.company || {};
   return {legalName: company.legalName || company.tradingName || 'SAVEN Business', tradingName: company.tradingName || '', address: [company.address, company.city, company.country].filter(Boolean).join(', '), taxId: company.taxId || '', registration: company.registration || '', phone: company.phone || '', email: company.email || '', website: company.website || ''};
@@ -160,7 +161,7 @@ function safeLines(snapshot) {
     return {
       key: line.key || `L${index + 1}`,
       description: line.description || line.item || line.account || 'Line',
-      code: line.item || line.account || '',
+      code: line.code || '',
       qty, rate, discount, tax, net,
       total: Number(line.total ?? (net + tax)),
       debit: line.debit,
@@ -192,7 +193,7 @@ export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', docum
   const isPurchase = kind === 'purchase';
   const taxAfterDiscount = invoice.accountingPolicy?.taxAfterDiscount ?? invoice.taxAfterDiscount ?? true;
   const computed = (invoice.lines || []).map((line) => ({
-    description: line.description || line.item || line.account || 'Line item',
+    description: line.description || itemLabel(line.item) || ((invoice.lines || []).length === 1 && invoice.description ? invoice.description : 'Line item'),
     item: line.item,
     account: line.account,
     qty: Number(line.qty || 0),
@@ -224,6 +225,8 @@ export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', docum
     business: currentIdentity ? businessIdentity() : (invoice.issuedIdentity?.business || businessIdentity()),
     bank: currentIdentity ? bankDetails() : (invoice.issuedIdentity?.bank || bankDetails()),
     identityMode: currentIdentity ? 'explicit-current-reissue' : (invoice.issuedIdentity ? 'original-issued' : 'current'),
+    renderingVersion: currentIdentity ? Number(invoice.issuedIdentity?.renderingVersion || 1) + 1 : Number(invoice.issuedIdentity?.renderingVersion || 1),
+    originalIdentity: invoice.issuedIdentity?.business || null,
     party: {name: invoice.party || '', code: '', registration: ''},
     currency: {code: 'PKR', symbol: 'PKR', decimals: 2},
     lines,
@@ -239,7 +242,7 @@ export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', docum
 export function buildPosSnapshot(sale) {
   const policy = sale.accountingPolicy?.taxAfterDiscount ?? sale.taxAfterDiscount ?? true;
   const computed = (sale.lines || []).map((line) => ({
-    description: line.description || line.item,
+    description: line.description || itemLabel(line.item) || 'Line item',
     item: line.item,
     qty: Number(line.qty || 0),
     price: Number(line.price || 0),
@@ -503,9 +506,20 @@ function printInIframe(html, {title = 'SAVEN document', onClose = null} = {}) {
 }
 
 export function recordPrintOutput({snapshot, format, mode}) {
-  const output = {id: 'POUT-' + String(++OUTPUT_SEQ).padStart(6, '0'), documentType: snapshot.documentType, documentId: snapshot.documentId, documentNumber: snapshot.documentNumber, formatId: format.id, formatVersion: format.version, mode, actor: currentUser().id, at: nowStamp(), bodyHash: hash(JSON.stringify(snapshot)), result: 'ok'};
+  const output = {id: 'POUT-' + String(++OUTPUT_SEQ).padStart(6, '0'), documentType: snapshot.documentType, documentId: snapshot.documentId, documentNumber: snapshot.documentNumber, formatId: format.id, formatVersion: format.version, identityMode: snapshot.identityMode || 'current', renderingVersion: Number(snapshot.renderingVersion || 1), mode, actor: currentUser().id, at: nowStamp(), bodyHash: hash(JSON.stringify(snapshot)), result: 'ok'};
   PRINT_OUTPUTS.push(output);
   return output;
+}
+
+export function printStandaloneHtml(html, {title = 'SAVEN document'} = {}) {
+  const source = String(html || '').trim();
+  if (!source) throw new Error('There is no document content to print.');
+  if (/^<!doctype|^<html/i.test(source)) return printInIframe(source, {title});
+  const css = [...document.styleSheets].flatMap((sheet) => {
+    try { return [...sheet.cssRules].map((rule) => rule.cssText); } catch { return []; }
+  }).join('\n');
+  const full = `<!doctype html><html><head><meta charset="utf-8"><title>${e(title)}</title><style>${css}</style><style>html,body{margin:0;padding:0;background:#fff;color:#111}body{font:12px/1.5 system-ui,sans-serif}.shell,.design-notice,#toast,.print-dialog-bar{display:none!important}</style></head><body>${source}</body></html>`;
+  return printInIframe(full, {title});
 }
 
 export function openPrintDialog({snapshot, defaultAudience = 'party', onNotify = null, format = null, permission = null} = {}) {
@@ -528,7 +542,7 @@ export function openPrintDialog({snapshot, defaultAudience = 'party', onNotify =
   selector.addEventListener('change', refresh);
   dialog.querySelector('[data-print-action]').addEventListener('click', () => {
     const html = renderPrintHtml(snapshot, selected);
-    recordPrintOutput({snapshot, format: selected, mode: 'print'});
+    recordPrintOutput({snapshot, format: selected, mode: snapshot.identityMode === 'explicit-current-reissue' ? 'reissue-current-identity' : 'print'});
     printInIframe(html, {title: snapshot.documentNumber || 'SAVEN document'});
   });
   refresh();
