@@ -8447,7 +8447,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       if (f.dataset.settingsSave === 'sales') {
         const v = Object.fromEntries(new FormData(f));
         const days = Math.max(0, Math.min(365, Number(v.defaultTerms) || 0));
-        SETTINGS_STATE.sales.defaultTerms = days;
+        updateSettingsSection('sales', {defaultTerms: days}, {reason: 'Sales default terms saved', actor: currentUser().name});
         for (const kind of ['sales', 'purchase']) {
           INV_DRAFT[kind].terms = String(days);
           if (INV_DRAFT[kind].date) INV_DRAFT[kind].due = new Date(Date.parse(INV_DRAFT[kind].date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
@@ -8458,9 +8458,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       }
       if (f.dataset.settingsSave === 'assets-settings') {
         const v = Object.fromEntries(new FormData(f));
-        SETTINGS_STATE.assets.defaultView = v.defaultView === 'comprehensive' ? 'comprehensive' : 'basic';
-        SETTINGS_STATE.assets.defaultLife = Math.max(1, Math.min(50, Number(v.defaultLife) || 7));
-        SETTINGS_STATE.assets.defaultMethod = v.defaultMethod === 'reducing balance' ? 'reducing balance' : 'straight line';
+        updateSettingsSection('assets', {
+          defaultView: v.defaultView === 'comprehensive' ? 'comprehensive' : 'basic',
+          defaultLife: Math.max(1, Math.min(50, Number(v.defaultLife) || 7)),
+          defaultMethod: v.defaultMethod === 'reducing balance' ? 'reducing balance' : 'straight line',
+        }, {reason: 'Asset defaults saved', actor: currentUser().name});
         notify('Asset defaults saved. They apply to new assets and the default register view.');
         rerender();
         return;
@@ -8469,7 +8471,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const v = Object.fromEntries(new FormData(f));
         const box = f.querySelector('.ms');
         const chosen = box ? [...box.querySelectorAll('input[type=checkbox]:checked')].map((b) => b.value) : CURRENCIES.allowed;
-        Object.assign(SETTINGS_STATE.company, {legalName: v.legalName || SETTINGS_STATE.company.legalName, tradingName: v.tradingName || SETTINGS_STATE.company.tradingName, taxId: v.taxId || '', registration: v.registration || '', fiscalYear: v.fiscalYear || '', currentPeriod: v.currentPeriod || '', currency: v.currency || SETTINGS_STATE.company.currency, weekStart: v.weekStart || 'Monday', timezone: v.timezone || 'Asia/Karachi', dateFormat: v.dateFormat || 'DD MMM YYYY', address: v.address || '', city: v.city || '', country: v.country || '', phone: v.phone || '', email: v.email || '', website: v.website || ''});
+        updateSettingsSection('company', {legalName: v.legalName || SETTINGS_STATE.company.legalName, tradingName: v.tradingName || SETTINGS_STATE.company.tradingName, taxId: v.taxId || '', registration: v.registration || '', fiscalYear: v.fiscalYear || '', currentPeriod: v.currentPeriod || '', currency: v.currency || SETTINGS_STATE.company.currency, weekStart: v.weekStart || 'Monday', timezone: v.timezone || 'Asia/Karachi', dateFormat: v.dateFormat || 'DD MMM YYYY', address: v.address || '', city: v.city || '', country: v.country || '', phone: v.phone || '', email: v.email || '', website: v.website || ''}, {reason: 'Company settings saved', actor: currentUser().name});
         CURRENCIES.primary = v.currency || CURRENCIES.primary;
         CURRENCIES.allowed = chosen.length ? [...new Set([CURRENCIES.primary, ...chosen])] : [CURRENCIES.primary];
         notify('Company settings saved for this session.');
@@ -8505,18 +8507,20 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           const account = accounts().find((entry) => entry.code === code);
           return account ? `${code} · ${account.name}` : code;
         };
-        if (v.ar) SETTINGS_STATE.sales.receivableControl = label(v.ar);
-        if (v.ap) SETTINGS_STATE.purchases.payableControl = label(v.ap);
-        if (v.inventory) SETTINGS_STATE.inventory.inventoryAccount = label(v.inventory);
-        if (v.rounding) SETTINGS_STATE.inventory.roundingAccount = label(v.rounding);
-        if (v.bank) SETTINGS_STATE.inventory.bankControl = label(v.bank);
-        if (v.cash) SETTINGS_STATE.inventory.cashControl = label(v.cash);
+        if (v.ar) updateSettingsSection('sales', {receivableControl: label(v.ar)}, {reason: 'Receivable control mapping saved', actor: currentUser().name});
+        if (v.ap) updateSettingsSection('purchases', {payableControl: label(v.ap)}, {reason: 'Payable control mapping saved', actor: currentUser().name});
+        const inventoryPatch = {};
+        if (v.inventory) inventoryPatch.inventoryAccount = label(v.inventory);
+        if (v.rounding) inventoryPatch.roundingAccount = label(v.rounding);
+        if (v.bank) inventoryPatch.bankControl = label(v.bank);
+        if (v.cash) inventoryPatch.cashControl = label(v.cash);
+        if (Object.keys(inventoryPatch).length) updateSettingsSection('inventory', inventoryPatch, {reason: 'Inventory and cash control mappings saved', actor: currentUser().name});
         notify('Control account mappings saved. New postings use the new accounts; existing documents retain their original mappings.');
         rerender();
         return;
       }
       if (['inventory', 'manufacturing'].includes(f.dataset.settingsSave)) {
-        SETTINGS_STATE[f.dataset.settingsSave] = Object.fromEntries(new FormData(f));
+        updateSettingsSection(f.dataset.settingsSave, Object.fromEntries(new FormData(f)), {reason: `${f.dataset.settingsSave} defaults saved`, actor: currentUser().name});
         notify('Defaults saved for this session. They now fill the corresponding forms.');
         rerender();
         return;
