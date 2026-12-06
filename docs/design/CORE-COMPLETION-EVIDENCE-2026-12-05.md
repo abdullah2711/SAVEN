@@ -135,7 +135,8 @@ Browser checks specifically exercised:
 
 This addendum supersedes the 5 December test counts but retains the prior evidence as history.
 Final first-review checkpoint: `4786c4e` (pushed; substantive closure commit `2fbaf37`).
-Second-review implementation: `89223e2`; verification/docs checkpoint: `7286fe7` (pushed).
+Second-review main implementation: `89223e2`; final code/verification checkpoint: `7286fe7`
+(pushed); documentation checkpoint follows.
 
 ### 6.1 Exact accounting and operational oracles
 
