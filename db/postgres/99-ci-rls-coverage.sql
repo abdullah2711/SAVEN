@@ -447,26 +447,32 @@ reachable_relation_acls AS (
   WHERE a.grantee <> 0
 ),
 reachable_column_acls AS (
-  SELECT a.grantee, att.attrelid AS rel_oid, a.privilege_type AS privilege
+  SELECT a.grantee, att.attrelid AS rel_oid, att.attname, a.privilege_type AS privilege
   FROM pg_attribute att
   JOIN reachable_relation_details rd ON rd.oid = att.attrelid
   CROSS JOIN LATERAL aclexplode(att.attacl) a
   WHERE att.attacl IS NOT NULL AND att.attnum > 0 AND NOT att.attisdropped AND a.grantee <> 0
 ),
+-- The endpoint profile follows the actual connected principal as well as a switched
+-- runtime role. An associated login is a member of its runtime class (NOINHERIT), so
+-- its direct grants are the only authority it exercises as itself; including it here
+-- makes child policy, view ancestry and endpoint checks evaluate that reachable path.
+-- It does not make the login equivalent to the runtime role: a direct login grant on a
+-- reachable endpoint is independently refused below so authority stays behind SET ROLE.
 runtime_read_endpoints AS (
   SELECT DISTINCT ra.rel_oid
   FROM actors a
   JOIN reachable_relation_acls ra
     ON ra.grantee = a.actor_oid
     OR EXISTS (SELECT 1 FROM role_closure rc WHERE rc.member = a.actor_oid AND rc.granted = ra.grantee)
-  WHERE a.actor_kind = 'runtime' AND ra.privilege = 'SELECT'
+  WHERE a.actor_kind IN ('runtime', 'login') AND ra.privilege = 'SELECT'
   UNION
   SELECT DISTINCT ca.rel_oid
   FROM actors a
   JOIN reachable_column_acls ca
     ON ca.grantee = a.actor_oid
     OR EXISTS (SELECT 1 FROM role_closure rc WHERE rc.member = a.actor_oid AND rc.granted = ca.grantee)
-  WHERE a.actor_kind = 'runtime' AND ca.privilege = 'SELECT'
+  WHERE a.actor_kind IN ('runtime', 'login') AND ca.privilege = 'SELECT'
 ),
 runtime_write_endpoints AS (
   SELECT ra.rel_oid,
@@ -476,7 +482,7 @@ runtime_write_endpoints AS (
   JOIN reachable_relation_acls ra
     ON ra.grantee = a.actor_oid
     OR EXISTS (SELECT 1 FROM role_closure rc WHERE rc.member = a.actor_oid AND rc.granted = ra.grantee)
-  WHERE a.actor_kind = 'runtime' AND ra.privilege IN ('INSERT', 'UPDATE', 'DELETE')
+  WHERE a.actor_kind IN ('runtime', 'login') AND ra.privilege IN ('INSERT', 'UPDATE', 'DELETE')
   UNION
   SELECT ca.rel_oid,
          CASE ca.privilege WHEN 'INSERT' THEN 'a' WHEN 'UPDATE' THEN 'w' END AS code,
@@ -485,7 +491,28 @@ runtime_write_endpoints AS (
   JOIN reachable_column_acls ca
     ON ca.grantee = a.actor_oid
     OR EXISTS (SELECT 1 FROM role_closure rc WHERE rc.member = a.actor_oid AND rc.granted = ca.grantee)
-  WHERE a.actor_kind = 'runtime' AND ca.privilege IN ('INSERT', 'UPDATE')
+  WHERE a.actor_kind IN ('runtime', 'login') AND ca.privilege IN ('INSERT', 'UPDATE')
+),
+-- Direct authority held by an associated login on a tenant-reachable object. Existing
+-- LOGIN_DIRECT_COVERED_PRIVILEGE covers relations in the three application schemas;
+-- this extends the same fail-closed rule to reachable views/children that live outside
+-- them (for example a public inheritance child), where the login would act as itself
+-- under that object's own policies rather than the customer admission policy.
+reachable_login_relation_privileges AS (
+  SELECT rl.oid, rl.rolname, rd.nspname, rd.relname, ra.privilege
+  FROM runtime_logins rl
+  JOIN reachable_relation_acls ra ON ra.grantee = rl.oid
+  JOIN reachable_relation_details rd ON rd.oid = ra.rel_oid
+  WHERE ra.privilege IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+    AND NOT EXISTS (SELECT 1 FROM covered_relations cr WHERE cr.oid = ra.rel_oid)
+),
+reachable_login_column_privileges AS (
+  SELECT rl.oid, rl.rolname, rd.nspname, rd.relname, ca.attname, ca.privilege
+  FROM runtime_logins rl
+  JOIN reachable_column_acls ca ON ca.grantee = rl.oid
+  JOIN reachable_relation_details rd ON rd.oid = ca.rel_oid
+  WHERE ca.privilege IN ('SELECT', 'INSERT', 'UPDATE')
+    AND NOT EXISTS (SELECT 1 FROM covered_relations cr WHERE cr.oid = ca.rel_oid)
 ),
 endpoint_ancestors(oid, path) AS (
   SELECT rel_oid AS oid, ARRAY[rel_oid] FROM runtime_read_endpoints
@@ -1280,6 +1307,18 @@ violations (kind, object, detail) AS (
   SELECT 'LOGIN_DIRECT_COVERED_PRIVILEGE', p.rolname || ' -> ' || p.signature,
          'runtime login holds a direct covered function privilege'
   FROM direct_login_function_privileges p
+  UNION ALL
+  SELECT 'LOGIN_DIRECT_REACHABLE_PRIVILEGE',
+         p.rolname || ' -> ' || p.nspname || '.' || p.relname || ':' || p.privilege,
+         'associated login holds a direct ' || p.privilege ||
+         ' grant on a tenant-reachable endpoint; runtime authority must be assumed through SET ROLE'
+  FROM reachable_login_relation_privileges p
+  UNION ALL
+  SELECT 'LOGIN_DIRECT_REACHABLE_PRIVILEGE',
+         p.rolname || ' -> ' || p.nspname || '.' || p.relname || '.' || p.attname || ':' || p.privilege,
+         'associated login holds a direct column ' || p.privilege ||
+         ' grant on a tenant-reachable endpoint; runtime authority must be assumed through SET ROLE'
+  FROM reachable_login_column_privileges p
 
   -- ---- 8.6 Ownership, bypass, role switching and unknown principals -------
   UNION ALL

@@ -158,7 +158,7 @@ test('PIVOT-008 static contract: manifest, effective checks and fail-closed runn
     'FORBIDDEN_RUNTIME_EXECUTE', 'MISSING_REQUIRED_EXECUTE', 'DEFINER_OWNER_EXCESS_AUTHORITY',
     'CUSTOMER_CROSS_SCHEMA_PRIVILEGE', 'AUTH_SERVICE_TENANT_PRIVILEGE',
     'OPERATOR_TENANT_PRIVILEGE', 'OPERATOR_AUTH_PRIVILEGE', 'FORBIDDEN_RUNTIME_PRIVILEGE',
-    'LOGIN_DIRECT_COVERED_PRIVILEGE', 'RUNTIME_ASSUMES_PRIVILEGED_ROLE',
+    'LOGIN_DIRECT_COVERED_PRIVILEGE', 'LOGIN_DIRECT_REACHABLE_PRIVILEGE', 'RUNTIME_ASSUMES_PRIVILEGED_ROLE',
     'CROSS_CLASS_ROLE_SWITCH', 'UNKNOWN_PRIVILEGED_PRINCIPAL', 'SAVEN_BYPASS_OR_SUPER',
     'PUBLIC_RELATION_PRIVILEGE', 'PUBLIC_COLUMN_PRIVILEGE',
   ]) {
@@ -817,6 +817,149 @@ test('PIVOT-008 transitive paths, default ACLs, owner excess and installed autho
       await db.adminQuery('ALTER TABLE auth.tenant_membership ENABLE TRIGGER tenant_membership_authority_gate_insert');
     }
     assert.equal(runCli(['--database', db.database]).status, 0);
+  });
+});
+
+test('PIVOT-008 associated login authority: direct reachable grants fail closed while SET ROLE stays green', async () => {
+  await withPivotDatabase(stack, async db => {
+    const customer = quoteRole(db.roles.customerApp);
+    const login = quoteRole(db.roles.logins.customerApp);
+    await seedTwoTenants(db);
+
+    // Control: the associated login is NOINHERIT, so it has no target-role authority
+    // as itself and must use SET ROLE. A direct grant is what would bypass that rule.
+    await assert.rejects(
+      () => db.asLogin('customerApp', client => client.query(
+        'SELECT 1 FROM tenant_data.accounts LIMIT 1',
+      )),
+      /permission denied/,
+      'the associated NOINHERIT login must use SET ROLE for target-role authority',
+    );
+
+    // A direct column read grant on a reachable child outside the covered schemas is an
+    // endpoint for the associated login, not only for the runtime class role.
+    const columnRows = await probe(db, [
+      'CREATE TABLE public.p8_login_col_child () INHERITS (tenant_data.accounts)',
+      `GRANT SELECT (code) ON public.p8_login_col_child TO ${login}`,
+    ]);
+    assert.ok(
+      rowsContain(columnRows, 'UNSAFE_PARTITION_PATH', /public\.p8_login_col_child:SELECT/),
+      kinds(columnRows),
+    );
+    assert.ok(
+      rowsContain(columnRows, 'LOGIN_DIRECT_REACHABLE_PRIVILEGE', /public\.p8_login_col_child\.code:SELECT/),
+      kinds(columnRows),
+    );
+
+    // The same profile covers a direct write grant, a column write grant and their
+    // normalized command codes.
+    const writeRows = await probe(db, [
+      'CREATE TABLE public.p8_login_write_child () INHERITS (tenant_data.accounts)',
+      `GRANT INSERT ON public.p8_login_write_child TO ${login}`,
+      `GRANT UPDATE (title) ON public.p8_login_write_child TO ${login}`,
+    ]);
+    assert.ok(
+      rowsContain(writeRows, 'UNSAFE_PARTITION_WRITE_PATH', /public\.p8_login_write_child:INSERT/),
+      kinds(writeRows),
+    );
+    assert.ok(
+      rowsContain(writeRows, 'UNSAFE_PARTITION_WRITE_PATH', /public\.p8_login_write_child:UPDATE/),
+      kinds(writeRows),
+    );
+    assert.ok(
+      rowsContain(writeRows, 'LOGIN_DIRECT_REACHABLE_PRIVILEGE', /public\.p8_login_write_child:INSERT/),
+      kinds(writeRows),
+    );
+    assert.ok(
+      rowsContain(writeRows, 'LOGIN_DIRECT_REACHABLE_PRIVILEGE', /public\.p8_login_write_child\.title:UPDATE/),
+      kinds(writeRows),
+    );
+
+    // Reachable view ancestry follows the login endpoint too, so the login cannot read
+    // a view owned by a SUPERUSER/BYPASSRLS principal as itself.
+    const viewRows = await probe(db, [
+      'CREATE VIEW public.p8_login_view AS SELECT * FROM tenant_data.accounts',
+      `GRANT SELECT ON public.p8_login_view TO ${login}`,
+    ]);
+    assert.ok(rowsContain(viewRows, 'UNSAFE_VIEW_OWNER', /public\.p8_login_view/), kinds(viewRows));
+    assert.ok(
+      rowsContain(viewRows, 'LOGIN_DIRECT_REACHABLE_PRIVILEGE', /public\.p8_login_view:SELECT/),
+      kinds(viewRows),
+    );
+
+    // Committed actual-CLI negative: a NOINHERIT customer login with a direct grant on
+    // an unsafe cross-schema child reads foreign rows as itself without SET ROLE.
+    await db.adminQuery(`
+      CREATE TABLE public.p8_login_live () INHERITS (tenant_data.accounts);
+      ALTER TABLE public.p8_login_live ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE public.p8_login_live FORCE ROW LEVEL SECURITY;
+      CREATE POLICY p8_login_live_p ON public.p8_login_live AS PERMISSIVE FOR ALL TO PUBLIC
+        USING (true) WITH CHECK (true);
+      CREATE POLICY p8_login_live_s ON public.p8_login_live AS RESTRICTIVE FOR ALL TO PUBLIC
+        USING (true) WITH CHECK (true);
+      GRANT SELECT ON public.p8_login_live TO ${login};
+      INSERT INTO public.p8_login_live(tenant_id, code, title) VALUES
+        ('${T1}', '1000', 'Cash A'), ('${T2}', '1000', 'Cash B');
+    `);
+    try {
+      const observed = await db.asLogin('customerApp', async client => ({
+        own: (await client.query(
+          `SELECT count(*)::int AS n FROM public.p8_login_live WHERE tenant_id = '${T1}'`,
+        )).rows[0].n,
+        foreign: (await client.query(
+          `SELECT count(*)::int AS n FROM public.p8_login_live WHERE tenant_id = '${T2}'`,
+        )).rows[0].n,
+      }));
+      assert.deepEqual(observed, {own: 1, foreign: 1}, 'a direct login grant reaches foreign rows as itself');
+
+      const refused = runCli(['--database', db.database]);
+      assert.notEqual(refused.status, 0);
+      assert.match(refused.stderr, /LOGIN_DIRECT_REACHABLE_PRIVILEGE .*public\.p8_login_live:SELECT/);
+      assert.match(refused.stderr, /UNSAFE_PARTITION_PATH public\.p8_login_live:SELECT/);
+      assert.equal(
+        (await db.adminQuery('SELECT count(*)::int AS n FROM public.p8_login_live')).rows[0].n,
+        2,
+        'the direct login read must not delete or alter the seeded endpoint rows',
+      );
+    } finally {
+      await db.adminQuery('DROP TABLE IF EXISTS public.p8_login_live CASCADE');
+    }
+
+    // Restoration and accepted control: no direct login grant, canonical policies on the
+    // child, and normal SET ROLE for customer_app is green with own/foreign isolation.
+    await db.adminQuery(`
+      CREATE TABLE public.p8_login_control () INHERITS (tenant_data.accounts);
+      ALTER TABLE public.p8_login_control ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE public.p8_login_control FORCE ROW LEVEL SECURITY;
+      CREATE POLICY p8_login_control_i ON public.p8_login_control AS PERMISSIVE FOR ALL TO PUBLIC
+        USING (tenant_id = tenant_data.current_tenant_id())
+        WITH CHECK (tenant_id = tenant_data.current_tenant_id());
+      CREATE POLICY p8_login_control_s ON public.p8_login_control AS RESTRICTIVE FOR ALL TO PUBLIC
+        USING (tenant_id = tenant_data.current_tenant_id())
+        WITH CHECK (tenant_id = tenant_data.current_tenant_id());
+      CREATE POLICY p8_login_control_a ON public.p8_login_control AS RESTRICTIVE FOR ALL TO ${customer}
+        USING (tenant_id = tenant_data.current_tenant_id()
+               AND tenant_data.session_admitted(tenant_data.current_tenant_id(), tenant_data.current_user_id()))
+        WITH CHECK (tenant_id = tenant_data.current_tenant_id()
+               AND tenant_data.session_admitted(tenant_data.current_tenant_id(), tenant_data.current_user_id()));
+      GRANT SELECT ON public.p8_login_control TO ${customer};
+      INSERT INTO public.p8_login_control(tenant_id, code, title) VALUES
+        ('${T1}', '1000', 'Cash A'), ('${T1}', '4000', 'Revenue A'), ('${T2}', '1000', 'Cash B');
+    `);
+    try {
+      const control = await asUser(db, T1, U1, async client => ({
+        own: (await client.query('SELECT count(*)::int AS n FROM public.p8_login_control')).rows[0].n,
+        foreign: (await client.query(
+          `SELECT count(*)::int AS n FROM public.p8_login_control WHERE tenant_id = '${T2}'`,
+        )).rows[0].n,
+      }));
+      assert.deepEqual(control, {own: 2, foreign: 0});
+      assert.equal(runCli(['--database', db.database]).status, 0);
+    } finally {
+      await db.adminQuery('DROP TABLE IF EXISTS public.p8_login_control CASCADE');
+    }
+
+    assert.deepEqual(await coverage(db), []);
   });
 });
 
