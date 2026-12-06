@@ -208,3 +208,54 @@ trusting a balanced total or a posted status:
 - Print PDF/thermal output was not generated in this environment.
 - No production deployment, DNS/TLS/tunnel change, customer migration, cutover, owner acceptance or
   independent supervisor acceptance is claimed.
+
+## 7. Second independent-review addendum — 6 December 2026
+
+This addendum records corrections after the independent review of `f213087` / implementation
+`4786c4e`. It retains all prior evidence as history.
+
+### 7.1 Independently reproduced findings
+
+| # | Finding | Correction and exact evidence |
+|---|---|---|
+| 1 | Backdated issue left later weighted-average issue at PKR 100 instead of 116.67 | Sequence-aware bounded stream propagation recalculates later issues and posts dated adjustments. Oracle: later issue changes from 75.00 to 83.33 after a 5-unit backdated issue; the adjustment journal carries 8.33. |
+| 2 | Backdated revaluation left later issue at PKR 50 instead of 100 | `inventory.revalue` propagates the revised pool to later issues. Oracle: 10@10 receipt, 5 issued at 50, +100 revaluation, later 5-unit issue changes to 100. |
+| 3 | Paid PKR 500 invoice return produced unexplained negative AR | Invoice rows expose signed credit; reconciliation expected control = open − credits; refunds and credit reallocation are dated evidence. Oracle: balance 0, credit 500, AR difference 0. Refund oracle: credit 0 and difference 0. |
+| 4 | WIP consumption valued PKR 100 instead of inventory-engine 114.55 | WIP now calls canonical inventory valuation. Oracle: 10@10 + 10@30 inventory, WIP requests 100; canonical consumption and WIP value are 200, stock movement −200. |
+| 5 | Three returns of PKR 299 each calculated 99.67 and refused the third | Cumulative residual allocation. Oracle: 99.67 + 99.66 + 99.67 = 299.00 exactly; all three post. |
+| 6 | 0.025 returned from 0.125 left 0.095 | Return quantities use item/UOM precision only. Oracle: after 0.025, the remaining 0.100 is accepted; total 0.125. |
+| 7 | Precision fields disagreed | `quantityPrecision` resolves explicit `quantityPrecision`, then `qtyDecimals`, then UOM; item editor, command, import, inventory, WIP, returns and POS use it. Oracle: ITM-PACK = 2, qtyDecimals 4 = 4, explicit override = 2. |
+| 8 | Trial balance 1–30 Nov with as-at 10 Nov returned full-month balances | As-at journal reads exclude later documents; reports expose applied dates. Oracle: 1–30 Nov with as-of 10 Nov equals the 1–10 Nov trial balance. |
+
+### 7.2 Additional lifecycle evidence
+
+- A credit application is released when its source or target document is cancelled; the source
+  credit is restored without rewriting the original application.
+- Refund payments linked to returns reduce credit through `refundedFor`; they are not treated as
+  settlement allocations.
+- Settlement release/deletion remains append-only.
+- Stock movement values are monetary; quantity precision is independent.
+- The command catalogue now has 32 commands, including `inventory.revalue` and
+  `payments.credit.allocate`.
+
+### 7.3 Verification
+
+| Check | Result |
+|---|---|
+| `npm run design:test` | **318 tests / 318 pass / 0 fail** |
+| `npm run check` | PASS: 212 JavaScript files parsed; capability runtime matches contract |
+| `python3 tools/validate_plan.py` | PASS: 269 requirements, 20 families |
+| `npm run native:test` | 71/71 pass (retained native scope) |
+| Targeted browser journeys after the final correction | POS, invoice, stock, WIP release, procure-to-pay, trial, order-to-cash, payment lifecycle, lifecycle and document actions pass |
+| Full browser suite | Rerun result recorded in the final checkpoint |
+| `npm run design:audit` | Existing 220-route/1,320-check audit retained; rerun recorded in the final checkpoint |
+
+### 7.4 Boundaries
+
+- Native invoice posting/approval, POS sale/return/void lifecycle, manufacturing operation
+  commands, asset/payroll/tax lifecycle, configuration/access/import command families and generated
+  typed read contracts remain incomplete.
+- PostgreSQL/Rust enforcement, RLS, durable outbox, migrations, restore and concurrency evidence are
+  not implemented in this browser fixture.
+- No production deployment, DNS/TLS/tunnel change, cutover, live provider activation or independent
+  acceptance is claimed.

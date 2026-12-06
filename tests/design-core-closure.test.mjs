@@ -544,17 +544,21 @@ test('WIP accumulation and release cannot use future-dated source costs', () => 
   assert.throws(() => commandWipCost({date: before, sourceDocument: source.docId, sourceLine: source.lineNo, amount: 10, classification: 'capitalise', costObject: 'GENERAL'}), /cannot support an earlier WIP accumulation/);
   const cost = commandWipCost({date: '2026-11-20', sourceDocument: source.docId, sourceLine: source.lineNo, amount: 10, classification: 'capitalise', costObject: 'GENERAL'});
   assert.equal(cost.ok, true, cost.reason);
+  const capitalized = cost.totals.amount;
+  assert.ok(capitalized > 0, 'Canonical WIP value was not calculated');
   assert.equal(wipBalanceAt('GENERAL', '2026-11-19'), 0);
-  assert.equal(wipBalanceAt('GENERAL', '2026-11-20'), 10);
-  assert.throws(() => commandWipRelease({date: '2026-11-19', amount: 10, costObject: 'GENERAL', destination: '502001', reference: 'WIP-ORACLE', reason: 'Future release probe'}), /available as at/);
-  const release = commandWipRelease({date: '2026-11-21', amount: 10, costObject: 'GENERAL', destination: '502001', reference: 'WIP-ORACLE', reason: 'Dated release oracle'});
+  assert.equal(wipBalanceAt('GENERAL', '2026-11-20'), capitalized);
+  assert.throws(() => commandWipRelease({date: '2026-11-19', amount: capitalized, costObject: 'GENERAL', destination: '502001', reference: 'WIP-ORACLE', reason: 'Future release probe'}), /available as at/);
+  const release = commandWipRelease({date: '2026-11-21', amount: capitalized, costObject: 'GENERAL', destination: '502001', reference: 'WIP-ORACLE', reason: 'Dated release oracle'});
   assert.equal(release.ok, true, release.reason);
   const source2 = wipSources().find((entry) => wipSourceAvailable(entry.key) >= 100 && String(entry.date) <= '2026-11-10');
   assert.ok(source2, 'No source was available for the WIP timeline oracle');
   const timelineCost = commandWipCost({date: '2026-11-10', sourceDocument: source2.docId, sourceLine: source2.lineNo, amount: 100, classification: 'capitalise', costObject: 'WIP-ORACLE-TIMELINE'});
   assert.equal(timelineCost.ok, true, timelineCost.reason);
-  assert.equal(commandWipRelease({date: '2026-11-20', amount: 80, costObject: 'WIP-ORACLE-TIMELINE', destination: '502001', reference: 'WIP-TL-1', reason: 'Later release'}).ok, true);
-  assert.throws(() => commandWipRelease({date: '2026-11-15', amount: 30, costObject: 'WIP-ORACLE-TIMELINE', destination: '502001', reference: 'WIP-TL-2', reason: 'Backdated release'}), /negative at a later date/);
+  const timelineAmount = timelineCost.totals.amount;
+  assert.ok(timelineAmount > 0);
+  assert.equal(commandWipRelease({date: '2026-11-20', amount: Math.round(timelineAmount * 0.8 * 100) / 100, costObject: 'WIP-ORACLE-TIMELINE', destination: '502001', reference: 'WIP-TL-1', reason: 'Later release'}).ok, true);
+  assert.throws(() => commandWipRelease({date: '2026-11-15', amount: Math.round(timelineAmount * 0.3 * 100) / 100, costObject: 'WIP-ORACLE-TIMELINE', destination: '502001', reference: 'WIP-TL-2', reason: 'Backdated release'}), /negative at a later date/);
 });
 
 

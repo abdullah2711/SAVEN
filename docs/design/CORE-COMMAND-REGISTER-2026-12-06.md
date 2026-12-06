@@ -119,3 +119,58 @@ behaviour and consumers. It is not acceptance evidence and does not claim produc
   intent, not production delivery.
 - Studio, AI and integrations call these same commands and typed reads. They do not write Core
   tables directly.
+
+## 7. Second independent-review corrections — 6 December 2026
+
+This section records the authoritative rules added after the independent review of `f213087`.
+It supersedes narrower statements above where they conflict.
+
+### 7.1 Added command
+
+| Command | Effect | Dependencies | Consumers |
+|---|---|---|---|
+| `payments.credit.allocate` | Apply a retained customer/supplier credit balance to another document of the same party and control account | source/target party and kind, effective date, source credit available at date, target open balance, posted state | Credit-note/register actions, settlement commands, future Core UI |
+
+The application is a dated settlement/credit relationship, not a cash receipt and not a second journal. The underlying control account total is unchanged within one party account; the source credit decreases and the target open balance decreases by the same amount.
+
+### 7.2 Inventory valuation propagation
+
+- A backdated receipt, issue, revaluation or transfer invokes `previewStreamValuation` for the affected item/warehouse stream and posts dated adjustments for every later issue/COGS value that changes.
+- Source movement identity and sequence are retained so same-date later movements are included and the source movement itself is excluded.
+- Stock movement **values** are monetary (2 dp); quantities remain at the item precision. Unit costs may retain higher precision for cost-layer calculation.
+- WIP consumption uses the canonical `issueValuation`/`batchIssueCost` result. The source line's requested amount controls eligibility; the WIP journal and cost record use the inventory engine's valuation.
+
+### 7.3 Returns and residual allocation
+
+- Return quantity is rounded only through `quantityPrecision` (explicit, `qtyDecimals`, then UOM), never through currency rounding.
+- Return net/tax is allocated by cumulative residual: for source line with original quantity Q, original net N and prior returned quantity q, the current return receives `round2(N × (q+r)/Q) − round2(N × q/Q)` (with the full quantity receiving exactly N). Tax uses the same rule.
+- This makes three partial returns of a PKR 299 line sum to 299.00 exactly and permits the final return without over/under-refusing.
+- Return records retain the allocated net/tax/gross per line; later corrections use the retained line values.
+
+### 7.4 Credit balances and refunds
+
+- Invoice/bill rows expose `balance` (open debit) and `credit` (unapplied credit) from a signed outstanding position.
+- Settlement reconciliation includes `credits`; expected control is `open − credits`, not `open` alone. A paid-and-returned invoice therefore reconciles to a customer credit, not an unexplained negative.
+- Refund payments linked to a return reduce `credit`; `refundedFor` is effective-dated.
+- `payments.credit.allocate` reallocates a credit to another document of the same party. Reallocation is retained as dated evidence and does not duplicate cash or ledger effects.
+- Settlement release/deletion remains append-only lifecycle evidence; credit applications retain their own identity and effective date.
+
+### 7.5 Reporting dates
+
+- An as-at ledger read contains only documents effective on or before the as-at date.
+- A trial balance with `from=1 Nov`, `to=30 Nov`, `asOf=10 Nov` reports the 10 Nov historical position, not the full-month closing position.
+- `report.read` returns the applied `from`, `to`, `asOf`, filters and totals so callers can reproduce the exact historical projection.
+
+### 7.6 Precision contract
+
+One authoritative quantity-precision function applies to master data, item editors, imports, commands, inventory, WIP, returns, POS and manufacturing:
+
+1. explicit `quantityPrecision` wins;
+2. legacy/master `qtyDecimals` next;
+3. unit-of-measure default last.
+
+Money is 2 dp at posting/value boundaries. Rates/unit costs may retain higher precision internally. Return quantities, allocations and residuals use quantity precision; return amounts and residual money use monetary precision.
+
+### 7.7 Remaining boundary
+
+The same rules now apply to the Core inventory/settlement paths. Native invoice posting/approval, POS sale/return/void lifecycle, manufacturing operation commands, full asset/payroll/tax lifecycle commands, settings/access/import command families and generated read contracts still require the remaining command consolidation recorded in the completion register.

@@ -234,3 +234,55 @@ follows.
   RLS, migrations, restore and concurrency proof remain external.
 - No production deployment, DNS/TLS/tunnel change, migration/cutover, live provider activation,
   owner acceptance or independent supervisor acceptance is claimed.
+
+## 9. Second independent-review corrections — 6 December 2026
+
+Governing direction: the independent supervisor's second review of `f213087` / implementation
+`4786c4e`. The prior register is retained as history.
+
+### 9.1 Findings and correction position
+
+| # | Independent finding | Correction | Retained evidence |
+|---|---|---|---|
+| 1 | Backdated issue does not recalculate later weighted-average issue values | Canonical issues now invoke sequence-aware bounded stream propagation; later issue values and COGS adjustment journals are recalculated | `a backdated issue recalculates every later issue...` |
+| 2 | Backdated revaluation does not propagate to later issues | `inventory.revalue` propagates revised pool values through later issue valuations with dated adjustments | `a backdated revaluation recalculates later issue...` |
+| 3 | Paid-document return creates unexplained negative AR | Signed outstanding now exposes `credit`; reconciliation expects `open − credits`; refunds and credit reallocation are dated settlement evidence | `a fully settled invoice return...`, refund and reallocation tests |
+| 4 | WIP consumption uses source-line amount instead of inventory valuation | WIP uses canonical `issueValuation`/`batchIssueCost`; requested source amount and capitalised inventory value are retained separately | `WIP inventory consumption uses the canonical...` |
+| 5 | Three returns of PKR 299 each calculate 99.67 and refuse the final return | Cumulative residual allocation: each return gets the difference between cumulative rounded net/tax at prior and current quantities; final quantity receives exact residual | `partial returns use cumulative residual...` |
+| 6 | 0.025 return from 0.125 leaves 0.095 | Return quantities use only item/UOM precision; no currency rounding in prior-quantity or remaining-quantity calculations | `partial-return quantities are never...` |
+| 7 | `qtyDecimals`, `quantityPrecision` and UOM defaults disagree | One contract: explicit `quantityPrecision`, then `qtyDecimals`, then UOM default. Master forms, command upsert, imports and inventory all consume it | `quantity precision has one...` |
+| 8 | Trial balance with 1–30 Nov and as-at 10 Nov returns full-month balances | As-at ledger reads exclude later documents; report returns applied from/to/asOf and historical totals | `an explicit report as-at date...` |
+
+### 9.2 System-wide rules added
+
+- Inventory valuation propagation is bounded to the affected item/warehouse stream, sequence-aware
+  for same-date movements, and posts corrections at each affected issue date. The source movement is
+  excluded; later movements are recalculated from the authoritative costing policy.
+- WIP inventory consumption always uses the canonical inventory valuation result. The source line's
+  requested amount controls source eligibility; it is not a substitute stock cost.
+- Return net/tax uses cumulative residual allocation; return quantity and capacity use quantity
+  precision only.
+- Settlement positions are signed: open debit and credit balance are separate. Reconciliation is
+  `open − credits`. Refunds and credit applications are dated, linked settlement evidence.
+- `payments.credit.allocate` adds dated same-party credit reallocation without duplicating cash or
+  control-account effects; cancellation releases the application as lifecycle evidence.
+- `journalDocs(asOf)` and `postedDocs(asOf)` exclude later-dated documents. Reports expose the applied
+  dates, filters and totals.
+- Stock movement values are monetary; quantities retain item precision. Unit costs may retain higher
+  precision internally.
+
+### 9.3 Verification position
+
+- `npm run design:test`: **318 tests / 318 pass / 0 fail**.
+- Retained architecture regressions: 27 tests.
+- Command catalogue: 32 commands, including `payments.credit.allocate` and `inventory.revalue`.
+- `npm run check`: PASS; plan validation PASS; native scope 71/71 pass.
+- Full browser and route audit: recorded in `CORE-COMPLETION-EVIDENCE-2026-12-05.md` §7 after the
+  final rerun.
+
+### 9.4 Remaining gap
+
+The Core command/read catalogue is still not complete. Native invoice posting/approval, POS
+sale/return/void lifecycle, manufacturing operation commands, asset/payroll/tax lifecycle commands,
+configuration/access/import command families, generated typed reads and Rust/PostgreSQL production
+enforcement remain. No acceptance or production deployment is claimed.

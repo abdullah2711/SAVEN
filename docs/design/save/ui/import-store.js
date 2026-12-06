@@ -7,7 +7,7 @@ import {registerArray, registerValue, runTransaction} from './transaction.js';
 export const IMPORT_TYPES = [
   {id: 'coa', label: 'Chart of accounts', opening: false, columns: ['Code', 'Name', 'Head', 'Group', 'Control', 'Currency']},
   {id: 'parties', label: 'Customers and suppliers', opening: false, columns: ['Code', 'Name', 'Type', 'Group', 'Terms (days)', 'Credit limit']},
-  {id: 'items', label: 'Items and warehouses', opening: false, columns: ['Code', 'Name', 'Unit', 'Group', 'Sale price', 'Cost', 'Tracked', 'Barcode']},
+  {id: 'items', label: 'Items and warehouses', opening: false, columns: ['Code', 'Name', 'Unit', 'Group', 'Sale price', 'Cost', 'Tracked', 'Barcode', 'Quantity decimals']},
   {id: 'opening-receivables', label: 'Opening receivables', opening: true, columns: ['Party code', 'Reference', 'Document date', 'Due date', 'Original amount', 'Notes']},
   {id: 'opening-payables', label: 'Opening payables', opening: true, columns: ['Party code', 'Reference', 'Document date', 'Due date', 'Original amount', 'Notes']},
   {id: 'opening-gl', label: 'Opening general ledger', opening: true, columns: ['Account code', 'Reference', 'Date', 'Debit', 'Credit', 'Narrative']},
@@ -161,6 +161,8 @@ export function validateImport({type: typeId, text: csvText, mapping = {}, ctx =
       requireNumber(v, 'Sale price', row.row, rowErrors);
       requireNumber(v, 'Cost', row.row, rowErrors);
       if (text(v.Tracked) !== '' && !['yes', 'no', 'true', 'false', '1', '0'].includes(norm(v.Tracked))) rowErrors.push('Tracked must be yes or no');
+      const decimalsRaw = text(v['Quantity decimals'] || v['Qty decimals'] || v.Decimals);
+      if (decimalsRaw !== '' && (!Number.isInteger(Number(decimalsRaw)) || Number(decimalsRaw) < 0 || Number(decimalsRaw) > 6)) rowErrors.push('Quantity decimals must be an integer from 0 to 6');
     } else if (typeId === 'opening-receivables' || typeId === 'opening-payables') {
       const kind = typeId === 'opening-receivables' ? 'customer' : 'supplier';
       const code = text(v['Party code']);

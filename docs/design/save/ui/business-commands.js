@@ -86,6 +86,17 @@ export const COMMAND_DEFINITIONS = [
     },
   },
   {
+    id: 'payments.credit.allocate', version: 1, product: 'core', permission: 'accounting.payments.edit',
+    summary: 'Apply a customer or supplier credit balance to another document of the same party without duplicating cash or ledger effects.',
+    payload: {
+      kind: {type: 'string', required: false, default: 'sales', enum: ['sales', 'purchase']},
+      source: {type: 'string', required: true},
+      target: {type: 'string', required: true},
+      amount: {type: 'money-positive', required: true},
+      date: {type: 'date', required: true},
+    },
+  },
+  {
     id: 'payments.advance.create', version: 1, product: 'core', permission: 'accounting.advances.create',
     summary: 'Record a customer receipt or supplier payment on account, with the appropriate advance control posting.',
     payload: {
@@ -300,6 +311,7 @@ export const COMMAND_DEFINITIONS = [
       tracked: {type: 'boolean', required: false, default: false},
       salePrice: {type: 'money-nonnegative', required: false, default: 0},
       purchasePrice: {type: 'money-nonnegative', required: false, default: 0},
+      quantityPrecision: {type: 'number-nonnegative', required: false, default: 0},
     },
   },
   {

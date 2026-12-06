@@ -67,7 +67,11 @@ export const UOM_PRECISION = {piece: 3, litre: 3, hour: 2, month: 2, sqm: 2, lot
 export function quantityPrecision(itemOrCode) {
   const code = typeof itemOrCode === 'string' ? itemOrCode : itemOrCode?.code;
   const item = ITEMS.find((entry) => entry.code === code) || (typeof itemOrCode === 'object' ? itemOrCode : {});
-  return Number.isInteger(item.quantityPrecision) ? item.quantityPrecision : (UOM_PRECISION[item.unit] ?? 3);
+  // One precision contract: explicit quantityPrecision wins, then the legacy
+  // qtyDecimals master-data field, then the unit-of-measure default.
+  if (Number.isInteger(item.quantityPrecision)) return item.quantityPrecision;
+  if (Number.isInteger(item.qtyDecimals)) return item.qtyDecimals;
+  return UOM_PRECISION[item.unit] ?? 3;
 }
 export function roundQuantity(qty, itemOrCode) {
   const precision = quantityPrecision(itemOrCode);

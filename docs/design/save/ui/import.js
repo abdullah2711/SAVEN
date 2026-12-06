@@ -207,7 +207,11 @@ function applyRows(typeId, rows, ctx, batchNo) {
     }
     if (typeId === 'items') {
       const code = String(v.Code).trim();
-      ITEMS.push({code, name: String(v.Name).trim(), group: String(v.Group || '').trim() || 'Imported', unit: String(v.Unit || '').trim() || 'each', description: '', income: '402001', expense: '502001', tax: 'TAX-0001', salesTax: 'TAX-0001', purchaseTax: '', tracked: ['yes', 'true', '1'].includes(String(v.Tracked).toLowerCase()), salePrice: round2(v['Sale price']), purchasePrice: round2(v.Cost), reorder: 0, leadTime: 0, status: 'Active', batchPolicy: 'optional', batchMethod: 'fifo', barcode: String(v.Barcode || '').trim()});
+      const unit = String(v.Unit || '').trim() || 'each';
+      const decimalsRaw = v['Quantity decimals'] ?? v['Qty decimals'] ?? v.Decimals;
+      const decimals = decimalsRaw !== undefined && decimalsRaw !== '' && Number.isInteger(Number(decimalsRaw)) ? Number(decimalsRaw) : null;
+      if (decimals !== null && (decimals < 0 || decimals > 6)) throw new Error(`Item ${code} quantity decimals must be from 0 to 6.`);
+      ITEMS.push({code, name: String(v.Name).trim(), group: String(v.Group || '').trim() || 'Imported', unit, description: '', income: '402001', expense: '502001', tax: 'TAX-0001', salesTax: 'TAX-0001', purchaseTax: '', tracked: ['yes', 'true', '1'].includes(String(v.Tracked).toLowerCase()), salePrice: round2(v['Sale price']), purchasePrice: round2(v.Cost), reorder: 0, leadTime: 0, ...(decimals === null ? {} : {quantityPrecision: decimals, qtyDecimals: decimals}), status: 'Active', batchPolicy: 'optional', batchMethod: 'fifo', barcode: String(v.Barcode || '').trim()});
       return code;
     }
     if (typeId === 'opening-receivables' || typeId === 'opening-payables') {

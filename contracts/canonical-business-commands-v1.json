@@ -365,6 +365,50 @@
       "preview": true
     },
     {
+      "id": "payments.credit.allocate",
+      "version": 1,
+      "product": "core",
+      "permission": "accounting.payments.edit",
+      "summary": "Apply a customer or supplier credit balance to another document of the same party without duplicating cash or ledger effects.",
+      "payload": {
+        "kind": {
+          "type": "string",
+          "required": false,
+          "default": "sales",
+          "enum": [
+            "sales",
+            "purchase"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "required": true
+        },
+        "target": {
+          "type": "string",
+          "required": true
+        },
+        "amount": {
+          "type": "money-positive",
+          "required": true
+        },
+        "date": {
+          "type": "date",
+          "required": true
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "amount",
+        "date"
+      ],
+      "implementedInFixture": true,
+      "idempotent": true,
+      "sourceAttribution": true,
+      "preview": true
+    },
+    {
       "id": "payments.advance.apply",
       "version": 1,
       "product": "core",
@@ -1166,6 +1210,11 @@
         },
         "purchasePrice": {
           "type": "money-nonnegative",
+          "required": false,
+          "default": 0
+        },
+        "quantityPrecision": {
+          "type": "number-nonnegative",
           "required": false,
           "default": 0
         }

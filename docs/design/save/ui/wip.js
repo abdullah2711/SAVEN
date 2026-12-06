@@ -128,7 +128,7 @@ export function wipSources() {
   return sources;
 }
 function sourceKey(cost) { return cost.sourceKey || cost.sourceRef || `${cost.sourceId || ''}|${cost.sourceLine || ''}`; }
-function sourceAllocated(key, asOf = '') { return round2(PROJECT_COSTS.filter((c) => wipCostEffectiveAt(c, asOf || '9999-12-31') && sourceKey(c) === key).reduce((n, c) => n + Number(c.amount || 0), 0)); }
+function sourceAllocated(key, asOf = '') { return round2(PROJECT_COSTS.filter((c) => wipCostEffectiveAt(c, asOf || '9999-12-31') && sourceKey(c) === key).reduce((n, c) => n + Number(c.requestedAmount ?? c.amount ?? 0), 0)); }
 export function wipSourceAvailableAt(key, asOf = '') { const source = wipSources().find((s) => s.key === key); if (!source) return 0; if (asOf && String(source.date || '') > asOf) return 0; return round2(Math.max(0, source.amount - sourceAllocated(key, asOf))); }
 export function wipSourceAvailable(key) { return wipSourceAvailableAt(key, ''); }
 export const wipBalanceAt = (object, asOf = '') => round2(PROJECT_COSTS.filter((c) => wipCostEffectiveAt(c, asOf) && (!object || costObjectOf(c) === object) && c.classification === 'capitalise').reduce((n, c) => n + c.amount, 0) - PROJECT_WIP_RELEASES.filter((r) => wipReleaseEffectiveAt(r, asOf) && (!object || costObjectOf(r) === object)).reduce((n, r) => n + wipReleaseAmountAt(r, asOf), 0));
@@ -301,22 +301,24 @@ function issueInventoryForWip({source, amount, date, id}) {
   if (issueQty > available + tolerance) throw new Error(`Only ${available} of ${source.item} is available in ${warehouse} as at ${date}; the WIP capitalisation needs ${issueQty}.`);
   const timeline = stockTimelineProblem({item: source.item, warehouse, proposed: {id: 'MV-WIP-PROPOSED-' + id, date, type: 'issue', item: source.item, warehouse, qty: -issueQty, value: -Number(amount), source: 'WIP cost', sourceType: 'wip-cost-issue'}});
   if (timeline) throw new Error(timeline);
-  const picks = batchPolicyOf(source.item) === 'none'
-    ? [{batch: '', qty: issueQty, unitCost: Number(amount) / issueQty}]
-    : allocateBatches(source.item, warehouse, issueQty, '', date);
-  let left = round2(amount);
-  const movements = picks.map((pick, index) => {
-    const value = index === picks.length - 1 ? left : round2(Number(amount) * (Number(pick.qty) / issueQty));
-    left = round2(left - value);
-    return registerStockMovement({
-      id: `MV-WIP-${id}-${index + 1}`, date, type: 'issue', item: source.item, warehouse,
-      qty: -Number(pick.qty), unitCost: Number(pick.qty) ? value / Number(pick.qty) : 0, value: -value,
-      source: 'WIP cost', sourceType: 'wip-cost-issue', sourceDocument: source.docId, reference: id,
-      project: '', location: warehouse, reason: `WIP cost ${id}`, batch: pick.batch || '',
-      wipAccount: WIP_ACCOUNT, inventoryAccount: source.account, cogsAccount: WIP_ACCOUNT,
-    });
-  });
-  return movements;
+  let picks;
+  if (batchPolicyOf(source.item) === 'none') {
+    const valuation = issueValuation({item: source.item, warehouse, qty: issueQty, date});
+    picks = [{batch: '', qty: issueQty, unitCost: valuation.unitCost, value: valuation.value}];
+  } else {
+    const allocated = allocateBatches(source.item, warehouse, issueQty, '', date);
+    picks = batchIssueCost({item: source.item, warehouse, qty: issueQty, date, picks: allocated});
+  }
+  const value = round2(picks.reduce((sum, pick) => sum + Number(pick.value || 0), 0));
+  if (!(value > 0)) throw new Error('The canonical inventory engine returned no value for the WIP consumption.');
+  const movements = picks.map((pick, index) => registerStockMovement({
+    id: `MV-WIP-${id}-${index + 1}`, date, type: 'issue', item: source.item, warehouse,
+    qty: -Number(pick.qty), unitCost: Number(pick.unitCost) || 0, value: -round2(Number(pick.value) || 0),
+    source: 'WIP cost', sourceType: 'wip-cost-issue', sourceDocument: source.docId, reference: id,
+    project: '', location: warehouse, reason: `WIP cost ${id}`, batch: pick.batch || '',
+    wipAccount: WIP_ACCOUNT, inventoryAccount: source.account, cogsAccount: WIP_ACCOUNT,
+  }));
+  return {movements, value};
 }
 
 export function commandWipCost(payload, attribution = {}) {
@@ -329,27 +331,30 @@ export function commandWipCost(payload, attribution = {}) {
   if (String(source.date || '') > String(payload.date || '')) throw new Error(`The source line ${source.docId}:L${source.lineNo} is dated ${source.date}; it cannot support an earlier WIP accumulation on ${payload.date}.`);
   const available = wipSourceAvailableAt(source.key, payload.date);
   if (amount > available + 0.005) throw new Error(`The amount exceeds the ${available} remaining eligible amount on ${source.docId} line ${source.lineNo} as at ${payload.date}.`);
-  const totalAllocated = round2(PROJECT_COSTS.filter((cost) => !cost.reversed && sourceKey(cost) === source.key).reduce((sum, cost) => sum + Number(cost.amount || 0), 0));
+  const totalAllocated = round2(PROJECT_COSTS.filter((cost) => !cost.reversed && sourceKey(cost) === source.key).reduce((sum, cost) => sum + Number(cost.requestedAmount ?? cost.amount ?? 0), 0));
   if (totalAllocated + amount > Number(source.amount || 0) + 0.005) throw new Error(`A backdated accumulation would raise total allocations on ${source.docId} line ${source.lineNo} to ${round2(totalAllocated + amount)}, above the original eligible ${source.amount}.`);
   const id = 'WIP-C-' + String(PROJECT_COSTS.length + 1).padStart(4, '0');
   let journalId = '';
   let stockMovementIds = [];
+  let capitalized = amount;
   const costObject = String(payload.costObject || GENERAL_OBJECT).trim() || GENERAL_OBJECT;
   if (PROJECTS.some((p) => p.code === costObject) && !resourceAllowed('projects', costObject)) throw new Error('The cost object is outside the current resource scope.');
   const project = PROJECTS.some((p) => p.code === costObject) ? costObject : '';
   runTransaction(() => {
     let debit = payload.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
     if (source.inventoryRelated && payload.classification !== 'wip') {
-      stockMovementIds = issueInventoryForWip({source, amount, date: payload.date, id}).map((movement) => movement.id);
+      const issued = issueInventoryForWip({source, amount, date: payload.date, id});
+      stockMovementIds = issued.movements.map((movement) => movement.id);
+      capitalized = issued.value;
       debit = payload.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
     }
     if (payload.classification !== 'wip') {
       journalId = 'GL-' + id;
-      postJournal({id: journalId, date: payload.date, narrative: `WIP cost ${costObject} · ${payload.description || source.description}`, party: source.party || '', source: 'WIP', subtype: payload.classification === 'capitalise' ? 'Cost accumulation' : 'Expense', lines: [{account: debit, project, debit: amount, credit: 0}, {account: source.account, party: source.party || '', project, debit: 0, credit: amount}], reference: source.docId});
+      postJournal({id: journalId, date: payload.date, narrative: `WIP cost ${costObject} · ${payload.description || source.description}`, party: source.party || '', source: 'WIP', subtype: payload.classification === 'capitalise' ? 'Cost accumulation' : 'Expense', lines: [{account: debit, project, debit: capitalized, credit: 0}, {account: source.account, party: source.party || '', project, debit: 0, credit: capitalized}], reference: source.docId});
     }
-    PROJECT_COSTS.push({id, costObject, project, date: payload.date, description: payload.description || source.description, amount, classification: payload.classification, sourceType: source.type, sourceId: source.docId, sourceAttribution: {...attribution, command: 'wip.cost.accumulate'}, custom: payload.custom || {}, sourceLine: String(source.lineNo), sourceKey: source.key, sourceAmount: source.amount, sourceDate: source.date, sourceAccount: source.account, sourceParty: source.party || '', sourceRef: `${source.docId}:L${source.lineNo}`, journalId, stockMovementIds});
+    PROJECT_COSTS.push({id, costObject, project, date: payload.date, description: payload.description || source.description, amount: capitalized, requestedAmount: amount, classification: payload.classification, sourceType: source.type, sourceId: source.docId, sourceAttribution: {...attribution, command: 'wip.cost.accumulate'}, custom: payload.custom || {}, sourceLine: String(source.lineNo), sourceKey: source.key, sourceAmount: source.amount, sourceDate: source.date, sourceAccount: source.account, sourceParty: source.party || '', sourceRef: `${source.docId}:L${source.lineNo}`, journalId, stockMovementIds});
   }, 'command-wip-cost');
-  return {ok: true, status: 'posted', documents: [{type: 'wip-cost', id, journalId}], totals: {amount}, balance: wipBalance(costObject)};
+  return {ok: true, status: 'posted', documents: [{type: 'wip-cost', id, journalId}], totals: {amount: capitalized}, balance: wipBalance(costObject)};
 }
 
 function wipTimelineEvents(object) {

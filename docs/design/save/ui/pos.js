@@ -3,7 +3,7 @@
 // and posts stock through the shared movement ledger.
 import {escape as e} from './model.js';
 import {ITEMS, TAX_RULES, PARTIES, CASH_BANK, LOCATIONS} from './accounting-model.js';
-import {WAREHOUSES, STOCK_MOVES, stockBalances, stockOf, stockQuantityAt, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, openBatches, registerStockMovement} from './ops-model.js';
+import {WAREHOUSES, STOCK_MOVES, stockBalances, stockOf, stockQuantityAt, averageCost, addBatch, allocateBatches, batchPolicyOf, ensureOpeningBatches, openBatches, registerStockMovement, roundQuantity} from './ops-model.js';
 import {postingProblem} from './periods.js';
 import {itemAccountFor} from './item-accounts.js';
 import {issueValuation, costingPolicy, batchIssueCost} from './costing.js';
@@ -241,7 +241,7 @@ function returnsPage() {
   const profile = currentProfile();
   const allowed = can('pos', 'returns', 'create') && profile.allowReturns;
   const methodList = POS_METHODS.filter((m) => m.active && profile.methods.includes(m.id) && resourceAllowed('cashBank', m.accountCode));
-  const remainingFor = (s, i) => round2(Math.max(0, Number(s.lines[i].qty) - POS_RETURNS.filter((r) => r.sale === s.id && r.line === i).reduce((n, r) => n + Number(r.qty), 0)));
+  const remainingFor = (s, i) => roundQuantity(Math.max(0, Number(s.lines[i].qty) - POS_RETURNS.filter((r) => r.sale === s.id && r.line === i).reduce((n, r) => n + Number(r.qty), 0)), s.lines[i].item);
   const lineRows = sale ? sale.lines.map((l, i) => { const remaining = remainingFor(sale, i); const item = itemOf(l.item); return `<tr data-pos-return-row="${i}"><td><label class="check-inline"><input type="checkbox" data-pos-return-check="${i}" ${remaining > 0 ? '' : 'disabled'}> ${e(item.name || l.item)}<small class="secondary">${e(l.item)} · sold ${l.qty} · returned ${round2(l.qty - remaining)} · available ${remaining}</small></label></td><td class="numeric">${money(l.price)}</td><td class="numeric">${l.discountType === 'amount' ? money(l.discount) : l.discount + '%'}</td><td><input class="numeric" data-pos-return-qty="${i}" value="${remaining > 0 ? remaining : 0}" inputmode="decimal" aria-label="Return quantity for ${e(item.name)}" ${remaining > 0 ? '' : 'disabled'}></td><td><select data-pos-return-condition="${i}" aria-label="Returned goods condition"><option value="sellable">Sellable — restock</option><option value="damaged">Damaged / scrap — do not restock</option></select></td><td class="numeric" data-pos-return-value="${i}">${money(round2(remaining * Number(l.price) * (1 - (Number(l.discount) || 0) / 100)))}</td></tr>`; }).join('') : '';
   return `<section class="panel"><div class="panel-head"><h2>Returns at the workstation</h2><div class="related">${badge(profile.name)}${badge('Refund limit ' + money(effectiveReturnLimit()))}${badge(POS_RETURNS.length + ' returns')}</div></div>
     <form class="filterbar" data-pos-return-sale-form><label>Find original sale<select name="sale" data-pos-return-sale>${sales.slice().reverse().map((s) => `<option value="${e(s.id)}" ${sale && s.id === sale.id ? 'selected' : ''}>${e(s.id)} · ${e(s.customer || 'Walk-in customer')} · ${e(s.date)} · ${money(s.gross)}</option>`).join('') || '<option value="">No completed sale</option>'}</select></label><span class="badge">${sale ? e(sale.profile) + ' · ' + e(sale.operator) : 'No sale'}</span></form>
@@ -465,8 +465,8 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
     for (const index of selected) {
       const l = sale.lines[index]; if (!l) continue;
       const qty = Number(ret.querySelector('[data-pos-return-qty="' + index + '"]')?.value) || 0;
-      const already = POS_RETURNS.filter((r) => r.sale === sale.id && r.line === index && r.status !== 'cancelled').reduce((n, r) => n + Number(r.qty), 0);
-      const remaining = round2(Number(l.qty) - already);
+      const already = roundQuantity(POS_RETURNS.filter((r) => r.sale === sale.id && r.line === index && r.status !== 'cancelled').reduce((n, r) => n + Number(r.qty), 0), l.item);
+      const remaining = roundQuantity(Number(l.qty) - already, l.item);
       if (qty <= 0 || qty > remaining + 0.005) { notify(`Return quantity for ${itemOf(l.item).name || l.item} must be between 0.01 and ${remaining}.`); return; }
       const condition = ret.querySelector('[data-pos-return-condition="' + index + '"]')?.value || 'sellable';
       lines.push({index, l, qty, condition, restock: condition === 'sellable'});
@@ -492,7 +492,7 @@ export function bind(render, notify, navigate, posSale, posReturn, posAbort) {
             if (batchPolicyOf(l.item) !== 'none') { ensureOpeningBatches(l.item); const batch = addBatch({item: l.item, warehouse: profile.warehouse, qty, unitCost: round2(costFor({l, qty}) / qty), source: 'POS return', reference: created.id, received: today}).id; registerStockMovement({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'receipt', item: l.item, warehouse: profile.warehouse, qty, unitCost: round2(costFor({l, qty}) / qty), value: costFor({l, qty}), session: true, returnKind: 'sales', source: 'POS return', sourceType: 'pos-return', sourceDocument: created.id, reference: created.id, invoice: sale.id, project: '', location: '', reason: v.reason, batch, cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)}); }
             else { const unitCost = round2(costFor({l, qty}) / qty); registerStockMovement({id: 'MV-POS-' + String(STOCK_MOVES.length + 1), date: today, type: 'receipt', item: l.item, warehouse: profile.warehouse, qty, unitCost, value: costFor({l, qty}), session: true, returnKind: 'sales', source: 'POS return', sourceType: 'pos-return', sourceDocument: created.id, reference: created.id, invoice: sale.id, project: '', location: '', reason: v.reason, batch: '', cogsAccount: itemAccountFor('cogs', item), inventoryAccount: itemAccountFor('inventory', item)}); }
           }
-          POS_RETURNS.push({id: created.id, sale: sale.id, line: index, date: today, time: new Date().toISOString().slice(11, 19), qty, net: round2(saleNet(l) * qty / l.qty), tax: round2(saleTax(l) * qty / l.qty), refund: round2((saleNet(l) + saleTax(l)) * qty / l.qty), reason: v.reason, methodId: method ? method.id : 'credit', methodName: method ? method.name : 'Customer credit', refundId: created.refundId || '', till: session ? session.id : '', restocked: restock, condition: conditionLabel(restock), cost: costFor({l, qty}), operator: currentUser().name, status: method ? 'refunded' : 'credited'});
+          POS_RETURNS.push({id: created.id, sale: sale.id, line: index, date: today, time: new Date().toISOString().slice(11, 19), qty: roundQuantity(qty, l.item), net: created.net, tax: created.tax, refund: created.gross, reason: v.reason, methodId: method ? method.id : 'credit', methodName: method ? method.name : 'Customer credit', refundId: created.refundId || '', till: session ? session.id : '', restocked: restock, condition: conditionLabel(restock), cost: costFor({l, qty}), operator: currentUser().name, status: method ? 'refunded' : 'credited'});
         }
         if (method && method.type === 'cash' && session) session.cash = round2(Math.max(0, session.cash - refund));
         return created;

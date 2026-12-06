@@ -2010,3 +2010,14 @@ Studio pricing/application-seat packaging remain owner decisions.
   54-journey browser suite and submit the exact commit for independent review. PostgreSQL/Rust
   implementation remains separately authorized; no production migration, cutover or deployment is
   claimed.
+
+### Second independent-review corrections — 6 December 2026
+
+- Inventory: backdated issues, receipts, revaluations and transfers now recalculate later issue values/COGS through bounded, sequence-aware item/warehouse stream propagation and dated adjustment journals. Stock movement values are monetary; quantities retain item precision.
+- WIP: inventory-related capitalization consumes through canonical `issueValuation`/`batchIssueCost`; requested source amount and canonical capitalised value are retained separately.
+- Returns: cumulative residual allocation guarantees a complete lifecycle reconciles exactly (PKR 299 returns 99.67 + 99.66 + 99.67); quantities use item/UOM precision only.
+- Precision: one contract resolves explicit `quantityPrecision`, then `qtyDecimals`, then UOM; item editor, command upsert, import, inventory, WIP, returns and POS consume it.
+- Settlement: invoice rows expose signed `credit`; reconciliation expects `open − credits`; refunds reduce credit; `payments.credit.allocate` reallocates same-party credit as dated evidence; cancellation releases credit applications.
+- Reporting: as-at journal reads exclude later documents; a 1–30 Nov trial with as-of 10 Nov equals the 1–10 Nov position.
+- Command catalogue: 32 commands (`inventory.revalue`, `payments.credit.allocate`). Backend handover §13 records precise types, stream propagation, residual allocation, credit application and as-at read contracts.
+- Verification: **318/318 design tests**; 10 targeted browser journeys pass; full suite and route audit rerun recorded in the next checkpoint. No acceptance or production claim.

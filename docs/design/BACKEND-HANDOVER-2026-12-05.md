@@ -579,3 +579,86 @@ the consequence first. No silent repair, spreading or rewriting is permitted.
 - Independent account-level reconciliation, restore rehearsal, failure injection and performance
   measurement.
 - PDF/thermal print evidence and live provider/statutory acceptance remain external.
+
+## 13. Second independent-review corrections — 6 December 2026
+
+### 13.1 One precision contract
+
+The server must resolve precision exactly once per item/UOM:
+
+1. `item.quantity_precision` if explicitly set;
+2. legacy `item.qty_decimals`;
+3. UOM default.
+
+Quantities are `numeric(20,6)` stored and rounded only to the resolved item precision. Quantities are never converted through a money scale. Money and posted stock values are `numeric(20,4)` stored and rounded to the currency scale (2 dp in the current fixture). Unit costs and rates may retain `numeric(20,8)`/`numeric(20,10)` internally. Return residual allocation uses monetary precision; return quantity/capacity uses quantity precision.
+
+### 13.2 Inventory stream propagation
+
+`inventory.receipt`, `inventory.issue`, `inventory.revalue` and `inventory.transfer` must recalculate subsequent issues in the affected item/warehouse stream in effective-date and sequence order. The transaction:
+
+1. locks the stream (advisory lock keyed by business/item/warehouse or `SELECT ... FOR UPDATE` on a stream head);
+2. records the source movement with permanent id/sequence;
+3. recalculates later issues from the authoritative costing policy;
+4. posts one dated adjustment journal per affected effective date, linked to the source movement and corrected movement;
+5. updates the movement value and retained correction history.
+
+The source movement itself is never included as a downstream correction. A same-date later movement is included by sequence. WIP cost movements are fixed-value in ordinary stream recalculation; a separate governed WIP recost is required to change them.
+
+### 13.3 WIP valuation
+
+WIP capitalization of an inventory-related source line must consume quantity through the canonical inventory valuation service (`issueValuation`, cost layers/FIFO, batch cost). The WIP journal, WIP cost event, stock movement value and source relationship use that valuation result. The source line's requested/eligible amount controls how much source expenditure is being capitalised; it must not be used as a substitute stock value. The source quantity/amount, requested amount and canonical capitalised value are retained separately.
+
+### 13.4 Returns and residual allocation
+
+For a source line with original quantity Q, original net N, original tax T and prior returned quantity q, a return of quantity r receives:
+
+```
+net = money(N × min(q+r,Q)/Q) − money(N × min(q,Q)/Q)
+tax = money(T × min(q+r,Q)/Q) − money(T × min(q,Q)/Q)
+```
+
+with the final full quantity taking the exact remaining original amount. Store allocated `net`, `tax`, `gross`, quantity and source line on the return line. Return capacity and remaining quantity use quantity precision. This guarantees a complete lifecycle reconciles exactly to the original document without refusing the final residual return.
+
+### 13.5 Credit balances and reallocation
+
+Add:
+
+```sql
+create table credit_applications (
+  application_id uuid primary key,
+  business_id uuid not null,
+  party_id uuid not null,
+  kind text not null check (kind in ('sales','purchase')),
+  source_document_id uuid not null,
+  target_document_id uuid not null,
+  amount numeric(20,4) not null check (amount > 0),
+  effective_date date not null,
+  released_at date,
+  release_reason text,
+  created_at timestamptz not null,
+  unique (business_id, application_id)
+);
+create unique index credit_application_pair on credit_applications
+  (business_id, source_document_id, target_document_id, effective_date)
+  where released_at is null;
+```
+
+A document's signed open position is:
+
+```
+netDue − returned − paid + refunded − creditApplied + creditUsed
+```
+
+`balance = max(position,0)`, `credit = max(−position,0)`. Settlement reconciliation reports open and credit separately; expected control is `open − credits`. `payments.credit.allocate` validates same party/kind, source credit at date, target open balance at date, posted state and effective date; it writes a dated application, not cash and not a duplicate control-account journal when both documents share the same control/party. Refunds are separate dated payments linked to a return, reducing the credit. Release of a credit application is a separate dated lifecycle event.
+
+### 13.6 Reporting-date semantics
+
+An as-at read includes only documents with `effective_date <= asOf`, before cancellation/release projection. A trial balance with `from=1 Nov`, `to=30 Nov`, `asOf=10 Nov` reports the 10 Nov position. Return the applied `from`, `to`, `asOf`, filter set, business revision, row totals and control totals. Do not mix a full-month ledger with an earlier as-at date.
+
+### 13.7 Transaction boundaries
+
+Each command remains bounded to its own document, movement, cost-layer changes, journals, settlement/credit events, audit and outbox rows. Stream recalculation is bounded to the affected item/warehouse and subsequent movements; whole-ledger reconstruction during posting remains prohibited. The recalculated source movement, correction ancestry, effective dates and monetary/quantity precision are persisted atomically.
+
+### 13.8 Remaining command work
+
+The additional rules above must be implemented by the Rust services for inventory, WIP, returns and settlements. Native invoice posting/approval, POS lifecycle, manufacturing operation commands, full asset/payroll/tax lifecycle commands, configuration/access/import families and generated read contracts remain on the explicit remaining-work register; the browser fixture is not production evidence.

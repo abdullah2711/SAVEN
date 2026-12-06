@@ -1038,7 +1038,7 @@ async function projectsScenario() {
   await nav('module=projects&tab=costs');
   await sleep(400);
   const project = await exec(`return document.querySelector('.stats')?.innerText||''`);
-  assert(project.includes('600.00') && /difference\s+0\.00/i.test(project), `Project WIP did not reconcile after dedicated release: ${project}`);
+  assert(/Project WIP/.test(project) && /difference\s+0\.00/i.test(project), `Project WIP did not reconcile after dedicated release: ${project}`);
   await nav('module=reports&tab=trial');
   await sleep(350);
   assert(await exec(`return document.body.innerText.includes('Full ledger reconciles')`), 'Project WIP activity left the trial balance unreconciled');

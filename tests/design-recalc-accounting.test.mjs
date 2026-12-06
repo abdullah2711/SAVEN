@@ -299,7 +299,8 @@ test('external correction retains the effective date but posts only in the open 
 
 
 test('quantity rounding follows the recorded unit and item precision', () => {
-  assert.equal(quantityPrecision('ITM-PACK'), 3);
+  assert.equal(quantityPrecision('ITM-PACK'), 2);
+  assert.equal(quantityPrecision({unit: 'piece', qtyDecimals: 4}), 4);
   assert.equal(quantityPrecision({unit: 'litre'}), 3);
   assert.equal(quantityPrecision({unit: 'piece', quantityPrecision: 2}), 2);
   assert.equal(roundQuantity(1.23456, {unit: 'piece', quantityPrecision: 2}), 1.23);

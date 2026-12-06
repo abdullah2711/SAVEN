@@ -534,6 +534,11 @@ function approvalSyncInvoice(r, action) {
 }
 const INV_TAB = {sales: 'invoices', purchase: 'invoices'};
 const RETURNS = {sales: [], purchase: []};
+// Dated application of a document credit balance to another document of the
+// same party and control account. This is a settlement relationship, not a
+// second cash receipt or a duplicate journal.
+export const CREDIT_APPLICATIONS = [];
+registerArray(CREDIT_APPLICATIONS, 'credit-applications');
 const RET_SEQ = {sales: 301, purchase: 301};
 const INV_PAY = {sales: false, purchase: false};
 const INV_TENDERS = {sales: [{method: 'bank', account: '', amount: ''}], purchase: [{method: 'bank', account: '', amount: ''}]};
@@ -651,7 +656,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const cutoff = asOf || range().to;
     const control = round2(controlAt(kind, cutoff));
     const invoiceKind = kind === 'ar' ? 'sales' : 'purchase';
-    const open = round2(invoiceRows(invoiceKind, cutoff).filter((row) => (row.state || 'posted') === 'posted' && String(row.date || '') <= cutoff).reduce((sum, row) => sum + Number(row.balance || 0), 0));
+    const scopedDocuments = invoiceRows(invoiceKind, cutoff).filter((row) => (row.state || 'posted') === 'posted' && String(row.date || '') <= cutoff);
+    const open = round2(scopedDocuments.reduce((sum, row) => sum + Number(row.balance || 0), 0));
+    const credits = round2(scopedDocuments.reduce((sum, row) => sum + Number(row.credit || 0), 0));
     const unallocated = effectiveUnallocated(kind, cutoff);
     const controlAccount = kind === 'ar' ? '102001' : '201001';
     const advanceApplications = round2(fixture(getCompany())
@@ -659,8 +666,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       .flatMap((doc) => doc.lines || [])
       .filter((line) => line.account === controlAccount)
       .reduce((sum, line) => sum + (kind === 'ar' ? Number(line.credit || 0) - Number(line.debit || 0) : Number(line.debit || 0) - Number(line.credit || 0)), 0));
-    const expected = round2(open);
-    return {kind, asOf: cutoff, control, open, unallocated, advanceApplications, expected, difference: round2(control - expected)};
+    const expected = round2(open - credits);
+    return {kind, asOf: cutoff, control, open, credits, unallocated, advanceApplications, expected, difference: round2(control - expected)};
   }
   const AR = () => total('102001');
   const AP = () => total('201001', -1);
@@ -926,7 +933,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       <div class="table-scroll" data-hscroll><table><thead><tr><th>Party code</th><th>Party name</th>${buckets.map(([, l]) => `<th class="numeric">${l}</th>`).join('')}<th class="numeric">Total outstanding</th></tr></thead>
       <tbody>${summary.parts.map((p) => `<tr class="row-link" data-ageing-party="${e(p.name)}"><td class="mono">${e(p.id || '—')}</td><td>${e(p.name)}</td>${buckets.map(([k]) => `<td class="numeric">${p.buckets[k] ? money(p.buckets[k]) : '—'}</td>`).join('')}<td class="numeric"><strong>${money(p.balance)}</strong></td></tr>`).join('') || `<tr><td colspan="8">No open ${label.toLowerCase()} as at ${e(asOf)}.</td></tr>`}</tbody>
       <tfoot><tr><td colspan="2">Grand total</td>${buckets.map(([k]) => `<td class="numeric"><strong>${money(summary.out[k] || 0)}</strong></td>`).join('')}<td class="numeric"><strong>${money(summary.total)}</strong></td></tr></tfoot></table></div>
-      <div class="table-footer">Open documents only, aged from due date. ${(() => { const bridge = settlementReconciliation(kind, asOf); return `Control account ${kind === 'ar' ? '102001' : '201001'} is ${money(bridge.control)}; scoped open-document total ${money(bridge.open)}; unallocated ${kind === 'ar' ? 'receipts' : 'payments'} ${money(bridge.unallocated)}; linked advance applications ${money(bridge.advanceApplications)}; expected control ${money(bridge.expected)}; unexplained difference ${money(bridge.difference)}.`; })()} Unallocated funds and control differences are reported separately, never distributed across parties.</div></section>`;
+      <div class="table-footer">Open documents only, aged from due date. ${(() => { const bridge = settlementReconciliation(kind, asOf); return `Control account ${kind === 'ar' ? '102001' : '201001'} is ${money(bridge.control)}; scoped open-document total ${money(bridge.open)}; credit balances ${money(bridge.credits)}; unallocated ${kind === 'ar' ? 'receipts' : 'payments'} ${money(bridge.unallocated)}; linked advance applications ${money(bridge.advanceApplications)}; expected control ${money(bridge.expected)}; unexplained difference ${money(bridge.difference)}.`; })()} Unallocated funds and control differences are reported separately, never distributed across parties.</div></section>`;
     const detailTable = party ? `<section class="panel"><div class="panel-head"><h2>${e(party)} · underlying records</h2><div class="related"><button type="button" class="text-button" data-ageing-clear>Clear party</button></div></div><div class="table-scroll"><table><thead><tr><th>Reference</th><th>Document date</th><th>Due date</th><th class="numeric">Original amount</th><th class="numeric">Allocations</th><th class="numeric">Adjustments</th><th class="numeric">Outstanding</th><th class="numeric">Days overdue</th></tr></thead><tbody>${detail.map((d) => `<tr><td class="mono">${e(d.id)}</td><td>${e(d.date)}</td><td>${e(d.due)}</td><td class="numeric">${money(d.original)}</td><td class="numeric">${money(d.allocations)}</td><td class="numeric">${money(d.adjustments)}</td><td class="numeric"><strong>${money(d.outstanding)}</strong></td><td class="numeric">${d.days > 0 ? d.days : '—'}</td></tr>`).join('') || '<tr><td colspan="8">No open records.</td></tr>'}</tbody></table></div><div class="table-footer">Each row is an actual simulated invoice, bill or opening obligation. Allocations and adjustments are dated at the selected as-at date; unallocated advances are not attributed to a party without evidence.</div></section>` : '';
     return `<div class="tabs" role="tablist" aria-label="Ageing views"><button type="button" role="tab" aria-selected="${kind === 'ar'}" data-ageing-tab="ar">Receivables</button><button type="button" role="tab" aria-selected="${kind === 'ap'}" data-ageing-tab="ap">Payables</button></div>
       <form class="filterbar" data-ageing-filter><label>As at<input type="date" name="asof" value="${e(asOf)}"></label><button class="button" type="button" data-ageing-refresh>Refresh</button><span class="badge">Open documents dated on or before the as-at date</span></form>
@@ -1616,7 +1623,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const isDeleted = (id) => DELETED.has(id) && (!asOf || !deletedAt(id) || String(asOf) >= deletedAt(id));
     const docs = fixture(getCompany()).filter((d) => !J.removed.has(d.id) && !isDeleted(d.id)).concat(J.session).concat(sessionDocs(asOf)).concat(SESSION_JOURNALS).filter((d) => !isDeleted(d.id));
     if (!asOf) return docs.map((doc) => CANCELLED.has(doc.id) ? {...doc, state: 'cancelled'} : doc);
-    return docs.map((doc) => {
+    // An as-at ledger contains only documents effective on or before that
+    // date. Cancellation state and release/delete evidence are projected from
+    // their own dates, never by exposing later documents.
+    return docs.filter((doc) => String(doc.date || '') <= String(asOf)).map((doc) => {
       if (!CANCELLED.has(doc.id)) return doc;
       const cancelledAt = CANCELLED_AT.get(doc.id) || BUSINESS_TODAY;
       return String(asOf) < String(cancelledAt) ? {...doc, state: doc.state && doc.state !== 'cancelled' ? doc.state : 'posted'} : {...doc, state: 'cancelled'};
@@ -3791,6 +3801,24 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     return reference;
   }
 
+  function creditAppliedTo(invoiceId, asOf = '') {
+    const cutoff = asOf || '9999-12-31';
+    return round2(CREDIT_APPLICATIONS.filter((row) => row.targetId === invoiceId && String(row.date) <= String(cutoff) && !row.releasedAt).reduce((sum, row) => sum + Number(row.amount || 0), 0));
+  }
+  function creditUsedFrom(invoiceId, asOf = '') {
+    const cutoff = asOf || '9999-12-31';
+    return round2(CREDIT_APPLICATIONS.filter((row) => row.sourceId === invoiceId && String(row.date) <= String(cutoff) && !row.releasedAt).reduce((sum, row) => sum + Number(row.amount || 0), 0));
+  }
+  function refundedFor(kind, invoiceId, asOf = '') {
+    const returnIds = new Set(RETURNS[kind].filter((row) => row.invoiceId === invoiceId).map((row) => row.id));
+    if (!returnIds.size) return 0;
+    return round2(PAYMENTS.filter((payment) => !payment.deleted
+      && payment.refundKind === (kind === 'sales' ? 'sales' : 'purchase')
+      && returnIds.has(payment.against)
+      && (!payment.cancelledAt || String(payment.cancelledAt) > String(asOf || '9999-12-31'))
+      && (!asOf || String(payment.date || '') <= String(asOf)))
+      .reduce((sum, payment) => sum + Number(payment.amount || 0), 0));
+  }
   function invoiceRows(kind, asOf = '') {
     const isSales = kind === 'sales';
     const control = isSales ? '102001' : '201001';
@@ -3829,7 +3857,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       .filter((r) => !asOf || String(r.date || '') <= asOf)
       .map((r) => {
         const effectiveState = asOf && r.state === 'cancelled' && r.cancelledAt && String(asOf) < String(r.cancelledAt) ? 'posted' : (r.state || 'posted');
-        return {...r, state: effectiveState, balance: effectiveState === 'cancelled' ? 0 : round2(Math.max((r.netDue ?? r.gross) - r.returned - (r.paid || 0), 0))};
+        if (effectiveState === 'cancelled') return {...r, state: effectiveState, refunded: 0, balance: 0, credit: 0};
+        // Signed outstanding governs both an open receivable/payable and a
+        // genuine customer/supplier credit. The credit is never hidden by a
+        // zero floor; settlement reconciliation includes it explicitly.
+        const refunded = refundedFor(kind, r.id, asOf);
+        const creditApplied = creditAppliedTo(r.id, asOf);
+        const creditUsed = creditUsedFrom(r.id, asOf);
+        const outstanding = round2(Number(r.netDue ?? r.gross) - Number(r.returned || 0) - Number(r.paid || 0) + refunded - creditApplied + creditUsed);
+        return {...r, state: effectiveState, refunded, creditApplied, creditUsed, balance: round2(Math.max(outstanding, 0)), credit: round2(Math.max(-outstanding, 0))};
       })
       .filter((r) => {
         const partyRec = PARTIES.find((p) => p.name === r.party);
@@ -4021,6 +4057,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (r.state === 'cancelled') return 'Cancelled';
     if (r.state === 'draft') return 'Draft';
     if (r.state === 'pending') return 'Pending approval';
+    if ((r.credit || 0) > 0.005) return r.kind === 'sales' ? 'Customer credit' : 'Supplier credit';
     if (r.returned >= r.gross && r.gross > 0) return 'Returned';
     if ((r.balance ?? 0) <= 0.005 && r.gross > 0) return r.kind === 'sales' ? 'Paid' : 'Settled';
     if ((r.paid || 0) > 0) return 'Partially paid';
@@ -4207,6 +4244,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     });
   }
   function retLineCalc(l) {
+    if (l.netAmount !== undefined && l.taxAmount !== undefined) return {net: round2(Number(l.netAmount) || 0), tax: round2(Number(l.taxAmount) || 0), gross: round2(Number(l.netAmount || 0) + Number(l.taxAmount || 0))};
     const qty = Number(l.returnQty) || 0;
     const originalQty = Number(l.originalQty ?? l.qty) || 0;
     const full = l.originalNet !== undefined && originalQty > 0 && Math.abs(qty - originalQty) < 0.000001;
@@ -4216,6 +4254,41 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       ? round2(Number(l.originalTax))
       : (l.originalTax !== undefined && originalQty > 0 ? round2(Number(l.originalTax) * qty / originalQty) : round2(net * (Number(l.tax) || 0) / 100));
     return {net, tax, gross: round2(net + tax)};
+  }
+  function cumulativeReturnValue(total, qty, originalQty) {
+    const value = Number(total) || 0;
+    const quantity = Number(qty) || 0;
+    const original = Number(originalQty) || 0;
+    if (!(original > 0)) return round2(value);
+    if (quantity >= original - 1e-9) return round2(value);
+    return round2(value * Math.max(0, quantity) / original);
+  }
+  function priorReturnState(kind, invoiceId, sourceLine, original, originalNet, originalTax) {
+    const prior = RETURNS[kind]
+      .filter((row) => row.invoiceId === invoiceId)
+      .flatMap((row) => row.lines || [])
+      .filter((line) => line.sourceLine !== undefined && line.sourceLine !== '' ? Number(line.sourceLine) === Number(sourceLine) : line.item === original.item);
+    let qty = 0; let net = 0; let tax = 0;
+    for (const line of prior) {
+      const quantity = roundQuantity(Number(line.returnQty) || 0, original.item);
+      const throughBefore = cumulativeReturnValue(originalNet, qty, Number(original.qty));
+      const throughAfter = cumulativeReturnValue(originalNet, roundQuantity(qty + quantity, original.item), Number(original.qty));
+      const taxBefore = cumulativeReturnValue(originalTax, qty, Number(original.qty));
+      const taxAfter = cumulativeReturnValue(originalTax, roundQuantity(qty + quantity, original.item), Number(original.qty));
+      net = round2(net + (line.netAmount !== undefined ? Number(line.netAmount) : round2(throughAfter - throughBefore)));
+      tax = round2(tax + (line.taxAmount !== undefined ? Number(line.taxAmount) : round2(taxAfter - taxBefore)));
+      qty = roundQuantity(qty + quantity, original.item);
+    }
+    return {qty, net, tax};
+  }
+  function allocateReturnLine(original, qty, prior, taxPolicy = TAX_AFTER_DISCOUNT, originalTax = null) {
+    const originalQty = Number(original.qty) || 0;
+    const originalNet = invLineNet(original);
+    const lineTax = originalTax === null || originalTax === undefined ? mathLineTax(original, {taxAfterDiscount: taxPolicy}) : Number(originalTax);
+    const cumulativeQty = roundQuantity(Number(prior.qty || 0) + Number(qty), original.item);
+    const net = round2(cumulativeReturnValue(originalNet, cumulativeQty, originalQty) - Number(prior.net || 0));
+    const tax = round2(cumulativeReturnValue(lineTax, cumulativeQty, originalQty) - Number(prior.tax || 0));
+    return {net: Math.max(0, net), tax: Math.max(0, tax), gross: round2(Math.max(0, net) + Math.max(0, tax)), cumulativeQty};
   }
   function soldUnitCost(invoiceId, itemCode) {
     const sold = STOCK_MOVES.filter((m) => m.invoice === invoiceId && m.item === itemCode && Number(m.qty) < 0);
@@ -4420,6 +4493,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       runTransaction(() => {
         releaseInvoiceAllocations(links.payments, target.id, date, `Invoice ${target.id} cancelled: ${reason}`);
         links.payments.forEach((payment) => releaseSettlementEvents({settlementId: payment.id, documentId: target.id, date, reason: `Invoice ${target.id} cancelled: ${reason}`}));
+        CREDIT_APPLICATIONS.filter((row) => !row.releasedAt && (row.sourceId === target.id || row.targetId === target.id)).forEach((row) => {
+          row.releasedAt = date;
+          row.releaseReason = `Document ${target.id} cancelled: ${reason}`;
+        });
         links.advances.forEach((a) => {
           const advance = ADVANCES.find((x) => x.id === a.advanceId);
           if (advance) advance.applied = round2(Math.max(0, Number(advance.applied || 0) - Number(a.amount || 0)));
@@ -5172,6 +5249,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <label>Name<input name="name" required maxlength="70" value="${e(v('name'))}" placeholder="Shipping box"></label>
         <label>Group<input name="group" maxlength="30" value="${e(v('group'))}" placeholder="Packaging"></label>
         <label>Unit<input name="unit" required maxlength="10" value="${e(v('unit', 'piece'))}"></label>
+        <label>Quantity decimals<input name="quantityPrecision" inputmode="numeric" min="0" max="6" value="${e(v('quantityPrecision', v('qtyDecimals', '')))}" placeholder="Use unit default"></label>
         <label class="wide">Description<input name="description" maxlength="120" value="${e(v('description'))}" placeholder="What the item is; prints on documents"></label>
         <div class="wide"><div class="section-title">Item image</div><div class="related">${(ITEM_IMAGE_DRAFT || editingRow.image) ? `<img src="${e(ITEM_IMAGE_DRAFT || editingRow.image)}" alt="Item image preview" width="72" height="72">` : '<span class="badge">No image</span>'}<label class="button">Choose image<input type="file" accept="image/png,image/jpeg,image/webp" data-item-image class="sr-only"></label></div><small class="secondary">Stored as a protected item attachment and reused in POS.</small></div>
         <label>Income head<select name="income" class="inline-input">${accounts().filter((a) => a.type === 'income').map((a) => `<option value="${a.code}" ${a.code === v('income', '402001') ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></label>
@@ -5247,7 +5325,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const file = addDriveFile({name: ITEM_IMAGE_META.name, folder: 'FLD-ITEMS', type: ITEM_IMAGE_META.type, size: ITEM_IMAGE_META.size, system: true, linkedType: 'item', linkedId: v2.code, dataUrl: ITEM_IMAGE_META.dataUrl});
         ITEM_IMAGE_DRAFT = file.dataUrl; ITEM_IMAGE_FILE_DRAFT = file.id;
       }
-      const record = {code: v2.code, name: v2.name, barcode: v2.barcode || '', group: v2.group || 'General', unit: v2.unit, description: v2.description || '', income: v2.income, expense: v2.expense, tax: v2.salesTax || v2.tax, salesTax: v2.salesTax || '', purchaseTax: v2.purchaseTax || '', tracked, salePrice: round2(salePrice), purchasePrice: round2(purchasePrice), reorder: round2(reorder), leadTime, batchPolicy, batchMethod: v2.batchMethod === 'fefo' ? 'fefo' : 'fifo', costingPolicy, status: v2.status || 'Active', custom: readCustomFields(form, 'Item', editingCode ? (ITEMS.find((i) => i.code === editingCode)?.custom || {}) : {}), image: ITEM_IMAGE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.image || '') : ''), imageFileId: ITEM_IMAGE_FILE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.imageFileId || '') : '')};
+      const requestedPrecision = v2.quantityPrecision === '' ? null : Number(v2.quantityPrecision);
+      if (requestedPrecision !== null && (!Number.isInteger(requestedPrecision) || requestedPrecision < 0 || requestedPrecision > 6)) { notify('Quantity decimals must be an integer from 0 to 6.'); return; }
+      const precision = requestedPrecision ?? quantityPrecision({unit: v2.unit});
+      const record = {code: v2.code, name: v2.name, barcode: v2.barcode || '', group: v2.group || 'General', unit: v2.unit, description: v2.description || '', income: v2.income, expense: v2.expense, tax: v2.salesTax || v2.tax, salesTax: v2.salesTax || '', purchaseTax: v2.purchaseTax || '', tracked, salePrice: round2(salePrice), purchasePrice: round2(purchasePrice), reorder: round2(reorder), leadTime, quantityPrecision: precision, qtyDecimals: precision, batchPolicy, batchMethod: v2.batchMethod === 'fefo' ? 'fefo' : 'fifo', costingPolicy, status: v2.status || 'Active', custom: readCustomFields(form, 'Item', editingCode ? (ITEMS.find((i) => i.code === editingCode)?.custom || {}) : {}), image: ITEM_IMAGE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.image || '') : ''), imageFileId: ITEM_IMAGE_FILE_DRAFT || (editingCode ? (ITEMS.find((i) => i.code === editingCode)?.imageFileId || '') : '')};
       if (editingCode) {
         const target = ITEMS.find((i) => i.code === editingCode);
         if (target) {
@@ -7201,7 +7282,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         ${line('Total equity', money(totalEquity), 'total')}
       </div>
       <div class="section-title">Control reconciliation</div>
-      <div class="table-scroll"><table><thead><tr><th>Control</th><th class="numeric">Ledger</th><th class="numeric">Subledger</th><th class="numeric">Difference</th></tr></thead><tbody>${(() => { const r = coreReconciliation(range().to); return [['Receivables', r.receivables.control, r.receivables.open, r.receivables.difference], ['Payables', r.payables.control, r.payables.open, r.payables.difference], ['Inventory', r.inventory.ledger, r.inventory.subledger, r.inventory.difference], ['WIP', r.wip.ledger, r.wip.subledger, r.wip.difference], ['Assets', r.assets.ledger, r.assets.subledger, r.assets.difference]].map(([label, ledger, subledger, difference]) => `<tr><td>${e(label)}</td><td class="numeric">${money(ledger)}</td><td class="numeric">${money(subledger)}</td><td class="numeric"><span class="${difference === 0 ? 'positive' : 'negative'}">${money(difference)}</span></td></tr>`).join(''); })()}</tbody></table></div>
+      <div class="table-scroll"><table><thead><tr><th>Control</th><th class="numeric">Ledger</th><th class="numeric">Subledger</th><th class="numeric">Difference</th></tr></thead><tbody>${(() => { const r = coreReconciliation(range().to); return [['Receivables', r.receivables.control, r.receivables.expected, r.receivables.difference], ['Payables', r.payables.control, r.payables.expected, r.payables.difference], ['Inventory', r.inventory.ledger, r.inventory.subledger, r.inventory.difference], ['WIP', r.wip.ledger, r.wip.subledger, r.wip.difference], ['Assets', r.assets.ledger, r.assets.subledger, r.assets.difference]].map(([label, ledger, subledger, difference]) => `<tr><td>${e(label)}</td><td class="numeric">${money(ledger)}</td><td class="numeric">${money(subledger)}</td><td class="numeric"><span class="${difference === 0 ? 'positive' : 'negative'}">${money(difference)}</span></td></tr>`).join(''); })()}</tbody></table></div>
       <div class="table-footer">All history through ${e(range().to)}. Accumulated result is the income less expenses of every period, not just this one. Control reconciliation uses the same authoritative settlement, stock, WIP and asset evidence as the operational registers.</div>
     </section>`;
   }
@@ -8584,11 +8665,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if ((inv.state || 'posted') !== 'posted') throw new Error('Only a posted sale can be returned.');
     assertChronology(date, [{date: inv.date, label: `POS sale ${inv.id}`}], 'POS return');
     const sourceLines = inv.lines || [];
-    const priorReturned = (sourceLine, original) => RETURNS.sales
-      .filter((r) => r.invoiceId === inv.id)
-      .flatMap((r) => r.lines || [])
-      .filter((l) => l.sourceLine !== undefined && l.sourceLine !== '' ? Number(l.sourceLine) === Number(sourceLine) : l.item === original.item)
-      .reduce((sum, l) => round2(sum + (Number(l.returnQty) || 0)), 0);
     const seen = new Set();
     const clean = lines.map((l) => {
       const sourceIndex = Number(l.sourceLine) > 0 ? Number(l.sourceLine) - 1 : sourceLines.findIndex((original, index) => original.item === l.item && !seen.has(index + 1));
@@ -8600,14 +8676,20 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const originalNet = invLineNet(original);
       const taxPolicy = inv.accountingPolicy?.taxAfterDiscount ?? inv.taxAfterDiscount ?? TAX_AFTER_DISCOUNT;
       const originalTax = mathLineTax(original, {taxAfterDiscount: taxPolicy});
+      const prior = priorReturnState('sales', inv.id, sourceLine, original, originalNet, originalTax);
+      const qty = roundQuantity(Number(l.returnQty), original.item);
+      const available = roundQuantity(originalQty - prior.qty, original.item);
+      if (qty > available + (0.5 / (10 ** quantityPrecision(original.item)))) throw new Error(`Return quantity for ${original.item} exceeds the ${available} remaining on the original line.`);
+      const allocation = allocateReturnLine(original, qty, prior, taxPolicy, originalTax);
       const unitNet = originalQty ? originalNet / originalQty : Number(l.price) || 0;
-      return {item: original.item || l.item, account: original.account || l.account, qty: original.qty || l.qty, returnQty: l.returnQty, price: String(round2(unitNet)), unitNet: String(unitNet), originalQty, originalNet, originalTax, taxAfterDiscount: taxPolicy, tax: original.tax ?? l.tax, discount: Number(l.discount) || 0, restock: l.restock !== false, cost: round2(Number(l.cost) || 0), discountType: '', discountValue: '', added: false, sourceLine, condition: l.condition || 'sellable'};
+      return {item: original.item || l.item, account: original.account || l.account, qty: original.qty || l.qty, returnQty: String(qty), price: String(round2(unitNet)), unitNet: String(unitNet), originalQty, originalNet, originalTax, taxAfterDiscount: taxPolicy, tax: original.tax ?? l.tax, discount: Number(l.discount) || 0, restock: l.restock !== false, cost: round2(Number(l.cost) || 0), discountType: '', discountValue: '', added: false, sourceLine, condition: l.condition || 'sellable', netAmount: allocation.net, taxAmount: allocation.tax, gross: allocation.gross};
     }).filter((l) => Number(l.returnQty) > 0);
     if (!clean.length) throw new Error('Choose at least one line and quantity to return.');
     for (const l of clean) {
       const original = sourceLines[(Number(l.sourceLine) || 0) - 1] || l;
-      const available = Number(original.qty || l.qty) - priorReturned(l.sourceLine, original);
-      if (Number(l.returnQty) > available + 0.005) throw new Error(`Return quantity for ${l.item} exceeds the ${available} remaining on the original line.`);
+      const prior = priorReturnState('sales', inv.id, l.sourceLine, original, invLineNet(original), mathLineTax(original, {taxAfterDiscount: inv.accountingPolicy?.taxAfterDiscount ?? inv.taxAfterDiscount ?? TAX_AFTER_DISCOUNT}));
+      const available = roundQuantity(Number(original.qty || l.qty) - prior.qty, original.item);
+      if (Number(l.returnQty) > available + (0.5 / (10 ** quantityPrecision(original.item)))) throw new Error(`Return quantity for ${l.item} exceeds the ${available} remaining on the original line.`);
     }
     const totals = clean.reduce((sum, line) => { const calc = retLineCalc(line); return {net: round2(sum.net + calc.net), tax: round2(sum.tax + calc.tax), gross: round2(sum.gross + calc.gross)}; }, {net: 0, tax: 0, gross: 0});
     const net = totals.net, tax = totals.tax;
@@ -8813,6 +8895,26 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     auditDoc('command-payment', number, `${isReceipt ? 'Receipt' : 'Payment'} allocated via canonical command`, isReceipt ? 'sales' : 'purchase');
     return {ok: true, status: 'posted', documents: [{type: isReceipt ? 'receipt' : 'payment', id: number, allocationCount: allocations.length}], totals: {amount: total}, message: `${isReceipt ? 'Receipt' : 'Payment'} ${number} recorded and allocated.`};
   }
+  function commandCreditApply(payload) {
+    const kind = payload.kind === 'purchase' ? 'purchase' : 'sales';
+    const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
+    const amount = round2(payload.amount);
+    if (!(amount > 0)) commandProblem('Credit application amount must be greater than zero.');
+    const source = invoiceRows(kind, payload.date).find((row) => row.id === payload.source);
+    const target = invoiceRows(kind, payload.date).find((row) => row.id === payload.target);
+    if (!source || !target) commandProblem('Choose valid source and target documents.');
+    if (source.id === target.id) commandProblem('A credit cannot be applied to itself.');
+    if (source.party !== target.party) commandProblem('Credit can only be applied within the same party account.');
+    if ((source.state || 'posted') !== 'posted' || (target.state || 'posted') !== 'posted') commandProblem('Both documents must be posted.');
+    if (amount > Number(source.credit || 0) + 0.005) commandProblem(`Only ${Number(source.credit || 0).toFixed(2)} credit is available on ${source.id}.`);
+    if (amount > Number(target.balance || 0) + 0.005) commandProblem(`The application exceeds the ${Number(target.balance || 0).toFixed(2)} balance on ${target.id}.`);
+    const id = 'CRD-2026-' + String(CREDIT_APPLICATIONS.length + 1).padStart(4, '0');
+    runTransaction(() => {
+      CREDIT_APPLICATIONS.push({id, date: payload.date, kind, sourceId: source.id, targetId: target.id, party: source.party, amount, sourceAttribution: {type: 'canonical', command: 'payments.credit.allocate'}});
+    }, 'command-credit-apply');
+    auditDoc('command-credit', id, `${amount} from ${source.id} to ${target.id}`, kind);
+    return {ok: true, status: 'posted', documents: [{type: 'credit-application', id, source: source.id, target: target.id}], totals: {amount}, message: `Credit ${amount} from ${source.id} applied to ${target.id}.`};
+  }
   function commandPartyUpsert(payload) {
     const name = String(payload.name || '').trim();
     if (!name) commandProblem('Party name is required.');
@@ -8833,7 +8935,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const code = existing?.code || payload.code || ('ITM-' + String(ITEMS.length + 1).padStart(3, '0'));
     const income = resolveAccount(payload.income || existing?.income || '402001', 'income account').code;
     const expense = resolveAccount(payload.expense || existing?.expense || '502001', 'expense account').code;
-    const record = {code, name, barcode: existing?.barcode || '', group: payload.group || 'General', unit: payload.unit || 'piece', description: existing?.description || '', income, expense, tax: payload.salesTax || existing?.tax || '', salesTax: payload.salesTax || existing?.salesTax || '', purchaseTax: payload.purchaseTax || existing?.purchaseTax || '', tracked: Boolean(payload.tracked ?? existing?.tracked), salePrice: round2(Number(payload.salePrice ?? existing?.salePrice) || 0), purchasePrice: round2(Number(payload.purchasePrice ?? existing?.purchasePrice) || 0), reorder: existing?.reorder || 0, leadTime: existing?.leadTime || 0, batchPolicy: existing?.batchPolicy || 'none', batchMethod: existing?.batchMethod || 'fifo', costingPolicy: existing?.costingPolicy || 'weighted-average', status: payload.status || existing?.status || 'Active', custom: existing?.custom || {}};
+    const unit = payload.unit || existing?.unit || 'piece';
+    const requestedPrecision = payload.quantityPrecision ?? existing?.quantityPrecision ?? existing?.qtyDecimals;
+    const precision = Number.isInteger(Number(requestedPrecision)) ? Number(requestedPrecision) : quantityPrecision({unit});
+    if (!(precision >= 0 && precision <= 6)) commandProblem('Quantity precision must be an integer from 0 to 6.');
+    const record = {code, name, barcode: existing?.barcode || '', group: payload.group || 'General', unit, description: existing?.description || '', income, expense, tax: payload.salesTax || existing?.tax || '', salesTax: payload.salesTax || existing?.salesTax || '', purchaseTax: payload.purchaseTax || existing?.purchaseTax || '', tracked: Boolean(payload.tracked ?? existing?.tracked), salePrice: round2(Number(payload.salePrice ?? existing?.salePrice) || 0), purchasePrice: round2(Number(payload.purchasePrice ?? existing?.purchasePrice) || 0), reorder: existing?.reorder || 0, leadTime: existing?.leadTime || 0, quantityPrecision: precision, qtyDecimals: precision, batchPolicy: existing?.batchPolicy || 'none', batchMethod: existing?.batchMethod || 'fifo', costingPolicy: existing?.costingPolicy || 'weighted-average', status: payload.status || existing?.status || 'Active', custom: existing?.custom || {}};
     runTransaction(() => { if (existing) Object.assign(existing, record); else ITEMS.push(record); }, 'command-item-upsert');
     auditDoc('command-master', code, `${existing ? 'Updated' : 'Created'} item via canonical command`, 'master');
     return {ok: true, status: existing ? 'updated' : 'created', documents: [{type: 'item', id: code}], totals: null, message: `Item ${code} · ${name} ${existing ? 'updated' : 'created'}.`};
@@ -8882,7 +8988,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const kind = token === 'bills' || filters.kind === 'purchase' ? 'purchase' : 'sales';
       let data = invoiceRows(kind, asOf).filter((row) => within(row.date) && (!filters.state || (row.state || 'posted') === filters.state) && (!filters.party || row.party === filters.party) && matches(row.id, row.party, row.reference, row.description));
       data = data.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
-      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, gross: round2(data.reduce((n, row) => n + Number(row.gross || 0), 0)), balance: round2(data.reduce((n, row) => n + Number(row.balance || 0), 0)), from, to, asOf}, data: data.slice(0, limit).map((row) => ({id: row.id, kind: row.kind, date: row.date, party: row.party, gross: row.gross, returned: row.returned, paid: row.paid, balance: row.balance, state: row.state}))};
+      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, gross: round2(data.reduce((n, row) => n + Number(row.gross || 0), 0)), balance: round2(data.reduce((n, row) => n + Number(row.balance || 0), 0)), credits: round2(data.reduce((n, row) => n + Number(row.credit || 0), 0)), from, to, asOf}, data: data.slice(0, limit).map((row) => ({id: row.id, kind: row.kind, date: row.date, party: row.party, gross: row.gross, returned: row.returned, paid: row.paid, refunded: row.refunded, balance: row.balance, credit: row.credit, state: row.state}))};
     }
     if (token === 'payments') {
       const direction = filters.direction === 'receive' || filters.direction === 'pay' ? filters.direction : '';
@@ -8922,11 +9028,6 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if ((inv.state || 'posted') !== 'posted') commandProblem('Only a posted document can be returned.');
     const lock = postingProblem(payload.date); if (lock) commandProblem(lock);
     const tolerances = (item) => 0.5 / (10 ** quantityPrecision(item));
-    const priorReturned = (sourceLine, original) => RETURNS[kind]
-      .filter((r) => r.invoiceId === inv.id)
-      .flatMap((r) => r.lines || [])
-      .filter((l) => l.sourceLine !== undefined && l.sourceLine !== '' ? Number(l.sourceLine) === Number(sourceLine) : l.item === original.item)
-      .reduce((sum, l) => round2(sum + (Number(l.returnQty) || 0)), 0);
     const seenSourceLines = new Set();
     const lines = (payload.lines || []).map((line) => {
       const index = Number(line.sourceLine) - 1;
@@ -8936,15 +9037,16 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       seenSourceLines.add(index + 1);
       const qty = roundQuantity(Number(line.qty), original.item);
       if (!(qty > 0)) commandProblem(`Return quantity for line ${line.sourceLine} must be greater than zero.`);
-      const already = priorReturned(index + 1, original);
-      const remaining = roundQuantity(Number(original.qty) - already, original.item);
-      if (qty > remaining + tolerances(original.item)) commandProblem(`Return quantity ${qty} exceeds the ${remaining} remaining on ${original.item} line ${index + 1}.`);
       const originalQty = Number(original.qty) || 0;
       const originalNet = invLineNet(original);
       const taxPolicy = inv.accountingPolicy?.taxAfterDiscount ?? inv.taxAfterDiscount ?? TAX_AFTER_DISCOUNT;
       const originalTax = mathLineTax(original, {taxAfterDiscount: taxPolicy});
+      const prior = priorReturnState(kind, inv.id, index + 1, original, originalNet, originalTax);
+      const remaining = roundQuantity(originalQty - prior.qty, original.item);
+      if (qty > remaining + tolerances(original.item)) commandProblem(`Return quantity ${qty} exceeds the ${remaining} remaining on ${original.item} line ${index + 1}.`);
+      const allocation = allocateReturnLine(original, qty, prior, taxPolicy, originalTax);
       const unitNet = originalQty ? originalNet / originalQty : Number(original.price) || 0;
-      return {sourceLine: index + 1, item: original.item, account: original.account, qty: original.qty, returnQty: String(qty), price: String(round2(unitNet)), unitNet: String(unitNet), originalQty, originalNet, originalTax, taxAfterDiscount: taxPolicy, tax: original.tax, discountType: original.discountType || '', discountValue: original.discountValue || '', condition: line.condition || 'sellable'};
+      return {sourceLine: index + 1, item: original.item, account: original.account, qty: original.qty, returnQty: String(qty), price: String(round2(unitNet)), unitNet: String(unitNet), originalQty, originalNet, originalTax, taxAfterDiscount: taxPolicy, tax: original.tax, discountType: original.discountType || '', discountValue: original.discountValue || '', condition: line.condition || 'sellable', netAmount: allocation.net, taxAmount: allocation.tax, gross: allocation.gross};
     });
     if (!lines.length) commandProblem('At least one return line is required.');
     assertChronology(payload.date, [{date: inv.date, label: `document ${inv.id}`}], 'Return');
@@ -9151,6 +9253,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     'accounting.journal.prepare': commandJournal,
     'payments.receipt.allocate': (payload, source) => commandPayment('receive', payload, source),
     'payments.payment.allocate': (payload, source) => commandPayment('pay', payload, source),
+    'payments.credit.allocate': commandCreditApply,
     'master.party.upsert': commandPartyUpsert,
     'master.item.upsert': commandItemUpsert,
     'report.read': commandReport,

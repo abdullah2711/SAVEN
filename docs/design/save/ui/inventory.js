@@ -733,6 +733,8 @@ export function commandStockRevalue(payload, source = {}) {
     const value = Math.abs(amount);
     movement = registerStockMovement({id: 'MV-' + String(9001 + STOCK_MOVES.length), date: payload.date, type: 'revaluation', item: item.code, warehouse: warehouse.code, qty: 0, unitCost: averageCost(item.code, payload.date), value: amount, source: 'Revaluation', sourceType: 'stock-revaluation', sourceDocument: reference, reference, project: payload.project || '', location: warehouse.code, reason: payload.reason, batch: '', inventoryAccount: itemAccountFor('inventory', item)});
     postJournal({id: 'GL-' + movement.id, date: payload.date, docType: 'inventory-revaluation', subtype: 'Revaluation', narrative: `Inventory value adjustment · ${itemName(item.code)}`, source: 'Revaluation', reference, links: {stockMove: movement.id}, lines: amount < 0 ? [{account: '503002', debit: value, credit: 0}, {account: movement.inventoryAccount || '103001', debit: 0, credit: value}] : [{account: movement.inventoryAccount || '103001', debit: value, credit: 0}, {account: '503002', debit: 0, credit: value}]});
+    const propagation = propagateDatedValuationCorrections({item: item.code, warehouse: warehouse.code, sourceDate: payload.date, sourceSequence: movement.sequence ?? null, sourceMovementId: movement.id, sourceId: 'REV-' + movement.id, reason: 'Backdated inventory revaluation'});
+    if (!propagation.ok) throw new Error(propagation.reason);
   }, 'command-stock-revalue');
   if (movement) movement.sourceAttribution = {...source, command: 'inventory.revalue'};
   return {ok: true, status: 'posted', documents: [{type: 'stock-revaluation', id: movement?.id || '', reference}], totals: {amount}};
@@ -761,7 +763,7 @@ export function commandStockReceipt(payload, source = {}) {
   runTransaction(() => {
     batch = pushReceipt({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost, source: payload.source || 'Studio receipt', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || '', expiry: payload.expiry || '', creditAccount: credit, batchId: payload.batchId || ''});
     movement = STOCK_MOVES.at(-1);
-    const revaluation = propagateDatedValuationCorrections({item: item.code, warehouse: warehouse.code, sourceDate: payload.date, sourceId: 'RCV-' + (movement?.id || payload.reference || 'UNKNOWN'), reason: 'Backdated inventory receipt revaluation'});
+    const revaluation = propagateDatedValuationCorrections({item: item.code, warehouse: warehouse.code, sourceDate: payload.date, sourceSequence: movement?.sequence ?? null, sourceMovementId: movement?.id || '', sourceId: 'RCV-' + (movement?.id || payload.reference || 'UNKNOWN'), reason: 'Backdated inventory receipt revaluation'});
     if (!revaluation.ok) throw new Error(revaluation.reason);
   }, 'command-stock-receipt');
   if (movement) movement.sourceAttribution = {...source, command: 'inventory.receipt'};
@@ -786,8 +788,14 @@ export function commandStockIssue(payload, source = {}) {
   const timeline = chronologyProblem(item.code, warehouse.code, {id: 'MV-PROPOSED-' + Date.now(), date: payload.date, type: 'issue', item: item.code, warehouse: warehouse.code, qty: -qty, value: 0, source: 'Proposed issue', sourceType: 'delivery-note'});
   if (timeline && negativePolicy === 'Not allowed') throw new Error(timeline);
   const before = STOCK_MOVES.length;
-  runTransaction(() => { pushIssue({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost: averageCost(item.code), source: payload.source || 'Studio issue', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || '', destinationAccount: payload.destinationAccount || ''}); }, 'command-stock-issue');
-  const movements = STOCK_MOVES.slice(before);
+  let movements = [];
+  runTransaction(() => {
+    pushIssue({date: payload.date, item: item.code, warehouse: warehouse.code, qty, cost: averageCost(item.code), source: payload.source || 'Studio issue', reference: payload.reference || '', project: payload.project || '', location: payload.location || '', reason: payload.reason || '', destinationAccount: payload.destinationAccount || ''});
+    movements = STOCK_MOVES.slice(before);
+    const last = movements.at(-1);
+    const propagation = propagateDatedValuationCorrections({item: item.code, warehouse: warehouse.code, sourceDate: payload.date, sourceSequence: last?.sequence ?? null, sourceMovementId: last?.id || '', sourceId: 'ISS-' + (last?.id || 'UNKNOWN'), reason: 'Backdated inventory issue valuation'});
+    if (!propagation.ok) throw new Error(propagation.reason);
+  }, 'command-stock-issue');
   movements.forEach((movement) => { movement.sourceAttribution = {...source, command: 'inventory.issue'}; });
   return {ok: true, status: 'posted', documents: movements.map((m) => ({type: 'stock-issue', id: m.id, item: m.item, warehouse: m.warehouse, qty: Math.abs(m.qty), value: Math.abs(m.value), batch: m.batch || ''})), totals: {value: round2(movements.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0))}};
 }
@@ -812,8 +820,18 @@ export function commandStockTransfer(payload, source = {}) {
   const destinationTimeline = chronologyProblem(item.code, to.code, {id: 'MV-PROPOSED-TRANSFER-IN', date: transferDate, type: 'transfer', item: item.code, warehouse: to.code, qty, value: 0, source: 'Proposed transfer', sourceType: 'transfer-in'});
   if (destinationTimeline) throw new Error(destinationTimeline);
   const before = STOCK_MOVES.length;
-  runTransaction(() => { pushTransfer({date: transferDate, item: item.code, from: from.code, to: to.code, qty, cost: averageCost(item.code, transferDate), reference: payload.reference || '', project: payload.project || ''}); }, 'command-stock-transfer');
-  const moves = STOCK_MOVES.slice(before);
+  let moves = [];
+  runTransaction(() => {
+    pushTransfer({date: transferDate, item: item.code, from: from.code, to: to.code, qty, cost: averageCost(item.code, transferDate), reference: payload.reference || '', project: payload.project || ''});
+    moves = STOCK_MOVES.slice(before);
+    const outbound = moves.find((movement) => movement.warehouse === from.code && Number(movement.qty) < 0);
+    const inbound = moves.find((movement) => movement.warehouse === to.code && Number(movement.qty) > 0);
+    for (const [movement, warehouse] of [[outbound, from.code], [inbound, to.code]]) {
+      if (!movement) continue;
+      const propagation = propagateDatedValuationCorrections({item: item.code, warehouse, sourceDate: transferDate, sourceSequence: movement.sequence ?? null, sourceMovementId: movement.id, sourceId: 'TRF-' + movement.id, reason: 'Backdated inventory transfer valuation'});
+      if (!propagation.ok) throw new Error(propagation.reason);
+    }
+  }, 'command-stock-transfer');
   moves.forEach((movement) => { movement.sourceAttribution = {...source, command: 'inventory.transfer'}; });
   return {ok: true, status: 'posted', documents: moves.map((m) => ({type: 'stock-transfer', id: m.id, item: m.item, warehouse: m.warehouse, qty: m.qty, value: m.value})), totals: {qty, value: round2(moves.reduce((n, m) => n + Math.abs(Number(m.value) || 0), 0) / 2)}};
 }
