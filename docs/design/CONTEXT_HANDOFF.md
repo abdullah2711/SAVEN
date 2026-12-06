@@ -1521,7 +1521,7 @@ tree; retain the resulting source, tests and evidence before any context reset.
 
 ### Verification at this checkpoint
 
-- `npm run design:test`: **345/345**.
+- `npm run design:test`: **350/350**.
 - `npm run native:test`: **71/71**.
 - `npm run check`: PASS (212 JS files); plan validation PASS (269 requirements).
 - `npm run design:browser`: **54/54**.
@@ -1568,8 +1568,62 @@ limits; standalone print routes and frozen reissue identity; item-name print des
 batch evidence; posting-time reversal capacity; enriched operation matrix with page-read surfaces;
 measurable backend benchmark plan.
 
-Current verification: **345/345 design tests**, 71/71 native, 54/54 browser journeys, route audit
+Current verification: **350/350 design tests**, 71/71 native, 54/54 browser journeys, route audit
 220 business/1,320 checks + 102 portal routes, discovery 173 routes, print/statutory evidence. The
 operation matrix reports 48 definitions / 46 commands / 2 reads / 20 direct operations / 232 pages
 / 173 built / 173 page-read surfaces / 0 unmapped direct operations. These counts are inventory and
 test evidence, not independent acceptance.
+
+## 6 December 2026 — transition to Rust/PostgreSQL and Herder coordination
+
+**Strategy superseded.** The frontend transition mandate changes execution: Rust + PostgreSQL are
+authoritative; finish and correct financial logic in the real product rather than reconstructing a
+temporary JavaScript engine. The existing fixture and tests are retained as reference/acceptance
+oracles only. Do not start a second frontend project or worktree.
+
+### Current state
+
+- Branch: `opencode/design-theme-v1`
+- Reference snapshot (before this handoff commit):
+  `c1ec848c62bc0447e0ee34fb5ff9334c522243da`
+- Implementation SHA: `7eb711761df0efdcc5900b8d9908ed880cd2763f`
+- Reference tag: `reference/core-engine-2026-12-06-c1ec848`
+- Worktree at handoff creation: clean
+- Herder dispatcher: `herdr status` reported server not running; no dispatcher pane/session was
+  available. Durable handoff is `docs/design/HERDER-FRONTEND-HANDOFF-2026-12-06.md`. Do not create a
+  competing frontend session; dispatcher must adopt/transfer this one.
+
+### Integration readiness
+
+- Inventory: `docs/design/integration/frontend-interface-inventory.json` / `.md`
+- **0 connected pages of 232**; 173 built labels are reference surfaces, not connected features.
+- 16 candidate REST endpoints mapped from the native interim service; not Rust/PostgreSQL proof.
+- First slice: login/business selection → COA → journal prepare/post/approve → ledger/trial.
+- Typed client ready but unwired: `docs/design/save/ui/api-client.js` provides authenticated business context, cookie/CSRF, exact decimal strings, idempotency key, revision/stale preview, typed errors and no silent fixture fallback. Tests: `tests/design-api-client.test.mjs`.
+- Contract gaps: account update/archive/history; login/business-selection UI; backend-owned journal
+  register; typed client; Rust endpoints and decimal/error envelopes.
+
+### Mandatory production regressions
+
+`docs/design/integration/production-engine-regressions-2026-12-06.json` contains eight findings:
+POS stock/COGS + period lock, settlement capacity, control-account history, transfer cancellation,
+WIP propagation, nested rollback, partial journal update and POS settlement linkage. POS and transfer
+cancellation are reproduced in the fixture; the other six retain expected invariants and required
+tests, with exact reproducers to be attached by the auditor.
+
+### Do not
+
+- Do not continue standalone engine reconstruction or wholesale `screens.js` extraction.
+- Do not add browser financial calculations or fixture fallbacks to integrated mode.
+- Do not claim a page label, fixture test count or native Node/SQLite endpoint as production
+  connection.
+- Do not alter live domains/DNS/TLS/tunnels/credentials/databases or make statutory submissions.
+
+### Exact next actions
+
+1. Dispatcher adopts/transfers the session and assigns the frontend vertical slice.
+2. Engineer agrees Rust REST contracts for auth/session, COA, journal and ledger/trial.
+3. Add typed API client and login/business-selection UI; no fixture fallback.
+4. Connect COA read/create, then journal draft/post/approve, then ledger/trial.
+5. Record production regression tests for all eight findings; never mark a fixture probe as
+   production closure.

@@ -32,6 +32,7 @@
     "capability:build": "node tools/build-capability-catalog.mjs",
     "capability:check": "node tools/build-capability-catalog.mjs --check",
     "design:discovery": "node tools/design-discovery.mjs",
-    "operation:matrix": "node tools/core-operation-matrix.mjs --check"
+    "operation:matrix": "node tools/core-operation-matrix.mjs --check",
+    "integration:inventory": "node tools/frontend-integration-inventory.mjs"
   }
 }

@@ -1997,7 +1997,7 @@ Studio pricing/application-seat packaging remain owner decisions.
   commands. Session ledger projections throw on any unbalanced document instead of omitting it.
 - Command catalogue is now 31 commands (`inventory.revalue` added); canonical, frontend and Studio
   schema contracts updated.
-- Verification: **307/307 design tests**; `npm run check` PASS (213 JS files); native tests 71/71; plan validation PASS.
+- Verification: **307/307 design tests**; `npm run check` PASS (215 JS files); native tests 71/71; plan validation PASS.
   Full browser suite: 54/54 journeys pass (Core, Studio, Ops, mobile, light/dark, print, document
   actions, authorization, sidebar).
 - Retained regressions: `tests/design-core-architecture.test.mjs`; register
@@ -2042,7 +2042,7 @@ Studio pricing/application-seat packaging remain owner decisions.
   access role/user/delegation commands.
 - Governing evidence: `design-core-architecture.test.mjs`, `design-import.test.mjs`,
   `design-transaction.test.mjs`, `design-business-commands.test.mjs`, `CORE-COMPLETION-EVIDENCE`.
-- Verification: **345/345 design tests**, **71/71 native tests**, `npm run check` PASS (213 JS
+- Verification: **350/350 design tests**, **71/71 native tests**, `npm run check` PASS (215 JS
   files), plan validation PASS (269 requirements), **54/54 browser journeys**, route audit 220
   business routes/1,320 checks + 102 portal routes with 0 failures, discovery 173 routes with 0
   failures, print/statutory evidence captured and 10 standalone print outputs generated.
@@ -2095,8 +2095,42 @@ Additional corrections completed in this pass:
   scope, effects, state transitions, dependencies, snapshots, correction semantics, read contract,
   print/export, backend transaction/idempotency/locking/outbox contract, source/test evidence and
   all 232 mapped page surfaces.
-- Verification: **345/345 design tests**, 71/71 native, 54/54 browser journeys, 220 business routes /
+- Verification: **350/350 design tests**, 71/71 native, 54/54 browser journeys, 220 business routes /
   1,320 checks plus 102 portal routes, discovery 173 routes, print/statutory evidence.
 
 Do not present this checkpoint as final acceptance. Exact remaining work is listed in
 `CONTEXT_HANDOFF.md`.
+
+### Frontend transition to Rust/PostgreSQL — 6 December 2026
+
+**Binding strategy change.** The owner mandate of 6 December 2026 supersedes the isolated
+JavaScript-engine completion strategy. Rust + PostgreSQL are authoritative; the browser fixture is
+retained as a business acceptance oracle, not a production engine. All prior valid UI, theme, tests,
+fixture data, Studio/AI/dashboard/integration work and requirements are preserved.
+
+- Reference snapshot: annotated tag `reference/core-engine-2026-12-06-c1ec848` at
+  `c1ec848c62bc0447e0ee34fb5ff9334c522243da`.
+- Durable frontend handoff: `docs/design/HERDER-FRONTEND-HANDOFF-2026-12-06.md`.
+- Integration inventory: `docs/design/integration/frontend-interface-inventory.json` and `.md`.
+  It reports **0 connected pages of 232** (173 built reference surfaces), 16 candidate endpoints and
+  the five-step first slice.
+- First slice: login/business selection → chart of accounts → journal prepare/post/approve →
+  ledger/trial. Candidate native REST reference shapes are in `src/local/http.mjs`; they are interim
+  contract references, not the Rust/PostgreSQL backend.
+- Typed client ready (unwired): `docs/design/save/ui/api-client.js` and `tests/design-api-client.test.mjs`; no fixture fallback, exact decimal strings, CSRF, idempotency, stale/denied/network errors.
+- Known production-engine regressions: eight findings in
+  `docs/design/integration/production-engine-regressions-2026-12-06.json`. POS stock/COGS + period
+  lock and transfer cancellation are reproduced in the fixture; the remaining six have explicit
+  expected invariants and required tests, with exact reproducers to be attached by the auditor.
+- Do not continue standalone accounting-engine reconstruction or wholesale `screens.js` extraction
+  for a temporary engine. Do not add fixture fallbacks to integrated mode.
+- No production data, DNS, TLS, tunnel, certificate, database, credential or provider was changed.
+
+Next exact actions:
+1. Dispatcher adopts/transfers this session; no second frontend owner/worktree.
+2. Engineer agrees Rust REST auth/session, COA, journal and ledger/trial contracts and decimal/error/
+   idempotency envelope.
+3. Add typed API client and login/business-selection UI with no fixture fallback.
+4. Connect COA read/create; raise account update/archive/history contract task.
+5. Connect journal prepare/post/approve and backend-owned register; connect ledger/trial reads.
+6. Add production regression tests for all eight findings in the authoritative backend suite.

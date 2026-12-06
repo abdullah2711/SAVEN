@@ -266,7 +266,7 @@ This addendum records corrections after the independent review of `f213087` / im
 
 | Gate | Result |
 |---|---|
-| `npm run design:test` | **345 tests / 345 pass / 0 fail** |
+| `npm run design:test` | **350 tests / 350 pass / 0 fail** |
 | `npm run native:test` | **71/71 pass** |
 | `npm run check` | PASS: 212 JavaScript files; capability runtime matches contract |
 | `python3 tools/validate_plan.py` | PASS: 269 requirements, 20 families |
@@ -311,7 +311,7 @@ Additional verified corrections:
 | Operation matrix | 48 definitions / 46 commands / 2 reads / 20 direct operations / 232 pages / 173 built / 173 page-read surfaces / 0 unmapped direct operations; each command carries input/output, authorization, effects, transitions, dependencies, snapshots, correction, read, print and backend fields. |
 | Backend handover | §15 adds a measurable workload/recovery plan; no benchmark outcome is claimed. |
 
-Current gates: **345/345 design tests**, **71/71 native tests**, `npm run check` PASS (213 JS
+Current gates: **350/350 design tests**, **71/71 native tests**, `npm run check` PASS (215 JS
 files), plan validation PASS (269 requirements), **54/54 browser journeys**, 220 business routes /
 1,320 checks plus 102 portal routes, discovery 173 routes, print/statutory evidence and 10 standalone
 print outputs.
@@ -319,3 +319,14 @@ print outputs.
 Residual non-claims: `screens.js` mixed UI/business separation, one journal-effect owner replacing
 `SESSION_JOURNALS` plus derived `sessionDocs`, command-envelope entry for every remaining ordinary UI
 mutation, and downstream Rust/PostgreSQL/RLS/outbox/migration/restore/benchmark evidence.
+
+## 10. Strategy transition — 6 December 2026
+
+The fixture evidence above remains valid as **reference-oracle evidence only**. The binding execution
+strategy is now Rust + PostgreSQL authoritative, with the frontend connected through typed REST
+contracts. No page is counted as connected: the transition inventory reports 0 connected pages of
+232 and 16 candidate interim endpoints. The reference snapshot is tagged
+`reference/core-engine-2026-12-06-c1ec848`; the durable Herder/dispatcher handoff is
+`docs/design/HERDER-FRONTEND-HANDOFF-2026-12-06.md`. Eight mandatory production-engine regressions
+are recorded separately, including reproduced POS period-lock/stock/COGS and transfer-cancellation
+defects. Fixture test counts are not production acceptance.

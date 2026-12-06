@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "issued": "2026-12-06",
+  "sourceRevision": "c1ec848c62bc0447e0ee34fb5ff9334c522243da",
+  "authority": "Frontend transition and integration mandate, 6 December 2026",
+  "status": "MANDATORY_PRODUCTION_ENGINE_REGRESSIONS",
+  "note": "These findings are retained for the Rust/PostgreSQL engine. The browser fixture is a reference oracle only; it is not production evidence and must not be used as the authoritative engine.",
+  "findings": [
+    {
+      "id": "ENG-POS-01",
+      "name": "POS stock/COGS and period lock",
+      "severity": "critical",
+      "expected": "The canonical POS sale command must enforce the business date and open period, profile/till/warehouse and stock availability, and create exactly one invoice, one settlement and one stock issue with COGS inside one transaction. A direct command call cannot bypass the checks performed by the POS view.",
+      "fixtureReproduced": true,
+      "fixtureActual": "command pos.sale.complete with date 2026-10-01 posted a POS invoice and receipt into a closed period and created zero stock movements/COGS. The POS view performs period/stock checks before calling the command, but the command adapter itself does not.",
+      "reproducer": "CreateScreen fixture; commands['pos.sale.complete']({date:'2026-10-01', party:'Walk-in customer', profile:'POS-01', lines:[{item:'ITM-PACK',qty:1,price:42}], tenders:[{method:'cash',account:'Front desk — A. Khan',accountCode:'CB-0003',amount:42}]})",
+      "owner": "Rust/PostgreSQL accounting kernel; frontend command adapter must not accept bypass",
+      "requiredTests": ["closed/future period refused before any invoice/receipt/stock effect", "stock issue and COGS exactly once", "insufficient stock refuses atomically", "profile/till/warehouse authority enforced", "replay by idempotency key returns one effect set"]
+    },
+    {
+      "id": "ENG-SET-01",
+      "name": "Settlement capacity",
+      "severity": "critical",
+      "expected": "Every payment, receipt, advance application or credit application must validate source and target capacity at all relevant effective dates, including later receipts, returns, credits and cancellations. Excess allocation must fail atomically with a typed conflict and no partial settlement event.",
+      "fixtureReproduced": false,
+      "fixtureActual": "Reported by the independent audit at c1ec848. The exact reproducer is to be attached by the auditor or transferred with the dispatcher handoff; the existing fixture has several SET-01..04 oracles but this finding is retained as distinct.",
+      "owner": "Rust/PostgreSQL settlement/credit service",
+      "requiredTests": ["backdated allocation against later receipt", "backdated credit against later target capacity", "source payment reversal releases unsupported applications", "same-date ordering/deterministic capacity", "no fabricated receivable or credit", "rollback leaves no settlement event/outbox"]
+    },
+    {
+      "id": "ENG-CFG-01",
+      "name": "Control-account history",
+      "severity": "high",
+      "expected": "The effective control account is resolved and captured at posting; historical postings, settlements, returns, advances and corrections retain their original mapping. Reconciliation includes all effective control accounts and reports differences rather than reclassifying history under current settings.",
+      "fixtureReproduced": false,
+      "fixtureActual": "Reported by the independent audit at c1ec848. The exact synthetic-chart reproducer must be attached; the existing 102099 fixture oracle covers one path only.",
+      "owner": "Rust/PostgreSQL posting/configuration service",
+      "requiredTests": ["change control after posting; historical invoice/payment/return keeps original account", "new postings use new control", "reconciliation covers both active and historical controls", "settings version/effective-date capture"]
+    },
+    {
+      "id": "ENG-INV-01",
+      "name": "Transfer cancellation",
+      "severity": "critical",
+      "expected": "Cancelling a warehouse transfer cancels both paired legs and their downstream cost effects atomically under one transfer-pair identity. Partial/cross-warehouse cancellation must not leave orphan stock or cost links.",
+      "fixtureReproduced": true,
+      "fixtureActual": "Cancelling the outbound leg is refused as dependent on its inbound pair; cancelling the inbound leg leaves the pair unresolved. There is no governed paired cancellation path.",
+      "reproducer": "Receipt 10@10 to WH-A; transfer 5 to WH-B; document.cancel({kind:'stock', document: outbound.id}) returns 'Output MV-… depends on cancelled movement MV-…'.",
+      "owner": "Rust/PostgreSQL inventory/costing service",
+      "requiredTests": ["cancel either leg cancels both or refuses with a governed pair command", "destination issue/COGS recalculated", "quantities/values and cost layers conserved", "no orphan movement/journals", "locked period blocks paired cancellation"]
+    },
+    {
+      "id": "ENG-WIP-01",
+      "name": "WIP propagation",
+      "severity": "critical",
+      "expected": "A corrected input cost, WIP cost, release, output, asset or depreciation effect must propagate through every affected WIP/release/asset/COGS consumer in deterministic order, including partial releases and negative corrections, or fail atomically with exact blocking evidence.",
+      "fixtureReproduced": false,
+      "fixtureActual": "Reported by the independent audit at c1ec848. The fixture has positive full-release propagation tests only; partial, negative and multi-cost chains remain unproven.",
+      "owner": "Rust/PostgreSQL WIP/manufacturing service",
+      "requiredTests": ["partial release after cost correction", "negative cost correction", "multiple WIP costs/releases", "release to inventory/asset/expense", "asset depreciation downstream", "failed propagation leaves prior state intact"]
+    },
+    {
+      "id": "ENG-TXN-01",
+      "name": "Nested rollback",
+      "severity": "critical",
+      "expected": "Nested previews and commands own independent savepoints. An inner rejection, stale preview, authorization denial or thrown error must restore to the inner boundary without leaking business state, audit, idempotency or outbox; an outer failure must restore the whole operation.",
+      "fixtureReproduced": false,
+      "fixtureActual": "Fixture regression probes exist for nested preview transaction restoration and rejected-adapter rollback, but the independent audit finding requires the equivalent production savepoint/concurrency proof.",
+      "owner": "Rust/PostgreSQL transaction/command service",
+      "requiredTests": ["inner rejected result leaves no business/audit/idempotency rows", "inner thrown error restores inner boundary", "outer failure restores both", "concurrent replay and stale preview", "outbox only after commit"]
+    },
+    {
+      "id": "ENG-JRN-01",
+      "name": "Partial journal update",
+      "severity": "high",
+      "expected": "Partial journal updates are validated as a whole after merge: balanced lines, active accounts, period, dimensions, revision and posted/draft state. A partial patch cannot bypass control-account, approval, total or source-line rules; posted journals are immutable.",
+      "fixtureReproduced": false,
+      "fixtureActual": "Fixture update guard rejects non-draft and unbalanced full replacements, but partial merge semantics, revision checks and control-account revalidation remain to be proven in production.",
+      "owner": "Rust/PostgreSQL journal service",
+      "requiredTests": ["partial header update on draft", "partial line merge/whole replacement", "stale revision conflict", "control-account and period recheck", "posted journal immutable", "failed update leaves original draft"]
+    },
+    {
+      "id": "ENG-POS-02",
+      "name": "POS stock/COGS and period lock — settlement linkage",
+      "severity": "critical",
+      "expected": "A POS sale/return/void must use the same canonical settlement, stock, COGS and period boundary as the Core forms, including split tender/change, returns/refunds and till/session state. No parallel browser calculation may post.",
+      "fixtureReproduced": false,
+      "fixtureActual": "Same family as ENG-POS-01; retained separately because the audit names period lock, stock/COGS and settlement linkage. Exact reproducer to be attached by the auditor.",
+      "owner": "Rust/PostgreSQL POS/trade service",
+      "requiredTests": ["cash/card/split tender with change", "period lock", "stock/COGS once", "return/refund linked to original", "void/cancel linkage", "idempotent replay"]
+    }
+  ]
+}

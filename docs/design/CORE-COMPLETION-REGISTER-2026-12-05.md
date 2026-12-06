@@ -323,3 +323,12 @@ moved to a shared data module; 48 command/read definitions and an operation/cons
 added; journal lifecycle, POS, document submit/delete, order conversion, print-template, import
 commit, typed settings and access commands are now canonical. The operation matrix reports no
 unmapped direct operation.
+
+## 6 December 2026 — strategy transition
+
+The isolated JavaScript-engine completion order is superseded. Rust + PostgreSQL are authoritative;
+the fixture is retained as an acceptance oracle. The completion register is preserved for business
+requirements and regression scenarios, but no future completion claim may count fixture-only behavior
+as production. See `docs/design/HERDER-FRONTEND-HANDOFF-2026-12-06.md` and
+`docs/design/integration/frontend-interface-inventory.json`. The eight mandatory production-engine
+regressions are recorded in `docs/design/integration/production-engine-regressions-2026-12-06.json`.
