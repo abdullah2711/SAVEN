@@ -1531,7 +1531,7 @@ tree; retain the resulting source, tests and evidence before any context reset.
 
 ### Checkpoint commits
 
-- Implementation: `13b12c5adbed237e900aee38cfe00a404a5064b7` (code, tests, contracts, operation-matrix tool).
+- Implementation: `61df9f30dbc9852379be0cfc57b9fd1d117717e4` (code, tests, contracts, operation-matrix tool).
 - Documentation/evidence commit follows; no production deployment or acceptance is implied.
 
 ### Exact next actions

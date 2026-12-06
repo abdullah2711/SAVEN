@@ -2046,7 +2046,7 @@ Studio pricing/application-seat packaging remain owner decisions.
   files), plan validation PASS (269 requirements), **54/54 browser journeys**, route audit 220
   business routes/1,320 checks + 102 portal routes with 0 failures, discovery 173 routes with 0
   failures, print/statutory evidence captured and 10 standalone print outputs generated.
-- Implementation commit: `13b12c5adbed237e900aee38cfe00a404a5064b7` (code, tests, contracts, tools); documentation/evidence commit follows. No production deployment or acceptance is implied.
+- Implementation commit: `61df9f30dbc9852379be0cfc57b9fd1d117717e4` (code, tests, contracts, tools); documentation/evidence commit follows. No production deployment or acceptance is implied.
 - Boundaries: physical printer/thermal output, production PDF provider, live statutory connectivity,
   independent supervisor acceptance, Rust/PostgreSQL enforcement, RLS/outbox/migration/restore/load
   and production deployment remain external or separately authorized. No production data, domain,

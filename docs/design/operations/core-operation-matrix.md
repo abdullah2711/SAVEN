@@ -1,6 +1,6 @@
 # SAVEN Core operation matrix — generated inventory
 
-Source revision: `d8a07556292a62e4724237e2899f82636d0ca8c0`
+Source revision: `61df9f30dbc9852379be0cfc57b9fd1d117717e4`
 Definitions: 48 · commands: 46 · reads: 2 · direct UI operations: 20 · pages: 232 (173 built) · gaps: 0
 
 | Operation | Kind | Status | Canonical implementation | UI consumers | Tests |
