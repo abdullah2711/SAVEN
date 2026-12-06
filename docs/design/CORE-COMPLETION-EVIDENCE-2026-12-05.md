@@ -266,7 +266,7 @@ This addendum records corrections after the independent review of `f213087` / im
 
 | Gate | Result |
 |---|---|
-| `npm run design:test` | **341 tests / 341 pass / 0 fail** |
+| `npm run design:test` | **345 tests / 345 pass / 0 fail** |
 | `npm run native:test` | **71/71 pass** |
 | `npm run check` | PASS: 212 JavaScript files; capability runtime matches contract |
 | `python3 tools/validate_plan.py` | PASS: 269 requirements, 20 families |
@@ -276,7 +276,7 @@ This addendum records corrections after the independent review of `f213087` / im
 | `npm run design:print-evidence` | FBR, standard invoice and 80 mm POS previews captured |
 | `npm run design:statutory-evidence` | Simulated statutory evidence captured |
 | `node tools/design-print-output.mjs` | 10 standalone governed renderings; PDF/thermal physical output remains external |
-| `npm run operation:matrix` | 48 definitions / 46 commands / 2 reads / 20 direct operations / 232 pages / 173 built / 0 gaps |
+| `npm run operation:matrix` | 48 definitions / 46 commands / 2 reads / 20 direct operations / 232 pages / 173 built / 173 page-read surfaces / 0 gaps |
 | `npm run design:evidence`, `design:dashboard-evidence` | Captured |
 
 The new oracles are retained in `tests/design-core-architecture.test.mjs`,
@@ -290,3 +290,32 @@ FBR/PRAL/PRA connectivity and official references; independent supervisor accept
 PostgreSQL enforcement, RLS, durable outbox, migration/cutover, backup/restore, load measurements
 and production deployment. No production data, domain, DNS, TLS, tunnel, secret or service was
 changed.
+
+## 9. Mandate re-read correction checkpoint — 6 December 2026
+
+A complete re-read of the mandate found four remaining architecture obligations that prevent a
+truthful final-acceptance claim. The functional and gate corrections below were completed; the
+residual obligations are recorded in `BUILD_STATE.md` and `CONTEXT_HANDOFF.md`.
+
+Additional verified corrections:
+
+| Item | Evidence |
+|---|---|
+| Bounded command transaction | Adapter mutation, audit, business event and idempotency record commit/rollback together; rejected adapter leaves no item and no idempotency row (`design-business-commands.test.mjs`). |
+| Envelope-principal limits | `core-command-service.js` checks permission, resources, fields and monetary limits against the envelope identity, including execution and preview. |
+| Standalone print routes | No `window.print()` in business UI; dashboards, POS register, reconciliation, integration register, Studio, statutory documents and design preview use document HTML/iframe output. Retained static regression in `design-core-architecture.test.mjs`. |
+| Print content | Party-facing lines show item names/explicit descriptions, not internal account codes; POS and invoice snapshots verified visually at A4 and 80 mm widths. |
+| Reissue identity | Explicit current-identity rendering carries `renderingVersion` and original identity; print outputs retain identity mode/version. |
+| Batch evidence | Required-batch expiry exceptions require explicit opening-equivalent receipt and retained batch identity; descriptive source labels no longer bypass the policy. |
+| Journal posting capacity | Posting/approval rechecks draft state, active accounts, balance and one-active-reversal capacity; competing reversal remains draft. |
+| Operation matrix | 48 definitions / 46 commands / 2 reads / 20 direct operations / 232 pages / 173 built / 173 page-read surfaces / 0 unmapped direct operations; each command carries input/output, authorization, effects, transitions, dependencies, snapshots, correction, read, print and backend fields. |
+| Backend handover | §15 adds a measurable workload/recovery plan; no benchmark outcome is claimed. |
+
+Current gates: **345/345 design tests**, **71/71 native tests**, `npm run check` PASS (213 JS
+files), plan validation PASS (269 requirements), **54/54 browser journeys**, 220 business routes /
+1,320 checks plus 102 portal routes, discovery 173 routes, print/statutory evidence and 10 standalone
+print outputs.
+
+Residual non-claims: `screens.js` mixed UI/business separation, one journal-effect owner replacing
+`SESSION_JOURNALS` plus derived `sessionDocs`, command-envelope entry for every remaining ordinary UI
+mutation, and downstream Rust/PostgreSQL/RLS/outbox/migration/restore/benchmark evidence.

@@ -1521,7 +1521,7 @@ tree; retain the resulting source, tests and evidence before any context reset.
 
 ### Verification at this checkpoint
 
-- `npm run design:test`: **341/341**.
+- `npm run design:test`: **345/345**.
 - `npm run native:test`: **71/71**.
 - `npm run check`: PASS (212 JS files); plan validation PASS (269 requirements).
 - `npm run design:browser`: **54/54**.
@@ -1531,7 +1531,7 @@ tree; retain the resulting source, tests and evidence before any context reset.
 
 ### Checkpoint commits
 
-- Implementation: `61df9f30dbc9852379be0cfc57b9fd1d117717e4` (code, tests, contracts, operation-matrix tool).
+- Implementation: `7eb711761df0efdcc5900b8d9908ed880cd2763f` (code, tests, contracts, operation-matrix tool).
 - Documentation/evidence commit follows; no production deployment or acceptance is implied.
 
 ### Exact next actions
@@ -1542,3 +1542,34 @@ tree; retain the resulting source, tests and evidence before any context reset.
 3. External gates remain: physical printer/thermal output, production PDF provider, live FBR/PRA
    connectivity, Rust/PostgreSQL enforcement/RLS/outbox/migration/restore/load and production
    deployment.
+
+
+### Mandate re-read correction — 6 December 2026
+
+The preceding “final” entry was an overstatement. The complete mandate was re-read against the
+actual source; the functional corrections and automated gates are valid, but final independent
+acceptance is not yet justified because these architecture obligations remain:
+
+1. **UI/business separation:** `screens.js` is still 9,555 lines of mixed render, read and mutation
+   logic. Extract the remaining canonical commands, reads and projections into domain services. Do
+   not rewrite the theme or validated calculations.
+2. **One journal-effect owner:** `SESSION_JOURNALS` and derived `sessionDocs` still coexist. Move
+   posted invoice/payment/stock/return/advance effects into the retained journal/effect store at
+   posting time, make reads project committed effects only, and retain one immutable effect set per
+   posted operation. Preserve existing visible behavior and historical fixtures.
+3. **One UI command entry:** approvals, POS completion, document submit/delete, some settings/access
+   paths and remaining direct handlers must invoke the command service envelope, not only the same
+   domain function. Keep direct domain functions as the service adapters, not alternate UI authority.
+4. **Production evidence:** Rust/PostgreSQL enforcement, RLS, durable outbox, migrations/cutover,
+   restore rehearsal and the §15 benchmark measurements remain downstream and unauthorized here.
+
+Corrected in this pass: bounded command transaction/idempotency/audit rollback; envelope-principal
+limits; standalone print routes and frozen reissue identity; item-name print descriptions; stricter
+batch evidence; posting-time reversal capacity; enriched operation matrix with page-read surfaces;
+measurable backend benchmark plan.
+
+Current verification: **345/345 design tests**, 71/71 native, 54/54 browser journeys, route audit
+220 business/1,320 checks + 102 portal routes, discovery 173 routes, print/statutory evidence. The
+operation matrix reports 48 definitions / 46 commands / 2 reads / 20 direct operations / 232 pages
+/ 173 built / 173 page-read surfaces / 0 unmapped direct operations. These counts are inventory and
+test evidence, not independent acceptance.

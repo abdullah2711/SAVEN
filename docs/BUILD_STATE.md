@@ -1997,7 +1997,7 @@ Studio pricing/application-seat packaging remain owner decisions.
   commands. Session ledger projections throw on any unbalanced document instead of omitting it.
 - Command catalogue is now 31 commands (`inventory.revalue` added); canonical, frontend and Studio
   schema contracts updated.
-- Verification: **307/307 design tests**; `npm run check` PASS (212 JS files); native tests 71/71; plan validation PASS.
+- Verification: **307/307 design tests**; `npm run check` PASS (213 JS files); native tests 71/71; plan validation PASS.
   Full browser suite: 54/54 journeys pass (Core, Studio, Ops, mobile, light/dark, print, document
   actions, authorization, sidebar).
 - Retained regressions: `tests/design-core-architecture.test.mjs`; register
@@ -2042,11 +2042,11 @@ Studio pricing/application-seat packaging remain owner decisions.
   access role/user/delegation commands.
 - Governing evidence: `design-core-architecture.test.mjs`, `design-import.test.mjs`,
   `design-transaction.test.mjs`, `design-business-commands.test.mjs`, `CORE-COMPLETION-EVIDENCE`.
-- Verification: **341/341 design tests**, **71/71 native tests**, `npm run check` PASS (212 JS
+- Verification: **345/345 design tests**, **71/71 native tests**, `npm run check` PASS (213 JS
   files), plan validation PASS (269 requirements), **54/54 browser journeys**, route audit 220
   business routes/1,320 checks + 102 portal routes with 0 failures, discovery 173 routes with 0
   failures, print/statutory evidence captured and 10 standalone print outputs generated.
-- Implementation commit: `61df9f30dbc9852379be0cfc57b9fd1d117717e4` (code, tests, contracts, tools); documentation/evidence commit follows. No production deployment or acceptance is implied.
+- Implementation commit: `7eb711761df0efdcc5900b8d9908ed880cd2763f` (code, tests, contracts, tools); documentation/evidence commit follows. No production deployment or acceptance is implied.
 - Boundaries: physical printer/thermal output, production PDF provider, live statutory connectivity,
   independent supervisor acceptance, Rust/PostgreSQL enforcement, RLS/outbox/migration/restore/load
   and production deployment remain external or separately authorized. No production data, domain,
@@ -2054,3 +2054,49 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Next exact action: rerun the three review cycles and full gates on the final source, then create
   and push the exact final implementation/documentation commits. Do not claim independent acceptance
   or production readiness.
+
+
+### Mandate re-read correction checkpoint — 6 December 2026
+
+A fresh read of the complete mandate found that the preceding `Final Core closure` claim was
+premature in four architectural areas. The functional corrections and gates are valid, but the
+assignment is **not yet ready for independent final acceptance** until these are closed:
+
+1. `screens.js` remains a 9,555-line mixed UI/business module. The WIP store and command catalogue
+   were extracted, but the general business-service/UI separation required by §3.2 and the direct
+   inspection finding is not complete.
+2. `SESSION_JOURNALS` and derived `sessionDocs` still coexist. Posted invoice/payment/stock effects
+   are projected from mutable document stores rather than every posting owning one retained journal
+   effect set.
+3. Ordinary UI paths still call some domain functions directly (for example approvals, POS checkout,
+   document submission and deletion) instead of entering the canonical command service envelope.
+   The same function is used in several places, but envelope authorization/idempotency/outbox is not
+   yet the single UI entry path.
+4. Production Rust/PostgreSQL enforcement, RLS, durable outbox, migration/cutover, restore and
+   measured performance remain downstream; the handover now includes a measurable benchmark plan,
+   not results.
+
+Additional corrections completed in this pass:
+
+- Command execution is now one bounded transaction: adapter mutation, command audit, business event
+  and idempotency record commit or roll back together; a rejected adapter cannot leave partial state.
+  The envelope principal is used for limits as well as permission/resource checks.
+- Business print routes no longer call `window.print()` on the application shell. Statutory,
+  dashboard, POS register, reconciliation, integration-register, Studio and design-preview output
+  use standalone document/HTML rendering. Print reissues retain identity mode/version.
+- Print line descriptions no longer expose internal account codes to party-facing documents; item
+  names are used.
+- Required-batch expiry now accepts only an explicit opening-equivalent receipt with retained batch
+  evidence, not any descriptive source string containing “opening”, “return”, “transfer” or
+  “import”.
+- Journal posting rechecks draft/balance/active accounts and one-active-reversal capacity at approval
+  time, not only at reversal preparation.
+- The operation matrix now includes full input schemas, output contract, authorization/resource/field
+  scope, effects, state transitions, dependencies, snapshots, correction semantics, read contract,
+  print/export, backend transaction/idempotency/locking/outbox contract, source/test evidence and
+  all 232 mapped page surfaces.
+- Verification: **345/345 design tests**, 71/71 native, 54/54 browser journeys, 220 business routes /
+  1,320 checks plus 102 portal routes, discovery 173 routes, print/statutory evidence.
+
+Do not present this checkpoint as final acceptance. Exact remaining work is listed in
+`CONTEXT_HANDOFF.md`.

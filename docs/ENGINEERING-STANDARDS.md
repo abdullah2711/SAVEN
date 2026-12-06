@@ -408,3 +408,25 @@ reversal, amendment, settlement and dependent recalculation behaviour. Read
   returned.
 - Read projections never freeze invoice posting data or mutate underlying stores. Preview
   transactions own an independent snapshot even when nested inside an outer transaction.
+
+
+### Independent mandate re-read corrections — 6 December 2026
+
+- A command adapter failure or rejected result must roll back every business mutation, command audit
+  row, business event and idempotency record in one bounded transaction. A denial/failure audit may
+  be written only after rollback and must not resurrect partial business state.
+- Authorization limits, resource scope and field restrictions are evaluated against the envelope
+  principal, never the currently selected browser persona.
+- Business documents and reports must not use application-shell `window.print()`. Render standalone
+  document HTML/iframe output with only authorized contents, format version and frozen identity;
+  label a current-identity reissue and retain its rendering version.
+- Party-facing print descriptions use item names or explicit descriptions, never internal account
+  codes. Internal formats may show account/dimension data only when their audience requires it.
+- Required-batch expiry exceptions require explicit opening-equivalent evidence and retained batch
+  identity. A source label containing “opening”, “return”, “transfer” or “import” is not evidence.
+- Journal posting rechecks draft state, active accounts, balance and reversal capacity at approval
+  time; preparation-time checks alone are insufficient.
+- The operation matrix must expose input/output schemas, authorization/resource/field scope, effects,
+  state transitions, dependencies, snapshots, correction, reads, print/export, backend transaction
+  rules and source/test evidence for every operation. Page counts and test counts are inventory,
+  not acceptance.

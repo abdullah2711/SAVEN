@@ -1,6 +1,6 @@
 # SAVEN Core operation matrix — generated inventory
 
-Source revision: `61df9f30dbc9852379be0cfc57b9fd1d117717e4`
+Source revision: `7eb711761df0efdcc5900b8d9908ed880cd2763f`
 Definitions: 48 · commands: 46 · reads: 2 · direct UI operations: 20 · pages: 232 (173 built) · gaps: 0
 
 | Operation | Kind | Status | Canonical implementation | UI consumers | Tests |
@@ -53,26 +53,26 @@ Definitions: 48 · commands: 46 · reads: 2 · direct UI operations: 20 · pages
 | `communication.send` | command | canonical | communications.js · commandCommunication | app.js, business-commands.js | 2 |
 | `report.read` | read | canonical | screens.js · commandReport | business-commands.js, screens.js | 2 |
 | `search.read` | read | canonical | screens.js · commandSearch | business-commands.js, screens.js | 2 |
-| `import.validate` | undefined | direct-read-preview | — | import.js | 0 |
-| `import.commit.ui` | undefined | direct-covered | — | import.js | 0 |
-| `accounting.journal.update.ui` | undefined | direct-covered | — | screens.js | 0 |
-| `accounting.journal.cancel.ui` | undefined | direct-covered | — | screens.js | 0 |
-| `accounting.journal.delete.ui` | undefined | direct-covered | — | screens.js | 0 |
-| `accounting.journal.duplicate.ui` | undefined | direct-covered | — | screens.js | 0 |
-| `accounting.journal.reverse.ui` | undefined | direct-covered | — | screens.js | 0 |
-| `approval.request` | undefined | direct-covered | — | screens.js | 0 |
-| `approval.decide.ui` | undefined | direct-covered | — | screens.js | 0 |
-| `document.delete.ui` | undefined | direct-covered | — | screens.js | 0 |
-| `document.submit.ui` | undefined | direct-covered | — | screens.js | 0 |
-| `pos.checkout.ui` | undefined | direct-covered | — | pos.js | 0 |
-| `pos.return.ui` | undefined | direct-covered | — | pos.js | 0 |
-| `pos.abort.ui` | undefined | direct-covered | — | pos.js | 0 |
-| `order.convert.invoice` | undefined | direct-covered | — | orders.js | 0 |
-| `settings.save.ui` | undefined | direct-covered | — | screens.js | 0 |
-| `access.user.save.ui` | undefined | direct-covered | — | access.js, screens.js | 0 |
-| `access.role.save.ui` | undefined | direct-covered | — | access.js, screens.js | 0 |
-| `access.admin.delegate.ui` | undefined | direct-covered | — | access.js, screens.js | 0 |
-| `print.save` | undefined | direct-covered | — | print-engine.js, screens.js | 0 |
+| `import.validate` | ui-read | direct-read-preview | — | import.js | 0 |
+| `import.commit.ui` | ui-mutation | direct-covered | — | import.js | 0 |
+| `accounting.journal.update.ui` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `accounting.journal.cancel.ui` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `accounting.journal.delete.ui` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `accounting.journal.duplicate.ui` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `accounting.journal.reverse.ui` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `approval.request` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `approval.decide.ui` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `document.delete.ui` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `document.submit.ui` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `pos.checkout.ui` | ui-mutation | direct-covered | — | pos.js | 0 |
+| `pos.return.ui` | ui-mutation | direct-covered | — | pos.js | 0 |
+| `pos.abort.ui` | ui-mutation | direct-covered | — | pos.js | 0 |
+| `order.convert.invoice` | ui-mutation | direct-covered | — | orders.js | 0 |
+| `settings.save.ui` | ui-mutation | direct-covered | — | screens.js | 0 |
+| `access.user.save.ui` | ui-mutation | direct-covered | — | access.js, screens.js | 0 |
+| `access.role.save.ui` | ui-mutation | direct-covered | — | access.js, screens.js | 0 |
+| `access.admin.delegate.ui` | ui-mutation | direct-covered | — | access.js, screens.js | 0 |
+| `print.save` | ui-mutation | direct-covered | — | print-engine.js, screens.js | 0 |
 
 ## Gaps
 
