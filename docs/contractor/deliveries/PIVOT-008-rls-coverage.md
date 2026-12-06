@@ -1,38 +1,38 @@
-# PIVOT-008 delivery — target PG RLS/privilege coverage gate (REVISION R3)
+# PIVOT-008 delivery — target PG RLS/privilege coverage gate (REVISION R4)
 
-Date: 20 November 2026 (Asia/Karachi). Worker A. Status: R3 bounded corrections delivered, awaiting codex re-review. Not merged.
+Date: 06 December 2026. Worker A. Status: R4 bounded associated-login correction delivered, awaiting codex re-review. Not merged.
 
 ## Identity
 
 - Contract: `docs/contractor/contracts/PIVOT-008-rls-coverage.md`
-- Reviews: `719034b` (R0), `3b23f41` (R1), `7dee232` (`docs/contractor/reviews/PIVOT-008-R2-rls-coverage.md`, R2)
+- Reviews: `719034b` (R0), `3b23f41` (R1), `7dee232` (`docs/contractor/reviews/PIVOT-008-R2-rls-coverage.md`, R2), `e4736a5` (`docs/contractor/reviews/PIVOT-008-R3-rls-coverage.md`, R4 request)
 - Base: `testing-1` @ `fae227b`
-- Prior implementations: R0 `2bb9dec`/`6ec3efa`; R1 `c6eb6ab`/`80978be`; R2 `f003af7`/`a742bfc`
-- R3 implementation: `cd29914b7b89923ede3a1f85604ebf90f9cb0603`
+- Prior implementations: R0 `2bb9dec`/`6ec3efa`; R1 `c6eb6ab`/`80978be`; R2 `f003af7`/`a742bfc`; R3 `cd29914b7b89923ede3a1f85604ebf90f9cb0603`
+- R4 implementation: `f720a7a2987533231ec65770223392cbb2646577`
 - Branch: `opencode/pivot-008-rls-coverage`; worktree `/home/esc/saven/wt-pivot-008`
-- Environment: Node `v24.19.0`, PostgreSQL `18.6`, loopback cluster `127.0.0.1:55435`, `SAVEN_PIVOT_TEST_CLUSTER=1`, admin `esc`, `PGADMIN_DATABASE=postgres`
+- Environment: Node `v24.19.0` (`/home/esc/saven/.tools/node-v24.19.0-linux-x64/bin`), PostgreSQL `18.6`, loopback cluster `127.0.0.1:55435`, `SAVEN_PIVOT_TEST_CLUSTER=1`, admin `esc`, `PGADMIN_DATABASE=postgres`
 - Working tree: only untracked `node_modules` (local symlink, not committed)
 
-## Files changed in R3 (within TOUCH)
+## Files changed in R4 (within TOUCH)
 
 | File | Change |
 | --- | --- |
-| `db/postgres/99-ci-rls-coverage.sql` | Child privileges normalized to PostgreSQL command codes; exact canonical per-operation tenant/admission child contract; complete membership `polroles` target-set comparison. |
-| `tests/pivot-008-coverage.test.mjs` | Forced-RLS true-policy child CLI/behavior negatives; canonical and operation-specific child controls; multi-target membership negative; normal no-foreign-row assertion run to red under the weak-policy mutation and restored green. |
-| `db/postgres/README.md` | Child command contract, exact role-set binding, evidence wording and bounded-scope limits updated. |
+| `db/postgres/99-ci-rls-coverage.sql` | Associated logins added to the effective read/write endpoint profile; direct login grants on tenant-reachable objects outside the three application schemas refused as `LOGIN_DIRECT_REACHABLE_PRIVILEGE`; reachable column ACLs retain the column name for that diagnostic. |
+| `tests/pivot-008-coverage.test.mjs` | New actual-CLI/behavior test: direct login grant on an unsafe cross-schema child, the login observing a seeded foreign row as itself, CLI red, retained rows, write/column and view ancestry coverage, then no-direct-grant canonical `SET ROLE` control green. Static kind manifest updated. |
+| `db/postgres/README.md` | Endpoint profile, direct-login reachable violation and behavioral-control wording updated. |
 
 No applied migration bytes, native/reference source, runtime roles, grants or catalog state were changed by the product code.
 
-## Per-finding enumeration (review `7dee232`)
+## Per-finding enumeration (review `e4736a5`, with `7dee232` dispositions retained)
 
-| Finding | Disposition | Evidence in R3 |
+| Finding | Disposition | Evidence in R4 |
 | --- | --- | --- |
-| 1 — exact installed contract | **ADDRESSED within declared manifest**; residual: source hashes identify reviewed program bodies, not every payload byte | Kind + 14 normalized program-body bindings; CLI negatives `REQUIRED_OBJECT_KIND_MISMATCH`, `INSTALLATION_BINDING_MISMATCH`; restored controls green |
-| 2 — canonical policies and behavioral evidence | **ADDRESSED**; residual: exact reviewed contract/fail-closed, not a theorem prover | Exact tenant/membership contracts; weak-policy CLI exit 1; normal `assertNoForeignRows` run under the mutation and observed failing, then restored green; multi-target membership negative |
-| 3 — complete authority profiles | **ADDRESSED within reviewed classes**; residual: DB/tablespace/default ACL/role settings excluded by scope ruling | Schema CREATE/USAGE/ownership, elevated login, external function, capability switch, column ACL and EXECUTE cases remain green/red as named |
-| 4 — transitive paths and child operations | **ADDRESSED — named blocker corrected**; residual: procedural function/rule analysis excluded by scope ruling | Command-code normalization; exact per-operation child contract; concrete forced-RLS true-policy child rejected by CLI; canonical and operation-specific child controls accepted; own/foreign behavior demonstrated |
-| 5 — exact dedicated-owner granularity | **ADDRESSED within accepted release profile**; residual: DB/tablespace/default ACL/role settings excluded | Exact 63-row owner privilege/column manifest, schema and owned-function profile; prior extra-column/wrong-operation/missing/owned-function negatives retained |
-| 6 — owned cleanup | **CLOSED — preserved** | Runner unchanged in R3; collision/post-CREATE/residue/unavailable cases remain green |
+| 1 — installed contract | **ADDRESSED within declared manifest**; source hashes identify reviewed program bodies, not every payload byte | Kind + 14 normalized program-body bindings unchanged; R3 CLI negatives remain |
+| 2 — canonical policies and behavioral evidence | **CLOSED** (per R3 review) | Exact tenant/membership contracts; weak-policy normal assertion red, CLI red, restored green; multi-target membership negative |
+| 3 — effective authority | **ADDRESSED** for the associated-login reachable path named by the R3 review; DB/tablespace/default-ACL/role-setting limits remain excluded by scope | Endpoint profile follows `actor_kind IN ('runtime','login')`; direct reachable grants refused; actual login reads the foreign row and CLI exits nonzero |
+| 4 — child/transitive paths | **ADDRESSED** for runtime roles and associated logins; procedural function/rule analysis remains excluded by scope | Child command codes, view ancestry and child policy checks now include login endpoints; canonical child `SET ROLE` control green |
+| 5 — owner granularity/ACL/protocol | **ADDRESSED within accepted release profile** | Exact owner manifests and accepted protocol validators unchanged in R4 |
+| 6 — owned cleanup | **CLOSED — preserved** | Runner unchanged in R4; collision/post-CREATE/residue/unavailable cases remain green |
 
 ## Bounded correction 1 — child isolation with one command representation
 
@@ -66,9 +66,47 @@ Weak-policy evidence, in order:
 
 The exact-hash policy contract is the gate; behavior is supplementary evidence, not a replacement. The report no longer implies behavior alone proves the rejection.
 
-## Gate evidence (commands after `cd29914`)
+## Bounded correction 3 (R4) — associated login at the actual reachable endpoint
+
+`actors` already contained runtime classes and associated login principals, but
+`runtime_read_endpoints` and `runtime_write_endpoints` filtered `actor_kind = 'runtime'`.
+A direct grant to a login was therefore invisible to child command/policy evaluation, view
+endpoint ancestry and the child-policy enforcement, while the covered-relation direct-login
+check only saw relations in `tenant_data`/`auth`/`operator`. A `public` child of a tenant
+table could be read by the login as itself without any endpoint check.
+
+The endpoint profile now includes `actor_kind IN ('runtime','login')` for relation and
+column read/write grants. This makes child commands, view ancestry and canonical child
+policy checks evaluate a direct login path. It does **not** treat the login as the runtime
+role or grant it authority: a direct login grant on a tenant-reachable object outside the
+three application schemas is independently refused as
+`LOGIN_DIRECT_REACHABLE_PRIVILEGE`, with relation and column diagnostics, so runtime
+authority must still be assumed through `SET ROLE`. Direct grants on the three covered
+schemas keep their existing `LOGIN_DIRECT_COVERED_PRIVILEGE` diagnostic.
+
+Committed test evidence (`PIVOT-008 associated login authority: direct reachable grants fail
+closed while SET ROLE stays green`):
+
+- Catalog: direct `SELECT (code)` on a public child → `UNSAFE_PARTITION_PATH …:SELECT` and
+  `LOGIN_DIRECT_REACHABLE_PRIVILEGE …code:SELECT`; direct `INSERT` → the write analogue;
+  direct `SELECT` on a public view whose owner is SUPERUSER/BYPASSRLS → `UNSAFE_VIEW_OWNER`
+  and the direct-login violation.
+- Committed actual-CLI negative: `public.p8_login_live` inherits `tenant_data.accounts`,
+  forced RLS, permissive/restrictive `USING/WITH CHECK true`, direct `SELECT` to the
+  fixture's NOINHERIT customer login (not to `customer_app`). The login reads as itself
+  (`own 1 / foreign 1`) and the CLI exits nonzero with
+  `LOGIN_DIRECT_REACHABLE_PRIVILEGE …public.p8_login_live:SELECT` plus
+  `UNSAFE_PARTITION_PATH public.p8_login_live:SELECT`; both seeded rows remain after the read.
+- Restoration/control: a canonical child with the exact tenant/scope/admission policies is
+  granted to `customer_app` only (no direct login grant); normal `SET ROLE` gives
+  `own 2 / foreign 0` and the CLI exits 0. Existing runtime-role child, column, multi-level
+  and security-invoker controls remain unchanged.
+
+## Gate evidence (commands after `f720a7a`)
 
 ```text
+$ node -v
+v24.19.0
 $ node scripts/check.mjs && node --test tests/pivot-008-coverage.test.mjs && node scripts/check.mjs --postgres
 PASS: 176 JavaScript files parsed; package manifest valid.
 ✔ PIVOT-008 static contract: manifest, effective checks and fail-closed runner wiring
@@ -76,9 +114,10 @@ PASS: 176 JavaScript files parsed; package manifest valid.
 ✔ PIVOT-008 effective isolation: per-command catalog gaps and real restricted-login behavior
 ✔ PIVOT-008 effective authority: column ACLs, operator/auth boundary, EXECUTE allow-list and logins
 ✔ PIVOT-008 transitive paths, default ACLs, owner excess and installed authority protocol
+✔ PIVOT-008 associated login authority: direct reachable grants fail closed while SET ROLE stays green
 ✔ PIVOT-008 runner failure paths: ownership-tracked cleanup, collision, residue and fail-closed
-ℹ tests 6
-ℹ pass 6
+ℹ tests 7
+ℹ pass 7
 ℹ fail 0
 PASS: 176 JavaScript files parsed; package manifest valid.
 PASS: PIVOT-008 RLS/privilege coverage found no violation in 55435; installed authority protocol accepted.
@@ -96,6 +135,11 @@ $ node --test tests/pivot-004-rls.test.mjs tests/pivot-005-immutability.test.mjs
 ℹ fail 0
 ```
 
+The gates were run with `/home/esc/saven/.tools/node-v24.19.0-linux-x64/bin` first on
+`PATH`; the host default `node` is v22.23.5, under which the auth suites cannot import the
+Node 24 `argon2` crypto export. That is an environment-toolchain difference, not a change
+in this contract; the recorded gate and regression runs above are Node 24.19.0.
+
 ### Prior transient — exact evidence and hypothesis
 
 The R2 handoff disclosed one first-run failure in `tests/pivot-007-operator-access.test.mjs`:
@@ -103,12 +147,13 @@ The R2 handoff disclosed one first-run failure in `tests/pivot-007-operator-acce
 - Test: `PIVOT-007 adapter refuses post-preflight source-age boundary crossing with a permitted control`
 - Failure: `AssertionError` from `assert.rejects` at test line 1799, after the adapter read at `src/operator/support-read.mjs:228`; the awaited promise did not produce the expected rejection.
 - Hypothesis: timing-sensitive wall-clock source-age boundary under concurrent suite load in a test that deliberately sleeps past the source-age window; isolated reruns (5/5) and the immediate full rerun (122/122) passed.
-- No adapter or retry-to-green change exists in this delta. This remains an out-of-TOUCH potential flake for engineer routing if it recurs; the suite is currently green.
+- No adapter or retry-to-green change exists in this delta. This remains an out-of-TOUCH potential flake for engineer routing if it recurs; the R4 122/122 run was green.
 
-## Scope and limits (per review `7dee232`)
+## Scope and limits (per reviews `e4736a5` / `7dee232`)
 
 - The 14 source hashes bind reviewed program bodies, not every byte of every payload; no signed migration ledger is invented.
 - Database/tablespace ownership, exhaustive future default-privilege entries, arbitrary role-setting inventories and procedural analysis of arbitrary functions/rules/triggers are excluded deployment-hardening limits, not silently proven.
+- The associated-login path is covered for direct relation/column grants on tenant-reachable endpoints and for the declared runtime class membership. The gate does not model every possible login-only policy combination beyond the canonical public/admission checks; a direct login grant is refused regardless, which is the fail-closed outcome accepted by the review.
 - No production/client contact, deployment, cutover, role provisioning or grant change.
 - Application-level approval, company/branch, amount and RBAC authority remain outside this gate; auth-side RLS beyond `auth.tenant_membership` is not claimed.
 - GitHub-hosted execution and branch protection remain unproved.
@@ -117,5 +162,6 @@ The R2 handoff disclosed one first-run failure in `tests/pivot-007-operator-acce
 
 1. Child policy validation uses the reviewed canonical expressions/hashes and accepts exact operation-specific policies; any other profile fails closed.
 2. Membership target comparison is exact-array; an additional target is a mismatch, not a widened equivalent.
-3. Test-only runner seams remain from prior rounds; no new runtime grants or applied-byte changes.
-4. D-016/D-018 unchanged.
+3. Associated logins enter the effective endpoint profile for reachability/policy evaluation, while a direct login grant on a reachable object is also its own violation; this intentionally fails closed instead of proving arbitrary per-login policy equivalence.
+4. Test-only runner seams remain from prior rounds; no new runtime grants or applied-byte changes.
+5. D-016/D-018 unchanged.
