@@ -2024,3 +2024,33 @@ Studio pricing/application-seat packaging remain owner decisions.
   journeys after final 7286fe7 changes; route audit 220 business
   routes/1,320 checks and 102 portal routes with 0 failures; native 71/71; check and plan validation
   pass. No acceptance or production claim.
+
+### Final Core closure — 6 December 2026
+
+- Corrected all listed reproduced findings: DEP-01/02, SET-01..04, INV-01..04, IMP-01, JRN-01,
+  CFG-01, COM-01 and PRT-01/02. Shared mechanisms now cover cross-stream transfer valuation,
+  WIP cost/release propagation, dated credit entitlement and release history, cancelled-movement
+  snapshots, zero-value movements, universal batch policy, import period policy, journal lifecycle,
+  captured control accounts, commission replay ordering and frozen print identity/withholding.
+- Architecture: read-time invoice freezing removed; nested previews own independent snapshots;
+  command execution/preview uses the envelope identity; WIP subledger data is shared without a
+  presentation-layer import cycle; command catalogue expanded to 48 definitions (46 commands +
+  2 reads); operation/consumer matrix generated under `docs/design/operations/` with zero unmapped
+  direct operations.
+- Current command additions: journal update/cancel/delete/duplicate, POS sale/return/abort,
+  document submit/delete, order-to-invoice, print-template save, import commit, typed settings and
+  access role/user/delegation commands.
+- Governing evidence: `design-core-architecture.test.mjs`, `design-import.test.mjs`,
+  `design-transaction.test.mjs`, `design-business-commands.test.mjs`, `CORE-COMPLETION-EVIDENCE`.
+- Verification: **341/341 design tests**, **71/71 native tests**, `npm run check` PASS (212 JS
+  files), plan validation PASS (269 requirements), **54/54 browser journeys**, route audit 220
+  business routes/1,320 checks + 102 portal routes with 0 failures, discovery 173 routes with 0
+  failures, print/statutory evidence captured and 10 standalone print outputs generated.
+- Implementation commit: `13b12c5adbed237e900aee38cfe00a404a5064b7` (code, tests, contracts, tools); documentation/evidence commit follows. No production deployment or acceptance is implied.
+- Boundaries: physical printer/thermal output, production PDF provider, live statutory connectivity,
+  independent supervisor acceptance, Rust/PostgreSQL enforcement, RLS/outbox/migration/restore/load
+  and production deployment remain external or separately authorized. No production data, domain,
+  DNS, TLS, tunnel, secret or service was changed.
+- Next exact action: rerun the three review cycles and full gates on the final source, then create
+  and push the exact final implementation/documentation commits. Do not claim independent acceptance
+  or production readiness.

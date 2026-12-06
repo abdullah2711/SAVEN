@@ -261,3 +261,32 @@ This addendum records corrections after the independent review of `f213087` / im
   not implemented in this browser fixture.
 - No production deployment, DNS/TLS/tunnel change, cutover, live provider activation or independent
   acceptance is claimed.
+
+## 8. Final Core closure evidence — 6 December 2026
+
+| Gate | Result |
+|---|---|
+| `npm run design:test` | **341 tests / 341 pass / 0 fail** |
+| `npm run native:test` | **71/71 pass** |
+| `npm run check` | PASS: 212 JavaScript files; capability runtime matches contract |
+| `python3 tools/validate_plan.py` | PASS: 269 requirements, 20 families |
+| `npm run design:browser` | **54/54 journeys pass** after the final correction |
+| `npm run design:audit` | 220 business routes / 1,320 checks; 102 portal routes; 0 failures at 1440/768/390 light/dark |
+| `npm run design:discovery` | **173 built routes; 0 failures** |
+| `npm run design:print-evidence` | FBR, standard invoice and 80 mm POS previews captured |
+| `npm run design:statutory-evidence` | Simulated statutory evidence captured |
+| `node tools/design-print-output.mjs` | 10 standalone governed renderings; PDF/thermal physical output remains external |
+| `npm run operation:matrix` | 48 definitions / 46 commands / 2 reads / 20 direct operations / 232 pages / 173 built / 0 gaps |
+| `npm run design:evidence`, `design:dashboard-evidence` | Captured |
+
+The new oracles are retained in `tests/design-core-architecture.test.mjs`,
+`tests/design-import.test.mjs`, `tests/design-transaction.test.mjs`,
+`tests/design-business-commands.test.mjs` and the existing domain suites. The operation matrix is
+generated at `docs/design/operations/core-operation-matrix.json`; its markdown summary is the paired
+`.md` file.
+
+External/non-claimed gates: physical printer/thermal output and production PDF provider; live
+FBR/PRAL/PRA connectivity and official references; independent supervisor acceptance; Rust/
+PostgreSQL enforcement, RLS, durable outbox, migration/cutover, backup/restore, load measurements
+and production deployment. No production data, domain, DNS, TLS, tunnel, secret or service was
+changed.

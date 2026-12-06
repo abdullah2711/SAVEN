@@ -364,3 +364,47 @@ reversal, amendment, settlement and dependent recalculation behaviour. Read
 - Native, Studio, AI and canonical approval paths must use one decision implementation.
 - Seeded definitions, releases, records, references and Core links must be audited, not assumed.
 - Operational reports must reflect application-owned business meaning, not only entity counts.
+
+### Final Core closure invariants — 6 December 2026
+
+- Bounded valuation recalculation resolves a cross-stream cost link from the linked movement's
+  current authoritative value when that movement is outside the simulated stream. A transfer
+  outbound and inbound are one valuation pair; changing the pair must propagate to every downstream
+  destination issue without re-deriving the inbound from a stale base value.
+- WIP cost issues are not fixed-value exceptions. A backdated inventory receipt may revise a WIP
+  cost issue, and the affected `PROJECT_COSTS` amount, WIP control postings and any full release
+  that consumed that cost must move together under one transaction. A partial release remains an
+  explicit business decision and is not silently rewritten.
+- A WIP release correction must not feed back into the WIP cost issue that funded it. Downstream
+  inventory recalculation from a release is bounded with `fixWipCostIssues` so a release change
+  cannot restate an input consumption.
+- Credit entitlement is independently derived from effective funding: `max(0, paid − refunded −
+  (netDue − returned))`. Credit applications consume that entitlement; an application released by
+  a source/target cancellation or payment reversal is projected only from its own effective date.
+  The source entitlement and every target capacity boundary are checked at all subsequent relevant
+  dates. Partial releases are retained as dated `releaseHistory` amounts.
+- A cancelled inventory movement retains `cancelledSnapshot` quantity/value and remains visible in
+  as-at positions before its cancellation date. Costing, stock balances and reconciliation use the
+  snapshot, never the post-cancellation zero.
+- A value revaluation requires positive stock and may not make the stream's inventory value
+  negative. Zero-value quantity movements are retained as operational evidence with no fabricated
+  journal. Required-batch expiry is enforced for every ordinary receipt source; only configured,
+  evidenced inherited/opening/transfer/return/import sources may carry inherited batch evidence.
+- Ordinary transaction imports use the same posting-period and approval state as manual entry.
+  Approved opening/migration batches are a distinct source classification.
+- Journal reversal preparation requires a posted source and at most one active reversal per source.
+  Posted journals are immutable; draft updates cannot set posted state; a posted journal must be
+  cancelled before logical deletion.
+- A configured receivable/payable control is resolved at posting and captured on the document and
+  posting lines. Settlement, returns, advances, imports, refunds and reconciliation use the captured
+  mapping for history and include every effective control account in reconciliation. A later setting
+  change cannot rewrite a posted control line.
+- Commission recipient payment is chronological relative to the earning date and checks the retained
+  idempotent replay before remaining-balance validation. A genuine replay returns its original
+  result even when the balance is now fully consumed.
+- A print snapshot uses frozen issued identity and bank particulars unless an explicit current-identity
+  reissue is requested and labelled. Withholding is computed from actual records or a supplied total,
+  never `Number(array)`; POS subtotal is net plus discount; payable balance is net due less paid and
+  returned.
+- Read projections never freeze invoice posting data or mutate underlying stores. Preview
+  transactions own an independent snapshot even when nested inside an outer transaction.

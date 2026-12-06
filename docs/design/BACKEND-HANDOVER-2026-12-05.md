@@ -662,3 +662,154 @@ Each command remains bounded to its own document, movement, cost-layer changes, 
 ### 13.8 Remaining command work
 
 The additional rules above must be implemented by the Rust services for inventory, WIP, returns and settlements. Native invoice posting/approval, POS lifecycle, manufacturing operation commands, full asset/payroll/tax lifecycle commands, configuration/access/import families and generated read contracts remain on the explicit remaining-work register; the browser fixture is not production evidence.
+
+## 14. Final Core closure contracts — 6 December 2026
+
+This section supersedes narrower statements above where they conflict. It records the contracts
+required by the independent findings `DEP-01/02`, `SET-01..04`, `INV-01..04`, `IMP-01`, `JRN-01`,
+`CFG-01`, `COM-01` and `PRT-01/02`. The executable reference is the browser fixture; the Rust/
+PostgreSQL implementation remains separately authorized.
+
+### 14.1 Bounded valuation and transfer pairs
+
+- A transfer outbound and inbound share one stable pair identity. The inbound value is derived from
+  the outbound's current corrected value, not from a stale `baseValue` outside the simulated stream.
+- A stream recalculation may resolve a linked movement outside the stream from its current persisted
+  value. It must not join an unrelated stream or silently use zero/current settings.
+- Correction propagation is deterministic by `(effective_date, sequence, movement_id)`. A transfer
+  pair correction recursively recalculates the destination stream from the inbound movement date.
+- PostgreSQL: lock the outbound and inbound rows and the affected stream in deterministic order;
+  persist the pair identity on both rows; recompute later issue values from the corrected pair; post
+  one bounded adjustment per affected effective date. Never rebuild the whole ledger during posting.
+
+### 14.2 WIP cost issues
+
+- `wip-cost-issue` is a normal valued issue. Its valuation, WIP cost record, WIP control posting and
+  dependent full release are one dependency set.
+- A WIP cost record stores `sourceRequestedAmount` (eligibility) separately from `amount`/carrying
+  value. When its stock issue is revalued, update the cost record from the corrected issue values and
+  validate the complete WIP timeline from the original cost date.
+- If a later release fully consumed the cost, a positive cost correction also increases that release
+  and its output/asset value through the governed correction path. A partial release is not
+  automatically reallocated.
+- A release correction recalculates downstream inventory with WIP cost issues fixed, so a release
+  change cannot feed back into the input cost that funded it. The original release, correction
+  history and journals remain.
+- PostgreSQL: `project_wip_costs(amount numeric(20,4), requested_amount numeric(20,4),
+  source_line_id uuid, version bigint, reversed_at date)` and `project_wip_releases(amount,
+  original_amount, output_movement_id, asset_code, history jsonb, version bigint)`. The command
+  transaction locks the cost, all later releases for the cost object and any output stock/asset rows.
+
+### 14.3 Credit entitlement and applications
+
+Credit funding is derived independently from usage:
+
+```
+entitlement = max(0, paid − refunded − (net_due − returned))
+target_capacity = max(0, net_due − returned − paid + refunded)
+```
+
+An application is effective from its date; its released amount is the sum of dated
+`credit_application_releases`. The source entitlement and target capacity are checked at every
+subsequent application, receipt, return and cancellation boundary. A payment reversal reduces the
+funding entitlement and releases the newest unsupported applications first; a target cancellation
+releases applications in which it is source or target.
+
+```sql
+create table credit_applications (
+  application_id uuid primary key,
+  business_id uuid not null,
+  kind text not null check (kind in ('sales','purchase')),
+  source_document_id uuid not null,
+  target_document_id uuid not null,
+  party_id uuid not null,
+  amount numeric(20,4) not null check (amount > 0),
+  effective_date date not null,
+  created_at timestamptz not null
+);
+create table credit_application_releases (
+  release_id uuid primary key,
+  application_id uuid not null references credit_applications,
+  amount numeric(20,4) not null check (amount > 0),
+  effective_date date not null,
+  reason text not null,
+  actor_id uuid not null
+);
+```
+
+The application and releases are append-only. Never mutate the original amount to hide a release.
+A cancelled or fully returned invoice must not invent a receivable merely because a funding payment
+was later reversed; releasing the unsupported applications restores the correct party position.
+
+### 14.4 Cancelled inventory and as-at history
+
+- Cancellation writes `cancelled_snapshot` (`qty`, `value`, `unit_cost`, `batch`, `serials`,
+  `sequence`, source/reference) before setting effective quantity/value to zero.
+- As-at stock, costing, reconciliation, WIP and reports include a cancelled movement at its snapshot
+  values when `cancelled_at > asOf`; they exclude it from `cancelled_at <= asOf`.
+- Cost layers and average cost use the same snapshot rule. A physical quantity event is never
+  silently converted to a value of zero before its cancellation date.
+
+### 14.5 Revaluation, zero value and batch policy
+
+- Revaluation requires positive on-hand quantity in the selected item/warehouse and resulting
+  inventory value >= 0. Empty-stream or negative-value adjustments require a separate governed
+  non-inventory account and command.
+- A zero-value quantity receipt/issue is a valid movement with a valuation note and no monetary
+  journal. The posting layer must not manufacture a 0/0 journal; the movement and quantity remain
+  auditable.
+- Required-batch items require expiry for every ordinary receipt source. Only configured,
+  evidenced inherited/opening/transfer/return/import sources may carry inherited batch evidence;
+  the exception must be recorded on the batch/movement.
+
+### 14.6 Import period policy
+
+- Ordinary `documents` and `documents-lines` imports use the same `postingProblem(date)` check as
+  manual entry, before validation is accepted and again in the imported-invoice adapter.
+- Opening/migration types are a separate `source_classification = 'opening-balance'` and require the
+  approved opening workflow. They may not be used to bypass an ordinary closed period.
+- Import commit remains all-or-nothing with a retained signature, mapping, row results and created
+  references. The fixture's import command family remains on the explicit remaining-work register.
+
+### 14.7 Journal lifecycle
+
+- `document.reverse` and UI reversal preparation require a posted source journal and at most one
+  active reversal for that source. A draft has no financial effect to reverse.
+- Reversal is a linked draft; posting creates the opposing effect. Posting-time capacity is rechecked
+  against the source and active reversals.
+- Draft updates cannot set `state = posted`; posted rows are immutable. Logical deletion is allowed
+  only for a draft or a cancelled journal, retains identity/audit, and never reuses the number.
+
+### 14.8 Configured control accounts
+
+- Resolve `sales.receivableControl` and `purchases.payableControl` at posting time from active,
+  configured accounts. Capture the resolved code on the document, posting lines, payment, return,
+  advance application and adjustment.
+- Historical settlement, returns, refunds and corrections use the captured original control, not the
+  current setting. Reconciliation sums every effective control account and reports the mapping.
+- A settings change affects new postings only. A fixture document with no captured mapping must be
+  classified explicitly rather than silently mapped to a current default.
+
+### 14.9 Commission recipient payment
+
+Order of checks: identity/authority, valid cash account, open period, positive amount, earning-date
+chronology, retained idempotency replay, remaining unpaid balance, then post. A replay of the same
+fingerprint returns its retained result before consuming balance; a different intent under the same
+key is a conflict. Advances must be explicit, never inferred from a negative balance.
+
+### 14.10 Print snapshots
+
+- Capture issued legal identity, tax registration, address, contact and bank particulars at posting;
+  a later company-name change does not rewrite a historical reprint. An explicit current-identity
+  reissue must be labelled and retained as a new rendering version.
+- Withholding totals are calculated from actual records (`rate`, `custom`, `basis`, or explicit
+  `amount`) or a supplied authoritative total. Never call `Number(array)`.
+- POS subtotal = net + discount; invoice subtotal = net + discount; payable balance = net due less
+  paid and returned, or the frozen document balance. Print formats must show the same signed
+  tax/withholding/net/gross/paid/credit/change/offset values as the authoritative document.
+
+### 14.11 Operation matrix and remaining gaps
+
+`docs/design/operations/core-operation-matrix.json` is generated by
+`tools/core-operation-matrix.mjs` and contains every canonical command/read, direct UI operation,
+source consumer, test file, page route and explicit gap. Current counts: 48 definitions (46 commands, 2 reads), 20 direct UI operations and 232 mapped pages (173 built). All direct operations are mapped to a canonical command or a documented bounded read/preview. The import, settings and access paths now use bounded typed commands rather than a generic writer.

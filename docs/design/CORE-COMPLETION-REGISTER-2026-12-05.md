@@ -291,3 +291,35 @@ The Core command/read catalogue is still not complete. Native invoice posting/ap
 sale/return/void lifecycle, manufacturing operation commands, asset/payroll/tax lifecycle commands,
 configuration/access/import command families, generated typed reads and Rust/PostgreSQL production
 enforcement remain. No acceptance or production deployment is claimed.
+
+## Final Core closure correction register — 6 December 2026
+
+Baseline reviewed: `319d1da` (implementation `89223e2`, checkpoint `7286fe7`). This section records
+the findings reproduced by the independent review and their actual executable oracles. It does not
+claim independent acceptance or production readiness.
+
+| Finding | Correction | Retained oracle |
+|---|---|---|
+| DEP-01 | Cross-stream cost links resolve the linked movement's current authoritative value; transfer outbound/inbound are propagated as a pair; destination stream recalculated from the inbound date | `design-core-architecture.test.mjs`: out −100, in −100, destination issue −40 after backdated receipt |
+| DEP-02 | Removed `wip-cost-issue` fixed-value exemption; WIP cost record follows corrected issue; full release follows a cost increase; release corrections isolate WIP input costs | WIP cost 100, release 100, WIP residual 0; release correction browser journey passes |
+| SET-01 | Source entitlement is derived from funding, not usage; a backdated 200 against a later 400 allocation is refused | Design oracle: 600 used against 500 entitlement refused |
+| SET-02 | Released credit amounts are projected from dated `releaseHistory`; earlier as-at position is not rewritten | Nov 20 source credit 300, target balance 100 after Nov 25 cancellation |
+| SET-03 | Payment cancellation releases unsupported credit applications; returns do not create a fabricated receivable | Fully returned 500 invoice balance 0, target 500 due, AR difference 0 |
+| SET-04 | Target capacity is checked at every later receipt/return boundary | Backdated 200 against target with later 400 receipt refused |
+| INV-01 | Cancelled movement snapshot is used in as-at stock/costing/reconciliation | Nov 20 quantity 7, value 70; Nov 30 quantity 10 |
+| INV-02 | Empty-stream and negative-value revaluations refused | Both commands throw; stream unchanged |
+| INV-03 | Zero-value quantity movements retain operational evidence without a journal | Zero-cost receipt/issue succeed; no `GL-` journal |
+| INV-04 | Required-batch expiry applies to every ordinary receipt source with evidenced inherited exceptions | Default receipt refused; opening import accepted |
+| IMP-01 | Ordinary import validation and imported-invoice adapter enforce the open period; opening remains a separate classification | October sale invalid; opening receivable valid; direct adapter leaves no invoice |
+| JRN-01 | Reversal requires posted source and one active reversal; draft edit/lifecycle guards added | Draft reversal refused; duplicate refused; canonical command test passes |
+| CFG-01 | Control accounts resolved at posting and captured; settlement/returns/advances/imports/reconciliation use captured or configured controls; fixture projection no longer assumes one control | Synthetic 102099 invoice and receipt post there; AR difference 0 |
+| COM-01 | Earning-date chronology and replay-before-balance ordering | Pre-earning payment refused; replay returns retained journal/success |
+| PRT-01 | Withholding from actual records, POS/invoice subtotal = net + discount, payable balance uses net due/paid/returned | POS subtotal 200; withholding 70; balance 1,000 |
+| PRT-02 | Issued identity/bank captured at posting and used for reprint; explicit current reissue is labelled | Renamed company does not alter historical snapshot; explicit reissue uses new identity |
+
+Architecture corrections: read-time invoice freezing removed; nested previews own independent
+snapshots; the canonical command service executes/previews under the envelope identity; WIP stores
+moved to a shared data module; 48 command/read definitions and an operation/consumer matrix were
+added; journal lifecycle, POS, document submit/delete, order conversion, print-template, import
+commit, typed settings and access commands are now canonical. The operation matrix reports no
+unmapped direct operation.

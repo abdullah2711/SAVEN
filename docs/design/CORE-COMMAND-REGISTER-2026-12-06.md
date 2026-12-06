@@ -174,3 +174,32 @@ Money is 2 dp at posting/value boundaries. Rates/unit costs may retain higher pr
 ### 7.7 Remaining boundary
 
 The same rules now apply to the Core inventory/settlement paths. Native invoice posting/approval, POS sale/return/void lifecycle, manufacturing operation commands, full asset/payroll/tax lifecycle commands, settings/access/import command families and generated read contracts still require the remaining command consolidation recorded in the completion register.
+
+## 8. Final closure command additions — 6 December 2026
+
+The canonical catalogue now contains 48 definitions: 46 mutating commands and 2 read commands.
+Additions after the second review:
+
+| Command | Effect | Dependencies and correction | Consumers |
+|---|---|---|---|
+| `pos.sale.complete` | One POS sale through invoice, stock, receipt, commission and audit | Profile/till, stock availability, tender settlement/change, open period | POS checkout |
+| `pos.return.create` | Line-based return with original price/tax/cost, optional refund and restock | Original posted sale, remaining line quantity, return/refund capacity | POS returns |
+| `pos.sale.abort` | Abort an incomplete attempt; refuse a completed sale for governed cancellation | Logical state only before completion | POS checkout |
+| `accounting.journal.update` | Edit a draft journal only | Balanced lines, draft state; posted rows immutable | Journal editor |
+| `accounting.journal.cancel` | Cancel a posted journal with dependency/date checks | Journal dependencies, period, posted state | Journal register |
+| `accounting.journal.delete` | Logically delete a draft/cancelled journal without identity reuse | Cancellation precedes deletion; audit retained | Journal register |
+| `accounting.journal.duplicate` | Duplicate into a new draft without posting/approval evidence | Source journal; new identity | Journal register |
+| `document.submit` | Submit a draft invoice/bill to the approval workflow | Kind-specific edit authority, document state | Invoice/bill editor |
+| `document.delete` | Logically delete a cancelled invoice/bill | Cancellation, no linked cash/stock/return/advance | Invoice/bill register |
+| `sales.order.invoice.create` | Convert a confirmed order into a draft document | Source order, party, lines, period | Order register |
+| `print.template.save` | Save a versioned print template/rendering policy | Format identity, version history | Print settings |
+| `import.commit` | Validate and atomically commit one CSV import batch | Type/schema/mapping, row references, period, duplicate signature, all-or-nothing apply | Import workspace, Studio/integration adapters |
+| `settings.update` | Update a bounded typed settings section | Section/key whitelist, primitive values, before/after evidence | Settings forms |
+| `access.role.save` | Create/revise a non-protected role | Owner protection, grants, field restrictions, limits | Roles & Access |
+| `access.user.save` | Invite/revise a user and access scope | One active owner, roles, scope, limits, field restrictions | Roles & Access |
+| `access.admin.delegate` | Delegate named administrative capabilities | Authorized delegator, named capabilities, reason, retained history | Roles & Access |
+
+`npm run operation:matrix` generates the full consumer/test/page matrix and now reports zero unmapped
+direct operations. The import commit, typed settings and access role/user/delegation commands close
+the former gaps; none is a generic unrestricted writer. The command service evaluates and executes
+under the envelope identity, not the currently selected browser persona.
