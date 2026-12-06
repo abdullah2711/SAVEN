@@ -15,6 +15,7 @@ import * as assets from '../docs/design/save/ui/assets.js';
 import * as orders from '../docs/design/save/ui/orders.js';
 import * as manufacturing from '../docs/design/save/ui/manufacturing.js';
 import * as hrm from '../docs/design/save/ui/hrm.js';
+import * as importModule from '../docs/design/save/ui/import.js';
 import {commandCommunication, COMM_LOG} from '../docs/design/save/ui/communications.js';
 import * as studio from '../docs/design/save/ui/studio-model.js';
 
@@ -43,6 +44,7 @@ const adapterMap = {
   'manufacturing.order.create': manufacturing.commandWorkOrder,
   'payroll.run.create': hrm.commandPayrollRun,
   'communication.send': commandCommunication,
+  'import.commit': importModule.commandImportCommit,
 };
 const service = createCoreCommandService(adapterMap);
 
@@ -230,11 +232,15 @@ test('returns, cancellation guards, reversals and approval decisions preserve hi
   assert.match(returned.result.documents[0].id, /^SR-2026-/);
   const cancelBlocked = run('document.cancel', {document: id, kind: 'sales', date: '2026-11-30', reason: 'Cannot cancel with return'});
   assert.equal(cancelBlocked.result.ok, false);
-  const journal = run('accounting.journal.prepare', {date: '2026-11-30', narrative: 'Reversal source', lines: [{account: '503002', debit: 100, credit: 0}, {account: '201001', debit: 0, credit: 100}]});
-  const journalId = journal.result.documents[0].id;
-  const reverse = run('document.reverse', {journal: journalId, date: '2026-11-30', reason: 'Command reversal'});
+  const draftJournal = run('accounting.journal.prepare', {date: '2026-11-30', narrative: 'Draft reversal source', lines: [{account: '503002', debit: 100, credit: 0}, {account: '201001', debit: 0, credit: 100}]});
+  const draftId = draftJournal.result.documents[0].id;
+  const draftReverse = run('document.reverse', {journal: draftId, date: '2026-11-30', reason: 'Draft cannot be reversed'});
+  assert.equal(draftReverse.result.ok, false);
+  assert.match(draftReverse.result.reason, /posted journal/i);
+  screens.addJournalDoc({id: 'JE-COMMAND-REVERSAL-SOURCE', date: '2026-11-30', narrative: 'Posted reversal source', party: '', state: 'posted', lines: [{account: '503002', debit: 100, credit: 0}, {account: '201001', debit: 0, credit: 100}]});
+  const reverse = run('document.reverse', {journal: 'JE-COMMAND-REVERSAL-SOURCE', date: '2026-11-30', reason: 'Command reversal'});
   assert.equal(reverse.result.ok, true, reverse.result.reason);
-  assert.equal(reverse.result.documents[0].reversalOf, journalId);
+  assert.equal(reverse.result.documents[0].reversalOf, 'JE-COMMAND-REVERSAL-SOURCE');
   const approval = run('approval.decide', {request: 'APR-2026-002', decision: 'approve', remarks: 'Command approval'});
   assert.equal(approval.result.ok, true, approval.result.reason);
 });
@@ -297,8 +303,8 @@ test('the machine-readable command contract and frontend contract match the runt
   assert.deepEqual(contract.commands.map((c) => c.id).sort(), runtime);
   assert.deepEqual(frontend.studio.coreCommands.sort(), runtime);
   assert.deepEqual(frontend.studio.connectedCoreCommands.sort(), runtime);
-  assert.equal(frontend.version, 36);
-  assert.equal(contract.version, 6);
+  assert.equal(frontend.version, 39);
+  assert.equal(contract.version, 9);
 });
 
 test('preview uses the authoritative discount/tax calculation and refuses a stale effect', () => {
@@ -378,4 +384,28 @@ test('preview leaves no document, sequence, audit or business-state effect', () 
   assert.equal(executed.ok, true, executed.reason);
   assert.equal(INVOICES.length, beforeInvoices + 1);
   assert.notEqual(businessStateFingerprint(), beforeState);
+});
+
+test('document submit, delete and order conversion use the canonical command catalogue', () => {
+  const created = run('sales.invoice.create', {party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', reference: 'CMD-SUBMIT-01', lines: [{item: 'SRV-CONSULT', qty: 1, price: 200}]});
+  assert.equal(created.result.ok, true, created.result.reason);
+  const id = created.result.documents[0].id;
+  const submitted = run('document.submit', {document: id, kind: 'sales'});
+  assert.equal(submitted.result.ok, true, submitted.result.reason);
+  assert.equal(submitted.result.status, 'pending');
+  assert.ok(submitted.result.documents.some((doc) => doc.type === 'approval' && doc.state === 'pending'));
+  const disposable = run('sales.invoice.create', {party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', reference: 'CMD-DELETE-01', lines: [{item: 'SRV-CONSULT', qty: 1, price: 100}]});
+  const disposableId = disposable.result.documents[0].id;
+  const cancelled = run('document.cancel', {document: disposableId, kind: 'sales', date: '2026-11-30', reason: 'Canonical delete oracle'});
+  assert.equal(cancelled.result.ok, true, cancelled.result.reason);
+  const deleted = run('document.delete', {document: disposableId, kind: 'sales', date: '2026-11-30', reason: 'Retain audit only'});
+  assert.equal(deleted.result.ok, true, deleted.result.reason);
+  assert.equal(INVOICES.find((row) => row.id === disposableId).deleted, true);
+
+  const order = run('sales.order.create', {party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', lines: [{item: 'SRV-CONSULT', qty: 2, price: 100}]});
+  assert.equal(order.result.ok, true, order.result.reason);
+  const ordered = order.result.documents[0].id;
+  const converted = run('sales.order.invoice.create', {kind: 'sales', party: 'Atlas Studio', date: '2026-11-30', due: '2026-12-30', reference: 'CMD-ORDER-INVOICE', order: ordered, lines: [{item: 'SRV-CONSULT', qty: 2, price: 100, tax: 0}]});
+  assert.equal(converted.result.ok, true, converted.result.reason);
+  assert.equal(converted.result.status, 'draft');
 });

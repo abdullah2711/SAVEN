@@ -18,6 +18,7 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const esc = e;
 const badge = (t, k = '') => `<span class="badge ${k}">${esc(t)}</span>`;
 const TABS = [['new', 'New import'], ['history', 'Import history'], ['opening', 'Opening balances'], ['templates', 'Data templates'], ['validation', 'Validation and reconciliation']];
+let ACTIVE_IMPORT_CTX = null;
 let TAB = 'new', TYPE = 'coa', CSV_TEXT = '', FILENAME = '', MAPPING = {}, VALIDATION = null, BATCH = '', HEADERS = [], ROUNDTRIP = [];
 const CANONICAL_TYPES = ['coa', 'parties', 'items', 'assets'];
 
@@ -268,7 +269,23 @@ function applyRows(typeId, rows, ctx, batchNo) {
   });
 }
 
+export function commandImportCommit(payload = {}) {
+  const ctx = ACTIVE_IMPORT_CTX;
+  if (!ctx) throw new Error('The import service has no active business context. Open Import under Controls and retry.');
+  const type = String(payload.type || '').trim();
+  if (!type) throw new Error('Choose a supported import type.');
+  const text = String(payload.text || '');
+  if (!text.trim()) throw new Error('The import file is empty.');
+  const mapping = payload.mapping && typeof payload.mapping === 'object' ? payload.mapping : {};
+  const context = {accounts: ctx.accounts ? ctx.accounts() : [], groups: ctx.groups || [], parties: PARTIES, items: ITEMS, warehouses: WAREHOUSES, assets: ASSETS, categories: ASSET_CATEGORIES, employees: EMPLOYEES, batches: BATCHES, invoices: ctx.invoices ? ctx.invoices() : []};
+  const validation = validateImport({type, text, mapping, ctx: context});
+  if (!validation.valid) return {ok: false, status: 'rejected', reason: validation.errors.map((entry) => `${entry.row ? 'Row ' + entry.row + ': ' : ''}${entry.message}`).join('; '), errors: validation.errors, validation};
+  const batch = commitImport({validation, filename: String(payload.filename || ''), apply: (rows, number) => applyRows(type, rows, ctx, number)});
+  return {ok: true, status: 'completed', documents: [{type: 'import-batch', id: batch.number, state: 'completed'}], totals: {rows: batch.rowCount}, validation, batch, message: `${batch.number} imported: ${batch.rowCount} rows. Created references are retained in import history.`};
+}
+
 export function bind(render, notify, navigate, ctx = {}) {
+  ACTIVE_IMPORT_CTX = ctx;
   document.querySelectorAll('[data-import-tab]').forEach((b) => b.addEventListener('click', () => navigate({module: 'import', tab: b.dataset.importTab})));
   document.querySelectorAll('[data-import-start]').forEach((b) => b.addEventListener('click', () => { TYPE = b.dataset.importStart; CSV_TEXT = ''; FILENAME = ''; MAPPING = {}; VALIDATION = null; HEADERS = []; BATCH = ''; TAB = 'new'; navigate({module: 'import', tab: 'new'}); }));
   document.querySelectorAll('[data-import-template]').forEach((b) => b.addEventListener('click', () => download('SA7EN-import-' + TYPE + '.csv', templateCsv(TYPE))));
@@ -318,10 +335,11 @@ export function bind(render, notify, navigate, ctx = {}) {
   document.querySelector('[data-import-confirm]')?.addEventListener('click', () => {
     if (!VALIDATION) return;
     try {
-      const batch = commitImport({validation: VALIDATION, filename: FILENAME, apply: (rows, number) => applyRows(TYPE, rows, ctx, number)});
+      const result = commandImportCommit({type: TYPE, text: CSV_TEXT, filename: FILENAME, mapping: MAPPING});
+      if (!result.ok) throw new Error(result.reason);
       VALIDATION = null; CSV_TEXT = ''; FILENAME = ''; MAPPING = {}; HEADERS = [];
-      notify(`${batch.number} imported: ${batch.rowCount} rows. Created references are retained in import history.`);
-      navigate({module: 'import', tab: 'history', code: batch.number});
+      notify(result.message);
+      navigate({module: 'import', tab: 'history', code: result.documents[0].id});
     } catch (error) { notify(error.message); }
   });
 }

@@ -2,13 +2,13 @@
 // original release, output movement and asset evidence remain, and the
 // difference is posted as a linked adjustment through the same WIP control.
 import {ASSETS, ASSET_MOVEMENTS, ASSET_CATEGORIES, BATCHES, STOCK_MOVES, addBatch, batchPolicyOf, registerStockMovement, roundQuantity} from './ops-model.js';
-import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './screens.js';
+import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './wip-store.js';
 import {postJournal, SESSION_JOURNALS} from './ledger-store.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {accountSetting} from './settings-store.js';
 import {runTransaction, registerArray} from './transaction.js';
 import {recalculateAssetDepreciationRange} from './asset-recalc.js';
-import {recalculateInventory} from './recalc-engine.js';
+import {recalculateInventory, registerWipCostValuationConsumer} from './recalc-engine.js';
 import {can} from './access-store.js';
 
 const WIP_ACCOUNT = accountSetting('wip', 'controlAccount', '103004');
@@ -81,7 +81,7 @@ export function recalculateWipRelease({releaseId, newAmount, date = BUSINESS_TOD
         : [{account: WIP_ACCOUNT, debit: money(-difference), credit: 0}, {account: release.destinationAccount, debit: 0, credit: money(-difference)}];
       postJournal({id: journal, date, narrative: `WIP release correction · ${release.id} · ${reason}`, source: 'WIP recalculation', subtype: 'WIP release correction', reference: sourceId || release.id, actor, links: {wipRelease: release.id, movement: release.outputMoveId || '', asset: release.assetCode || ''}, lines});
       if (movement) {
-        const dependent = recalculateInventory({item: movement.item, warehouse: movement.warehouse, date, sourceId: (sourceId || releaseId) + '-DEPENDENTS', reason: `${reason} · downstream inventory`, actor});
+        const dependent = recalculateInventory({item: movement.item, warehouse: movement.warehouse, date, sourceId: (sourceId || releaseId) + '-DEPENDENTS', reason: `${reason} · downstream inventory`, actor, fixWipCostIssues: true});
         if (!dependent.ok) throw new Error(dependent.reason);
         dependentJournal = dependent.journalId || '';
       }
@@ -207,3 +207,28 @@ export function reverseWipCost({costId, date = BUSINESS_TODAY, sourceId = '', re
   } catch (error) { return {ok: false, reason: error.message}; }
   return {ok: true, costId, journalId: cost.classification === 'wip' ? '' : journalId, amount: cost.amount};
 }
+
+
+// A backdated inventory receipt can increase a WIP cost after a full release
+// was already made. The release output must follow the corrected WIP cost, not
+// silently leave the extra cost stranded in WIP. Partial releases are not
+// rewritten; their explicit amount remains a business decision.
+registerWipCostValuationConsumer(({cost, before, after, sourceId = '', reason = 'WIP cost valuation'}) => {
+  if (cost.classification !== 'capitalise' || after <= before + 0.005) return {ok: true};
+  const object = costObjectOf(cost);
+  const candidate = PROJECT_WIP_RELEASES
+    .filter((release) => !release.reversed && costObjectOf(release) === object && String(release.date || '') >= String(cost.date || '') && Number(release.amount || 0) > 0)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)))
+    .find((release) => Number(release.amount || 0) + 0.005 >= before);
+  if (!candidate) return {ok: true};
+  const corrected = money(Number(candidate.amount || 0) + (after - before));
+  if (!(corrected > 0)) return {ok: true};
+  const result = recalculateWipRelease({
+    releaseId: candidate.id,
+    newAmount: corrected,
+    date: candidate.date,
+    sourceId: `${sourceId || 'WIP-VAL'}-${candidate.id}`,
+    reason: `${reason} · released output follows corrected WIP cost`,
+  });
+  return result.ok ? {ok: true, releaseId: candidate.id, amount: corrected} : result;
+});

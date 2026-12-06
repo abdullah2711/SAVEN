@@ -42,11 +42,11 @@ const PRINT_PERMISSION = {
 const money = (value) => Number(value || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
 const nowStamp = () => '2026-11-30';
-function businessIdentity() {
+export function businessIdentity() {
   const company = SETTINGS_STATE.company || {};
   return {legalName: company.legalName || company.tradingName || 'SAVEN Business', tradingName: company.tradingName || '', address: [company.address, company.city, company.country].filter(Boolean).join(', '), taxId: company.taxId || '', registration: company.registration || '', phone: company.phone || '', email: company.email || '', website: company.website || ''};
 }
-function bankDetails() {
+export function bankDetails() {
   const account = (CASH_BANK || []).find((entry) => entry.kind === 'bank' && entry.status !== 'archived');
   return account ? `${account.name}${account.currency ? ' · ' + account.currency : ''}` : '';
 }
@@ -172,7 +172,23 @@ function safeLines(snapshot) {
   });
 }
 
-export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', documentType = ''} = {}) {
+function withholdingAmount(record, totals) {
+  if (record === null || record === undefined) return 0;
+  if (typeof record === 'number') return round2(record);
+  if (record.amount !== undefined && record.amount !== '') return round2(record.amount);
+  if (record.rate === 'custom') return round2(record.custom || 0);
+  if (record.custom !== undefined && record.custom !== '' && !Number.isFinite(Number(record.rate))) return round2(record.custom);
+  const base = record.basis === 'gross' ? totals.gross : record.basis === 'tax' ? totals.tax : totals.net;
+  return round2(base * (Number(record.rate) || 0) / 100);
+}
+
+function invoiceWithholdingTotal(invoice, totals) {
+  if (invoice.withholdingTotal !== undefined) return round2(invoice.withholdingTotal);
+  if (Array.isArray(invoice.withholding)) return round2(invoice.withholding.reduce((sum, record) => sum + withholdingAmount(record, totals), 0));
+  return round2(invoice.withholding || 0);
+}
+
+export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', documentType = '', currentIdentity = false} = {}) {
   const isPurchase = kind === 'purchase';
   const taxAfterDiscount = invoice.accountingPolicy?.taxAfterDiscount ?? invoice.taxAfterDiscount ?? true;
   const computed = (invoice.lines || []).map((line) => ({
@@ -192,6 +208,11 @@ export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', docum
   const net = Number(invoice.net ?? authoritative.net);
   const tax = Number(invoice.tax ?? authoritative.tax);
   const discount = Number(invoice.discount ?? authoritative.discount);
+  const withholding = invoiceWithholdingTotal(invoice, {gross, net, tax});
+  const netDue = invoice.netDue !== undefined ? round2(Number(invoice.netDue) || 0) : round2(Math.max(gross - withholding, 0));
+  const paid = Number(invoice.paid || 0);
+  const returned = Number(invoice.returned || 0);
+  const balance = invoice.balance !== undefined ? round2(Number(invoice.balance) || 0) : round2(Math.max(netDue - paid - returned, 0));
   return {
     documentType: documentType || (isPurchase ? 'purchase-bill' : 'sales-invoice'),
     documentId: invoice.id,
@@ -200,12 +221,13 @@ export function buildInvoiceSnapshot(invoice, {kind = 'sales', state = '', docum
     date: invoice.date,
     dueDate: invoice.due,
     reference: invoice.reference || invoice.sourceOrder || '',
-    business: businessIdentity(),
-    bank: bankDetails(),
+    business: currentIdentity ? businessIdentity() : (invoice.issuedIdentity?.business || businessIdentity()),
+    bank: currentIdentity ? bankDetails() : (invoice.issuedIdentity?.bank || bankDetails()),
+    identityMode: currentIdentity ? 'explicit-current-reissue' : (invoice.issuedIdentity ? 'original-issued' : 'current'),
     party: {name: invoice.party || '', code: '', registration: ''},
     currency: {code: 'PKR', symbol: 'PKR', decimals: 2},
     lines,
-    totals: {subtotal: round2(net + discount), discount, net, tax, withholding: Number(invoice.withholding || 0), gross, paid: Number(invoice.paid || 0), returned: Number(invoice.returned || 0), balance: Number(invoice.balance ?? round2(gross - Number(invoice.paid || 0) - Number(invoice.returned || 0)))},
+    totals: {subtotal: round2(net + discount), discount, net, tax, withholding, gross, netDue, paid, returned, balance},
     custom: invoice.custom || {},
     taxBreakup: tax ? [{authority: invoice.taxAuthority || 'Tax', base: net, rate: '', amount: tax}] : [],
     authority: invoice.taxAuthority || '',
@@ -228,18 +250,21 @@ export function buildPosSnapshot(sale) {
   }));
   const lines = safeLines({lines: computed});
   const authoritative = invoiceTotals(sale.lines || [], {taxAfterDiscount: policy});
+  const net = Number(sale.net || authoritative.net);
+  const discount = Number(sale.discount ?? authoritative.discount);
   return {
     documentType: 'pos-receipt',
     documentId: sale.id,
     documentNumber: sale.id,
     state: sale.status || 'completed',
     date: sale.date,
-    business: businessIdentity(),
-    bank: bankDetails(),
+    business: sale.issuedIdentity?.business || businessIdentity(),
+    bank: sale.issuedIdentity?.bank || bankDetails(),
+    identityMode: sale.issuedIdentity ? 'original-issued' : 'current',
     party: {name: sale.customer || 'Walk-in customer', code: '', registration: ''},
     currency: {code: 'PKR', symbol: 'PKR', decimals: 2},
     lines,
-    totals: {subtotal: Number(sale.net || authoritative.net), discount: Number(sale.discount ?? authoritative.discount), net: Number(sale.net || authoritative.net), tax: Number(sale.tax ?? authoritative.tax), gross: Number(sale.gross || authoritative.gross), paid: Number(sale.paid || 0), returned: Number(sale.returned || 0), balance: 0, change: Number(sale.change || 0)},
+    totals: {subtotal: round2(net + discount), discount, net, tax: Number(sale.tax ?? authoritative.tax), gross: Number(sale.gross || authoritative.gross), paid: Number(sale.paid || 0), returned: Number(sale.returned || 0), balance: 0, change: Number(sale.change || 0)},
     custom: {},
     taxBreakup: Number(sale.tax || authoritative.tax || 0) ? [{authority: 'Tax', base: Number(sale.net || authoritative.net), rate: '', amount: Number(sale.tax ?? authoritative.tax)}] : [],
     source: 'POS',

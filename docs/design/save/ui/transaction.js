@@ -93,7 +93,9 @@ export function runTransaction(fn, label = 'operation') {
 
 
 export function previewTransaction(fn) {
-  if (depth > 0) return fn();
+  // A preview always owns an independent snapshot, including when it is nested
+  // inside an outer business transaction. It restores to the preview start and
+  // therefore cannot leak speculative values into the outer operation.
   const snapshots = [...stores].map((store) => ({store, value: store.snapshot()}));
   depth += 1;
   let result;

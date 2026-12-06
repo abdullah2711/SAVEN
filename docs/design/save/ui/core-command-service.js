@@ -3,7 +3,7 @@
 import {COMMAND_BY_ID, previewBusinessCommand, executeBusinessCommand} from './business-commands.js';
 import {businessById, membershipFor, entitlementFor} from './platform-store.js';
 import {installationById} from './studio-model.js';
-import {can, withinLimit, currentUser, userById, resourceAllowed, canField} from './access-store.js';
+import {can, withinLimit, currentUser, setCurrentUser, userById, resourceAllowed, canField} from './access-store.js';
 import {postingProblem} from './periods.js';
 import {previewTransaction} from './transaction.js';
 
@@ -16,11 +16,21 @@ export function createCoreCommandService(adapters = {}) {
     return money(value);
   }
 
+  function withEnvelopeIdentity(envelope, fn) {
+    const previous = currentUser();
+    try {
+      setCurrentUser(envelope.identityId);
+      return fn();
+    } finally {
+      if (previous?.id) setCurrentUser(previous.id);
+    }
+  }
+
   function quote(envelope) {
     const method = adapters[envelope.command];
     if (typeof method !== 'function') return {ok: false, status: 'unavailable', totals: {}, blockers: [`No connected Core adapter exists for ${envelope.command}.`]};
     try {
-      const result = previewTransaction(() => method(envelope.payload, envelope.source || {}, envelope));
+      const result = withEnvelopeIdentity(envelope, () => previewTransaction(() => method(envelope.payload, envelope.source || {}, envelope)));
       const ok = Boolean(result && result.ok !== false && result.status !== 'failed' && result.status !== 'unavailable');
       return {
         ok,
@@ -53,7 +63,8 @@ export function createCoreCommandService(adapters = {}) {
     const definition = COMMAND_BY_ID[envelope.command];
     if (!definition) return {ok: false, reason: `Unknown command ${envelope.command}.`};
     const kindPermissions = {sales: 'sales.invoices.edit', purchase: 'purchases.bills.edit', journal: 'accounting.journals.edit', payment: 'accounting.payments.edit', stock: 'inventory.movements.edit'};
-    const effectivePermission = envelope.command === 'document.cancel' ? (kindPermissions[envelope.payload?.kind] || definition.permission) : definition.permission;
+    const kindSensitive = ['document.cancel', 'document.submit', 'document.delete'];
+    const effectivePermission = kindSensitive.includes(envelope.command) ? (kindPermissions[envelope.payload?.kind] || definition.permission) : definition.permission;
     const [module, page, action] = permissionParts(effectivePermission);
     // Permission is evaluated for the envelope identity, not whichever Core
     // user happens to be selected in the browser. Membership and permission
@@ -95,7 +106,7 @@ export function createCoreCommandService(adapters = {}) {
     const method = adapters[envelope.command];
     if (typeof method !== 'function') return {ok: false, status: 'unavailable', reason: `No connected Core adapter exists for ${envelope.command}.`};
     try {
-      const result = method(envelope.payload, envelope.source || {}, envelope);
+      const result = withEnvelopeIdentity(envelope, () => method(envelope.payload, envelope.source || {}, envelope));
       if (!result || result.ok === false) return {...result, ok: false, status: result?.status || 'failed'};
       return {ok: true, status: result.status || 'completed', ...result, documents: result.documents || [], totals: result.totals || {}};
     } catch (error) {

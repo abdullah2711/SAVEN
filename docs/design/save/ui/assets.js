@@ -8,7 +8,7 @@ import {
 import {LOCATIONS, CASH_BANK, chart, fixture} from './accounting-model.js';
 import {postJournal} from './ledger-store.js';
 import {SESSION_JOURNALS} from './ledger-store.js';
-import {setting} from './settings-store.js';
+import {setting, accountSetting} from './settings-store.js';
 import {registerArray, registerValue, runTransaction} from './transaction.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
 import {customFieldInputs, readCustomFields, customFieldColumns, customFieldCell, customFieldSummary} from './custom-fields.js';
@@ -45,10 +45,11 @@ function addMovement({asset: code, date, type, amount = 0, source = 'Manual', re
 }
 function settlement(value, party = '') {
   if (String(value || '').startsWith('CB-')) { const cb = CASH_BANK.find((c) => c.code === value) || CASH_BANK[0]; return {account: cb.control, party: cb.name}; }
-  return {account: value || '201001', party: party || ''};
+  return {account: value || accountSetting('purchases', 'payableControl', '201001'), party: party || ''};
 }
 function settlementOptions(selected = 'CB-0001') {
-  return CASH_BANK.map((c) => `<option value="${esc(c.code)}" ${selected === c.code ? 'selected' : ''}>${esc(c.name)} · ${esc(c.control)}</option>`).join('') + `<option value="201001" ${selected === '201001' ? 'selected' : ''}>201001 · Trade payables</option><option value="301001" ${selected === '301001' ? 'selected' : ''}>301001 · Owner capital</option>`;
+  const payable = accountSetting('purchases', 'payableControl', '201001');
+  return CASH_BANK.map((c) => `<option value="${esc(c.code)}" ${selected === c.code ? 'selected' : ''}>${esc(c.name)} · ${esc(c.control)}</option>`).join('') + `<option value="${esc(payable)}" ${selected === payable ? 'selected' : ''}>${esc(payable)} · Trade payables</option><option value="301001" ${selected === '301001' ? 'selected' : ''}>301001 · Owner capital</option>`;
 }
 function postAssetJournal(id, date, narrative, party, lines, source = 'Asset register', reference = '') {
   try { return postJournal({id, date, narrative, party, source, subtype: 'Asset', lines, reference}); }

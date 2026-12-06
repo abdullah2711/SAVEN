@@ -223,9 +223,9 @@ export function payCommissionToRecipient({commissionId, amount, date = BUSINESS_
   if (!cashAccount) return {ok: false, reason: 'A cash or bank account is required.'};
   const lock = postingProblem(date);
   if (lock) return {ok: false, reason: lock};
-  const available = commissionAvailableForRecipient(commission);
+  if (commission.date && String(date) < String(commission.date)) return {ok: false, reason: `A recipient payment dated ${date} cannot precede the commission earned on ${commission.date}.`};
   const value = money(amount);
-  if (!(value > 0) || value > available + EPS) return {ok: false, reason: `The payment exceeds the ${available.toFixed(2)} unpaid commission balance.`};
+  if (!(value > 0)) return {ok: false, reason: 'A positive recipient payment amount is required.'};
   const key = `pay-recipient|${commissionId}|${sourceId}`;
   const fingerprint = JSON.stringify({commissionId, amount: value, date, cashAccount});
   const replay = findReplay(key);
@@ -233,6 +233,8 @@ export function payCommissionToRecipient({commissionId, amount, date = BUSINESS_
     if (replay.fingerprint && replay.fingerprint !== fingerprint) return {ok: false, reason: `Commission recipient payment identity ${sourceId || commissionId} was already used for a different amount or account.`};
     return {...replay.result, replayed: true};
   }
+  const available = commissionAvailableForRecipient(commission);
+  if (value > available + EPS) return {ok: false, reason: `The payment exceeds the ${available.toFixed(2)} unpaid commission balance.`};
   let journal = '';
   try {
     runTransaction(() => {

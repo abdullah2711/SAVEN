@@ -6,7 +6,8 @@ import {PROJECTS, chart, fixture, ITEMS} from './accounting-model.js';
 import {SESSION_JOURNALS} from './ledger-store.js';
 import {WAREHOUSES, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, STOCK_MOVES, OPERATIONAL_DOCUMENTS, addBatch, registerStockMovement, allocateBatches, roundQuantity, quantityPrecision, stockQuantityAt, stockTimelineProblem, batchPolicyOf} from './ops-model.js';
 import {setting, accountSetting} from './settings-store.js';
-import {PROJECT_COSTS, PROJECT_WIP_RELEASES, INVOICES} from './screens.js';
+import {INVOICES} from './screens.js';
+import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './wip-store.js';
 import {postJournal} from './ledger-store.js';
 import {runTransaction} from './transaction.js';
 import {postingProblem, BUSINESS_TODAY} from './periods.js';
@@ -284,7 +285,7 @@ export function bind(render, notify, navigate) {
 
 /* Canonical command adapters. Same source eligibility, period and control
    logic as the dedicated WIP workspace. */
-function issueInventoryForWip({source, amount, date, id}) {
+function issueInventoryForWip({source, amount, date, id, classification = 'capitalise'}) {
   if (!source.inventoryRelated) return [];
   const item = ITEMS.find((entry) => entry.code === source.item);
   if (!item || !item.tracked) throw new Error(`Source line ${source.docId}:L${source.lineNo} credits an inventory account but has no tracked item. Link a tracked stock source before capitalising it.`);
@@ -316,7 +317,7 @@ function issueInventoryForWip({source, amount, date, id}) {
     qty: -Number(pick.qty), unitCost: Number(pick.unitCost) || 0, value: -round2(Number(pick.value) || 0),
     source: 'WIP cost', sourceType: 'wip-cost-issue', sourceDocument: source.docId, reference: id,
     project: '', location: warehouse, reason: `WIP cost ${id}`, batch: pick.batch || '',
-    wipAccount: WIP_ACCOUNT, inventoryAccount: source.account, cogsAccount: WIP_ACCOUNT,
+    wipAccount: WIP_ACCOUNT, inventoryAccount: source.account, cogsAccount: WIP_ACCOUNT, destinationAccount: classification === 'capitalise' ? WIP_ACCOUNT : '502001',
   }));
   return {movements, value};
 }
@@ -343,7 +344,7 @@ export function commandWipCost(payload, attribution = {}) {
   runTransaction(() => {
     let debit = payload.classification === 'capitalise' ? WIP_ACCOUNT : '502001';
     if (source.inventoryRelated && payload.classification !== 'wip') {
-      const issued = issueInventoryForWip({source, amount, date: payload.date, id});
+      const issued = issueInventoryForWip({source, amount, date: payload.date, id, classification: payload.classification});
       stockMovementIds = issued.movements.map((movement) => movement.id);
       capitalized = issued.value;
       debit = payload.classification === 'capitalise' ? WIP_ACCOUNT : '502001';

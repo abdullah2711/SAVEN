@@ -52,7 +52,8 @@ function stockIssueBlocked(short, message, notify) {
 }
 const usesBatches = (item) => batchPolicyOf(item) !== 'none';
 function pushReceipt({date, item, warehouse, qty, cost, source, reference, project = '', location = '', reason = '', expiry = '', creditAccount = '', batchId = ''}) {
-  if (batchPolicyOf(item) === 'required' && !expiry && ['Manual receipt', 'Goods receipt', 'Purchase order'].includes(source)) throw new Error(`Batch expiry is required for ${item}.`);
+  const inheritedBatchEvidence = /opening|transfer|return|import/i.test(String(source || ''));
+  if (batchPolicyOf(item) === 'required' && !expiry && !inheritedBatchEvidence) throw new Error(`Batch expiry is required for ${item}; the item's required-batch policy applies to every ordinary receipt source.`);
   let batch = '';
   if (usesBatches(item)) {
     ensureOpeningBatches(item);
@@ -66,7 +67,8 @@ function pushReceipt({date, item, warehouse, qty, cost, source, reference, proje
   const credit = creditAccount || (gain ? '502001' : '204001');
   const movement = registerStockMovement({id: 'MV-' + String(8001 + STOCK_MOVES.length), date, type: 'receipt', item, warehouse, qty, unitCost: cost, value, source, sourceType, sourceDocument: reference || '', reference, project, location, reason, batch, receiptCreditAccount: credit, inventoryAccount: itemAccountFor('inventory', ITEMS.find((x) => x.code === item))});
   try {
-    postJournal({id: 'GL-' + movement.id, date, docType: 'stock-receipt', subtype: source, narrative: `${source} · ${itemName(item)}`, source, reference: reference || movement.id, documentId: reference || '', links: {stockMove: movement.id}, lines: [{account: movement.inventoryAccount || '103001', debit: value, credit: 0, project, location}, {account: credit, debit: 0, credit: value, project, location}]});
+    if (value > 0.000001) postJournal({id: 'GL-' + movement.id, date, docType: 'stock-receipt', subtype: source, narrative: `${source} · ${itemName(item)}`, source, reference: reference || movement.id, documentId: reference || '', links: {stockMove: movement.id}, lines: [{account: movement.inventoryAccount || '103001', debit: value, credit: 0, project, location}, {account: credit, debit: 0, credit: value, project, location}]});
+    else movement.valuationNote = 'Zero-value quantity receipt: retained as operational evidence; no monetary journal.';
   } catch (error) { STOCK_MOVES.pop(); throw error; }
   return batch;
 }
@@ -75,6 +77,7 @@ function pushIssue({date, item, warehouse, qty, cost, source, reference, project
   const destination = destinationAccount || (loss ? '502001' : '');
   const post = (movement) => {
     const value = Math.abs(Number(movement.value) || 0);
+    if (value <= 0.000001) { movement.valuationNote = 'Zero-value quantity issue: retained as operational evidence; no monetary journal.'; return; }
     try {
       postJournal({id: 'GL-' + movement.id, date, docType: 'stock-issue', subtype: source, narrative: `${source} · ${itemName(item)}`, source, reference: reference || movement.id, documentId: reference || '', links: {stockMove: movement.id}, lines: [{account: destination || movement.cogsAccount || '501001', debit: value, credit: 0, project, location}, {account: movement.inventoryAccount || '103001', debit: 0, credit: value, project, location}]});
     } catch (error) { STOCK_MOVES.pop(); throw error; }
@@ -727,6 +730,11 @@ export function commandStockRevalue(payload, source = {}) {
   const amount = round2(payload.amount);
   if (!amount) throw new Error('A revaluation needs a non-zero value change.');
   if (!String(payload.reason || '').trim()) throw new Error('Give the revaluation or net-realizable-value reason.');
+  const currentRows = stockBalances(payload.date).filter((row) => row.item === item.code && row.warehouse === warehouse.code);
+  const currentQty = roundQty(currentRows.reduce((sum, row) => sum + Number(row.qty || 0), 0), item.code);
+  const currentValue = round2(currentRows.reduce((sum, row) => sum + Number(row.value || 0), 0));
+  if (currentQty <= (0.5 / (10 ** quantityPrecision(item.code)))) throw new Error('A value revaluation needs positive stock on hand. Use a separate governed non-inventory adjustment for an empty stream.');
+  if (currentValue + amount < -0.005) throw new Error(`The write-down would make ${item.code} inventory value ${round2(currentValue + amount)} negative. Refuse impossible values; use a governed non-inventory adjustment instead.`);
   const reference = payload.reference || 'REV-' + (9000 + STOCK_MOVES.length);
   let movement = null;
   runTransaction(() => {

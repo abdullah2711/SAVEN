@@ -87,12 +87,14 @@ export function stockBalances(asOf = '') {
   const cutoff = asOf || '';
   for (const m of STOCK_MOVES) {
     if (!m.item || !m.warehouse || m.qty === undefined) continue;
-    if (m.cancelled || m.reversed) continue;
+    if (m.reversed) continue;
     if (cutoff && String(m.date || '') > String(cutoff)) continue;
+    const visibleCancelled = m.cancelled && cutoff && m.cancelledAt && String(m.cancelledAt) > String(cutoff);
+    if (m.cancelled && !visibleCancelled) continue;
     const key = m.item + '|' + m.warehouse;
     const row = map.get(key) || {item: m.item, warehouse: m.warehouse, qty: 0, value: 0, last: ''};
-    row.qty += Number(m.qty) || 0;
-    row.value = r2(row.value + (Number(m.value) || 0));
+    row.qty += visibleCancelled ? Number(m.cancelledSnapshot?.qty ?? 0) : Number(m.qty) || 0;
+    row.value = r2(row.value + (visibleCancelled ? Number(m.cancelledSnapshot?.value ?? 0) : (Number(m.value) || 0)));
     row.last = String(m.date || '') > row.last ? String(m.date || '') : row.last;
     map.set(key, row);
   }
@@ -118,9 +120,10 @@ export function stockOf(item, asOf = '') { return roundQuantity(stockBalances(as
 // manufacturing and POS. It never repairs a historical negative balance by
 // silently spreading it across later transactions.
 export function stockTimelineProblem({item, warehouse, proposed = null, includeBatch = false} = {}) {
+  const referenceDate = proposed?.date || BUSINESS_TODAY;
   const movements = STOCK_MOVES
-    .filter((m) => m.item === item && m.warehouse === warehouse && !m.cancelled && !m.reversed)
-    .slice();
+    .filter((m) => m.item === item && m.warehouse === warehouse && !m.reversed && (!m.cancelled || (m.cancelledAt && String(m.cancelledAt) > String(referenceDate))))
+    .map((m) => m.cancelled ? {...m, qty: Number(m.cancelledSnapshot?.qty || 0), value: Number(m.cancelledSnapshot?.value || 0)} : m);
   if (proposed) movements.push({...proposed, sequence: Number.MAX_SAFE_INTEGER, proposed: true});
   const ordered = movements
     .map((m, index) => ({movement: m, order: Number.isFinite(Number(m.sequence)) ? Number(m.sequence) : index}))

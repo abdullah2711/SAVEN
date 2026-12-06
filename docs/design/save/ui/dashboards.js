@@ -4,6 +4,7 @@
 import {escape as e} from './model.js';
 import {trial, statements, chart as CHART, PARTIES, ITEMS, PROJECTS} from './accounting-model.js';
 import {BUSINESS_TODAY} from './periods.js';
+import {accountSetting} from './settings-store.js';
 import {
   STOCK_MOVES, stockBalances, WAREHOUSES, BATCHES, ASSETS, ASSET_MOVEMENTS,
   ASSET_CATEGORIES, WORK_ORDERS, BOMS, WORK_CENTRES,
@@ -92,8 +93,8 @@ function buildSnapshot(docs, accounts, from, to) {
     netProfit: round2(revenue + otherIncome - totalExpense),
     cash, fixedAssets, accumulatedDepreciation, impairment,
     nonCurrentAssets,
-    receivables: round2(signedAsset(accountByCode('102001', rows))),
-    payables: round2(signedLiability(accountByCode('201001', rows))),
+    receivables: round2([...new Set([accountSetting('sales', 'receivableControl', '102001'), '102001'])].reduce((sum, code) => sum + signedAsset(accountByCode(code, rows)), 0)),
+    payables: round2([...new Set([accountSetting('purchases', 'payableControl', '201001'), '201001'])].reduce((sum, code) => sum + signedLiability(accountByCode(code, rows)), 0)),
     customerAdvances: round2(signedLiability(accountByCode('203001', rows))),
     supplierAdvances: round2(signedAsset(accountByCode('102005', rows))),
     inventory: round2(rows.filter((row) => row.type === 'asset' && row.group === 'Inventory' && !row.wip).reduce((sum, row) => sum + signedAsset(row), 0)),
@@ -365,8 +366,10 @@ function buildData(ctx, state) {
   const cashInflows = cashMovement.inflow;
   const cashOutflows = cashMovement.outflow;
   const cashTransfers = cashMovement.transfers;
-  const receiptsDaily = points.map((point) => round2(docs.filter((doc) => doc.docType === 'receipt' && inRange(doc.date, range.from, point.to)).flatMap((doc) => doc.lines || []).filter((line) => line.account === '102001').reduce((total, line) => total + Number(line.credit || 0), 0)));
-  const paymentsDaily = points.map((point) => round2(docs.filter((doc) => doc.docType === 'payment' && inRange(doc.date, range.from, point.to)).flatMap((doc) => doc.lines || []).filter((line) => line.account === '201001').reduce((total, line) => total + Number(line.debit || 0), 0)));
+  const receivableCodes = new Set([accountSetting('sales', 'receivableControl', '102001'), '102001']);
+  const payableCodes = new Set([accountSetting('purchases', 'payableControl', '201001'), '201001']);
+  const receiptsDaily = points.map((point) => round2(docs.filter((doc) => doc.docType === 'receipt' && inRange(doc.date, range.from, point.to)).flatMap((doc) => doc.lines || []).filter((line) => receivableCodes.has(line.account)).reduce((total, line) => total + Number(line.credit || 0), 0)));
+  const paymentsDaily = points.map((point) => round2(docs.filter((doc) => doc.docType === 'payment' && inRange(doc.date, range.from, point.to)).flatMap((doc) => doc.lines || []).filter((line) => payableCodes.has(line.account)).reduce((total, line) => total + Number(line.debit || 0), 0)));
 
   const taxByAuthorityMap = new Map();
   for (const invoice of currentSales) {

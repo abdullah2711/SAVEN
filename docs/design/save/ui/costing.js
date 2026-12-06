@@ -7,9 +7,9 @@ import {BUSINESS_TODAY} from './periods.js';
 
 const round = (n) => Math.round((Number(n) || 0) * 1000000) / 1000000;
 export function poolAverageCost(item, warehouse, asOf = BUSINESS_TODAY) {
-  const rows = STOCK_MOVES.filter((m) => m && !m.cancelled && m.item === item && m.warehouse === warehouse && m.date <= asOf);
-  const qty = rows.reduce((n, m) => n + Number(m.qty || 0), 0);
-  const value = rows.reduce((n, m) => n + Number(m.value || 0), 0);
+  const rows = STOCK_MOVES.filter((m) => m && (!m.cancelled || (m.cancelledAt && String(m.cancelledAt) > String(asOf))) && m.item === item && m.warehouse === warehouse && m.date <= asOf);
+  const qty = rows.reduce((n, m) => n + (m.cancelled ? Number(m.cancelledSnapshot?.qty || 0) : Number(m.qty || 0)), 0);
+  const value = rows.reduce((n, m) => n + (m.cancelled ? Number(m.cancelledSnapshot?.value || 0) : Number(m.value || 0)), 0);
   return qty > 0.000001 ? Math.abs(value / qty) : averageCost(item);
 }
 export function costingPolicy(itemCode) {
@@ -17,18 +17,18 @@ export function costingPolicy(itemCode) {
   return String(item.costingPolicy || setting('inventory', 'costing', 'Weighted average')).toLowerCase();
 }
 function movementLayers(item, warehouse, asOf) {
-  const rows = STOCK_MOVES.filter((m) => m && !m.cancelled && (Number(m.qty) !== 0 || Number(m.value) !== 0) && m.item === item && m.warehouse === warehouse && (!asOf || m.date <= asOf))
+  const rows = STOCK_MOVES.filter((m) => m && (!m.cancelled || (m.cancelledAt && String(m.cancelledAt) > String(asOf || BUSINESS_TODAY))) && (Number(m.qty) !== 0 || Number(m.value) !== 0) && m.item === item && m.warehouse === warehouse && (!asOf || m.date <= asOf))
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (Number(a.sequence || 0) || STOCK_MOVES.indexOf(a) + 1) - (Number(b.sequence || 0) || STOCK_MOVES.indexOf(b) + 1) || String(a.id).localeCompare(String(b.id)));
   const layers = [];
   for (const row of rows) {
-    const qty = Number(row.qty) || 0;
+    const qty = row.cancelled ? Number(row.cancelledSnapshot?.qty || 0) : Number(row.qty) || 0;
     if (qty === 0) {
-      const delta = Number(row.value) || 0;
+      const delta = row.cancelled ? Number(row.cancelledSnapshot?.value || 0) : Number(row.value) || 0;
       const totalQty = layers.reduce((n, layer) => n + layer.qty, 0);
       if (totalQty > 0.000001) layers.forEach((layer) => { layer.unit += delta / totalQty; });
       continue;
     }
-    if (qty > 0) { layers.push({id: row.id, batch: row.batch || '', qty, unit: (Number(row.value) || 0) / qty}); continue; }
+    if (qty > 0) { layers.push({id: row.id, batch: row.batch || '', qty, unit: (row.cancelled ? Number(row.cancelledSnapshot?.value || 0) : Number(row.value) || 0) / qty}); continue; }
     let left = Math.abs(qty);
     for (const layer of layers) {
       if (left <= 0.000001) break;

@@ -62,6 +62,42 @@ export const COMMAND_DEFINITIONS = [
     },
   },
   {
+    id: 'accounting.journal.update', version: 1, product: 'core', permission: 'accounting.journals.edit',
+    summary: 'Update a draft journal. Posted journals are immutable and must use cancellation or a linked reversal.',
+    payload: {
+      journal: {type: 'string', required: true},
+      date: {type: 'date', required: false, default: ''},
+      narrative: {type: 'string', required: false, default: ''},
+      reference: {type: 'string', required: false, default: ''},
+      lines: {type: 'journal-lines', required: false, default: null},
+    },
+  },
+  {
+    id: 'accounting.journal.cancel', version: 1, product: 'core', permission: 'accounting.journals.cancel',
+    summary: 'Cancel a posted journal after dependency and period checks, retaining its identity and audit history.',
+    payload: {
+      journal: {type: 'string', required: true},
+      date: {type: 'date', required: true},
+      reason: {type: 'string', required: true},
+    },
+  },
+  {
+    id: 'accounting.journal.delete', version: 1, product: 'core', permission: 'accounting.journals.delete',
+    summary: 'Logically delete a draft or cancelled journal without reusing its identity.',
+    payload: {
+      journal: {type: 'string', required: true},
+      date: {type: 'date', required: true},
+      reason: {type: 'string', required: false, default: ''},
+    },
+  },
+  {
+    id: 'accounting.journal.duplicate', version: 1, product: 'core', permission: 'accounting.journals.create',
+    summary: 'Duplicate a journal into a new draft without copying posting evidence or approval state.',
+    payload: {
+      journal: {type: 'string', required: true},
+    },
+  },
+  {
     id: 'payments.receipt.allocate', version: 1, product: 'core', permission: 'accounting.payments.create',
     summary: 'Create a customer receipt and apply dated allocations to open invoices or advances.',
     payload: {
@@ -372,6 +408,114 @@ export const COMMAND_DEFINITIONS = [
     },
   },
   {
+    id: 'pos.sale.complete', version: 1, product: 'core', permission: 'pos.checkout.create',
+    summary: 'Complete one POS sale through the canonical invoice, stock, settlement and commission effects.',
+    payload: {
+      party: {type: 'string', required: false, default: 'Walk-in customer'},
+      date: {type: 'date', required: true},
+      lines: {type: 'invoice-lines', required: true, min: 1},
+      tenders: {type: 'pos-tenders', required: true, min: 1},
+      profile: {type: 'string', required: false, default: ''},
+      reference: {type: 'string', required: false, default: ''},
+      location: {type: 'string', required: false, default: 'HQ'},
+    },
+  },
+  {
+    id: 'pos.return.create', version: 1, product: 'core', permission: 'pos.returns.create',
+    summary: 'Create a line-based POS return against an original posted sale, with optional refund and restock.',
+    payload: {
+      invoice: {type: 'string', required: true},
+      date: {type: 'date', required: true},
+      reason: {type: 'string', required: true},
+      lines: {type: 'pos-return-lines', required: true, min: 1},
+      refund: {type: 'object', required: false, default: null},
+      till: {type: 'string', required: false, default: ''},
+      warehouse: {type: 'string', required: false, default: ''},
+    },
+  },
+  {
+    id: 'pos.sale.abort', version: 1, product: 'core', permission: 'pos.checkout.edit',
+    summary: 'Abort an unposted POS attempt or refuse a completed sale for governed cancellation.',
+    payload: {
+      sale: {type: 'string', required: true},
+      payment: {type: 'string', required: false, default: ''},
+    },
+  },
+  {
+    id: 'document.submit', version: 1, product: 'core', permission: 'sales.invoices.edit',
+    summary: 'Submit a draft sales invoice or purchase bill for the configured approval workflow.',
+    payload: {
+      document: {type: 'string', required: true},
+      kind: {type: 'string', required: true, enum: ['sales', 'purchase']},
+      remarks: {type: 'string', required: false, default: ''},
+    },
+  },
+  {
+    id: 'sales.order.invoice.create', version: 1, product: 'core', permission: 'sales.invoices.create',
+    summary: 'Create a draft invoice or bill from a confirmed order with retained source-order identity.',
+    payload: {
+      kind: {type: 'string', required: false, default: 'sales', enum: ['sales', 'purchase']},
+      party: {type: 'party', required: true},
+      date: {type: 'date', required: true},
+      due: {type: 'date', required: true},
+      reference: {type: 'string', required: false, default: ''},
+      description: {type: 'string', required: false, default: ''},
+      lines: {type: 'invoice-lines', required: true, min: 1},
+      order: {type: 'string', required: false, default: ''},
+    },
+  },
+  {
+    id: 'import.commit', version: 1, product: 'core', permission: 'import.new.create',
+    summary: 'Validate and atomically commit one CSV import batch through the canonical import service.',
+    payload: {
+      type: {type: 'string', required: true},
+      text: {type: 'string', required: true},
+      filename: {type: 'string', required: false, default: ''},
+      mapping: {type: 'object', required: false, default: {}},
+    },
+  },
+  {
+    id: 'settings.update', version: 1, product: 'core', permission: 'settings.company.edit',
+    summary: 'Update a bounded, typed settings section with retained before/after evidence.',
+    payload: {
+      section: {type: 'string', required: true, enum: ['company', 'inventory', 'sales', 'purchases', 'wip', 'payroll', 'assets', 'manufacturing']},
+      patch: {type: 'object', required: true},
+      reason: {type: 'string', required: false, default: ''},
+    },
+  },
+  {
+    id: 'access.role.save', version: 1, product: 'core', permission: 'access.roles.edit',
+    summary: 'Create or revise a non-protected role definition, grants, field restrictions and limits.',
+    payload: {
+      role: {type: 'object', required: true},
+    },
+  },
+  {
+    id: 'access.user.save', version: 1, product: 'core', permission: 'access.users.edit',
+    summary: 'Invite or revise a user, roles, status, resource scope and restrictions while preserving one active owner.',
+    payload: {
+      user: {type: 'object', required: true},
+    },
+  },
+  {
+    id: 'access.admin.delegate', version: 1, product: 'core', permission: 'access.users.edit',
+    summary: 'Delegate named administrative access capabilities with retained reason and history.',
+    payload: {
+      userId: {type: 'string', required: true},
+      capabilities: {type: 'array', required: true},
+      reason: {type: 'string', required: true},
+    },
+  },
+  {
+    id: 'print.template.save', version: 1, product: 'core', permission: 'settings.print.edit',
+    summary: 'Create a versioned print template or save an explicit new rendering policy.',
+    payload: {
+      format: {type: 'string', required: true},
+      patch: {type: 'object', required: true},
+      summary: {type: 'string', required: false, default: ''},
+    },
+  },
+  {
     id: 'document.cancel', version: 1, product: 'core', permission: 'sales.invoices.edit',
     summary: 'Cancel an eligible document, retain genuine settlements/returns, and reverse dependent effects.',
     payload: {
@@ -379,6 +523,16 @@ export const COMMAND_DEFINITIONS = [
       kind: {type: 'string', required: true, enum: ['sales', 'purchase', 'journal', 'payment', 'stock']},
       reason: {type: 'string', required: true},
       date: {type: 'date', required: true},
+    },
+  },
+  {
+    id: 'document.delete', version: 1, product: 'core', permission: 'sales.invoices.delete',
+    summary: 'Logically delete a cancelled invoice or bill after all linked cash, stock, returns and advances are resolved.',
+    payload: {
+      document: {type: 'string', required: true},
+      kind: {type: 'string', required: true, enum: ['sales', 'purchase']},
+      date: {type: 'date', required: true},
+      reason: {type: 'string', required: true},
     },
   },
   {
@@ -459,13 +613,15 @@ function fieldProblem(type, value, spec) {
   if (type === 'array' && !Array.isArray(value)) return 'must be a list';
   if (type === 'object' && (typeof value !== 'object' || Array.isArray(value))) return 'must be an object';
   if (type === 'boolean' && typeof value !== 'boolean' && !['yes', 'no', 'true', 'false'].includes(String(value))) return 'must be a boolean';
-  if (['invoice-lines', 'journal-lines', 'return-lines', 'allocations'].includes(type)) {
+  if (['invoice-lines', 'journal-lines', 'return-lines', 'allocations', 'pos-tenders', 'pos-return-lines'].includes(type)) {
     if (!Array.isArray(value) || value.length < (spec.min || 1)) return `needs at least ${spec.min || 1} line(s)`;
     for (const line of value) {
       if (type === 'journal-lines' && (!line.account || !(Number(line.debit) || Number(line.credit)))) return 'each journal line needs an account and a debit or credit';
       if (type === 'invoice-lines' && (!line.item || !(Number(line.qty) > 0) || !(Number(line.price) >= 0))) return 'each invoice line needs an item, positive quantity and non-negative price';
       if (type === 'return-lines' && (!line.sourceLine || !(Number(line.qty) > 0))) return 'each return line needs the original line and a positive quantity';
       if (type === 'allocations' && (!line.document || !(Number(line.amount) > 0))) return 'each allocation needs a document and a positive amount';
+      if (type === 'pos-tenders' && (!(Number(line.amount) > 0) || !(line.method || line.account))) return 'each tender needs a positive amount and a method or account';
+      if (type === 'pos-return-lines' && (!line.item || !(Number(line.returnQty || line.qty) > 0))) return 'each POS return line needs an item and a positive return quantity';
     }
   }
   return '';

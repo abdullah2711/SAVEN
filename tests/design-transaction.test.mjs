@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {registerArray, registerObject, registerValue, runTransaction, transactionStoreCount} from '../docs/design/save/ui/transaction.js';
+import {registerArray, registerObject, registerValue, runTransaction, previewTransaction, transactionStoreCount} from '../docs/design/save/ui/transaction.js';
 import {postJournal, SESSION_JOURNALS} from '../docs/design/save/ui/ledger-store.js';
 import {ASSETS, ASSET_MOVEMENTS, assetCost, assetAccumulated, assetCarrying, STOCK_MOVES, BATCHES, stockBalances} from '../docs/design/save/ui/ops-model.js';
 
@@ -100,4 +100,32 @@ test('a failed inventory posting rolls back its stock movement and journal toget
   assert.equal(SESSION_JOURNALS.length, journalCount);
   assert.equal(SESSION_JOURNALS.some((j) => j.id === 'GL-TEST-STOCK-ROLLBACK'), false);
   assert.equal(STOCK_MOVES.some((m) => m.id === 'TEST-STOCK-ROLLBACK'), false);
+});
+
+
+test('nested preview restores its own speculative state without leaking into the outer transaction', () => {
+  const rows = [];
+  registerArray(rows, 'test-nested-preview-rows');
+  runTransaction(() => {
+    rows.push({id: 'outer-before'});
+    const previewed = previewTransaction(() => {
+      rows.push({id: 'preview-only'});
+      return rows.length;
+    });
+    assert.equal(previewed, 2);
+    assert.deepEqual(rows, [{id: 'outer-before'}], 'Preview changes leaked into the outer transaction');
+    rows.push({id: 'outer-after'});
+  });
+  assert.deepEqual(rows, [{id: 'outer-before'}, {id: 'outer-after'}]);
+});
+
+test('a failed nested preview restores and propagates without committing outer speculative state', () => {
+  const rows = [];
+  registerArray(rows, 'test-nested-preview-failure');
+  assert.throws(() => runTransaction(() => {
+    rows.push({id: 'outer-before'});
+    previewTransaction(() => { rows.push({id: 'preview-leak'}); throw new Error('preview blocked'); });
+    rows.push({id: 'unreachable'});
+  }), /preview blocked/);
+  assert.deepEqual(rows, [], 'Failed preview left partial state');
 });

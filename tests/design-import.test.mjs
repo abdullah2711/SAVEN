@@ -150,3 +150,13 @@ test('a failing apply rolls back and leaves no import batch', () => {
   assert.equal(IMPORT_BATCHES.length, 0);
   assert.equal(importSummary().batches, 0);
 });
+
+test('IMP-01 ordinary document imports obey the open posting period while approved openings retain their date', () => {
+  const ordinary = 'Type,Party code,Reference,Date,Due date,Amount,Tax,Notes\nSales invoice,CUS-101,IMP-OCT-01,2026-10-01,2026-10-31,100,0,October sale\n';
+  const invalid = validateImport({type: 'documents', text: ordinary, ctx: baseCtx()});
+  assert.equal(invalid.valid, false);
+  assert.match(invalid.errors.map((x) => x.message).join(' '), /outside the open period/i);
+  const opening = 'Party code,Reference,Document date,Due date,Original amount,Notes\nCUS-101,OPEN-OCT-01,2026-10-01,2026-10-31,500,Approved opening balance\n';
+  const valid = validateImport({type: 'opening-receivables', text: opening, ctx: baseCtx()});
+  assert.equal(valid.valid, true, JSON.stringify(valid.errors));
+});

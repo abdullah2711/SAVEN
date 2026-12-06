@@ -84,6 +84,7 @@ const coreCommandService=createCoreCommandService({
   'manufacturing.order.create':(payload,source)=>manufacturing.commandWorkOrder(payload,source),
   'payroll.run.create':(payload,source)=>hrm.commandPayrollRun(payload,source),
   'communication.send':(payload,source)=>commandCommunication(payload,source),
+  'import.commit':(payload,source)=>importModule.commandImportCommit(payload,source),
 });
 const studioContext=()=>{const business=currentPlatformBusiness(),identity=currentPlatformIdentity(),membership=membershipFor(identity.id,business.id);return {core:{enabled:Boolean(entitlementFor(business.id).core),commands:coreCommandService,identityId:identity.id,businessId:business.id,membershipId:membership?.id||''}};};
 const dashboards=createDashboards({invoiceRows:accountingUI.invoiceRows,journalDocs:accountingUI.journalDocs,accounts:accountingUI.accounts,approvals:accountingUI.approvalRequests,returns:accountingUI.returns});

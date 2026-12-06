@@ -11,6 +11,7 @@ import {BUSINESS_TODAY, postingProblem} from './periods.js';
 import {setting} from './settings-store.js';
 import {can} from './access-store.js';
 import {runTransaction, registerArray} from './transaction.js';
+import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './wip-store.js';
 
 const EPS = 0.000001;
 const round = (n) => Math.round((Number(n) || 0) * 1000000) / 1000000;
@@ -32,12 +33,19 @@ function compare(a, b) {
 
 function streamKey(m) { return `${m.item}|${m.warehouse}`; }
 
+function linkedCurrentValue(link, values) {
+  if (values.has(link.movementId)) return Number(values.get(link.movementId)) || 0;
+  const recorded = STOCK_MOVES.find((movement) => movement.id === link.movementId && !movement.cancelled);
+  if (recorded && Number.isFinite(Number(recorded.value))) return Number(recorded.value) || 0;
+  return Number(link.currentValue ?? link.baseValue ?? 0);
+}
+
 function derivedValue(movement, values) {
   if (!movement.costLinks?.length) return Number(movement.value) || 0;
   const basis = movement.costBasis?.baseValue ?? movement.baseValue ?? (Number(movement.value) || 0);
   let value = Number(basis) || 0;
   for (const link of movement.costLinks) {
-    const current = values.has(link.movementId) ? values.get(link.movementId) : Number(link.currentValue ?? link.baseValue ?? 0);
+    const current = linkedCurrentValue(link, values);
     value += (current - Number(link.baseValue || 0)) * Number(link.factor || 0);
   }
   return round(value);
@@ -80,7 +88,7 @@ function consumeSpecific(stream, issueQty, movement) {
   return {value};
 }
 
-function simulateAll(excludeIds = new Set(), scopeStreams = null, streamFilter = null) {
+function simulateAll(excludeIds = new Set(), scopeStreams = null, streamFilter = null, {fixWipCostIssues = false} = {}) {
   const unrelatedFailures = [];
   const failedStreams = new Set();
   const rows = STOCK_MOVES.filter((m) => active(m) && !excludeIds.has(m.id) && (!streamFilter || streamFilter(m))).sort(compare);
@@ -137,7 +145,7 @@ function simulateAll(excludeIds = new Set(), scopeStreams = null, streamFilter =
         }
         corrected = round(-(stream.qty ? stream.value / stream.qty : 0) * issueQty);
       }
-      if (['wip-cost-issue', 'wip-cost-reversal'].includes(movement.sourceType)) corrected = Number(movement.value) || 0;
+      if (movement.sourceType === 'wip-cost-reversal' || (movement.sourceType === 'wip-cost-issue' && fixWipCostIssues)) corrected = Number(movement.value) || 0;
       if (corrected === null) {
         const failure = {movement, date: movement.date, item: movement.item, warehouse: movement.warehouse, available: stream.layers.reduce((n, layer) => n + layer.qty, 0), requested: issueQty};
         if (scopeStreams && !scopeStreams.has(key)) { failedStreams.add(key); unrelatedFailures.push({stream: key, reason: `Insufficient cost layers for ${movement.id}`}); continue; }
@@ -169,7 +177,7 @@ function recordedStreams() {
 }
 
 function outputContribution(link, values) {
-  const current = values.has(link.movementId) ? values.get(link.movementId) : Number(link.currentValue ?? link.baseValue ?? 0);
+  const current = linkedCurrentValue(link, values);
   const linked = STOCK_MOVES.find((m) => m.id === link.movementId);
   const previous = linked ? Number(linked.value) || 0 : Number(link.previousValue ?? link.baseValue ?? 0);
   return round((current - previous) * Number(link.factor || 0));
@@ -186,7 +194,86 @@ function consumptionFactors() {
   return factors;
 }
 
+function releaseAmountThroughHistory(release, at) {
+  const history = (release.history || []).filter((entry) => entry.at && entry.before !== undefined && entry.after !== undefined).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  if (!history.length) return money(release.amount);
+  let amount = money(history[0].before);
+  for (const entry of history) if (String(entry.at) <= String(at)) amount = money(entry.after);
+  return amount;
+}
+
+function wipTimelineProblem(cost, candidateAmount) {
+  const object = cost.costObject || cost.project || 'WIP-GENERAL';
+  const events = [];
+  for (const entry of PROJECT_COSTS.filter((row) => row.classification === 'capitalise' && (row.costObject || row.project || 'WIP-GENERAL') === object)) {
+    if (entry.reversed && !entry.reversedAt) continue;
+    const amount = entry.id === cost.id ? candidateAmount : money(entry.amount);
+    events.push({date: String(entry.date || ''), delta: amount, order: 0});
+    if (entry.reversed && entry.reversedAt) events.push({date: String(entry.reversedAt), delta: -amount, order: 3});
+  }
+  for (const release of PROJECT_WIP_RELEASES.filter((row) => (row.costObject || row.project || 'WIP-GENERAL') === object)) {
+    if (release.reversed && !release.reversedAt) continue;
+    const history = (release.history || []).filter((entry) => entry.at && entry.before !== undefined && entry.after !== undefined).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const dates = [...new Set([String(release.date || ''), ...history.map((entry) => String(entry.at))].filter(Boolean))].sort();
+    let previous = 0;
+    for (const date of dates) {
+      const amount = releaseAmountThroughHistory(release, date);
+      events.push({date, delta: money(-(amount - previous)), order: 2});
+      previous = amount;
+    }
+    if (release.reversed && release.reversedAt) events.push({date: String(release.reversedAt), delta: previous, order: 3});
+  }
+  let balance = 0;
+  for (const event of events.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order)) {
+    balance = money(balance + event.delta);
+    if (balance < -0.005) return {date: event.date, balance};
+  }
+  return null;
+}
+
+const WIP_COST_VALUATION_CONSUMERS = [];
+export function registerWipCostValuationConsumer(consumer) {
+  if (typeof consumer === 'function' && !WIP_COST_VALUATION_CONSUMERS.includes(consumer)) WIP_COST_VALUATION_CONSUMERS.push(consumer);
+}
+
+function applyWipCostValuations(changes = [], {date = '', sourceId = '', reason = ''} = {}) {
+  const touched = new Set();
+  for (const change of changes) {
+    if (change.movement?.sourceType !== 'wip-cost-issue') continue;
+    const cost = PROJECT_COSTS.find((entry) => (entry.stockMovementIds || []).includes(change.movement.id));
+    if (cost) touched.add(cost.id);
+  }
+  for (const costId of touched) {
+    const cost = PROJECT_COSTS.find((entry) => entry.id === costId);
+    if (!cost || cost.reversed) continue;
+    const corrected = money((cost.stockMovementIds || []).reduce((sum, id) => {
+      const movement = STOCK_MOVES.find((entry) => entry.id === id);
+      return sum + (movement && !movement.cancelled ? Math.abs(Number(movement.value) || 0) : 0);
+    }, 0));
+    const before = money(cost.amount);
+    if (Math.abs(corrected - before) < 0.005) continue;
+    if (cost.classification === 'capitalise') {
+      const problem = wipTimelineProblem(cost, corrected);
+      if (problem) throw new Error(`Correcting WIP cost ${cost.id} to ${corrected.toFixed(2)} would make ${cost.costObject || cost.project || 'WIP-GENERAL'} negative on ${problem.date} (balance ${problem.balance.toFixed(2)}). Correct or reverse the dependent release first.`);
+    }
+    cost.amount = corrected;
+    cost.effectiveAmount = corrected;
+    cost.valuationHistory = [...(cost.valuationHistory || []), {at: date, source: sourceId || 'valuation-propagation', reason, before, after: corrected}];
+    if (corrected > before + 0.005) {
+      for (const consumer of WIP_COST_VALUATION_CONSUMERS) {
+        const result = consumer({cost, before, after: corrected, date, sourceId, reason});
+        if (result && result.ok === false) throw new Error(result.reason || `WIP cost ${cost.id} could not propagate to its dependent release.`);
+      }
+    }
+  }
+}
+
 function validateDependencies(excludeIds) {
+  for (const movement of STOCK_MOVES.filter((m) => excludeIds.has(m.id))) {
+    const cost = PROJECT_COSTS.find((entry) => (entry.stockMovementIds || []).includes(movement.id));
+    if (cost) return `Movement ${movement.id} is the recorded issue for WIP cost ${cost.id}. Reverse or correct the WIP cost before cancelling its inventory movement.`;
+  }
+
   for (const output of STOCK_MOVES.filter((m) => active(m) && !excludeIds.has(m.id) && m.costLinks?.length)) {
     const broken = output.costLinks.find((link) => excludeIds.has(link.movementId));
     if (broken) return `Output ${output.id} depends on cancelled movement ${broken.movementId}. Correct or cancel the dependent output first; its cost cannot be silently detached.`;
@@ -254,7 +341,7 @@ function dependencyClosure({seedMovementIds = [], item = '', warehouse = ''} = {
   return included;
 }
 
-function analyze({excludeIds = new Set(), item = '', warehouse = '', scopeIds = null, cancellation = false, streamOnly = false} = {}) {
+function analyze({excludeIds = new Set(), item = '', warehouse = '', scopeIds = null, cancellation = false, streamOnly = false, fixWipCostIssues = false} = {}) {
   const dependencyProblem = cancellation ? validateDependencies(excludeIds) : '';
   if (dependencyProblem) return {ok: false, reason: dependencyProblem};
   if (cancellation) {
@@ -265,9 +352,9 @@ function analyze({excludeIds = new Set(), item = '', warehouse = '', scopeIds = 
   }
   const scopeStreams = scopeIds ? new Set([...scopeIds].map((id) => { const m = STOCK_MOVES.find((x) => x.id === id); return m ? streamKey(m) : ''; }).filter(Boolean)) : null;
   const streamFilter = streamOnly && item && warehouse ? (movement) => movement.item === item && movement.warehouse === warehouse : null;
-  const before = simulateAll(new Set(), scopeStreams, streamFilter);
+  const before = simulateAll(new Set(), scopeStreams, streamFilter, {fixWipCostIssues});
   if (before.error) return {ok: false, reason: before.error};
-  const after = simulateAll(excludeIds, scopeStreams, streamFilter);
+  const after = simulateAll(excludeIds, scopeStreams, streamFilter, {fixWipCostIssues});
   if (after.error) return {ok: false, reason: after.error};
   if (after.negative) return {ok: false, reason: `Cancelling or recalculating would make ${after.negative.item} negative in ${after.negative.warehouse} on ${after.negative.date}: available ${after.negative.available}, required ${after.negative.requested}.`, negative: after.negative};
   const recorded = recordedStreams();
@@ -370,9 +457,9 @@ export function previewInventoryCancellationCollection(movements = []) {
 
 export function previewInventoryCancellation(movement) { return previewInventoryCancellationCollection([movement]); }
 
-export function previewValuationRecalculation({item = '', warehouse = ''} = {}) {
+export function previewValuationRecalculation({item = '', warehouse = '', fixWipCostIssues = false} = {}) {
   const scopeIds = dependencyClosure({item, warehouse});
-  return analyze({item, warehouse, scopeIds});
+  return analyze({item, warehouse, scopeIds, fixWipCostIssues});
 }
 
 // Bounded stream recalculation for ordinary backdated inventory events. It
@@ -599,7 +686,7 @@ export function applyInventoryCancellationCollection(movements = [], {date = BUS
 
 export function applyInventoryCancellation(movement, options = {}) { return applyInventoryCancellationCollection([movement], options); }
 
-export function recalculateInventory({item = '', warehouse = '', date = BUSINESS_TODAY, sourceId = '', reason = 'Valuation recalculation', actor = 'A. Rehman', post = true, external = false, externalReference = ''} = {}) {
+export function recalculateInventory({item = '', warehouse = '', date = BUSINESS_TODAY, sourceId = '', reason = 'Valuation recalculation', actor = 'A. Rehman', post = true, external = false, externalReference = '', fixWipCostIssues = false} = {}) {
   if (!can('inventory', 'movements', 'create') && !can('inventory', 'adjustments', 'create')) return {ok: false, reason: 'The current user has no inventory correction authority.'};
   if (!item && !warehouse) return {ok: false, reason: 'Choose an item or warehouse to recalculate.'};
   let postingDate = date;
@@ -610,7 +697,7 @@ export function recalculateInventory({item = '', warehouse = '', date = BUSINESS
   const lock = postingProblem(postingDate);
   if (lock) return {ok: false, reason: lock};
   const key = sourceId ? `${sourceId}|${item}|${warehouse}` : `${date}|${item}|${warehouse}`;
-  const preview = previewValuationRecalculation({item, warehouse});
+  const preview = previewValuationRecalculation({item, warehouse, fixWipCostIssues});
   if (!preview.ok) return preview;
   const fingerprint = JSON.stringify({
     date, postingDate, reason, item, warehouse, external: !!external, externalReference,
@@ -628,6 +715,7 @@ export function recalculateInventory({item = '', warehouse = '', date = BUSINESS
       if (post) journal = postValuationAdjustments(preview, {date: postingDate, source: reason, sourceId, actor});
       if (journal?.error) throw new Error(journal.error);
       for (const change of preview.changes) recordCorrection(change.movement, change.after, {id: sourceId || 'recalculation', date: postingDate, reason});
+      applyWipCostValuations(preview.changes, {date: postingDate, sourceId: sourceId || 'recalculation', reason});
       applyAssetImpacts(preview, {date: postingDate, sourceId: sourceId || 'recalculation', reason});
       RECALCULATION_RUNS.push({key, fingerprint, item, warehouse, date, postingDate, sourceId, external, externalReference, result: {...preview, journalId: journal?.journalId || ''}});
     }, 'inventory-recalculation');
@@ -643,8 +731,12 @@ export function recalculateItemWarehouse(item, warehouse, options = {}) {
 // receipt date can be affected by the revised weighted-average/FIFO position.
 // Corrections are posted on each affected movement date and retain a linked
 // adjustment journal; no posted history is silently rewritten.
-export function propagateDatedValuationCorrections({item = '', warehouse = '', sourceDate = '', sourceSequence = null, sourceMovementId = '', sourceId = '', reason = 'Backdated receipt revaluation', actor = 'A. Rehman'} = {}) {
+export function propagateDatedValuationCorrections({item = '', warehouse = '', sourceDate = '', sourceSequence = null, sourceMovementId = '', sourceId = '', reason = 'Backdated receipt revaluation', actor = 'A. Rehman', _visited = null} = {}) {
   if (!item || !warehouse || !sourceDate) return {ok: false, reason: 'A valuation propagation needs an item, warehouse and source date.'};
+  const visited = _visited || new Set();
+  const visitKey = `${item}|${warehouse}|${sourceDate}|${sourceMovementId}`;
+  if (visited.has(visitKey)) return {ok: true, changes: 0, journalIds: [], skipped: true};
+  visited.add(visitKey);
   const preview = previewStreamValuation({item, warehouse});
   if (!preview.ok) return preview;
   const orderOf = (movement) => Number(movement.sequence) || STOCK_MOVES.indexOf(movement) + 1;
@@ -670,7 +762,20 @@ export function propagateDatedValuationCorrections({item = '', warehouse = '', s
       const subset = {...preview, changes: group, cancellationPairs: []};
       const posted = postValuationAdjustments(subset, {date, source: `Dated valuation propagation · ${reason}`, sourceId: `${sourceId}-${date}`, actor});
       if (posted?.error) throw new Error(posted.error);
-      for (const change of group) recordCorrection(change.movement, change.after, {id: sourceId, date, reason});
+      for (const change of group) {
+        recordCorrection(change.movement, change.after, {id: sourceId, date, reason});
+        if (change.movement.type === 'transfer' && Number(change.movement.qty) < 0) {
+          const inbound = STOCK_MOVES.find((movement) => movement.type === 'transfer' && Number(movement.qty) > 0 && movement.warehouse !== change.movement.warehouse && (movement.costLinks || []).some((link) => link.movementId === change.movement.id));
+          if (inbound) {
+            const inboundValue = money(Math.abs(Number(change.after) || 0));
+            if (Math.abs(inboundValue - Number(inbound.value || 0)) > 0.005) recordCorrection(inbound, inboundValue, {id: sourceId, date: inbound.date, reason: `${reason} · paired transfer inbound`});
+            const downstream = propagateDatedValuationCorrections({item, warehouse: inbound.warehouse, sourceDate: inbound.date, sourceSequence: inbound.sequence ?? null, sourceMovementId: inbound.id, sourceId: `${sourceId}-IN`, reason, actor, _visited: visited});
+            if (!downstream.ok) throw new Error(downstream.reason);
+            journalIds.push(...(downstream.journalIds || []));
+          }
+        }
+      }
+      applyWipCostValuations(group, {date, sourceId, reason});
       const assetImpacts = (preview.assetImpacts || []).filter((impact) => group.some((change) => change.movement.id === impact.movementId));
       if (assetImpacts.length) applyAssetImpacts({...preview, assetImpacts}, {date, sourceId, reason});
       if (posted?.journalId) journalIds.push(posted.journalId);

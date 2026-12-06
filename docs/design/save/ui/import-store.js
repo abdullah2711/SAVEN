@@ -3,6 +3,7 @@ import {can} from './access-store.js';
 // history and duplicate protection. Applying rows is delegated to the caller
 // so imports use the same master/report stores as manual entry.
 import {registerArray, registerValue, runTransaction} from './transaction.js';
+import {postingProblem} from './periods.js';
 
 export const IMPORT_TYPES = [
   {id: 'coa', label: 'Chart of accounts', opening: false, columns: ['Code', 'Name', 'Head', 'Group', 'Control', 'Currency']},
@@ -236,6 +237,7 @@ export function validateImport({type: typeId, text: csvText, mapping = {}, ctx =
       if (invoices.some((i) => i.id === ref)) rowErrors.push(`Document ${ref} already exists`);
       requireDate(v, 'Date', rowErrors);
       if (text(v['Due date'])) requireDate(v, 'Due date', rowErrors);
+      if (isDate(v.Date) && !(templateFor(typeId) || {}).opening) { const lock = postingProblem(text(v.Date)); if (lock) rowErrors.push(lock); }
       requireText(v, 'Description', row.row, rowErrors);
       requireNumber(v, 'Quantity', row.row, rowErrors, {positive: true});
       requireNumber(v, 'Unit price', row.row, rowErrors);
@@ -259,6 +261,7 @@ export function validateImport({type: typeId, text: csvText, mapping = {}, ctx =
       seen.add(ref);
       requireDate(v, 'Date', rowErrors);
       if (text(v['Due date'])) requireDate(v, 'Due date', rowErrors);
+      if (isDate(v.Date) && !(templateFor(typeId) || {}).opening) { const lock = postingProblem(text(v.Date)); if (lock) rowErrors.push(lock); }
       requireNumber(v, 'Amount', row.row, rowErrors, {positive: true});
       if (text(v.Tax) !== '') requireNumber(v, 'Tax', row.row, rowErrors);
       const amount = money(v.Amount), tax = money(v.Tax) || 0;

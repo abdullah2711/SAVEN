@@ -1,7 +1,7 @@
 {
-  "version": 6,
+  "version": 9,
   "status": "DESIGN_AND_FRONTEND_FIXTURE_IMPLEMENTED",
-  "authority": "Owner expanded MVP mandate and supervisor final cross-system integrity correction, 4 December 2026",
+  "authority": "Owner final Core closure and independent acceptance mandate, 6 December 2026",
   "envelope": {
     "required": [
       "identityId",
@@ -41,6 +41,7 @@
       "product": "core",
       "permission": "sales.invoices.create",
       "summary": "Create one sales invoice draft. Core owns approval, posting, tax, receivable, stock, COGS and settlement.",
+      "implementedInFixture": true,
       "payload": {
         "kind": {
           "type": "string",
@@ -89,17 +90,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "party",
-        "date",
-        "due",
-        "lines"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "purchasing.bill.create",
@@ -107,6 +98,7 @@
       "product": "core",
       "permission": "purchases.bills.create",
       "summary": "Create one purchase bill draft. Core owns matching, input tax, payable, stock/GRNI and settlement.",
+      "implementedInFixture": true,
       "payload": {
         "kind": {
           "type": "string",
@@ -155,17 +147,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "party",
-        "date",
-        "due",
-        "lines"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "accounting.journal.prepare",
@@ -173,6 +155,7 @@
       "product": "core",
       "permission": "accounting.journals.create",
       "summary": "Create one balanced journal draft with no ledger effect until normal Core review and posting.",
+      "implementedInFixture": true,
       "payload": {
         "date": {
           "type": "date",
@@ -207,16 +190,100 @@
           "required": true,
           "min": 2
         }
-      },
-      "required": [
-        "date",
-        "narrative",
-        "lines"
-      ],
+      }
+    },
+    {
+      "id": "accounting.journal.update",
+      "version": 1,
+      "product": "core",
+      "permission": "accounting.journals.edit",
+      "summary": "Update a draft journal. Posted journals are immutable and must use cancellation or a linked reversal.",
       "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      "payload": {
+        "journal": {
+          "type": "string",
+          "required": true
+        },
+        "date": {
+          "type": "date",
+          "required": false,
+          "default": ""
+        },
+        "narrative": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        "reference": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        "lines": {
+          "type": "journal-lines",
+          "required": false,
+          "default": null
+        }
+      }
+    },
+    {
+      "id": "accounting.journal.cancel",
+      "version": 1,
+      "product": "core",
+      "permission": "accounting.journals.cancel",
+      "summary": "Cancel a posted journal after dependency and period checks, retaining its identity and audit history.",
+      "implementedInFixture": true,
+      "payload": {
+        "journal": {
+          "type": "string",
+          "required": true
+        },
+        "date": {
+          "type": "date",
+          "required": true
+        },
+        "reason": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "id": "accounting.journal.delete",
+      "version": 1,
+      "product": "core",
+      "permission": "accounting.journals.delete",
+      "summary": "Logically delete a draft or cancelled journal without reusing its identity.",
+      "implementedInFixture": true,
+      "payload": {
+        "journal": {
+          "type": "string",
+          "required": true
+        },
+        "date": {
+          "type": "date",
+          "required": true
+        },
+        "reason": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        }
+      }
+    },
+    {
+      "id": "accounting.journal.duplicate",
+      "version": 1,
+      "product": "core",
+      "permission": "accounting.journals.create",
+      "summary": "Duplicate a journal into a new draft without copying posting evidence or approval state.",
+      "implementedInFixture": true,
+      "payload": {
+        "journal": {
+          "type": "string",
+          "required": true
+        }
+      }
     },
     {
       "id": "payments.receipt.allocate",
@@ -224,6 +291,7 @@
       "product": "core",
       "permission": "accounting.payments.create",
       "summary": "Create a customer receipt and apply dated allocations to open invoices or advances.",
+      "implementedInFixture": true,
       "payload": {
         "party": {
           "type": "customer",
@@ -252,17 +320,7 @@
           "required": true,
           "min": 1
         }
-      },
-      "required": [
-        "party",
-        "date",
-        "cashAccount",
-        "allocations"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "payments.payment.allocate",
@@ -270,6 +328,7 @@
       "product": "core",
       "permission": "accounting.payments.create",
       "summary": "Create a supplier payment and apply dated allocations to open bills or advances.",
+      "implementedInFixture": true,
       "payload": {
         "party": {
           "type": "supplier",
@@ -298,17 +357,42 @@
           "required": true,
           "min": 1
         }
-      },
-      "required": [
-        "party",
-        "date",
-        "cashAccount",
-        "allocations"
-      ],
+      }
+    },
+    {
+      "id": "payments.credit.allocate",
+      "version": 1,
+      "product": "core",
+      "permission": "accounting.payments.edit",
+      "summary": "Apply a customer or supplier credit balance to another document of the same party without duplicating cash or ledger effects.",
       "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      "payload": {
+        "kind": {
+          "type": "string",
+          "required": false,
+          "default": "sales",
+          "enum": [
+            "sales",
+            "purchase"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "required": true
+        },
+        "target": {
+          "type": "string",
+          "required": true
+        },
+        "amount": {
+          "type": "money-positive",
+          "required": true
+        },
+        "date": {
+          "type": "date",
+          "required": true
+        }
+      }
     },
     {
       "id": "payments.advance.create",
@@ -316,6 +400,7 @@
       "product": "core",
       "permission": "accounting.advances.create",
       "summary": "Record a customer receipt or supplier payment on account, with the appropriate advance control posting.",
+      "implementedInFixture": true,
       "payload": {
         "party": {
           "type": "party",
@@ -351,62 +436,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "party",
-        "direction",
-        "date",
-        "amount",
-        "cashAccount"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
-    },
-    {
-      "id": "payments.credit.allocate",
-      "version": 1,
-      "product": "core",
-      "permission": "accounting.payments.edit",
-      "summary": "Apply a customer or supplier credit balance to another document of the same party without duplicating cash or ledger effects.",
-      "payload": {
-        "kind": {
-          "type": "string",
-          "required": false,
-          "default": "sales",
-          "enum": [
-            "sales",
-            "purchase"
-          ]
-        },
-        "source": {
-          "type": "string",
-          "required": true
-        },
-        "target": {
-          "type": "string",
-          "required": true
-        },
-        "amount": {
-          "type": "money-positive",
-          "required": true
-        },
-        "date": {
-          "type": "date",
-          "required": true
-        }
-      },
-      "required": [
-        "source",
-        "target",
-        "amount",
-        "date"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "payments.advance.apply",
@@ -414,6 +444,7 @@
       "product": "core",
       "permission": "accounting.advances.edit",
       "summary": "Apply an existing advance to an open invoice or bill with a linked control-account journal.",
+      "implementedInFixture": true,
       "payload": {
         "advance": {
           "type": "string",
@@ -431,17 +462,7 @@
           "type": "date",
           "required": true
         }
-      },
-      "required": [
-        "advance",
-        "document",
-        "amount",
-        "date"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "inventory.issue",
@@ -449,6 +470,7 @@
       "product": "core",
       "permission": "inventory.movements.create",
       "summary": "Issue stock under the configured valuation policy and post the inventory/COGS or expense effect.",
+      "implementedInFixture": true,
       "payload": {
         "item": {
           "type": "item",
@@ -496,17 +518,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "item",
-        "warehouse",
-        "qty",
-        "date"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "inventory.receipt",
@@ -514,6 +526,7 @@
       "product": "core",
       "permission": "inventory.movements.create",
       "summary": "Receive stock under the configured valuation and batch policy.",
+      "implementedInFixture": true,
       "payload": {
         "item": {
           "type": "item",
@@ -564,19 +577,23 @@
           "type": "date",
           "required": false,
           "default": ""
+        },
+        "batchId": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        "creditAccount": {
+          "type": "account",
+          "required": false,
+          "default": ""
+        },
+        "openingEquity": {
+          "type": "boolean",
+          "required": false,
+          "default": false
         }
-      },
-      "required": [
-        "item",
-        "warehouse",
-        "qty",
-        "unitCost",
-        "date"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "inventory.revalue",
@@ -584,6 +601,7 @@
       "product": "core",
       "permission": "inventory.valuation.edit",
       "summary": "Record a dated inventory value change without changing quantity, with the linked revaluation journal.",
+      "implementedInFixture": true,
       "payload": {
         "item": {
           "type": "item",
@@ -615,18 +633,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "item",
-        "warehouse",
-        "date",
-        "amount",
-        "reason"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "inventory.transfer",
@@ -634,6 +641,7 @@
       "product": "core",
       "permission": "inventory.movements.create",
       "summary": "Transfer stock between warehouses with valuation preserved and no revenue effect.",
+      "implementedInFixture": true,
       "payload": {
         "item": {
           "type": "item",
@@ -665,18 +673,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "item",
-        "fromWarehouse",
-        "toWarehouse",
-        "qty",
-        "date"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "wip.cost.accumulate",
@@ -684,6 +681,7 @@
       "product": "core",
       "permission": "wip.costs.create",
       "summary": "Accumulate an eligible recorded source cost against a WIP cost object with remaining-source control.",
+      "implementedInFixture": true,
       "payload": {
         "costObject": {
           "type": "string",
@@ -719,19 +717,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "costObject",
-        "sourceDocument",
-        "sourceLine",
-        "amount",
-        "date",
-        "classification"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "wip.release",
@@ -739,6 +725,7 @@
       "product": "core",
       "permission": "wip.release.create",
       "summary": "Release available WIP to inventory, an asset, cost of sales or expense with dependent recalculation.",
+      "implementedInFixture": true,
       "payload": {
         "costObject": {
           "type": "string",
@@ -800,19 +787,7 @@
           "required": false,
           "default": "CAT-FF"
         }
-      },
-      "required": [
-        "costObject",
-        "amount",
-        "date",
-        "destination",
-        "reference",
-        "reason"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "manufacturing.order.create",
@@ -820,6 +795,7 @@
       "product": "core",
       "permission": "manufacturing.orders.create",
       "summary": "Create a planned work order from a valid bill of material without posting production.",
+      "implementedInFixture": true,
       "payload": {
         "item": {
           "type": "item",
@@ -841,18 +817,7 @@
           "type": "warehouse",
           "required": true
         }
-      },
-      "required": [
-        "item",
-        "bom",
-        "qty",
-        "due",
-        "warehouse"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "payroll.run.create",
@@ -860,6 +825,7 @@
       "product": "core",
       "permission": "people.payroll.create",
       "summary": "Create a draft payroll run for a period. Calculation, approval, posting and payment remain separate.",
+      "implementedInFixture": true,
       "payload": {
         "period": {
           "type": "string",
@@ -878,16 +844,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "period",
-        "date",
-        "bankAccount"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "tax.entry.prepare",
@@ -895,6 +852,7 @@
       "product": "core",
       "permission": "tax.adjustments.create",
       "summary": "Prepare a draft tax adjustment with no tax or ledger effect until Core submits and posts it.",
+      "implementedInFixture": true,
       "payload": {
         "date": {
           "type": "date",
@@ -933,20 +891,7 @@
           "type": "string",
           "required": true
         }
-      },
-      "required": [
-        "date",
-        "kind",
-        "authority",
-        "direction",
-        "amount",
-        "offsetAccount",
-        "reason"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "assets.acquire",
@@ -954,6 +899,7 @@
       "product": "core",
       "permission": "assets.register.create",
       "summary": "Create an asset acquisition with category, in-service date, cost and settlement treatment.",
+      "implementedInFixture": true,
       "payload": {
         "code": {
           "type": "string",
@@ -1040,18 +986,7 @@
           "required": false,
           "default": false
         }
-      },
-      "required": [
-        "code",
-        "name",
-        "category",
-        "date",
-        "cost"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "assets.depreciation.run",
@@ -1059,6 +994,7 @@
       "product": "core",
       "permission": "assets.depreciation.create",
       "summary": "Run one depreciation period per accounting period with component movement detail.",
+      "implementedInFixture": true,
       "payload": {
         "date": {
           "type": "date",
@@ -1069,14 +1005,7 @@
           "required": false,
           "default": "Monthly depreciation"
         }
-      },
-      "required": [
-        "date"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "master.party.upsert",
@@ -1084,6 +1013,7 @@
       "product": "core",
       "permission": "accounting.parties.create",
       "summary": "Create or update one party master record with control, terms, credit limit and contact details.",
+      "implementedInFixture": true,
       "payload": {
         "code": {
           "type": "string",
@@ -1142,15 +1072,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "name",
-        "type"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "master.item.upsert",
@@ -1158,6 +1080,7 @@
       "product": "core",
       "permission": "inventory.items.create",
       "summary": "Create or update one item master record with accounts, tax, unit and stock policy.",
+      "implementedInFixture": true,
       "payload": {
         "code": {
           "type": "string",
@@ -1218,14 +1141,7 @@
           "required": false,
           "default": 0
         }
-      },
-      "required": [
-        "name"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "sales.quote.create",
@@ -1233,6 +1149,7 @@
       "product": "core",
       "permission": "sales.quotations.create",
       "summary": "Create a sales quotation draft with priced lines and validity.",
+      "implementedInFixture": true,
       "payload": {
         "party": {
           "type": "customer",
@@ -1262,16 +1179,7 @@
           "required": true,
           "min": 1
         }
-      },
-      "required": [
-        "party",
-        "date",
-        "lines"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "sales.order.create",
@@ -1279,6 +1187,7 @@
       "product": "core",
       "permission": "sales.orders.create",
       "summary": "Create a sales order draft from a quotation or direct lines.",
+      "implementedInFixture": true,
       "payload": {
         "party": {
           "type": "customer",
@@ -1312,17 +1221,7 @@
           "required": true,
           "min": 1
         }
-      },
-      "required": [
-        "party",
-        "date",
-        "due",
-        "lines"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "purchasing.order.create",
@@ -1330,6 +1229,7 @@
       "product": "core",
       "permission": "purchases.orders.create",
       "summary": "Create a purchase order draft with supplier, delivery date and priced lines.",
+      "implementedInFixture": true,
       "payload": {
         "party": {
           "type": "supplier",
@@ -1358,17 +1258,7 @@
           "required": true,
           "min": 1
         }
-      },
-      "required": [
-        "party",
-        "date",
-        "due",
-        "lines"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "sales.return.create",
@@ -1376,6 +1266,7 @@
       "product": "core",
       "permission": "sales.invoices.create",
       "summary": "Create a return against an original posted sales invoice with original price, tax and cost.",
+      "implementedInFixture": true,
       "payload": {
         "invoice": {
           "type": "string",
@@ -1394,17 +1285,7 @@
           "required": true,
           "min": 1
         }
-      },
-      "required": [
-        "invoice",
-        "date",
-        "reason",
-        "lines"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "purchasing.return.create",
@@ -1412,6 +1293,7 @@
       "product": "core",
       "permission": "purchases.bills.create",
       "summary": "Create a return against an original posted purchase bill with batch-aware valuation.",
+      "implementedInFixture": true,
       "payload": {
         "invoice": {
           "type": "string",
@@ -1430,17 +1312,324 @@
           "required": true,
           "min": 1
         }
-      },
-      "required": [
-        "invoice",
-        "date",
-        "reason",
-        "lines"
-      ],
+      }
+    },
+    {
+      "id": "pos.sale.complete",
+      "version": 1,
+      "product": "core",
+      "permission": "pos.checkout.create",
+      "summary": "Complete one POS sale through the canonical invoice, stock, settlement and commission effects.",
       "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      "payload": {
+        "party": {
+          "type": "string",
+          "required": false,
+          "default": "Walk-in customer"
+        },
+        "date": {
+          "type": "date",
+          "required": true
+        },
+        "lines": {
+          "type": "invoice-lines",
+          "required": true,
+          "min": 1
+        },
+        "tenders": {
+          "type": "pos-tenders",
+          "required": true,
+          "min": 1
+        },
+        "profile": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        "reference": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        "location": {
+          "type": "string",
+          "required": false,
+          "default": "HQ"
+        }
+      }
+    },
+    {
+      "id": "pos.return.create",
+      "version": 1,
+      "product": "core",
+      "permission": "pos.returns.create",
+      "summary": "Create a line-based POS return against an original posted sale, with optional refund and restock.",
+      "implementedInFixture": true,
+      "payload": {
+        "invoice": {
+          "type": "string",
+          "required": true
+        },
+        "date": {
+          "type": "date",
+          "required": true
+        },
+        "reason": {
+          "type": "string",
+          "required": true
+        },
+        "lines": {
+          "type": "pos-return-lines",
+          "required": true,
+          "min": 1
+        },
+        "refund": {
+          "type": "object",
+          "required": false,
+          "default": null
+        },
+        "till": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        "warehouse": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        }
+      }
+    },
+    {
+      "id": "pos.sale.abort",
+      "version": 1,
+      "product": "core",
+      "permission": "pos.checkout.edit",
+      "summary": "Abort an unposted POS attempt or refuse a completed sale for governed cancellation.",
+      "implementedInFixture": true,
+      "payload": {
+        "sale": {
+          "type": "string",
+          "required": true
+        },
+        "payment": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        }
+      }
+    },
+    {
+      "id": "document.submit",
+      "version": 1,
+      "product": "core",
+      "permission": "sales.invoices.edit",
+      "summary": "Submit a draft sales invoice or purchase bill for the configured approval workflow.",
+      "implementedInFixture": true,
+      "payload": {
+        "document": {
+          "type": "string",
+          "required": true
+        },
+        "kind": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "sales",
+            "purchase"
+          ]
+        },
+        "remarks": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        }
+      }
+    },
+    {
+      "id": "sales.order.invoice.create",
+      "version": 1,
+      "product": "core",
+      "permission": "sales.invoices.create",
+      "summary": "Create a draft invoice or bill from a confirmed order with retained source-order identity.",
+      "implementedInFixture": true,
+      "payload": {
+        "kind": {
+          "type": "string",
+          "required": false,
+          "default": "sales",
+          "enum": [
+            "sales",
+            "purchase"
+          ]
+        },
+        "party": {
+          "type": "party",
+          "required": true
+        },
+        "date": {
+          "type": "date",
+          "required": true
+        },
+        "due": {
+          "type": "date",
+          "required": true
+        },
+        "reference": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        "description": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        "lines": {
+          "type": "invoice-lines",
+          "required": true,
+          "min": 1
+        },
+        "order": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        }
+      }
+    },
+    {
+      "id": "import.commit",
+      "version": 1,
+      "product": "core",
+      "permission": "import.new.create",
+      "summary": "Validate and atomically commit one CSV import batch through the canonical import service.",
+      "implementedInFixture": true,
+      "payload": {
+        "type": {
+          "type": "string",
+          "required": true
+        },
+        "text": {
+          "type": "string",
+          "required": true
+        },
+        "filename": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        "mapping": {
+          "type": "object",
+          "required": false,
+          "default": {}
+        }
+      }
+    },
+    {
+      "id": "settings.update",
+      "version": 1,
+      "product": "core",
+      "permission": "settings.company.edit",
+      "summary": "Update a bounded, typed settings section with retained before/after evidence.",
+      "implementedInFixture": true,
+      "payload": {
+        "section": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "company",
+            "inventory",
+            "sales",
+            "purchases",
+            "wip",
+            "payroll",
+            "assets",
+            "manufacturing"
+          ]
+        },
+        "patch": {
+          "type": "object",
+          "required": true
+        },
+        "reason": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        }
+      }
+    },
+    {
+      "id": "access.role.save",
+      "version": 1,
+      "product": "core",
+      "permission": "access.roles.edit",
+      "summary": "Create or revise a non-protected role definition, grants, field restrictions and limits.",
+      "implementedInFixture": true,
+      "payload": {
+        "role": {
+          "type": "object",
+          "required": true
+        }
+      }
+    },
+    {
+      "id": "access.user.save",
+      "version": 1,
+      "product": "core",
+      "permission": "access.users.edit",
+      "summary": "Invite or revise a user, roles, status, resource scope and restrictions while preserving one active owner.",
+      "implementedInFixture": true,
+      "payload": {
+        "user": {
+          "type": "object",
+          "required": true
+        }
+      }
+    },
+    {
+      "id": "access.admin.delegate",
+      "version": 1,
+      "product": "core",
+      "permission": "access.users.edit",
+      "summary": "Delegate named administrative access capabilities with retained reason and history.",
+      "implementedInFixture": true,
+      "payload": {
+        "userId": {
+          "type": "string",
+          "required": true
+        },
+        "capabilities": {
+          "type": "array",
+          "required": true
+        },
+        "reason": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "id": "print.template.save",
+      "version": 1,
+      "product": "core",
+      "permission": "settings.print.edit",
+      "summary": "Create a versioned print template or save an explicit new rendering policy.",
+      "implementedInFixture": true,
+      "payload": {
+        "format": {
+          "type": "string",
+          "required": true
+        },
+        "patch": {
+          "type": "object",
+          "required": true
+        },
+        "summary": {
+          "type": "string",
+          "required": false,
+          "default": ""
+        }
+      }
     },
     {
       "id": "document.cancel",
@@ -1448,6 +1637,7 @@
       "product": "core",
       "permission": "sales.invoices.edit",
       "summary": "Cancel an eligible document, retain genuine settlements/returns, and reverse dependent effects.",
+      "implementedInFixture": true,
       "payload": {
         "document": {
           "type": "string",
@@ -1472,17 +1662,37 @@
           "type": "date",
           "required": true
         }
-      },
-      "required": [
-        "document",
-        "kind",
-        "reason",
-        "date"
-      ],
+      }
+    },
+    {
+      "id": "document.delete",
+      "version": 1,
+      "product": "core",
+      "permission": "sales.invoices.delete",
+      "summary": "Logically delete a cancelled invoice or bill after all linked cash, stock, returns and advances are resolved.",
       "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      "payload": {
+        "document": {
+          "type": "string",
+          "required": true
+        },
+        "kind": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "sales",
+            "purchase"
+          ]
+        },
+        "date": {
+          "type": "date",
+          "required": true
+        },
+        "reason": {
+          "type": "string",
+          "required": true
+        }
+      }
     },
     {
       "id": "document.reverse",
@@ -1490,6 +1700,7 @@
       "product": "core",
       "permission": "accounting.journals.edit",
       "summary": "Create a linked opposing journal for an eligible accounting correction.",
+      "implementedInFixture": true,
       "payload": {
         "journal": {
           "type": "string",
@@ -1503,23 +1714,15 @@
           "type": "string",
           "required": true
         }
-      },
-      "required": [
-        "journal",
-        "date",
-        "reason"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "approval.decide",
       "version": 1,
       "product": "core",
-      "permission": "approvals.decide",
+      "permission": "approvals.pending.approve",
       "summary": "Approve, return or reject an approval request after rechecking authority and source state.",
+      "implementedInFixture": true,
       "payload": {
         "request": {
           "type": "string",
@@ -1539,22 +1742,15 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "request",
-        "decision"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "communication.send",
       "version": 1,
       "product": "core",
-      "permission": "sales.invoices.view",
+      "permission": "settings.communications.edit",
       "summary": "Record one authorized communication through a configured channel. Delivery remains simulated in the fixture.",
+      "implementedInFixture": true,
       "payload": {
         "channel": {
           "type": "string",
@@ -1593,16 +1789,7 @@
           "required": false,
           "default": ""
         }
-      },
-      "required": [
-        "channel",
-        "to",
-        "body"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "report.read",
@@ -1610,6 +1797,8 @@
       "product": "core",
       "permission": "reports.trial.view",
       "summary": "Read an authorized report or register extract with filters and totals.",
+      "readOnly": true,
+      "implementedInFixture": true,
       "payload": {
         "report": {
           "type": "string",
@@ -1625,21 +1814,16 @@
           "required": false,
           "default": 200
         }
-      },
-      "required": [
-        "report"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     },
     {
       "id": "search.read",
       "version": 1,
       "product": "core",
-      "permission": "accounting.journals.view",
+      "permission": "overview.overview.view",
       "summary": "Search authorized documents and master data with resource-scope filtering.",
+      "readOnly": true,
+      "implementedInFixture": true,
       "payload": {
         "query": {
           "type": "string",
@@ -1655,14 +1839,7 @@
           "required": false,
           "default": 50
         }
-      },
-      "required": [
-        "query"
-      ],
-      "implementedInFixture": true,
-      "idempotent": true,
-      "sourceAttribution": true,
-      "preview": true
+      }
     }
   ],
   "studioRegistry": {
@@ -1670,12 +1847,18 @@
       "sales.invoice.create",
       "purchasing.bill.create",
       "accounting.journal.prepare",
+      "accounting.journal.update",
+      "accounting.journal.cancel",
+      "accounting.journal.delete",
+      "accounting.journal.duplicate",
       "payments.receipt.allocate",
       "payments.payment.allocate",
+      "payments.credit.allocate",
       "payments.advance.create",
       "payments.advance.apply",
       "inventory.issue",
       "inventory.receipt",
+      "inventory.revalue",
       "inventory.transfer",
       "wip.cost.accumulate",
       "wip.release",
@@ -1691,7 +1874,19 @@
       "purchasing.order.create",
       "sales.return.create",
       "purchasing.return.create",
+      "pos.sale.complete",
+      "pos.return.create",
+      "pos.sale.abort",
+      "document.submit",
+      "sales.order.invoice.create",
+      "import.commit",
+      "settings.update",
+      "access.role.save",
+      "access.user.save",
+      "access.admin.delegate",
+      "print.template.save",
       "document.cancel",
+      "document.delete",
       "document.reverse",
       "approval.decide",
       "communication.send",

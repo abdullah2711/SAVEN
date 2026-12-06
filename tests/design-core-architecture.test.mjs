@@ -3,7 +3,7 @@
 // operational outcome; a balanced ledger or successful status is not enough.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createScreens, INVOICES, PROJECT_COSTS} from '../docs/design/save/ui/screens.js';
+import {createScreens, INVOICES, PROJECT_COSTS, PROJECT_WIP_RELEASES} from '../docs/design/save/ui/screens.js';
 import {chart, ITEMS} from '../docs/design/save/ui/accounting-model.js';
 import {setCurrentUser} from '../docs/design/save/ui/access-store.js';
 import {STOCK_MOVES, BATCHES, WAREHOUSES, stockBalances, stockQuantityAt, quantityPrecision, roundQuantity} from '../docs/design/save/ui/ops-model.js';
@@ -13,8 +13,9 @@ import * as wip from '../docs/design/save/ui/wip.js';
 import * as assets from '../docs/design/save/ui/assets.js';
 import * as hrm from '../docs/design/save/ui/hrm.js';
 import {reverseWipCost, recalculateWipRelease} from '../docs/design/save/ui/wip-recalc.js';
-import {accrueCommissionForInvoice, recoverCommissionForReturn} from '../docs/design/save/ui/commission-recalc.js';
-import {COMMISSIONS} from '../docs/design/save/ui/hrm.js';
+import {accrueCommissionForInvoice, recoverCommissionForReturn, payCommissionToRecipient} from '../docs/design/save/ui/commission-recalc.js';
+import {COMMISSIONS, COMMISSION_PLANS} from '../docs/design/save/ui/hrm.js';
+import {buildInvoiceSnapshot, buildPosSnapshot} from '../docs/design/save/ui/print-engine.js';
 import {SETTINGS_STATE} from '../docs/design/save/ui/settings-store.js';
 import {round2} from '../docs/design/save/ui/invoice-math.js';
 import {allocatedAt, backfillSettlementEvents} from '../docs/design/save/ui/settlement-events.js';
@@ -25,9 +26,10 @@ const WIP_ITEM = 'ITM-WIP';
 const WIP_WH = 'WH-WIP';
 if (!ITEMS.some((item) => item.code === ARCH)) ITEMS.push({code: ARCH, name: 'Architecture test item', group: 'Testing', unit: 'piece', description: 'Quantity and valuation oracle', income: '402001', expense: '502001', tax: '', salesTax: '', purchaseTax: '', tracked: true, salePrice: 20, purchasePrice: 10, reorder: 0, leadTime: 0, status: 'Active', batchPolicy: 'none', batchMethod: 'fifo', costingPolicy: 'weighted-average'});
 if (!ITEMS.some((item) => item.code === WIP_ITEM)) ITEMS.push({code: WIP_ITEM, name: 'WIP stock oracle', group: 'Testing', unit: 'piece', description: 'WIP inventory oracle', income: '402001', expense: '502001', tax: '', salesTax: '', purchaseTax: '', tracked: true, salePrice: 20, purchasePrice: 10, reorder: 0, leadTime: 0, status: 'Active', batchPolicy: 'none', batchMethod: 'fifo', costingPolicy: 'weighted-average'});
-for (const [code, name] of [[ARCH_WH, 'Architecture warehouse'], [WIP_WH, 'WIP oracle warehouse'], ['WH-VAL', 'Valuation warehouse']]) if (!WAREHOUSES.some((warehouse) => warehouse.code === code)) WAREHOUSES.push({code, name, location: 'HQ', address: 'Test', custodian: 'Test', bins: 'T1', active: true});
-for (const [code, name] of [['ITM-VAL', 'Valuation oracle'], ['ITM-REVAL2', 'Revaluation propagation oracle'], ['ITM-WIPVAL', 'WIP valuation oracle']]) if (!ITEMS.some((item) => item.code === code)) ITEMS.push({code, name, group: 'Testing', unit: 'piece', tracked: true, income: '402001', expense: '502001', salePrice: 20, purchasePrice: 10, status: 'Active', batchPolicy: 'none', batchMethod: 'fifo', costingPolicy: 'weighted-average'});
+for (const [code, name] of [[ARCH_WH, 'Architecture warehouse'], [WIP_WH, 'WIP oracle warehouse'], ['WH-VAL', 'Valuation warehouse'], ['WH-TA', 'Transfer source'], ['WH-TB', 'Transfer destination'], ['WH-DEP2', 'WIP dependency warehouse'], ['WH-DEP2B', 'WIP release dependency warehouse'], ['WH-HIST', 'Historical stock warehouse'], ['WH-ZERO', 'Zero-value warehouse'], ['WH-ZEROQ', 'Pure zero-value warehouse'], ['WH-PROP', 'Seeded valuation warehouse'], ['WH-BATCH', 'Batch policy warehouse']]) if (!WAREHOUSES.some((warehouse) => warehouse.code === code)) WAREHOUSES.push({code, name, location: 'HQ', address: 'Test', custodian: 'Test', bins: 'T1', active: true});
+for (const [code, name] of [['ITM-VAL', 'Valuation oracle'], ['ITM-REVAL2', 'Revaluation propagation oracle'], ['ITM-WIPVAL', 'WIP valuation oracle'], ['ITM-TRF', 'Transfer propagation oracle'], ['ITM-DEP2', 'WIP dependency oracle'], ['ITM-DEP2B', 'WIP release dependency oracle'], ['ITM-CANCEL', 'Historical cancellation oracle'], ['ITM-ZERO', 'Zero-value movement oracle'], ['ITM-ZEROQ', 'Pure zero-value movement oracle'], ['ITM-PROP', 'Seeded valuation oracle']]) if (!ITEMS.some((item) => item.code === code)) ITEMS.push({code, name, group: 'Testing', unit: 'piece', tracked: true, income: '402001', expense: '502001', salePrice: 20, purchasePrice: 10, status: 'Active', batchPolicy: 'none', batchMethod: 'fifo', costingPolicy: 'weighted-average'});
 
+if (!ITEMS.some((item) => item.code === 'ITM-BATCH')) ITEMS.push({code: 'ITM-BATCH', name: 'Required batch oracle', group: 'Testing', unit: 'piece', tracked: true, income: '402001', expense: '502001', salePrice: 20, purchasePrice: 10, status: 'Active', batchPolicy: 'required', batchMethod: 'fifo', costingPolicy: 'weighted-average'});
 let reportTo = '2026-11-30';
 const screens = createScreens({
   getCompany: () => 'Northstar Trading',
@@ -519,4 +521,316 @@ test('a paid supplier bill return is retained as a supplier credit and reconcile
   const reconciliation = screens.coreReconciliation('2026-11-30').payables;
   assert.equal(reconciliation.credits, 500);
   assert.equal(reconciliation.difference, 0);
+});
+
+
+test('a backdated receipt revalues the WIP cost issue and its operational cost record', () => {
+  setCurrentUser('u-owner');
+  const bill = screens.commands['purchasing.bill.create']({party: 'Willow Supplies', date: '2026-11-01', due: '2026-11-30', reference: 'WIP-DEP2-BILL', lines: [{item: 'ITM-DEP2', account: '103001', qty: 10, price: 10, tax: 0}]});
+  assert.equal(bill.ok, true, bill.reason);
+  postInvoice('purchase', bill.documents[0].id);
+  inventory.commandStockReceipt({item: 'ITM-DEP2', warehouse: 'WH-DEP2', qty: 10, unitCost: 10, date: '2026-11-05', reference: 'DEP2-R1'});
+  const source = wip.wipSources().find((entry) => entry.docId === bill.documents[0].id && entry.lineNo === 1);
+  assert.ok(source);
+  const cost = wip.commandWipCost({date: '2026-11-09', sourceDocument: source.docId, sourceLine: source.lineNo, amount: 50, classification: 'capitalise', costObject: 'WIP-DEP2-OBJ'});
+  assert.equal(cost.ok, true, cost.reason);
+  const costRecord = PROJECT_COSTS.find((row) => row.id === cost.documents[0].id);
+  assert.ok(costRecord);
+  const movement = STOCK_MOVES.find((row) => row.id === costRecord.stockMovementIds[0]);
+  assert.equal(movement.value, -50);
+  assert.equal(costRecord.amount, 50);
+  inventory.commandStockReceipt({item: 'ITM-DEP2', warehouse: 'WH-DEP2', qty: 10, unitCost: 30, date: '2026-11-07', reference: 'DEP2-R2'});
+  assert.equal(movement.value, -100, 'The WIP cost issue was not revalued from the corrected stock stream');
+  assert.equal(costRecord.amount, 100, 'The WIP cost record did not follow its authoritative issue value');
+  assert.equal(wip.wipBalanceAt('WIP-DEP2-OBJ', '2026-11-10'), 100);
+  const wipPosting = SESSION_JOURNALS.filter((entry) => entry.id === costRecord.journalId || (entry.links?.movementIds || []).includes(movement.id)).flatMap((entry) => entry.lines || []).filter((line) => line.account === '103004').reduce((sum, line) => sum + (Number(line.debit) || 0) - (Number(line.credit) || 0), 0);
+  assert.equal(wipPosting, 100, 'WIP control postings did not reconcile to the corrected cost');
+  const adjustments = SESSION_JOURNALS.filter((entry) => entry.id.startsWith('RECALC-') && (entry.links?.movementIds || []).includes(movement.id));
+  assert.equal(adjustments.length, 1, 'The WIP cost correction posted a duplicate inventory adjustment');
+});
+
+test('a backdated receipt propagates through a transfer pair and its destination issue', () => {
+  setCurrentUser('u-owner');
+  inventory.commandStockReceipt({item: 'ITM-TRF', warehouse: 'WH-TA', qty: 10, unitCost: 10, date: '2026-11-10', reference: 'TRF-R1'});
+  const transfer = inventory.commandStockTransfer({item: 'ITM-TRF', fromWarehouse: 'WH-TA', toWarehouse: 'WH-TB', qty: 5, date: '2026-11-20', reference: 'TRF-1'});
+  assert.equal(transfer.ok, true, transfer.reason);
+  inventory.commandStockIssue({item: 'ITM-TRF', warehouse: 'WH-TB', qty: 2, date: '2026-11-25', reference: 'TRF-I1'});
+  const outbound = STOCK_MOVES.find((movement) => movement.reference === 'TRF-1' && movement.warehouse === 'WH-TA' && Number(movement.qty) < 0);
+  const inbound = STOCK_MOVES.find((movement) => movement.reference === 'TRF-1' && movement.warehouse === 'WH-TB' && Number(movement.qty) > 0);
+  const destinationIssue = STOCK_MOVES.find((movement) => movement.reference === 'TRF-I1');
+  assert.equal(outbound.value, -50);
+  assert.equal(inbound.value, 50);
+  assert.equal(destinationIssue.value, -20);
+  inventory.commandStockReceipt({item: 'ITM-TRF', warehouse: 'WH-TA', qty: 10, unitCost: 30, date: '2026-11-15', reference: 'TRF-R2'});
+  assert.equal(outbound.value, -100, 'Transfer outbound was not revalued');
+  assert.equal(inbound.value, 100, 'Transfer inbound was not synchronised with the outbound pair');
+  assert.equal(destinationIssue.value, -40, 'Destination issue was not revalued after the transfer pair changed');
+});
+
+test('SET-01 a backdated credit cannot over-use entitlement already consumed by a later application', () => {
+  setCurrentUser('u-owner');
+  const sourceId = createInvoice('SET01-SRC', '2026-11-12', 500);
+  screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-15', cashAccount: 'CB-0001', reference: 'SET01-RCPT', allocations: [{document: sourceId, amount: 500}]});
+  screens.commands['sales.return.create']({invoice: sourceId, date: '2026-11-16', reason: 'SET-01 source', lines: [{sourceLine: 1, qty: 1}]});
+  const laterTarget = createInvoice('SET01-TARGET-A', '2026-11-17', 400);
+  const earlierTarget = createInvoice('SET01-TARGET-B', '2026-11-17', 300);
+  const later = screens.commands['payments.credit.allocate']({kind: 'sales', source: sourceId, target: laterTarget, amount: 400, date: '2026-11-25'});
+  assert.equal(later.ok, true, later.reason);
+  assert.throws(() => screens.commands['payments.credit.allocate']({kind: 'sales', source: sourceId, target: earlierTarget, amount: 200, date: '2026-11-20'}), /over-use|available/i);
+  assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === sourceId).creditUsed, 400, 'The refused application changed source credit usage');
+});
+
+test('SET-02 cancelling a target preserves the historical credit and target balance before the cancellation', () => {
+  setCurrentUser('u-owner');
+  const sourceId = createInvoice('SET02-SRC', '2026-11-12', 500);
+  screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-15', cashAccount: 'CB-0001', reference: 'SET02-RCPT', allocations: [{document: sourceId, amount: 500}]});
+  screens.commands['sales.return.create']({invoice: sourceId, date: '2026-11-16', reason: 'SET-02 source', lines: [{sourceLine: 1, qty: 1}]});
+  const targetId = createInvoice('SET02-TGT', '2026-11-17', 300);
+  assert.equal(screens.commands['payments.credit.allocate']({kind: 'sales', source: sourceId, target: targetId, amount: 200, date: '2026-11-18'}).ok, true);
+  assert.equal(screens.commands['document.cancel']({document: targetId, kind: 'sales', reason: 'SET-02 target cancelled', date: '2026-11-25'}).ok, true);
+  const historicalSource = screens.invoiceRows('sales', '2026-11-20').find((row) => row.id === sourceId);
+  const historicalTarget = screens.invoiceRows('sales', '2026-11-20').find((row) => row.id === targetId);
+  assert.equal(historicalSource.credit, 300, 'The cancellation rewrote the earlier source credit position');
+  assert.equal(historicalTarget.balance, 100, 'The cancellation rewrote the earlier target balance');
+});
+
+test('SET-03 cancelling the funding receipt releases its credit application and does not invent a receivable', () => {
+  setCurrentUser('u-owner');
+  const sourceId = createInvoice('SET03-SRC', '2026-11-12', 500);
+  const receipt = screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-15', cashAccount: 'CB-0001', reference: 'SET03-RCPT', allocations: [{document: sourceId, amount: 500}]});
+  assert.equal(receipt.ok, true, receipt.reason);
+  const paymentId = receipt.documents[0].id;
+  screens.commands['sales.return.create']({invoice: sourceId, date: '2026-11-16', reason: 'SET-03 source', lines: [{sourceLine: 1, qty: 1}]});
+  const targetId = createInvoice('SET03-TGT', '2026-11-17', 500);
+  assert.equal(screens.commands['payments.credit.allocate']({kind: 'sales', source: sourceId, target: targetId, amount: 500, date: '2026-11-18'}).ok, true);
+  assert.equal(screens.commands['document.cancel']({document: paymentId, kind: 'payment', reason: 'SET-03 funding receipt cancelled', date: '2026-11-27'}).ok, true);
+  const source = screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === sourceId);
+  const target = screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === targetId);
+  assert.equal(source.balance, 0, 'Cancelling the funding receipt invented a receivable on the fully returned invoice');
+  assert.equal(source.credit, 0);
+  assert.equal(target.balance, 500, 'The unsupported credit application was not released from the target');
+  assert.equal(screens.coreReconciliation('2026-11-30').receivables.difference, 0);
+});
+
+test('SET-04 a backdated credit cannot exceed target capacity consumed by a later receipt', () => {
+  setCurrentUser('u-owner');
+  const sourceId = createInvoice('SET04-SRC', '2026-11-12', 500);
+  screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-15', cashAccount: 'CB-0001', reference: 'SET04-FUND', allocations: [{document: sourceId, amount: 500}]});
+  screens.commands['sales.return.create']({invoice: sourceId, date: '2026-11-16', reason: 'SET-04 source', lines: [{sourceLine: 1, qty: 1}]});
+  const targetId = createInvoice('SET04-TGT', '2026-11-17', 500);
+  assert.equal(screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-25', cashAccount: 'CB-0001', reference: 'SET04-LATER', allocations: [{document: targetId, amount: 400}]}).ok, true);
+  assert.throws(() => screens.commands['payments.credit.allocate']({kind: 'sales', source: sourceId, target: targetId, amount: 200, date: '2026-11-20'}), /over-applied|available/i);
+  assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === targetId).creditApplied, 0, 'The refused application changed the target');
+});
+
+
+test('INV-01 cancelling an issue preserves the earlier stock quantity and value history', () => {
+  setCurrentUser('u-owner');
+  inventory.commandStockReceipt({item: 'ITM-CANCEL', warehouse: 'WH-HIST', qty: 10, unitCost: 10, date: '2026-11-10', reference: 'INV01-R1'});
+  inventory.commandStockIssue({item: 'ITM-CANCEL', warehouse: 'WH-HIST', qty: 3, date: '2026-11-15', reference: 'INV01-I1'});
+  const issue = STOCK_MOVES.find((movement) => movement.reference === 'INV01-I1');
+  assert.equal(issue.value, -30);
+  assert.equal(stockQuantityAt('ITM-CANCEL', 'WH-HIST', '2026-11-20'), 7);
+  const before = stockBalances('2026-11-20').find((row) => row.item === 'ITM-CANCEL' && row.warehouse === 'WH-HIST');
+  assert.equal(before.value, 70);
+  const cancelled = screens.commands['document.cancel']({document: issue.id, kind: 'stock', reason: 'INV-01 historical cancellation', date: '2026-11-25'});
+  assert.equal(cancelled.ok, true, cancelled.reason);
+  assert.equal(stockQuantityAt('ITM-CANCEL', 'WH-HIST', '2026-11-20'), 7, 'Cancellation rewrote the historical stock quantity');
+  const historical = stockBalances('2026-11-20').find((row) => row.item === 'ITM-CANCEL' && row.warehouse === 'WH-HIST');
+  assert.equal(historical.value, 70, 'Cancellation rewrote the historical stock value');
+  assert.equal(stockQuantityAt('ITM-CANCEL', 'WH-HIST', '2026-11-30'), 10);
+});
+
+test('INV-02 revaluation refuses empty streams and negative inventory values', () => {
+  setCurrentUser('u-owner');
+  assert.throws(() => inventory.commandStockRevalue({item: 'ITM-ZERO', warehouse: 'WH-ZERO', amount: 100, date: '2026-11-20', reason: 'Empty stream', reference: 'INV02-E'}), /positive stock|non-inventory/i);
+  inventory.commandStockReceipt({item: 'ITM-ZERO', warehouse: 'WH-ZERO', qty: 10, unitCost: 10, date: '2026-11-10', reference: 'INV02-R'});
+  assert.throws(() => inventory.commandStockRevalue({item: 'ITM-ZERO', warehouse: 'WH-ZERO', amount: -150, date: '2026-11-20', reason: 'Impossible write-down', reference: 'INV02-W'}), /negative|non-inventory/i);
+  const balance = stockBalances('2026-11-20').find((row) => row.item === 'ITM-ZERO' && row.warehouse === 'WH-ZERO');
+  assert.equal(balance.qty, 10);
+  assert.equal(balance.value, 100);
+});
+
+test('INV-03 zero-value quantity events are retained without fabricated journals', () => {
+  setCurrentUser('u-owner');
+  const receipt = inventory.commandStockReceipt({item: 'ITM-ZEROQ', warehouse: 'WH-ZEROQ', qty: 5, unitCost: 0, date: '2026-11-21', reference: 'INV03-R'});
+  assert.equal(receipt.ok, true, receipt.reason);
+  const receiptMovement = STOCK_MOVES.find((movement) => movement.reference === 'INV03-R');
+  assert.equal(receiptMovement.value, 0);
+  assert.equal(stockQuantityAt('ITM-ZEROQ', 'WH-ZEROQ', '2026-11-21'), 5);
+  assert.equal(SESSION_JOURNALS.some((entry) => entry.id === 'GL-' + receiptMovement.id), false);
+  const issue = inventory.commandStockIssue({item: 'ITM-ZEROQ', warehouse: 'WH-ZEROQ', qty: 2, date: '2026-11-22', reference: 'INV03-I'});
+  assert.equal(issue.ok, true, issue.reason);
+  const issueMovement = STOCK_MOVES.find((movement) => movement.reference === 'INV03-I');
+  assert.equal(Math.abs(issueMovement.value), 0);
+  assert.equal(stockQuantityAt('ITM-ZEROQ', 'WH-ZEROQ', '2026-11-22'), 3);
+  assert.equal(SESSION_JOURNALS.some((entry) => entry.id === 'GL-' + issueMovement.id), false);
+});
+
+test('INV-04 required-batch expiry applies to every ordinary receipt source and permits inherited evidence', () => {
+  setCurrentUser('u-owner');
+  assert.throws(() => inventory.commandStockReceipt({item: 'ITM-BATCH', warehouse: 'WH-BATCH', qty: 1, unitCost: 10, date: '2026-11-21', reference: 'INV04-DEFAULT'}), /expiry is required/i);
+  const opening = inventory.commandStockReceipt({item: 'ITM-BATCH', warehouse: 'WH-BATCH', qty: 1, unitCost: 10, date: '2026-11-21', reference: 'INV04-OPENING', source: 'Opening import'});
+  assert.equal(opening.ok, true, opening.reason);
+  assert.equal(stockQuantityAt('ITM-BATCH', 'WH-BATCH', '2026-11-21'), 1);
+});
+
+
+test('JRN-01 reversal preparation requires a posted source and permits only one active reversal', () => {
+  setCurrentUser('u-owner');
+  screens.addJournalDoc({id: 'JE-JRN01-DRAFT', date: '2026-11-20', narrative: 'Draft source', party: '', state: 'draft', lines: [{account: '503002', debit: 10, credit: 0}, {account: '101001', debit: 0, credit: 10}]});
+  assert.throws(() => screens.reverseJournalDoc('JE-JRN01-DRAFT'), /posted journal/i);
+  assert.equal(screens.journalDocsForLedger('2026-11-30').some((doc) => doc.id === 'JE-JRN01-DRAFT' && doc.state === 'draft'), false);
+  screens.addJournalDoc({id: 'JE-JRN01-POSTED', date: '2026-11-20', narrative: 'Posted source', party: '', state: 'posted', lines: [{account: '503002', debit: 10, credit: 0}, {account: '101001', debit: 0, credit: 10}]});
+  const first = screens.reverseJournalDoc('JE-JRN01-POSTED');
+  assert.match(first, /^JE-2026-R/);
+  assert.throws(() => screens.reverseJournalDoc('JE-JRN01-POSTED'), /already retained/i);
+  assert.throws(() => screens.commands['document.reverse']({journal: 'JE-JRN01-POSTED', date: '2026-11-21', reason: 'Duplicate reversal'}), /already retained/i);
+});
+
+test('CFG-01 configured receivable control is used by creation, settlement and reconciliation', () => {
+  setCurrentUser('u-owner');
+  if (!chart.some((account) => account.code === '102099')) chart.push({code: '102099', name: 'Alternative trade receivables', type: 'asset', group: 'Receivables', active: true});
+  const previous = SETTINGS_STATE.sales.receivableControl;
+  SETTINGS_STATE.sales.receivableControl = '102099 · Alternative trade receivables';
+  try {
+    const created = screens.commands['sales.invoice.create']({party: 'Atlas Studio', date: '2026-11-20', due: '2026-12-20', reference: 'CFG01-INV', lines: [{item: 'ITM-PACK', qty: 1, price: 600, tax: 0}]});
+    assert.equal(created.ok, true, created.reason);
+    postInvoice('sales', created.documents[0].id);
+    const invoice = INVOICES.find((row) => row.id === created.documents[0].id);
+    assert.equal(invoice.posting.controlAccount, '102099');
+    assert.equal(invoice.postingLines.filter((line) => line.account === '102099' && Number(line.debit) === 600).length, 1);
+    assert.equal(invoice.postingLines.some((line) => line.account === '102001'), false);
+    const receipt = screens.commands['payments.receipt.allocate']({party: 'Atlas Studio', date: '2026-11-22', cashAccount: 'CB-0001', reference: 'CFG01-RCPT', allocations: [{document: invoice.id, amount: 600}]});
+    assert.equal(receipt.ok, true, receipt.reason);
+    const receiptJournal = screens.journalDocsForLedger('2026-11-30').find((entry) => entry.id === 'GL-' + receipt.documents[0].id);
+    assert.ok(receiptJournal);
+    assert.equal(receiptJournal.lines.some((line) => line.account === '102099' && Number(line.credit) === 600), true);
+    assert.equal(receiptJournal.lines.some((line) => line.account === '102001'), false);
+    assert.equal(screens.coreReconciliation('2026-11-30').receivables.difference, 0);
+  } finally {
+    SETTINGS_STATE.sales.receivableControl = previous;
+  }
+});
+
+test('COM-01 recipient commission payment is chronological and replay returns the retained result', () => {
+  setCurrentUser('u-owner');
+  if (!COMMISSION_PLANS.some((plan) => plan.code === 'CP-COM01')) COMMISSION_PLANS.push({code: 'CP-COM01', name: 'COM-01 plan', metric: 'sales', basis: 'percent', rate: 10, source: 'Invoices', active: true});
+  const accrued = accrueCommissionForInvoice({invoiceId: 'COM01-INV', base: 1000, date: '2026-11-25', employee: 'EMP-003', planCode: 'CP-COM01', sourceId: 'COM01-ACC'});
+  assert.equal(accrued.ok, true, accrued.reason);
+  const early = payCommissionToRecipient({commissionId: accrued.commissionId, amount: 100, date: '2026-11-20', cashAccount: '101001', sourceId: 'COM01-EARLY'});
+  assert.equal(early.ok, false);
+  assert.match(early.reason, /cannot precede/i);
+  const paid = payCommissionToRecipient({commissionId: accrued.commissionId, amount: 100, date: '2026-11-26', cashAccount: '101001', sourceId: 'COM01-PAY'});
+  assert.equal(paid.ok, true, paid.reason);
+  const replay = payCommissionToRecipient({commissionId: accrued.commissionId, amount: 100, date: '2026-11-26', cashAccount: '101001', sourceId: 'COM01-PAY'});
+  assert.equal(replay.ok, true, replay.reason);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.journalId, paid.journalId);
+});
+
+test('PRT-01 POS subtotal includes discount and invoice withholding/balance use authoritative amounts', () => {
+  const pos = buildPosSnapshot({
+    id: 'POS-PRT-01', date: '2026-11-20', status: 'completed', net: 170, discount: 30, tax: 17, gross: 187, paid: 187,
+    lines: [{item: 'ITM-PACK', qty: 1, price: 100, tax: 0}, {item: 'ITM-PACK', qty: 1, price: 100, tax: 0}],
+  });
+  assert.equal(pos.totals.subtotal, 200);
+  assert.equal(pos.totals.net, 170);
+  assert.equal(pos.totals.discount, 30);
+  assert.equal(pos.totals.gross, 187);
+  const invoice = {
+    id: 'PRT-WHT-01', date: '2026-11-20', due: '2026-12-20', state: 'posted', party: 'Atlas Studio',
+    net: 1000, tax: 170, gross: 1170, netDue: 1100, paid: 100, returned: 0,
+    lines: [{item: 'ITM-PACK', description: 'Consulting', qty: 1, price: 1000, tax: 17}],
+    withholding: [{type: 'withholding_income', rate: 5, basis: 'net'}, {type: 'advance_sales', rate: 'custom', custom: 20, basis: 'tax'}],
+    accountingPolicy: {taxAfterDiscount: true},
+  };
+  const snap = buildInvoiceSnapshot(invoice, {kind: 'sales'});
+  assert.equal(snap.totals.withholding, 70);
+  assert.equal(snap.totals.netDue, 1100);
+  assert.equal(snap.totals.balance, 1000);
+  assert.equal(Number.isNaN(snap.totals.withholding), false);
+});
+
+test('PRT-02 a reprinted document retains its original issued identity unless explicitly reissued', () => {
+  setCurrentUser('u-owner');
+  const created = screens.commands['sales.invoice.create']({party: 'Atlas Studio', date: '2026-11-20', due: '2026-12-20', reference: 'PRT02-INV', lines: [{item: 'ITM-PACK', qty: 1, price: 100, tax: 0}]});
+  assert.equal(created.ok, true, created.reason);
+  postInvoice('sales', created.documents[0].id);
+  const invoice = INVOICES.find((row) => row.id === created.documents[0].id);
+  const original = invoice.issuedIdentity.business.legalName;
+  const previous = SETTINGS_STATE.company.legalName;
+  SETTINGS_STATE.company.legalName = 'Renamed Later Ltd';
+  try {
+    const historical = buildInvoiceSnapshot(invoice, {kind: 'sales'});
+    assert.equal(historical.business.legalName, original);
+    assert.equal(historical.identityMode, 'original-issued');
+    const explicit = buildInvoiceSnapshot(invoice, {kind: 'sales', currentIdentity: true});
+    assert.equal(explicit.business.legalName, 'Renamed Later Ltd');
+    assert.equal(explicit.identityMode, 'explicit-current-reissue');
+  } finally {
+    SETTINGS_STATE.company.legalName = previous;
+  }
+});
+
+test('IMP-01 the imported invoice adapter rejects a closed-period ordinary document before mutation', () => {
+  const before = INVOICES.length;
+  assert.throws(() => screens.addImportedInvoice({kind: 'sales', party: 'Atlas Studio', date: '2026-10-01', due: '2026-10-31', amount: 100, reference: 'IMP-OCT-DIRECT'}), /outside the open period/i);
+  assert.equal(INVOICES.length, before);
+  assert.equal(INVOICES.some((row) => row.id === 'IMP-OCT-DIRECT'), false);
+});
+
+
+test('DEP-02 a corrected WIP cost follows through a full release and clears the residual', () => {
+  setCurrentUser('u-owner');
+  const bill = screens.commands['purchasing.bill.create']({party: 'Willow Supplies', date: '2026-11-01', due: '2026-11-30', reference: 'DEP2B-BILL', lines: [{item: 'ITM-DEP2B', account: '103001', qty: 10, price: 10, tax: 0}]});
+  assert.equal(bill.ok, true, bill.reason);
+  postInvoice('purchase', bill.documents[0].id);
+  inventory.commandStockReceipt({item: 'ITM-DEP2B', warehouse: 'WH-DEP2B', qty: 10, unitCost: 10, date: '2026-11-05', reference: 'DEP2B-R1'});
+  const source = wip.wipSources().find((entry) => entry.docId === bill.documents[0].id && entry.lineNo === 1);
+  const cost = wip.commandWipCost({date: '2026-11-09', sourceDocument: source.docId, sourceLine: source.lineNo, amount: 50, classification: 'capitalise', costObject: 'WIP-DEP2B-OBJ'});
+  assert.equal(cost.ok, true, cost.reason);
+  const release = wip.commandWipRelease({date: '2026-11-10', amount: 50, costObject: 'WIP-DEP2B-OBJ', destination: '502001', reference: 'DEP2B-REL', reason: 'Full release before correction'});
+  assert.equal(release.ok, true, release.reason);
+  assert.equal(wip.wipBalanceAt('WIP-DEP2B-OBJ', '2026-11-11'), 0);
+  inventory.commandStockReceipt({item: 'ITM-DEP2B', warehouse: 'WH-DEP2B', qty: 10, unitCost: 30, date: '2026-11-07', reference: 'DEP2B-R2'});
+  const costRecord = PROJECT_COSTS.find((row) => row.id === cost.documents[0].id);
+  const releaseRecord = PROJECT_WIP_RELEASES.find((row) => row.id === release.documents[0].id);
+  assert.equal(costRecord.amount, 100);
+  assert.equal(releaseRecord.amount, 100, 'The full release did not follow the corrected WIP cost');
+  assert.equal(releaseRecord.history.at(-1).before, 50);
+  assert.equal(wip.wipBalanceAt('WIP-DEP2B-OBJ', '2026-11-11'), 0, 'Corrected cost left an unsupported WIP residual');
+});
+
+
+test('seeded inventory sequence conserves quantity and value against an independent moving-average oracle', () => {
+  setCurrentUser('u-owner');
+  let state = 20261206;
+  const next = (max) => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return (state % max) + 1; };
+  const item = 'ITM-PROP';
+  const warehouse = 'WH-PROP';
+  let qty = 0;
+  let value = 0;
+  for (let i = 1; i <= 30; i += 1) {
+    const date = `2026-11-${String(Math.min(28, 1 + Math.floor(i / 2))).padStart(2, '0')}`;
+    const issueQty = next(3);
+    if (qty > issueQty + 1 && i % 2 === 0) {
+      const expected = Math.round(((value / qty) * issueQty) * 100) / 100;
+      const result = inventory.commandStockIssue({item, warehouse, qty: issueQty, date, reference: `PROP-I-${i}`});
+      assert.equal(result.ok, true, result.reason);
+      qty = roundQuantity(qty - issueQty, item);
+      value = Math.round((value - expected) * 100) / 100;
+    } else {
+      const receiptQty = next(9);
+      const unitCost = next(40) + 1;
+      const result = inventory.commandStockReceipt({item, warehouse, qty: receiptQty, unitCost, date, reference: `PROP-R-${i}`});
+      assert.equal(result.ok, true, result.reason);
+      qty = roundQuantity(qty + receiptQty, item);
+      value = Math.round((value + receiptQty * unitCost) * 100) / 100;
+    }
+  }
+  assert.equal(stockQuantityAt(item, warehouse, '2026-11-30'), qty);
+  const balance = stockBalances('2026-11-30').find((row) => row.item === item && row.warehouse === warehouse);
+  assert.ok(balance);
+  assert.ok(Math.abs(Number(balance.value) - value) <= 0.10, `Seeded valuation drifted: system ${balance.value} vs oracle ${value} (seed 20261206)`);
 });

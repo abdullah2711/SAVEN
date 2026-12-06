@@ -5,6 +5,7 @@ import {postingProblem, periodLocked, lockPeriod, unlockPeriod, BUSINESS_TODAY} 
 // derived from accounting-model.js so the screens cannot contradict it.
 import {escape as e} from './model.js';
 import {previewInventoryCancellationCollection, applyInventoryCancellationCollection} from './recalc-engine.js';
+import {PROJECT_COSTS, PROJECT_WIP_RELEASES} from './wip-store.js';
 import {reverseCommissionForSource, reverseCommissionsForPayment, applyCommissionForPayment, accrueCommissionForInvoice, recoverCommissionForReturn, commissionPlanSnapshot} from './commission-recalc.js';
 import {COMMISSION_PLANS, EMPLOYEES, COMMISSIONS} from './hrm.js';
 import * as inventoryCommands from './inventory.js';
@@ -16,7 +17,7 @@ import {SETTINGS_CATEGORIES, SETTINGS_TABS, settingsCategoryFor} from './setting
 import {STOCK_MOVES, stockOf, stockBalances, WAREHOUSES, BATCHES, addBatch, allocateBatches, batchPolicyOf, averageCost, ensureOpeningBatches, reverseBatchMovement, ASSETS, ASSET_CATEGORIES, ASSET_MOVEMENTS, OPERATIONAL_DOCUMENTS, registerStockMovement, roundQuantity, quantityPrecision, assetCarrying} from './ops-model.js';
 import {catalog} from './catalog.js';
 import {addDriveFile, fileById} from './drive-store.js';
-import {SETTINGS_STATE, accountSetting} from './settings-store.js';
+import {SETTINGS_STATE, accountSetting, updateSettingsSection} from './settings-store.js';
 import {communicationsView, bindCommunications, COMM_CHANNELS, templateEditor, consentEditor} from './communications.js';
 import {ITEM_ACCOUNT_RULES, itemAccountFor} from './item-accounts.js';
 import {registerArray, registerObject, registerSet, registerValue, runTransaction} from './transaction.js';
@@ -24,10 +25,10 @@ import {SESSION_JOURNALS, postJournal, setJournalProvider} from './ledger-store.
 import {registerImpactProvider, enabledCapabilities, moduleEnabled, CAPABILITY_STATE, preset} from './capabilities-store.js';
 import {IMPORT_BATCHES} from './import-store.js';
 import {PAGE} from './pages-map.js';
-import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed} from './access-store.js';
+import {currentUser, can as accessCan, canField, withinLimit, limitFor, resourceAllowed, saveRole, saveUser, delegateAdmin, adminCan} from './access-store.js';
 import {submissionFor, latestSubmission, simulateSubmission, integrationProblem, isEnabled as integrationEnabled} from './integrations-store.js';
 import {invoicePrintHtml, printDocument} from './integrations.js';
-import {openPrintDialog, buildInvoiceSnapshot, buildPaymentSnapshot, buildJournalSnapshot, buildReportSnapshot, buildSimpleSnapshot, resolvePrintFormat, PRINT_FORMATS, savePrintFormat, createPrintFormat} from './print-engine.js';
+import {openPrintDialog, buildInvoiceSnapshot, buildPaymentSnapshot, buildJournalSnapshot, buildReportSnapshot, buildSimpleSnapshot, resolvePrintFormat, PRINT_FORMATS, savePrintFormat, createPrintFormat, businessIdentity, bankDetails} from './print-engine.js';
 import {backfillSettlementEvents, recordSettlementEvent, releaseSettlementEvents, settledAt, returnedAt, advanceAppliedAt, unallocatedAt, effectiveSettlementEvents, settlementHistory} from './settlement-events.js';
 import {requireEventChronology, settlementCapacityProblem, returnCapacityProblem} from './event-chronology.js';
 import {lineBase as mathLineBase, lineDiscount as mathLineDiscount, lineNet as mathLineNet, lineTax as mathLineTax, lineGross as mathLineGross, invoiceTotals as mathInvoiceTotals} from './invoice-math.js';
@@ -110,8 +111,7 @@ export const PROJECT_BOQ = [
   {id: 'BOQ-MERIDIAN-02', project: 'PRJ-MERIDIAN', code: '02', description: 'Medical equipment', unit: 'lot', qty: 1, rate: 600000, budget: 600000, costClass: 'material', status: 'active'},
   {id: 'BOQ-INDUS-01', project: 'PRJ-INDUS', code: '01', description: 'Retail refit services', unit: 'lot', qty: 1, rate: 300000, budget: 300000, costClass: 'service', status: 'active'},
 ];
-export const PROJECT_COSTS = [];
-export const PROJECT_WIP_RELEASES = [];
+export {PROJECT_COSTS, PROJECT_WIP_RELEASES};
 registerArray(PROJECT_BOQ, 'project-boq');
 registerArray(PROJECT_COSTS, 'project-costs');
 registerArray(PROJECT_WIP_RELEASES, 'project-wip-releases');
@@ -644,7 +644,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   const total = (code, sign = 1) => round2(sign * accountBalance(code));
 
   const balanceAt = (code, asOf) => round2(postedDocs(asOf || '').filter((d) => !asOf || d.date <= asOf).reduce((n, d) => n + d.lines.filter((l) => l.account === code).reduce((m, l) => m + num(l.debit) - num(l.credit), 0), 0));
-  const controlAt = (kind, asOf) => round2(kind === 'ar' ? balanceAt('102001', asOf) : -balanceAt('201001', asOf));
+  const receivableControl = () => accountSetting('sales', 'receivableControl', '102001');
+  const payableControl = () => accountSetting('purchases', 'payableControl', '201001');
+  const controlAccounts = (kind) => [...new Set([kind === 'ar' ? receivableControl() : payableControl(), kind === 'ar' ? '102001' : '201001'])];
+  const controlAt = (kind, asOf) => round2(controlAccounts(kind).reduce((sum, code) => sum + (kind === 'ar' ? balanceAt(code, asOf) : -balanceAt(code, asOf)), 0));
 
   function effectiveUnallocated(kind, asOf = '') {
     const cutoff = asOf || '9999-12-31';
@@ -660,17 +663,18 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const open = round2(scopedDocuments.reduce((sum, row) => sum + Number(row.balance || 0), 0));
     const credits = round2(scopedDocuments.reduce((sum, row) => sum + Number(row.credit || 0), 0));
     const unallocated = effectiveUnallocated(kind, cutoff);
-    const controlAccount = kind === 'ar' ? '102001' : '201001';
+    const controlAccount = kind === 'ar' ? receivableControl() : payableControl();
+    const controlSet = new Set(controlAccounts(kind));
     const advanceApplications = round2(fixture(getCompany())
       .filter((doc) => doc.docType === 'advance-application' && String(doc.date || '') <= cutoff)
       .flatMap((doc) => doc.lines || [])
-      .filter((line) => line.account === controlAccount)
+      .filter((line) => controlSet.has(line.account))
       .reduce((sum, line) => sum + (kind === 'ar' ? Number(line.credit || 0) - Number(line.debit || 0) : Number(line.debit || 0) - Number(line.credit || 0)), 0));
     const expected = round2(open - credits);
     return {kind, asOf: cutoff, control, open, credits, unallocated, advanceApplications, expected, difference: round2(control - expected)};
   }
-  const AR = () => total('102001');
-  const AP = () => total('201001', -1);
+  const AR = () => round2(controlAccounts('ar').reduce((sum, code) => sum + total(code), 0));
+  const AP = () => round2(controlAccounts('ap').reduce((sum, code) => sum + total(code, -1), 0));
   const CASH = () => round2(total('101002') + total('101001') + total('101003'));
   registerImpactProvider(({capability}) => {
     if (capability.id === 'ACC-CORE') {
@@ -933,7 +937,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       <div class="table-scroll" data-hscroll><table><thead><tr><th>Party code</th><th>Party name</th>${buckets.map(([, l]) => `<th class="numeric">${l}</th>`).join('')}<th class="numeric">Total outstanding</th></tr></thead>
       <tbody>${summary.parts.map((p) => `<tr class="row-link" data-ageing-party="${e(p.name)}"><td class="mono">${e(p.id || '—')}</td><td>${e(p.name)}</td>${buckets.map(([k]) => `<td class="numeric">${p.buckets[k] ? money(p.buckets[k]) : '—'}</td>`).join('')}<td class="numeric"><strong>${money(p.balance)}</strong></td></tr>`).join('') || `<tr><td colspan="8">No open ${label.toLowerCase()} as at ${e(asOf)}.</td></tr>`}</tbody>
       <tfoot><tr><td colspan="2">Grand total</td>${buckets.map(([k]) => `<td class="numeric"><strong>${money(summary.out[k] || 0)}</strong></td>`).join('')}<td class="numeric"><strong>${money(summary.total)}</strong></td></tr></tfoot></table></div>
-      <div class="table-footer">Open documents only, aged from due date. ${(() => { const bridge = settlementReconciliation(kind, asOf); return `Control account ${kind === 'ar' ? '102001' : '201001'} is ${money(bridge.control)}; scoped open-document total ${money(bridge.open)}; credit balances ${money(bridge.credits)}; unallocated ${kind === 'ar' ? 'receipts' : 'payments'} ${money(bridge.unallocated)}; linked advance applications ${money(bridge.advanceApplications)}; expected control ${money(bridge.expected)}; unexplained difference ${money(bridge.difference)}.`; })()} Unallocated funds and control differences are reported separately, never distributed across parties.</div></section>`;
+      <div class="table-footer">Open documents only, aged from due date. ${(() => { const bridge = settlementReconciliation(kind, asOf); return `Control account ${kind === 'ar' ? receivableControl() : payableControl()} is ${money(bridge.control)}; scoped open-document total ${money(bridge.open)}; credit balances ${money(bridge.credits)}; unallocated ${kind === 'ar' ? 'receipts' : 'payments'} ${money(bridge.unallocated)}; linked advance applications ${money(bridge.advanceApplications)}; expected control ${money(bridge.expected)}; unexplained difference ${money(bridge.difference)}.`; })()} Unallocated funds and control differences are reported separately, never distributed across parties.</div></section>`;
     const detailTable = party ? `<section class="panel"><div class="panel-head"><h2>${e(party)} · underlying records</h2><div class="related"><button type="button" class="text-button" data-ageing-clear>Clear party</button></div></div><div class="table-scroll"><table><thead><tr><th>Reference</th><th>Document date</th><th>Due date</th><th class="numeric">Original amount</th><th class="numeric">Allocations</th><th class="numeric">Adjustments</th><th class="numeric">Outstanding</th><th class="numeric">Days overdue</th></tr></thead><tbody>${detail.map((d) => `<tr><td class="mono">${e(d.id)}</td><td>${e(d.date)}</td><td>${e(d.due)}</td><td class="numeric">${money(d.original)}</td><td class="numeric">${money(d.allocations)}</td><td class="numeric">${money(d.adjustments)}</td><td class="numeric"><strong>${money(d.outstanding)}</strong></td><td class="numeric">${d.days > 0 ? d.days : '—'}</td></tr>`).join('') || '<tr><td colspan="8">No open records.</td></tr>'}</tbody></table></div><div class="table-footer">Each row is an actual simulated invoice, bill or opening obligation. Allocations and adjustments are dated at the selected as-at date; unallocated advances are not attributed to a party without evidence.</div></section>` : '';
     return `<div class="tabs" role="tablist" aria-label="Ageing views"><button type="button" role="tab" aria-selected="${kind === 'ar'}" data-ageing-tab="ar">Receivables</button><button type="button" role="tab" aria-selected="${kind === 'ap'}" data-ageing-tab="ap">Payables</button></div>
       <form class="filterbar" data-ageing-filter><label>As at<input type="date" name="asof" value="${e(asOf)}"></label><button class="button" type="button" data-ageing-refresh>Refresh</button><span class="badge">Open documents dated on or before the as-at date</span></form>
@@ -1820,7 +1824,17 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     requireJournalAction(id, 'edit');
     const i = J.session.findIndex((x) => x.id === id);
     if (i < 0) return false;
-    J.session[i] = {...J.session[i], ...patch};
+    const record = J.session[i];
+    if ((record.state || 'posted') !== 'draft') throw new Error('Only a draft journal can be edited. Posted journals are corrected by cancellation or a linked reversal.');
+    if (patch.state && patch.state !== 'draft') throw new Error('A journal cannot be posted by an update. Use the governed submit and approval workflow.');
+    const allowed = ['date', 'narrative', 'party', 'reference', 'lines', 'location', 'project', 'costCentre', 'source', 'subtype'];
+    const safe = Object.fromEntries(Object.entries(patch || {}).filter(([key]) => allowed.includes(key)));
+    if (safe.lines) {
+      const debit = round2(safe.lines.reduce((sum, line) => sum + (Number(line.debit) || 0), 0));
+      const credit = round2(safe.lines.reduce((sum, line) => sum + (Number(line.credit) || 0), 0));
+      if (safe.lines.length < 2 || Math.abs(debit - credit) > 0.005) throw new Error('Draft journal lines must contain at least two balanced lines.');
+    }
+    J.session[i] = {...record, ...safe, state: 'draft'};
     return true;
   }
   function journalDependencies(id) {
@@ -1830,20 +1844,35 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     ASSET_MOVEMENTS.filter((m) => m.reference === id).forEach((m) => deps.push(`asset movement ${m.id} · ${m.asset}`));
     return deps;
   }
-  function cancelJournalDoc(id, date = BUSINESS_TODAY) { requireJournalAction(id, 'cancel'); CANCELLED.add(id); CANCELLED_AT.set(id, date); }
+  function cancelJournalDoc(id, date = BUSINESS_TODAY, reason = 'Journal cancelled') {
+    requireJournalAction(id, 'cancel');
+    const record = J.session.find((x) => x.id === id);
+    if (!record) throw new Error('That journal is not in the session register.');
+    if ((record.state || 'posted') !== 'posted') throw new Error('Only a posted journal can be cancelled; delete an unposted draft instead.');
+    if (record.date && String(date) < String(record.date)) throw new Error(`A cancellation dated ${date} cannot precede the journal dated ${record.date}.`);
+    const deps = journalDependencies(id);
+    if (deps.length) throw new Error(`Journal is linked to ${deps.length} dependent record(s) and cannot be cancelled.`);
+    if (CANCELLED.has(id)) return;
+    CANCELLED.add(id); CANCELLED_AT.set(id, date);
+    record.cancelledAt = date; record.cancellationReason = reason;
+  }
   function deleteJournalDoc(id, date = BUSINESS_TODAY) {
     requireJournalAction(id, 'delete');
-    CANCELLED.add(id);
-    CANCELLED_AT.set(id, CANCELLED_AT.get(id) || date);
+    const record = J.session.find((x) => x.id === id);
+    if (!record) throw new Error('That journal is not in the session register.');
+    if ((record.state || 'posted') === 'posted' && !CANCELLED.has(id)) throw new Error('Cancel a posted journal before deleting it; posted history is never physically removed.');
+    if (CANCELLED_AT.get(id) && String(date) < String(CANCELLED_AT.get(id))) throw new Error(`A deletion dated ${date} cannot precede the cancellation dated ${CANCELLED_AT.get(id)}.`);
+    if (DELETED.has(id)) return;
+    if ((record.state || 'posted') !== 'draft' && !CANCELLED.has(id)) throw new Error('Only a draft or cancelled journal can be logically deleted.');
     DELETED.add(id);
     DELETED_AT.set(id, date);
-    const record = J.session.find((x) => x.id === id);
-    if (record) { record.deleted = true; record.deletedAt = date; }
+    record.deleted = true; record.deletedAt = date;
   }
   function reverseJournalDoc(id) {
     const src = requireJournalAction(id, 'cancel');
-    if (!src) return '';
-    const copy = {...src, id: 'JE-2026-R' + String(J.session.length + 101), state: 'draft', narrative: 'Reversal of ' + src.id, lines: src.lines.map((l) => ({...l, debit: l.credit, credit: l.debit}))};
+    if (!src || (src.state || 'posted') !== 'posted') throw new Error('Only a posted journal has an effect to reverse.');
+    if (J.session.some((row) => row.reversalOf === src.id && !CANCELLED.has(row.id))) throw new Error(`A reversal for ${src.id} is already retained.`);
+    const copy = {...src, id: 'JE-2026-R' + String(J.session.length + 101), state: 'draft', narrative: 'Reversal of ' + src.id, reversalOf: src.id, lines: src.lines.map((l) => ({...l, debit: l.credit, credit: l.debit}))};
     J.session.push(copy);
     return copy.id;
   }
@@ -1851,9 +1880,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!accessCan('accounting', 'journals', 'create')) throw new Error('The current user is not permitted to duplicate this journal.');
     const src = journalDocs().find((x) => x.id === id);
     if (!src) return '';
-    const copy = {...src, id: 'JE-2026-D' + String(J.session.length + 101), state: 'draft', narrative: src.narrative + ' (copy)'};
-    J.session.push(copy);
-    return copy.id;
+    const base = {...src, id: 'JE-2026-D' + String(J.session.length + 101), state: 'draft', narrative: src.narrative + ' (copy)'};
+    delete base.postingLines; delete base.posting; delete base.issuedIdentity; delete base.submittedBy; delete base.submittedOn; delete base.cancelledAt; delete base.deleted; delete base.deletedAt;
+    J.session.push(base);
+    return base.id;
   }
 
   function syncJ(form) {
@@ -2076,8 +2106,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       accounts: `<section class="panel">
         <div class="panel-head"><h2>Account mapping</h2><span class="badge">From chart flags</span></div>
         <form class="panel-body form-grid" data-settings-save="defaults">
-          <label>Trade receivables control<select name="ar" class="inline-input">${accounts().filter((a) => a.type === 'asset').map((a) => `<option value="${a.code}" ${a.code === '102001' ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></label>
-          <label>Trade payables control<select name="ap" class="inline-input">${accounts().filter((a) => a.type === 'liability').map((a) => `<option value="${a.code}" ${a.code === '201001' ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></label>
+          <label>Trade receivables control<select name="ar" class="inline-input">${accounts().filter((a) => a.type === 'asset').map((a) => `<option value="${a.code}" ${a.code === receivableControl() ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></label>
+          <label>Trade payables control<select name="ap" class="inline-input">${accounts().filter((a) => a.type === 'liability').map((a) => `<option value="${a.code}" ${a.code === payableControl() ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></label>
           <label>Inventory account<select name="inventory" class="inline-input">${accounts().filter((a) => a.type === 'asset').map((a) => `<option value="${a.code}" ${a.code === '103001' ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></label>
           <label>Rounding / bank charges<select name="rounding" class="inline-input">${accounts().filter((a) => a.type === 'expense').map((a) => `<option value="${a.code}" ${a.code === '502002' ? 'selected' : ''}>${a.code} · ${e(a.name)}</option>`).join('')}</select></label>
           <label>Default bank control<select name="bank" class="inline-input">${accounts().filter((a) => a.control === 'bank').map((a) => `<option value="${a.code}">${a.code} · ${e(a.name)}</option>`).join('')}</select></label>
@@ -2661,7 +2691,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
 
   /* ------------------------------------------------------------ parties */
-  function partyControl(type) { return type === 'customer' ? '102001' : '201001'; }
+  function partyControl(type) { return type === 'customer' ? receivableControl() : payableControl(); }
   function nextPartyCode() {
     const nums = PARTIES.filter((p) => /^Party-\d+$/.test(p.code)).map((p) => Number(p.code.slice(6)) || 0);
     return 'Party-' + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(4, '0');
@@ -3248,6 +3278,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         runTransaction(() => {
           const cancelled = cancelPaymentRecord(rec, {date: BUSINESS_TODAY, sourceId: 'PAY-CANCEL-' + rec.id, reason: 'Cancelled from the payment voucher'});
           if (!cancelled.ok) throw new Error(cancelled.reason);
+          releaseUnsupportedCreditApplications({date: BUSINESS_TODAY, reason: `Source payment ${rec.id} cancelled`});
           const commissions = reverseCommissionsForPayment({paymentId: rec.id, date: BUSINESS_TODAY, sourceId: 'PAY-CANCEL-' + rec.id, reason: 'Payment cancelled'});
           if (!commissions.ok) throw new Error(commissions.reason);
           auditDoc('payment-cancel', rec.id, 'Cancelled; allocations retained as released and linked commissions recovered', rec.direction === 'receive' ? 'sales' : 'purchase');
@@ -3480,10 +3511,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const wht = invoiceWhtTotal(withholding, totals);
     const due = invoiceNetDue(totals, withholding);
     const advance = round2((draft.advances || []).reduce((n, a) => n + Number(a.amount || 0), 0));
-    lines.push({account: isSales ? '102001' : '201001', party: draft.party, project: '', location, debit: isSales ? due : 0, credit: isSales ? 0 : due});
+    const control = isSales ? receivableControl() : payableControl();
+    lines.push({account: control, party: draft.party, project: '', location, debit: isSales ? due : 0, credit: isSales ? 0 : due});
     if (advance > 0.005) {
-      lines.push({account: isSales ? '203001' : '201001', party: draft.party, project: '', location, debit: advance, credit: 0});
-      lines.push({account: isSales ? '102001' : '102005', party: draft.party, project: '', location, debit: 0, credit: advance});
+      lines.push({account: isSales ? '203001' : payableControl(), party: draft.party, project: '', location, debit: advance, credit: 0});
+      lines.push({account: isSales ? receivableControl() : '102005', party: draft.party, project: '', location, debit: 0, credit: advance});
     }
     const byWht = {};
     (withholding || []).forEach((w) => {
@@ -3528,7 +3560,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const active = state === 'posted' || (state === 'cancelled' && asOf && inv.cancelledAt && String(asOf) < String(inv.cancelledAt));
       if (!active) continue;
       const totals = invoiceTotals(inv.kind, inv.lines || []);
-      if (!inv.postingLines) freezeInvoicePosting(inv, inv.kind);
+      // Reads project the effective posting. They never freeze or mutate a
+      // document; posting itself owns the immutable capture of policy/accounts.
       const lines = (inv.postingLines && inv.postingLines.length) ? inv.postingLines.map((l) => ({...l})) : invoiceEntryLines(inv.kind, inv, totals, inv.withholding || []);
       if (lines.length) docs.push({id: 'GL-' + inv.id, date: inv.date, narrative: inv.description || inv.reference || `Invoice ${inv.id}`, party: inv.party, source: inv.kind === 'sales' ? 'Sales invoice' : 'Supplier bill', subtype: inv.kind === 'sales' ? 'Invoice' : 'Bill', lines: serialise(lines), reference: inv.id, location: inv.location || '', project: '', session: true});
     }
@@ -3563,15 +3596,15 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const sub = CASH_BANK.find((c) => c.code === a.accountCode || c.name === a.account);
         return sub ? sub.control : (a.method === 'cash' ? '101001' : '101002');
       };
-      const control = pay.direction === 'receive' ? '102001' : '201001';
       const refund = pay.refundKind || '';
+      const control = pay.controlAccount || (refund === 'sales' ? receivableControl() : refund === 'purchase' ? payableControl() : (pay.direction === 'receive' ? receivableControl() : payableControl()));
       const cashSide = (a, amount, debit) => lines.push({account: cashFor(a || {}), party: (a || {}).account || '', debit: debit ? amount : 0, credit: debit ? 0 : amount});
       if (refund === 'sales') {
-        lines.push({account: '102001', party: pay.party, debit: round2(Number(pay.amount) || 0), credit: 0});
+        lines.push({account: control, party: pay.party, debit: round2(Number(pay.amount) || 0), credit: 0});
         cashSide(allocations[0] || pay.tenders?.[0], round2(Number(pay.amount) || 0), false);
       } else if (refund === 'purchase') {
         cashSide(allocations[0] || pay.tenders?.[0], round2(Number(pay.amount) || 0), true);
-        lines.push({account: '201001', party: pay.party, debit: 0, credit: round2(Number(pay.amount) || 0)});
+        lines.push({account: control, party: pay.party, debit: 0, credit: round2(Number(pay.amount) || 0)});
       } else if (allocations.length) {
         const total = round2(Number(pay.amount) || 0);
         const allocated = round2(allocations.reduce((sum, allocation) => sum + Number(allocation.amount || 0), 0));
@@ -3628,8 +3661,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const lines = ret.postingLines
         ? ret.postingLines.map((l) => ({...l}))
         : sale
-          ? [{account: '404001', party: '', debit: ret.net, credit: 0}, {account: '202001', party: '', debit: ret.tax, credit: 0}, {account: '102001', party: ret.party, debit: 0, credit: ret.gross}]
-          : [{account: '201001', party: ret.party, debit: ret.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: ret.tax}, {account: '505001', party: '', debit: 0, credit: ret.net}];
+          ? [{account: '404001', party: '', debit: ret.net, credit: 0}, {account: '202001', party: '', debit: ret.tax, credit: 0}, {account: ret.controlAccount || receivableControl(), party: ret.party, debit: 0, credit: ret.gross}]
+          : [{account: ret.controlAccount || payableControl(), party: ret.party, debit: ret.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: ret.tax}, {account: '505001', party: '', debit: 0, credit: ret.net}];
       if (!ret.postingLines) {
         const moves = STOCK_MOVES.filter((m) => m.reference === ret.id && !m.reversed);
         if (sale) {
@@ -3670,16 +3703,17 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const target = INVOICES.find((d) => d.id === x.docId) || fixture(getCompany()).find((d) => d.id === x.docId);
       const sale = target ? (target.kind === 'sales' || target.docType === 'sales-invoice' || target.docType === 'sales-credit-note') : true;
       const party = x.party || a.party;
+      const control = target?.controlAccount || target?.posting?.controlAccount || (sale ? receivableControl() : payableControl());
       const lines = sale
-        ? [{account: '203001', party, debit: x.amount, credit: 0}, {account: '102001', party, debit: 0, credit: x.amount}]
-        : [{account: '201001', party, debit: x.amount, credit: 0}, {account: '102005', party, debit: 0, credit: x.amount}];
+        ? [{account: '203001', party, debit: x.amount, credit: 0}, {account: control, party, debit: 0, credit: x.amount}]
+        : [{account: control, party, debit: x.amount, credit: 0}, {account: '102005', party, debit: 0, credit: x.amount}];
       docs.push({id: 'GL-' + x.id, docType: 'advance-application', documentId: x.id, date: x.date, narrative: `Advance ${x.advanceId} applied to ${x.docId}`, party, source: 'Advance', subtype: 'Advance application', lines: serialise(lines), reference: x.id, location: '', project: '', session: true});
       const releases = (x.releaseHistory && x.releaseHistory.length ? x.releaseHistory : (x.releasedAt ? [{date: x.releasedAt, reason: x.releaseReason || 'Advance released'}] : []));
       releases.forEach((release, index) => {
         if (asOf && String(release.date || '') > String(asOf)) return;
         const reclass = sale
-          ? [{account: '102001', party, debit: x.amount, credit: 0}, {account: '203001', party, debit: 0, credit: x.amount}]
-          : [{account: '102005', party, debit: x.amount, credit: 0}, {account: '201001', party, debit: 0, credit: x.amount}];
+          ? [{account: control, party, debit: x.amount, credit: 0}, {account: '203001', party, debit: 0, credit: x.amount}]
+          : [{account: '102005', party, debit: x.amount, credit: 0}, {account: control, party, debit: 0, credit: x.amount}];
         docs.push({id: `GL-AREL-${x.id}-${release.date}-${index}`, docType: 'advance-reclassification', documentId: x.id, date: release.date, narrative: `Advance application released from ${x.docId}: ${release.reason || ''}`.trim(), party, source: 'Advance', subtype: 'Advance release', lines: serialise(reclass), reference: x.id, location: '', project: '', session: true});
       });
       linked.add(x.id);
@@ -3711,7 +3745,9 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     inv.gross = totals.gross;
     inv.netDue = invoiceNetDue(totals, inv.withholding || []);
     inv.postingLines = invoiceEntryLines(kind, inv, totals, inv.withholding || []).map((l) => ({...l}));
-    inv.posting = {at: BUSINESS_TODAY, taxAccount: kind === 'sales' ? TAX_DEFAULTS.output : TAX_DEFAULTS.input, controlAccount: kind === 'sales' ? '102001' : '201001', taxRate: inv.lines?.length ? round2(totals.tax / Math.max(1, totals.net) * 100) : 0, policy};
+    inv.withholdingTotal = invoiceWhtTotal(inv.withholding || [], totals);
+    inv.issuedIdentity = inv.issuedIdentity || {business: businessIdentity(), bank: bankDetails(), capturedAt: BUSINESS_TODAY};
+    inv.posting = {at: BUSINESS_TODAY, taxAccount: kind === 'sales' ? TAX_DEFAULTS.output : TAX_DEFAULTS.input, controlAccount: inv.controlAccount || (kind === 'sales' ? receivableControl() : payableControl()), taxRate: inv.lines?.length ? round2(totals.tax / Math.max(1, totals.net) * 100) : 0, policy};
   }
 
   function returnedFor(kind, id, asOf = '') {
@@ -3730,7 +3766,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const ledgerFor = (predicate) => round2(tb.filter(predicate).reduce((sum, row) => sum + balance(row), 0));
     const inventoryLedger = ledgerFor((row) => row.type === 'asset' && row.group === 'Inventory' && !row.wip);
     const wipLedger = ledgerFor((row) => row.type === 'asset' && row.wip);
-    const stockValue = round2(STOCK_MOVES.filter((movement) => !movement.cancelled && !movement.reversed && String(movement.date || '') <= cutoff).reduce((sum, movement) => sum + Number(movement.value || 0), 0));
+    const stockValue = round2(STOCK_MOVES.filter((movement) => !movement.reversed && String(movement.date || '') <= cutoff && (!movement.cancelled || (movement.cancelledAt && String(movement.cancelledAt) > String(cutoff)))).reduce((sum, movement) => sum + (movement.cancelled ? Number(movement.cancelledSnapshot?.value || 0) : Number(movement.value || 0)), 0));
     const costEffective = (cost) => String(cost.date || '') <= cutoff && (!cost.reversed || (cost.reversedAt && String(cost.reversedAt) > cutoff));
     const releaseEffective = (release) => String(release.date || '') <= cutoff && (!release.reversed || (release.reversedAt && String(release.reversedAt) > cutoff));
     const releaseAmountAt = (release) => {
@@ -3762,6 +3798,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!reference) throw new Error('A document reference is required.');
     if (INVOICES.some((x) => x.id === reference)) throw new Error(`Document ${reference} already exists.`);
     if (!date) throw new Error('A document date is required.');
+    if (!opening) { const lock = postingProblem(date); if (lock) throw new Error(lock); }
     const parsedLines = (importedLines || []).map((line, index) => {
       const qty = Number(line.quantity || line.qty || 0), price = Number(line.price || 0), discount = Number(line.discount || 0), rate = Number(line.tax || 0);
       if (!(qty > 0) || price < 0 || discount < 0 || discount > 100 || rate < 0 || rate > 100) throw new Error(`Imported line ${index + 1} has invalid quantity, price, discount or tax.`);
@@ -3783,7 +3820,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       withholding: [], advances: [], taxAuthority: '', description, location: 'HQ', reference: description || (opening ? 'Opening balance' : 'Imported document'), terms: '30',
     };
     INVOICES.push(inv);
-    const control = isSales ? '102001' : '201001';
+    const control = isSales ? receivableControl() : payableControl();
     let lines;
     if (opening) lines = [{account: control, party: partyRec.name, debit: isSales ? gross : 0, credit: isSales ? 0 : gross}, {account: '301001', party: '', debit: isSales ? 0 : gross, credit: isSales ? gross : 0}];
     else if (parsedLines.length) {
@@ -3796,18 +3833,89 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       ? [{account: control, party: partyRec.name, debit: gross, credit: 0}, {account: '402001', party: '', debit: 0, credit: net}, ...(taxAmount ? [{account: '202001', party: '', debit: 0, credit: taxAmount}] : [])]
       : [{account: '501001', party: '', debit: net, credit: 0}, ...(taxAmount ? [{account: '104001', party: '', debit: taxAmount, credit: 0}] : []), {account: control, party: partyRec.name, debit: 0, credit: gross}];
     inv.postingLines = lines;
+    inv.controlAccount = control;
+    inv.posting = {controlAccount: control, at: BUSINESS_TODAY};
     inv.sourceClassification = opening ? 'opening-balance' : 'imported-document';
     inv.accountingPolicy = {taxAfterDiscount: TAX_AFTER_DISCOUNT, capturedAt: BUSINESS_TODAY};
     return reference;
   }
 
+  function creditApplicationAmountAt(row, asOf = '') {
+    const cutoff = asOf || '9999-12-31';
+    const released = (row.releaseHistory || []).filter((entry) => entry.date && String(entry.date) <= String(cutoff)).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    if (!(row.releaseHistory || []).length && row.releasedAt && String(row.releasedAt) <= String(cutoff)) return 0;
+    return round2(Math.max(0, Number(row.amount || 0) - released));
+  }
+  function creditApplicationRemaining(row) {
+    const released = (row.releaseHistory || []).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    if (!(row.releaseHistory || []).length && row.releasedAt) return 0;
+    return round2(Math.max(0, Number(row.amount || 0) - released));
+  }
+  function releaseCreditApplicationAmount(row, {date, reason = 'Credit entitlement reduced', amount = null}) {
+    const remaining = creditApplicationRemaining(row);
+    const take = round2(Math.min(remaining, amount === null ? remaining : Math.max(0, Number(amount) || 0)));
+    if (take <= 0.005) return 0;
+    row.releaseHistory = [...(row.releaseHistory || []), {date, reason, amount: take}];
+    row.releasedAt = row.releasedAt || date;
+    row.releaseReason = reason;
+    return take;
+  }
+  function creditEntitlementFor(row) {
+    if (!row) return 0;
+    const due = round2(Number(row.netDue ?? row.gross ?? 0) - Number(row.returned || 0));
+    return round2(Math.max(0, Number(row.paid || 0) - Number(row.refunded || 0) - due));
+  }
+  function targetCreditCapacityFor(row) {
+    if (!row) return 0;
+    return round2(Math.max(0, Number(row.netDue ?? row.gross ?? 0) - Number(row.returned || 0) - Number(row.paid || 0) + Number(row.refunded || 0)));
+  }
   function creditAppliedTo(invoiceId, asOf = '') {
     const cutoff = asOf || '9999-12-31';
-    return round2(CREDIT_APPLICATIONS.filter((row) => row.targetId === invoiceId && String(row.date) <= String(cutoff) && !row.releasedAt).reduce((sum, row) => sum + Number(row.amount || 0), 0));
+    return round2(CREDIT_APPLICATIONS.filter((row) => row.targetId === invoiceId && String(row.date) <= String(cutoff)).reduce((sum, row) => sum + creditApplicationAmountAt(row, cutoff), 0));
   }
   function creditUsedFrom(invoiceId, asOf = '') {
     const cutoff = asOf || '9999-12-31';
-    return round2(CREDIT_APPLICATIONS.filter((row) => row.sourceId === invoiceId && String(row.date) <= String(cutoff) && !row.releasedAt).reduce((sum, row) => sum + Number(row.amount || 0), 0));
+    return round2(CREDIT_APPLICATIONS.filter((row) => row.sourceId === invoiceId && String(row.date) <= String(cutoff)).reduce((sum, row) => sum + creditApplicationAmountAt(row, cutoff), 0));
+  }
+  function releaseUnsupportedCreditApplications({date, reason = 'Credit entitlement reduced'}) {
+    const sources = [...new Set(CREDIT_APPLICATIONS.filter((row) => creditApplicationRemaining(row) > 0.005).map((row) => row.sourceId))];
+    for (const sourceId of sources) {
+      const sourceApp = CREDIT_APPLICATIONS.find((row) => row.sourceId === sourceId);
+      const kind = sourceApp?.kind || 'sales';
+      const row = invoiceRows(kind, date).find((entry) => entry.id === sourceId);
+      const entitlement = creditEntitlementFor(row);
+      const apps = CREDIT_APPLICATIONS.filter((app) => app.sourceId === sourceId && creditApplicationRemaining(app) > 0.005).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+      let used = round2(apps.reduce((sum, app) => sum + creditApplicationAmountAt(app, date), 0));
+      for (const app of apps) {
+        if (used <= entitlement + 0.005) break;
+        const excess = round2(used - entitlement);
+        const released = releaseCreditApplicationAmount(app, {date, reason, amount: excess});
+        used = round2(used - released);
+      }
+    }
+  }
+  function creditCapacityProblem({kind, sourceId, targetId, amount, date}) {
+    const sourceDates = new Set([date, ...CREDIT_APPLICATIONS.filter((row) => row.sourceId === sourceId).map((row) => row.date), ...PAYMENTS.filter((row) => !row.deleted).flatMap((row) => (row.allocations || []).some((allocation) => (allocation.id || allocation.documentId) === sourceId) ? [row.cancelledAt, row.date] : []).filter(Boolean), ...RETURNS[kind].filter((row) => row.invoiceId === sourceId).flatMap((row) => [row.date])]);
+    const targetDates = new Set([date, ...CREDIT_APPLICATIONS.filter((row) => row.targetId === targetId).map((row) => row.date)]);
+    for (const payment of PAYMENTS.filter((row) => !row.deleted)) for (const allocation of payment.allocations || []) if ((allocation.id || allocation.documentId) === targetId) { targetDates.add(payment.date); if (payment.cancelledAt) targetDates.add(payment.cancelledAt); }
+    for (const ret of RETURNS[kind].filter((row) => row.invoiceId === targetId)) targetDates.add(ret.date);
+    for (const at of [...sourceDates].sort()) {
+      if (String(at) < String(date)) continue;
+      const row = invoiceRows(kind, at).find((entry) => entry.id === sourceId);
+      if (!row) return `Credit source ${sourceId} is not effective as at ${at}.`;
+      const used = round2(CREDIT_APPLICATIONS.filter((app) => app.sourceId === sourceId && String(app.date) <= String(at)).reduce((sum, app) => sum + creditApplicationAmountAt(app, at), 0) + (String(date) <= String(at) ? amount : 0));
+      const base = creditEntitlementFor(row);
+      if (used > base + 0.005) return `${sourceId} would over-use its credit as at ${at}: ${used.toFixed(2)} used against ${base.toFixed(2)} available.`;
+    }
+    for (const at of [...targetDates].sort()) {
+      if (String(at) < String(date)) continue;
+      const row = invoiceRows(kind, at).find((entry) => entry.id === targetId);
+      if (!row) return `Credit target ${targetId} is not effective as at ${at}.`;
+      const applied = round2(CREDIT_APPLICATIONS.filter((app) => app.targetId === targetId && String(app.date) <= String(at)).reduce((sum, app) => sum + creditApplicationAmountAt(app, at), 0) + (String(date) <= String(at) ? amount : 0));
+      const base = targetCreditCapacityFor(row);
+      if (applied > base + 0.005) return `${targetId} would be over-applied as at ${at}: ${applied.toFixed(2)} applied against ${base.toFixed(2)} available.`;
+    }
+    return '';
   }
   function refundedFor(kind, invoiceId, asOf = '') {
     const returnIds = new Set(RETURNS[kind].filter((row) => row.invoiceId === invoiceId).map((row) => row.id));
@@ -3821,13 +3929,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   }
   function invoiceRows(kind, asOf = '') {
     const isSales = kind === 'sales';
-    const control = isSales ? '102001' : '201001';
+    const control = isSales ? receivableControl() : payableControl();
     const fromFixture = fixture(getCompany())
       .filter((d) => (isSales ? d.docType === 'sales-invoice' : d.docType === 'purchase-bill'))
       .map((d) => {
         const net = round2(d.lines.filter((l) => (isSales ? String(l.account).startsWith('4') : String(l.account).startsWith('5'))).reduce((n, l) => n + (isSales ? num(l.credit) - num(l.debit) : num(l.debit) - num(l.credit)), 0));
         const tax = round2(d.lines.filter((l) => l.account === (isSales ? '202001' : '104001')).reduce((n, l) => n + (isSales ? num(l.credit) - num(l.debit) : num(l.debit) - num(l.credit)), 0));
-        const gross = round2(d.lines.filter((l) => l.account === control).reduce((n, l) => n + (isSales ? num(l.debit) - num(l.credit) : num(l.credit) - num(l.debit)), 0));
+        const gross = round2(net + tax);
         const due = new Date(new Date(d.date + 'T00:00:00Z').getTime() + 30 * 86400000).toISOString().slice(0, 10);
         const byAccount = {};
         d.lines.filter((l) => (isSales ? String(l.account).startsWith('4') : String(l.account).startsWith('5'))).forEach((l) => {
@@ -3847,7 +3955,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
         return {id: d.id, docType: d.docType, kind, sourceOrder: '', date: d.date, party: d.party, due: d.due || due, net, tax, gross, project: projects.join(', ') || d.project || '', projects, locations, returned: returnedFor(kind, d.id, asOf), paid: paidFor(kind, d.id, asOf), session: false, taxAfterDiscount: d.taxAfterDiscount ?? true, lines, withholding, taxAuthority: TAX_FIXTURE_AUTHORITIES[isSales ? 'output' : 'input'], description: d.narrative || '', location: d.location || 'HQ', reference: d.supplierRef || ''};
       });
-    const session = INVOICES.filter((x) => x.kind === kind && !x.deleted).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', cancelledAt: x.cancelledAt || '', session: true, taxAfterDiscount: x.accountingPolicy?.taxAfterDiscount ?? true, custom: x.custom || {}, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
+    const session = INVOICES.filter((x) => x.kind === kind && !x.deleted).map((x) => ({id: x.id, kind: x.kind, sourceOrder: x.sourceOrder || '', source: x.source || '', date: x.date, party: x.party, due: x.due, net: x.net, tax: x.tax, gross: x.gross, netDue: x.netDue ?? x.gross, project: (x.lines && x.lines[0] && x.lines[0].project) || '', returned: returnedFor(kind, x.id, asOf), paid: paidFor(kind, x.id, asOf), state: x.state || 'posted', cancelledAt: x.cancelledAt || '', session: true, controlAccount: x.posting?.controlAccount || (isSales ? receivableControl() : payableControl()), taxAfterDiscount: x.accountingPolicy?.taxAfterDiscount ?? true, custom: x.custom || {}, lines: x.lines || [], withholding: x.withholding || [], advances: x.advances || [], taxAuthority: x.taxAuthority || '', description: x.description || '', location: x.location || 'HQ', reference: x.reference || '', terms: x.terms || '30'}));
     const operational = OPERATIONAL_DOCUMENTS.filter((d) => d.kind === kind).map((d) => {
       const projects = [...new Set((d.lines || []).map((l) => l.project).filter(Boolean))];
       const locations = [...new Set((d.lines || []).map((l) => l.location || d.location).filter(Boolean))];
@@ -3958,7 +4066,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const stockEntry = draft && draft.stockMove === 'yes' && stockValue
       ? (isSales
         ? [{account: itemAccountFor('cogs'), party: '', debit: stockValue, credit: 0}, {account: itemAccountFor('inventory'), party: '', debit: 0, credit: stockValue}]
-        : [{account: itemAccountFor('clearing') || '204001', party: '', debit: stockValue, credit: 0}, {account: '201001', party: draft ? draft.party : '', debit: 0, credit: stockValue}])
+        : [{account: itemAccountFor('clearing') || '204001', party: '', debit: stockValue, credit: 0}, {account: payableControl(), party: draft ? draft.party : '', debit: 0, credit: stockValue}])
       : [];
     return `<section class="panel">
       <div class="panel-head"><h2>${source ? e(source.id) : isSales ? 'Draft invoice' : 'Draft bill'}</h2><div class="related">${locked ? `<span class="badge ${source && source.state === 'cancelled' ? 'warn' : source.state === 'pending' ? '' : 'good'}">${source && source.state === 'cancelled' ? 'Cancelled · read-only' : source.state === 'pending' ? 'Pending approval · read-only' : 'Posted · read-only'}</span>` : `<span class="badge" data-inv-badge>${isSales ? 'Receivable' : 'Payable'} ${money(netDue)}</span>`}
@@ -4025,7 +4133,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         <div class="panel-body form-grid">${evidenceSection('invoice-' + kind, INV_FILES[kind])}${ledgerIllustration(isSales ? 'Accounting entry preview' : 'Accounting entry preview', entry, isSales ? 'Receivable carries the net due after customer withholding; tax and advance tax sit in their own accounts.' : 'Payable carries the net due after withholding; input tax and withholding payable sit in their own accounts.')}
           ${INV_PAY[kind] && tenderTotal > 0 ? ledgerIllustration(isSales ? 'Receipt entry preview' : 'Payment entry preview', paymentEntryLines(isSales ? 'receive' : 'pay', draft ? draft.party : '', tenders.map((t) => ({account: t.account, amount: t.amount}))), `Creates ${nextDocNumber(isSales ? 'receipt' : 'payment', draft ? draft.date : '2026-11-30')} as a separate document.${tenderTotal > netDue ? ` Total received exceeds the net due by ${money(round2(tenderTotal - netDue))}; the excess is kept as an advance and is not part of this entry.` : ''}`) : ''}
           ${stockEntry.length ? ledgerIllustration(isSales ? 'Inventory entry preview' : 'Inventory receipt preview', stockEntry, isSales ? 'Goods issued at cost: cost of sales against inventory, using the item default accounts. This is the cost side of the sale; the invoice line carries the revenue.' : 'Goods received at the amount after discount and before sales tax: inventory against goods received clearing, using the item default accounts. The bill itself debits clearing, so the clearing account nets out.') : ''}
-          ${advanceApplied > 0 ? ledgerIllustration('Advance application preview', isSales ? [{account: '203001', party: draft ? draft.party : '', debit: advanceApplied, credit: 0}, {account: '102001', party: draft ? draft.party : '', debit: 0, credit: advanceApplied}] : [{account: '201001', party: draft ? draft.party : '', debit: advanceApplied, credit: 0}, {account: '102005', party: draft ? draft.party : '', debit: 0, credit: advanceApplied}], 'Applying an advance moves value already received or paid onto this document; it does not create a new cash movement.') : ''}</div>
+          ${advanceApplied > 0 ? ledgerIllustration('Advance application preview', isSales ? [{account: '203001', party: draft ? draft.party : '', debit: advanceApplied, credit: 0}, {account: receivableControl(), party: draft ? draft.party : '', debit: 0, credit: advanceApplied}] : [{account: payableControl(), party: draft ? draft.party : '', debit: advanceApplied, credit: 0}, {account: '102005', party: draft ? draft.party : '', debit: 0, credit: advanceApplied}], 'Applying an advance moves value already received or paid onto this document; it does not create a new cash movement.') : ''}</div>
         <div class="panel-body"><div class="related"><button type="button" class="button" data-inv-draft>Save draft</button><button type="button" class="button primary" data-inv-save>${isSales ? 'Post invoice' : 'Post bill'}</button><button type="button" class="button" data-form-cancel>Cancel</button></div>
           <p class="form-note">A saved document is numbered and appears in the register; no ledger entry is written until it is posted.</p></div>
       </form>`}
@@ -4409,11 +4517,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <div class="panel-body form-grid">${(() => {
             const retAuthority = (TAX_AUTHORITIES.find((a) => a.id === selected.taxAuthority) || defaultAuthorityFor(isSales ? 'output' : 'input')).name;
             const entry = isSales
-              ? [{account: '404001', party: '', debit: totals.net, credit: 0}, {account: TAX_DEFAULTS.output, party: '', authority: retAuthority, debit: totals.tax, credit: 0}, {account: '102001', party: selected.party, debit: 0, credit: totals.gross}]
+              ? [{account: '404001', party: '', debit: totals.net, credit: 0}, {account: TAX_DEFAULTS.output, party: '', authority: retAuthority, debit: totals.tax, credit: 0}, {account: selected.controlAccount || receivableControl(), party: selected.party, debit: 0, credit: totals.gross}]
               : (() => {
                 const trackedNet = round2(lines.filter((l) => (ITEMS.find((i) => i.code === l.item) || {}).tracked).reduce((n, l) => n + retLineCalc(l).net, 0));
                 const otherNet = round2(totals.net - trackedNet);
-                const rows = [{account: '201001', party: selected.party, debit: totals.gross, credit: 0}, {account: TAX_DEFAULTS.input, party: '', authority: retAuthority, debit: 0, credit: totals.tax}];
+                const rows = [{account: selected.controlAccount || payableControl(), party: selected.party, debit: totals.gross, credit: 0}, {account: TAX_DEFAULTS.input, party: '', authority: retAuthority, debit: 0, credit: totals.tax}];
                 if (otherNet) rows.push({account: '505001', party: '', debit: 0, credit: otherNet});
                 if (trackedNet) rows.push({account: itemAccountFor('inventory'), party: '', debit: 0, credit: trackedNet});
                 return rows;
@@ -4493,9 +4601,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       runTransaction(() => {
         releaseInvoiceAllocations(links.payments, target.id, date, `Invoice ${target.id} cancelled: ${reason}`);
         links.payments.forEach((payment) => releaseSettlementEvents({settlementId: payment.id, documentId: target.id, date, reason: `Invoice ${target.id} cancelled: ${reason}`}));
-        CREDIT_APPLICATIONS.filter((row) => !row.releasedAt && (row.sourceId === target.id || row.targetId === target.id)).forEach((row) => {
-          row.releasedAt = date;
-          row.releaseReason = `Document ${target.id} cancelled: ${reason}`;
+        CREDIT_APPLICATIONS.filter((row) => creditApplicationRemaining(row) > 0.005 && (row.sourceId === target.id || row.targetId === target.id)).forEach((row) => {
+          releaseCreditApplicationAmount(row, {date, reason: `Document ${target.id} cancelled: ${reason}`});
         });
         links.advances.forEach((a) => {
           const advance = ADVANCES.find((x) => x.id === a.advanceId);
@@ -5640,8 +5747,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const amt = round2(Number(amount) || 0);
     if (!advance || !amt) return [];
     return advance.direction === 'receive'
-      ? [{account: '203001', party: advance.party, debit: amt, credit: 0}, {account: '102001', party: advance.party, debit: 0, credit: amt}]
-      : [{account: '201001', party: advance.party, debit: amt, credit: 0}, {account: '102005', party: advance.party, debit: 0, credit: amt}];
+      ? [{account: '203001', party: advance.party, debit: amt, credit: 0}, {account: receivableControl(), party: advance.party, debit: 0, credit: amt}]
+      : [{account: payableControl(), party: advance.party, debit: amt, credit: 0}, {account: '102005', party: advance.party, debit: 0, credit: amt}];
   }
   function advancesView() {
     const tab = ADV_TAB === 'transactions' ? 'transactions' : 'balances';
@@ -7867,7 +7974,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function onboardingView() {
     const company = SETTINGS_STATE.company;
     const accountCodes = new Set(accounts().map((a) => a.code));
-    const controls = ['102001', '201001', '103001', '202001', '402001'];
+    const controls = [receivableControl(), payableControl(), '103001', '202001', '402001'];
     const customers = PARTIES.filter((p) => p.type === 'customer').length;
     const suppliers = PARTIES.filter((p) => p.type === 'supplier').length;
     const ledgerAccounts = accounts();
@@ -8016,7 +8123,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
           <div class="panel-head"><h2>${e(target)} layout</h2><div class="related"><span class="badge">Version ${layout.version}</span><button type="button" class="button" data-form-layout-reset="${e(target)}">Restore defaults</button></div></div>
           <form data-form-layout-form="${e(target)}" class="panel-body">
             <div class="table-scroll"><table class="form-layout-register"><thead><tr><th>Standard field</th><th>Visible</th><th>Required</th><th>Read-only</th><th>Order</th><th>Default</th><th>Show when</th><th>Field permission</th></tr></thead><tbody>
-              ${standardFields.map(([key, field]) => { const state = layout.fields[key] || {}; const mandatory = Boolean(field.mandatory); return `<tr data-layout-row="${e(key)}"><td><strong>${e(field.label)}</strong><small class="secondary mono">${e(key)}${mandatory ? ' · mandatory' : ''}</small></td><td><input type="checkbox" data-layout-visible ${state.visible !== false ? 'checked' : ''} ${mandatory ? 'disabled' : ''}></td><td><input type="checkbox" data-layout-required ${state.required || mandatory ? 'checked' : ''} ${mandatory ? 'disabled' : ''}></td><td><input type="checkbox" data-layout-readonly ${state.readOnly ? 'checked' : ''}></td><td><input data-layout-order type="number" min="0" max="999" value="${e(state.order || 0)}" class="inline-input"></td><td><input data-layout-default maxlength="40" value="${e(state.defaultValue || '')}" class="inline-input"></td><td><select data-layout-condition-field class="inline-input"><option value="">Always</option>${standardFields.filter(([k]) => k !== key).map(([k, f]) => `<option value="${e(k)}" ${state.conditionField === k ? 'selected' : ''}>${e(f.label)}</option>`).join('')}</select><input data-layout-condition-value maxlength="30" value="${e(state.conditionValue || '')}" placeholder="Value" class="inline-input"></td><td><input data-layout-permission maxlength="40" value="${e(state.permission || '')}" placeholder="field key" class="inline-input"></td></tr>`; }).join('')}
+              ${standardFields.map(([key, field]) => { const state = layout.fields[key] || {}; const mandatory = Boolean(field.mandatory); return `<tr data-layout-row="${e(key)}"><td><strong>${e(field.label)}</strong><small class="secondary mono">${e(key)}${mandatory ? ' · mandatory' : ''}</small></td><td><input type="checkbox" data-layout-visible aria-label="${e(field.label)} visible" ${state.visible !== false ? 'checked' : ''} ${mandatory ? 'disabled' : ''}></td><td><input type="checkbox" data-layout-required aria-label="${e(field.label)} required" ${state.required || mandatory ? 'checked' : ''} ${mandatory ? 'disabled' : ''}></td><td><input type="checkbox" data-layout-readonly aria-label="${e(field.label)} read-only" ${state.readOnly ? 'checked' : ''}></td><td><input data-layout-order aria-label="${e(field.label)} order" type="number" min="0" max="999" value="${e(state.order || 0)}" class="inline-input"></td><td><input data-layout-default aria-label="${e(field.label)} default value" maxlength="40" value="${e(state.defaultValue || '')}" class="inline-input"></td><td><select data-layout-condition-field aria-label="${e(field.label)} condition field" class="inline-input"><option value="">Always</option>${standardFields.filter(([k]) => k !== key).map(([k, f]) => `<option value="${e(k)}" ${state.conditionField === k ? 'selected' : ''}>${e(f.label)}</option>`).join('')}</select><input data-layout-condition-value aria-label="${e(field.label)} condition value" maxlength="30" value="${e(state.conditionValue || '')}" placeholder="Value" class="inline-input"></td><td><input data-layout-permission aria-label="${e(field.label)} field permission" maxlength="40" value="${e(state.permission || '')}" placeholder="field key" class="inline-input"></td></tr>`; }).join('')}
             </tbody></table></div>
             <div class="related"><button class="button primary">Save layout version</button></div>
             <p class="form-note">Conditional fields appear only when the controlling field equals one of the listed values. Permissions are rechecked by server commands; hiding a field is not authorization.</p>
@@ -8392,6 +8499,22 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         rerender();
         return;
       }
+      if (f.dataset.settingsSave === 'defaults') {
+        const v = Object.fromEntries(new FormData(f));
+        const label = (code) => {
+          const account = accounts().find((entry) => entry.code === code);
+          return account ? `${code} · ${account.name}` : code;
+        };
+        if (v.ar) SETTINGS_STATE.sales.receivableControl = label(v.ar);
+        if (v.ap) SETTINGS_STATE.purchases.payableControl = label(v.ap);
+        if (v.inventory) SETTINGS_STATE.inventory.inventoryAccount = label(v.inventory);
+        if (v.rounding) SETTINGS_STATE.inventory.roundingAccount = label(v.rounding);
+        if (v.bank) SETTINGS_STATE.inventory.bankControl = label(v.bank);
+        if (v.cash) SETTINGS_STATE.inventory.cashControl = label(v.cash);
+        notify('Control account mappings saved. New postings use the new accounts; existing documents retain their original mappings.');
+        rerender();
+        return;
+      }
       if (['inventory', 'manufacturing'].includes(f.dataset.settingsSave)) {
         SETTINGS_STATE[f.dataset.settingsSave] = Object.fromEntries(new FormData(f));
         notify('Defaults saved for this session. They now fill the corresponding forms.');
@@ -8656,7 +8779,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     logPaymentSettlement(posPayment);
     validatePaymentProjection(posPayment);
     auditDoc('pos-sale', id, `${profile || 'POS'} · ${money(gross)}`, 'sales');
-    return {id, paymentId: number, totals, change};
+    return {id, paymentId: number, totals, change, issuedIdentity: invoice.issuedIdentity};
   }
 
   function addPosReturn({invoiceId, date, lines = [], reason = 'Customer return', refund = null, till = '', warehouse = '', restock = true, cost = 0}) {
@@ -8709,7 +8832,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const [inventory, cogs] = key.split('|');
       stockPosting.push({account: inventory, party: '', debit: value, credit: 0, location: warehouse}, {account: cogs, party: '', debit: 0, credit: value, location: warehouse});
     }
-    const posReturn = {id: retId, invoiceId: inv.id, date, party: inv.party, net, tax, gross, reason, notes: `POS return${till ? ' · ' + till : ''}`, lines: clean, session: true, source: 'POS', taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES.output, warehouse, restock, restockCost, accountingPolicy: inv.accountingPolicy || {taxAfterDiscount: true}, cost: round2(Number(cost) || 0), postingLines: [{account: '404001', party: '', debit: net, credit: 0}, {account: '202001', party: '', debit: tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: gross}, ...stockPosting]};
+    const returnControl = inv.controlAccount || inv.posting?.controlAccount || receivableControl();
+    const posReturn = {id: retId, invoiceId: inv.id, date, party: inv.party, net, tax, gross, reason, notes: `POS return${till ? ' · ' + till : ''}`, lines: clean, session: true, source: 'POS', taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES.output, warehouse, restock, restockCost, controlAccount: returnControl, accountingPolicy: inv.accountingPolicy || {taxAfterDiscount: true}, cost: round2(Number(cost) || 0), postingLines: [{account: '404001', party: '', debit: net, credit: 0}, {account: '202001', party: '', debit: tax, credit: 0}, {account: returnControl, party: inv.party, debit: 0, credit: gross}, ...stockPosting]};
     RETURNS.sales.push(posReturn);
     logReturn(posReturn);
     let refundId = '';
@@ -8718,7 +8842,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const number = nextDocNumber('payment', date);
       NUMBERING.payment.next = (NUMBERING.payment.next || 1) + 1;
       const refundSub = CASH_BANK.find((c) => c.code === refund.accountCode || c.name === refund.account);
-      PAYMENTS.push({id: number, date, party: inv.party, account: refund.account || '', amount: round2(refund.amount), direction: 'pay', method: refund.method, reference: till, notes: `POS refund ${retId}`, against: retId, allocations: [], advance: 0, tenders: [{...refund, accountControl: refundSub ? refundSub.control : ''}], refundKind: 'sales', session: true});
+      PAYMENTS.push({id: number, date, party: inv.party, account: refund.account || '', amount: round2(refund.amount), direction: 'pay', method: refund.method, reference: till, notes: `POS refund ${retId}`, against: retId, allocations: [], advance: 0, tenders: [{...refund, accountControl: refundSub ? refundSub.control : ''}], refundKind: 'sales', controlAccount: inv.controlAccount || inv.posting?.controlAccount || receivableControl(), session: true});
       refundId = number;
     }
     auditDoc('pos-return', retId, `${inv.id} · ${money(gross)}`, 'sales');
@@ -8728,6 +8852,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
   function abortPosSale(id, paymentId) {
     const at = '2026-11-30';
     const invoice = INVOICES.find((x) => x.id === id);
+    if (invoice && ((invoice.state || 'posted') === 'posted' || PAYMENTS.some((payment) => payment.against === id && !payment.deleted))) throw new Error('A completed POS sale cannot be aborted. Use the governed document cancellation workflow so stock, settlement and accounting effects reverse together.');
     if (invoice) {
       invoice.deleted = true;
       invoice.deletedAt = at;
@@ -8884,7 +9009,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     const entryLines = paymentEntryLines(direction, party.name, allocations);
     runTransaction(() => {
       NUMBERING[numberingKey].next = (NUMBERING[numberingKey].next || 1) + 1;
-      const commandPaymentRecord = {id: number, date: payload.date, party: party.name, account: cash.name, amount: total, withheld: 0, net: total, direction, method: cash.kind === 'cash' ? 'Cash' : 'Bank transfer', reference: payload.reference || '', notes: payload.notes || '', against: allocations.map((a) => a.doc).join(', '), allocations, advance: 0, tenders: allocations.map((a) => ({method: cash.kind, account: cash.name, accountControl: cash.control, reference: '', amount: a.amount})), files: [], session: true, sourceAttribution: {...source, command: isReceipt ? 'payments.receipt.allocate' : 'payments.payment.allocate'}};
+      const commandPaymentRecord = {id: number, date: payload.date, party: party.name, account: cash.name, amount: total, withheld: 0, net: total, direction, method: cash.kind === 'cash' ? 'Cash' : 'Bank transfer', reference: payload.reference || '', notes: payload.notes || '', against: allocations.map((a) => a.doc).join(', '), allocations, advance: 0, tenders: allocations.map((a) => ({method: cash.kind, account: cash.name, accountControl: cash.control, reference: '', amount: a.amount})), files: [], session: true, controlAccount: isReceipt ? receivableControl() : payableControl(), sourceAttribution: {...source, command: isReceipt ? 'payments.receipt.allocate' : 'payments.payment.allocate'}};
       PAYMENTS.push(commandPaymentRecord);
       logPaymentSettlement(commandPaymentRecord);
       validatePaymentProjection(commandPaymentRecord);
@@ -8908,6 +9033,8 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if ((source.state || 'posted') !== 'posted' || (target.state || 'posted') !== 'posted') commandProblem('Both documents must be posted.');
     if (amount > Number(source.credit || 0) + 0.005) commandProblem(`Only ${Number(source.credit || 0).toFixed(2)} credit is available on ${source.id}.`);
     if (amount > Number(target.balance || 0) + 0.005) commandProblem(`The application exceeds the ${Number(target.balance || 0).toFixed(2)} balance on ${target.id}.`);
+    const capacity = creditCapacityProblem({kind, sourceId: source.id, targetId: target.id, amount, date: payload.date});
+    if (capacity) commandProblem(capacity);
     const id = 'CRD-2026-' + String(CREDIT_APPLICATIONS.length + 1).padStart(4, '0');
     runTransaction(() => {
       CREDIT_APPLICATIONS.push({id, date: payload.date, kind, sourceId: source.id, targetId: target.id, party: source.party, amount, sourceAttribution: {type: 'canonical', command: 'payments.credit.allocate'}});
@@ -9086,10 +9213,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         else stockPosting.push({account: inventory, party: '', debit: 0, credit: cost, project: inv.project || '', location: warehouse});
       }
       const valuationDifference = round2(trackedInvoiceNet - trackedCost);
+      const control = inv.controlAccount || inv.posting?.controlAccount || (isSales ? receivableControl() : payableControl());
       const postingLines = isSales
-        ? [{account: '404001', party: '', debit: totals.net, credit: 0}, {account: '202001', party: '', debit: totals.tax, credit: 0}, {account: '102001', party: inv.party, debit: 0, credit: totals.gross}, ...stockPosting]
-        : [{account: '201001', party: inv.party, debit: totals.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: totals.tax}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet}] : []), ...(Math.abs(valuationDifference) > 0.005 ? [{account: '505001', party: '', debit: valuationDifference < 0 ? round2(-valuationDifference) : 0, credit: valuationDifference > 0 ? valuationDifference : 0}] : []), ...stockPosting];
-      const commandReturn = {id: retId, kind, docType: isSales ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: payload.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: payload.reason, notes: payload.notes || '', custom: payload.custom || {}, lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[isSales ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines, accountingPolicy: inv.accountingPolicy || {taxAfterDiscount: true}, sourceAttribution: {...source, command: isSales ? 'sales.return.create' : 'purchasing.return.create'}};
+        ? [{account: '404001', party: '', debit: totals.net, credit: 0}, {account: '202001', party: '', debit: totals.tax, credit: 0}, {account: control, party: inv.party, debit: 0, credit: totals.gross}, ...stockPosting]
+        : [{account: control, party: inv.party, debit: totals.gross, credit: 0}, {account: '104001', party: '', debit: 0, credit: totals.tax}, ...(nonTrackedNet > 0.005 ? [{account: '505001', party: '', debit: 0, credit: nonTrackedNet}] : []), ...(Math.abs(valuationDifference) > 0.005 ? [{account: '505001', party: '', debit: valuationDifference < 0 ? round2(-valuationDifference) : 0, credit: valuationDifference > 0 ? valuationDifference : 0}] : []), ...stockPosting];
+      const commandReturn = {id: retId, kind, docType: isSales ? 'sales-credit-note' : 'purchase-credit-note', invoiceId: inv.id, date: payload.date, party: inv.party, net: totals.net, tax: totals.tax, gross: totals.gross, reason: payload.reason, notes: payload.notes || '', custom: payload.custom || {}, lines, session: true, taxAuthority: inv.taxAuthority || TAX_DEFAULT_AUTHORITIES[isSales ? 'output' : 'input'], warehouse, restockCost: trackedCost, postingLines, controlAccount: control, accountingPolicy: inv.accountingPolicy || {taxAfterDiscount: true}, sourceAttribution: {...source, command: isSales ? 'sales.return.create' : 'purchasing.return.create'}};
       RETURNS[kind].push(commandReturn);
       logReturn(commandReturn);
       if (isSales) { const recovery = recoverCommissionForReturn({invoiceId: inv.id, returnId: retId, base: totals.net, date: payload.date, sourceId: 'RET-' + retId, reason: payload.reason || 'Sales return'}); if (!recovery.ok) throw new Error(recovery.reason); }
@@ -9129,10 +9257,13 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
       const payment = PAYMENTS.find((p) => p.id === payload.document);
       if (!payment) commandProblem('Payment not found.');
       if (payment.state === 'cancelled') return {ok: true, status: 'reconciled', documents: [{type: 'payment', id: payment.id, state: 'cancelled'}], message: `${payment.id} was already cancelled.`, reconciled: true};
-      const cancelled = cancelPaymentRecord(payment, {date: payload.date, sourceId: 'CMD-CANCEL-' + payment.id, reason: payload.reason});
-      if (!cancelled.ok) commandProblem(cancelled.reason);
-      const commissions = reverseCommissionsForPayment({paymentId: payment.id, date: payload.date, sourceId: 'CMD-CANCEL-' + payment.id, reason: payload.reason});
-      if (!commissions.ok) commandProblem(commissions.reason);
+      runTransaction(() => {
+        const cancelled = cancelPaymentRecord(payment, {date: payload.date, sourceId: 'CMD-CANCEL-' + payment.id, reason: payload.reason});
+        if (!cancelled.ok) commandProblem(cancelled.reason);
+        releaseUnsupportedCreditApplications({date: payload.date, reason: `Source payment ${payment.id} cancelled`});
+        const commissions = reverseCommissionsForPayment({paymentId: payment.id, date: payload.date, sourceId: 'CMD-CANCEL-' + payment.id, reason: payload.reason});
+        if (!commissions.ok) commandProblem(commissions.reason);
+      }, 'command-payment-cancel');
       auditDoc('command-cancel', payment.id, payload.reason, 'payment');
       return {ok: true, status: 'cancelled', documents: [{type: 'payment', id: payment.id, state: 'cancelled'}], totals: null, message: `${payment.id} cancelled; unallocated funds and history retained.`};
     }
@@ -9162,8 +9293,10 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!payload.reason) commandProblem('A reversal reason is required.');
     const original = journalDocs().find((d) => d.id === payload.journal) || J.session.find((d) => d.id === payload.journal);
     if (!original) commandProblem('Journal not found.');
+    if ((original.state || 'posted') !== 'posted') commandProblem('Only a posted journal has an effect to reverse.');
     if (original.date && String(payload.date) < String(original.date)) commandProblem(`A reversal dated ${payload.date} cannot precede the original journal dated ${original.date}.`);
     if (CANCELLED.has(original.id)) commandProblem('The original journal is cancelled; no reversal is required.');
+    if (J.session.some((row) => row.reversalOf === original.id && !CANCELLED.has(row.id))) commandProblem(`A reversal for ${original.id} is already retained; one source can have only one active reversal.`);
     const id = 'JE-2026-R' + String(900 + J.session.length + 1);
     const reversal = {id, date: payload.date, narrative: `Reversal of ${original.id} · ${payload.reason}`, party: original.party || '', source: 'Reversal', subtype: 'Reversal', reference: original.reference || original.id, location: original.location || 'HQ', state: 'draft', reversalOf: original.id, lines: (original.lines || []).map((l) => ({account: l.account, debit: l.credit, credit: l.debit, party: l.party || '', project: l.project || '', location: l.location || 'HQ', costCentre: l.costCentre || ''})), sourceAttribution: {...source, command: 'document.reverse'}};
     J.session.push(reversal);
@@ -9249,7 +9382,103 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     taxAudit('command draft', id, 'Draft prepared by canonical command; no tax effect');
     return {ok: true, status: 'draft', documents: [{type: 'tax-entry', id, state: 'draft'}], totals: {amount}, message: `Draft tax entry ${id} prepared with no tax effect until submitted and posted in Core.`};
   }
+  function commandDocumentSubmit(payload) {
+    const kind = payload.kind === 'purchase' ? 'purchase' : 'sales';
+    const invoice = INVOICES.find((row) => row.id === payload.document && row.kind === kind && !row.deleted);
+    if (!invoice) throw new Error(`Document ${payload.document} was not found.`);
+    if (!['draft', 'returned'].includes(invoice.state || 'draft')) throw new Error(`Document ${invoice.id} is ${invoice.state || 'posted'}; only a draft or returned document can be submitted.`);
+    invoice.state = 'pending';
+    const request = approvalRequest(invoice, kind);
+    auditDoc('submit', invoice.id, `Submitted for approval ${request.id}`, kind);
+    return {ok: true, status: 'pending', documents: [{type: kind === 'sales' ? 'sales-invoice' : 'purchase-bill', id: invoice.id, state: 'pending'}, {type: 'approval', id: request.id, state: request.status}], totals: {amount: request.amount}, message: `${invoice.id} submitted for approval as ${request.id}.`};
+  }
+  function commandDocumentDelete(payload) {
+    const kind = payload.kind === 'purchase' ? 'purchase' : 'sales';
+    const invoice = INVOICES.find((row) => row.id === payload.document && row.kind === kind && !row.deleted);
+    if (!invoice) throw new Error(`Document ${payload.document} was not found.`);
+    if ((invoice.state || 'posted') !== 'cancelled') throw new Error('Cancel the document before deleting it.');
+    const links = invoiceLinks(invoice.id, kind);
+    if (links.payments.length || links.stock.length || links.returns.length || links.advances.length) throw new Error('Linked settlements, stock, returns or advances remain. Resolve them before deletion.');
+    invoice.deleted = true; invoice.deletedAt = payload.date; invoice.deletionReason = payload.reason;
+    auditDoc('delete', invoice.id, payload.reason, kind);
+    return {ok: true, status: 'deleted', documents: [{type: kind === 'sales' ? 'sales-invoice' : 'purchase-bill', id: invoice.id, state: 'deleted'}], totals: null, message: `${invoice.id} logically deleted; identity and audit retained.`};
+  }
+  function commandOrderInvoice(payload) {
+    const id = addInvoiceFromOrder(payload);
+    const invoice = INVOICES.find((row) => row.id === id);
+    return {ok: true, status: 'draft', documents: [{type: payload.kind === 'purchase' ? 'purchase-bill' : 'sales-invoice', id, state: 'draft'}], totals: {net: invoice?.net || 0, tax: invoice?.tax || 0, gross: invoice?.gross || 0}, message: `Draft ${id} created from ${payload.order || 'order'}.`};
+  }
+  function commandSettingsUpdate(payload) {
+    const result = updateSettingsSection(payload.section, payload.patch || {}, {reason: payload.reason || '', actor: currentUser().name});
+    return {ok: true, status: 'updated', documents: [{type: 'settings', id: payload.section, state: 'updated'}], totals: null, changed: result.after, message: `Settings ${payload.section} updated with ${Object.keys(result.after).length} changed value(s).`};
+  }
+  function commandAccessRoleSave(payload) {
+    if (!adminCan('manageRoles')) throw new Error('The current identity has no administrative role-management capability.');
+    const role = saveRole(payload.role || {});
+    return {ok: true, status: role.id ? 'updated' : 'created', documents: [{type: 'access-role', id: role.id, state: role.protected ? 'protected' : 'active'}], totals: null, message: `Role ${role.name} saved.`};
+  }
+  function commandAccessUserSave(payload) {
+    if (!adminCan('manageUsers')) throw new Error('The current identity has no administrative user-management capability.');
+    const user = saveUser(payload.user || {});
+    return {ok: true, status: user.id ? 'updated' : 'invited', documents: [{type: 'access-user', id: user.id, state: user.status}], totals: null, message: `User ${user.name} saved.`};
+  }
+  function commandAccessAdminDelegate(payload) {
+    if (!adminCan('manageUsers') && !adminCan('manageApprovalAuthority')) throw new Error('The current identity has no administrative delegation capability.');
+    const capabilities = delegateAdmin({userId: payload.userId, capabilities: payload.capabilities || [], reason: payload.reason});
+    return {ok: true, status: 'updated', documents: [{type: 'access-delegation', id: payload.userId, state: 'active'}], totals: null, capabilities, message: `Administrative capabilities updated for ${payload.userId}.`};
+  }
+  function commandPrintSave(payload) {
+    const format = savePrintFormat(payload.format, payload.patch || {}, {summary: payload.summary || 'Template saved', actor: currentUser().name});
+    return {ok: true, status: 'updated', documents: [{type: 'print-template', id: format.id, version: format.version, state: format.status}], totals: null, message: `Print format ${format.id} saved as version ${format.version}.`};
+  }
+  function commandJournalUpdate(payload) {
+    const ok = updateJournalDoc(payload.journal, {date: payload.date || undefined, narrative: payload.narrative || undefined, reference: payload.reference || undefined, lines: payload.lines || undefined});
+    if (!ok) throw new Error(`Journal ${payload.journal} is not in the draft register.`);
+    return {ok: true, status: 'draft', documents: [{type: 'journal', id: payload.journal, state: 'draft'}], totals: null, message: `Draft journal ${payload.journal} updated.`};
+  }
+  function commandJournalCancel(payload, source = {}) {
+    cancelJournalDoc(payload.journal, payload.date, payload.reason);
+    auditDoc('command-journal-cancel', payload.journal, payload.reason, 'journal');
+    return {ok: true, status: 'cancelled', documents: [{type: 'journal', id: payload.journal, state: 'cancelled'}], totals: null, message: `Journal ${payload.journal} cancelled; history retained.`};
+  }
+  function commandJournalDelete(payload) {
+    deleteJournalDoc(payload.journal, payload.date);
+    auditDoc('command-journal-delete', payload.journal, payload.reason || 'Logical deletion', 'journal');
+    return {ok: true, status: 'deleted', documents: [{type: 'journal', id: payload.journal, state: 'deleted'}], totals: null, message: `Journal ${payload.journal} logically deleted; identity and audit retained.`};
+  }
+  function commandJournalDuplicate(payload) {
+    const id = duplicateJournalDoc(payload.journal);
+    if (!id) throw new Error(`Journal ${payload.journal} was not found.`);
+    return {ok: true, status: 'draft', documents: [{type: 'journal', id, state: 'draft'}], totals: null, message: `Journal ${payload.journal} duplicated into draft ${id}.`};
+  }
+  function commandPosSale(payload) {
+    const result = addPosSale(payload);
+    return {ok: true, status: 'posted', documents: [{type: 'pos-sale', id: result.id, payment: result.paymentId, change: result.change}], totals: {...result.totals, change: result.change}, change: result.change, message: `POS sale ${result.id} completed and settled.`};
+  }
+  function commandPosReturn(payload) {
+    const result = addPosReturn({invoiceId: payload.invoice, date: payload.date, reason: payload.reason, lines: payload.lines, refund: payload.refund || null, till: payload.till || '', warehouse: payload.warehouse || ''});
+    return {ok: true, status: 'posted', documents: [{type: 'pos-return', id: result.id, refund: result.refundId || ''}], totals: {net: result.net, tax: result.tax, gross: result.gross}, message: `POS return ${result.id} retained${result.refundId ? ' with refund ' + result.refundId : ''}.`};
+  }
+  function commandPosAbort(payload) {
+    abortPosSale(payload.sale, payload.payment || '');
+    return {ok: true, status: 'cancelled', documents: [{type: 'pos-sale', id: payload.sale, state: 'aborted'}], totals: {}, message: `POS attempt ${payload.sale} aborted.`};
+  }
   const commandApi = {
+    'settings.update': commandSettingsUpdate,
+    'access.role.save': commandAccessRoleSave,
+    'access.user.save': commandAccessUserSave,
+    'access.admin.delegate': commandAccessAdminDelegate,
+    'document.submit': commandDocumentSubmit,
+    'document.delete': commandDocumentDelete,
+    'sales.order.invoice.create': commandOrderInvoice,
+    'print.template.save': commandPrintSave,
+    'accounting.journal.update': commandJournalUpdate,
+    'accounting.journal.cancel': commandJournalCancel,
+    'accounting.journal.delete': commandJournalDelete,
+    'accounting.journal.duplicate': commandJournalDuplicate,
+    'pos.sale.complete': commandPosSale,
+    'pos.return.create': commandPosReturn,
+    'pos.sale.abort': commandPosAbort,
     'sales.invoice.create': (payload, source) => commandInvoice('sales', payload, source),
     'purchasing.bill.create': (payload, source) => commandInvoice('purchase', payload, source),
     'accounting.journal.prepare': commandJournal,
