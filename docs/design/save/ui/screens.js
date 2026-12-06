@@ -3865,7 +3865,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         const creditApplied = creditAppliedTo(r.id, asOf);
         const creditUsed = creditUsedFrom(r.id, asOf);
         const outstanding = round2(Number(r.netDue ?? r.gross) - Number(r.returned || 0) - Number(r.paid || 0) + refunded - creditApplied + creditUsed);
-        return {...r, state: effectiveState, refunded, creditApplied, creditUsed, balance: round2(Math.max(outstanding, 0)), credit: round2(Math.max(-outstanding, 0))};
+        return {...r, state: effectiveState, refunded, creditApplied, creditUsed, signedBalance: outstanding, balance: round2(Math.max(outstanding, 0)), credit: round2(Math.max(-outstanding, 0))};
       })
       .filter((r) => {
         const partyRec = PARTIES.find((p) => p.name === r.party);
@@ -8958,9 +8958,11 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
     if (!accessCan(...pagePermission)) return {ok: false, status: 'rejected', reason: `The current user cannot read ${token}.`, documents: []};
     const limit = Math.min(Math.max(Number(payload.limit) || 200, 1), 1000);
     const from = filters.from || range().from;
-    const to = filters.to || range().to;
-    const asOf = filters.asOf || to;
-    if (String(asOf) > String(to)) return {ok: false, status: 'rejected', reason: 'The as-at date cannot be after the report end date.', documents: []};
+    const requestedTo = filters.to || range().to;
+    // An explicit as-at date governs the historical position and therefore the
+    // effective period end. The requested end is retained for traceability.
+    const to = filters.asOf ? filters.asOf : requestedTo;
+    const asOf = to;
     const text = String(filters.q || filters.party || filters.account || filters.item || '').toLowerCase();
     const within = (date) => (!from || String(date || '') >= String(from)) && (!to || String(date || '') <= String(to));
     const matches = (...parts) => !text || parts.filter(Boolean).join(' ').toLowerCase().includes(text);
@@ -8969,7 +8971,7 @@ export function createScreens({getCompany, range, navigate, notify, accounts, tr
         .filter((row) => (!filters.type || row.type === filters.type) && (!filters.group || row.group === filters.group) && (!filters.account || row.code === filters.account) && matches(row.code, row.name, row.group, row.type));
       const debit = round2(data.reduce((n, row) => n + Number(row.closingDebit || 0), 0));
       const credit = round2(data.reduce((n, row) => n + Number(row.closingCredit || 0), 0));
-      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, debit, credit, from, to, asOf}, data: data.slice(0, limit)};
+      return {ok: true, status: 'read', documents: [], totals: {rows: data.length, debit, credit, from, to, asOf, requestedTo}, data: data.slice(0, limit)};
     }
     if (token === 'profit-loss') {
       const tb = trial(postedDocs(asOf), {from, to}, accounts());

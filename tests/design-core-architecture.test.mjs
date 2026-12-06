@@ -503,3 +503,20 @@ test('cancelling a credit target releases the application without rewriting the 
   assert.equal(screens.invoiceRows('sales', '2026-11-30').find((row) => row.id === sourceId).credit, 500);
   assert.equal(screens.coreReconciliation('2026-11-30').receivables.difference, 0);
 });
+
+
+test('a paid supplier bill return is retained as a supplier credit and reconciles AP', () => {
+  setCurrentUser('u-owner');
+  const bill = screens.commands['purchasing.bill.create']({party: 'Willow Supplies', date: '2026-11-12', due: '2026-11-12', reference: 'SUP-CREDIT-INV', lines: [{item: 'ITM-PACK', account: '103001', qty: 1, price: 500, tax: 0}]});
+  assert.equal(bill.ok, true, bill.reason);
+  postInvoice('purchase', bill.documents[0].id);
+  const paid = screens.commands['payments.payment.allocate']({party: 'Willow Supplies', date: '2026-11-15', cashAccount: 'CB-0001', reference: 'SUP-CREDIT-PAY', allocations: [{document: bill.documents[0].id, amount: 500}]});
+  assert.equal(paid.ok, true, paid.reason);
+  const returned = screens.commands['purchasing.return.create']({invoice: bill.documents[0].id, date: '2026-11-16', reason: 'Supplier credit return', lines: [{sourceLine: 1, qty: 1}]});
+  assert.equal(returned.ok, true, returned.reason);
+  const row = screens.invoiceRows('purchase', '2026-11-30').find((entry) => entry.id === bill.documents[0].id);
+  assert.equal(row.credit, 500);
+  const reconciliation = screens.coreReconciliation('2026-11-30').payables;
+  assert.equal(reconciliation.credits, 500);
+  assert.equal(reconciliation.difference, 0);
+});

@@ -273,12 +273,13 @@ Governing direction: the independent supervisor's second review of `f213087` / i
 
 ### 9.3 Verification position
 
-- `npm run design:test`: **318 tests / 318 pass / 0 fail**.
-- Retained architecture regressions: 27 tests.
+- `npm run design:test`: **319 tests / 319 pass / 0 fail**.
+- Retained architecture regressions: 28 tests.
 - Command catalogue: 32 commands, including `payments.credit.allocate` and `inventory.revalue`.
 - `npm run check`: PASS; plan validation PASS; native scope 71/71 pass.
-- Full browser and route audit: recorded in `CORE-COMPLETION-EVIDENCE-2026-12-05.md` §7 after the
-  final rerun.
+- Full browser suite: **54/54 journeys pass**.
+- `npm run design:audit`: 220 business routes / 1,320 checks; 102 portal routes; 0 failures at
+  1440/768/390 light/dark.
 
 ### 9.4 Remaining gap
 

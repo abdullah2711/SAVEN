@@ -242,13 +242,13 @@ This addendum records corrections after the independent review of `f213087` / im
 
 | Check | Result |
 |---|---|
-| `npm run design:test` | **318 tests / 318 pass / 0 fail** |
+| `npm run design:test` | **319 tests / 319 pass / 0 fail** |
 | `npm run check` | PASS: 212 JavaScript files parsed; capability runtime matches contract |
 | `python3 tools/validate_plan.py` | PASS: 269 requirements, 20 families |
 | `npm run native:test` | 71/71 pass (retained native scope) |
 | Targeted browser journeys after the final correction | POS, invoice, stock, WIP release, procure-to-pay, trial, order-to-cash, payment lifecycle, lifecycle and document actions pass |
-| Full browser suite | Rerun result recorded in the final checkpoint |
-| `npm run design:audit` | Existing 220-route/1,320-check audit retained; rerun recorded in the final checkpoint |
+| Full browser suite | **54/54 journeys pass** |
+| `npm run design:audit` | 220 business routes / 1,320 checks; 102 portal routes; 0 failures at 1440/768/390 light/dark |
 
 ### 7.4 Boundaries
 

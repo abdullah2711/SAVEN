@@ -2020,4 +2020,6 @@ Studio pricing/application-seat packaging remain owner decisions.
 - Settlement: invoice rows expose signed `credit`; reconciliation expects `open − credits`; refunds reduce credit; `payments.credit.allocate` reallocates same-party credit as dated evidence; cancellation releases credit applications.
 - Reporting: as-at journal reads exclude later documents; a 1–30 Nov trial with as-of 10 Nov equals the 1–10 Nov position.
 - Command catalogue: 32 commands (`inventory.revalue`, `payments.credit.allocate`). Backend handover §13 records precise types, stream propagation, residual allocation, credit application and as-at read contracts.
-- Verification: **318/318 design tests**; 10 targeted browser journeys pass; full suite and route audit rerun recorded in the next checkpoint. No acceptance or production claim.
+- Verification: **319/319 design tests**; full browser suite **54/54**; route audit 220 business
+  routes/1,320 checks and 102 portal routes with 0 failures; native 71/71; check and plan validation
+  pass. No acceptance or production claim.
