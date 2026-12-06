@@ -249,7 +249,7 @@ This addendum records corrections after the independent review of `f213087` / im
 | `python3 tools/validate_plan.py` | PASS: 269 requirements, 20 families |
 | `npm run native:test` | 71/71 pass (retained native scope) |
 | Targeted browser journeys after the final correction | POS, invoice, stock, WIP release, procure-to-pay, trial, order-to-cash, payment lifecycle, lifecycle and document actions pass |
-| Full browser suite | **54/54 journeys pass** |
+| Full browser suite | **54/54 journeys pass at `89223e2`; 11 targeted journeys pass after final `7286fe7` changes** |
 | `npm run design:audit` | 220 business routes / 1,320 checks; 102 portal routes; 0 failures at 1440/768/390 light/dark |
 
 ### 7.4 Boundaries

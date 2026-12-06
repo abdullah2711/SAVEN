@@ -280,7 +280,8 @@ Governing direction: the independent supervisor's second review of `f213087` / i
 - Second-review main implementation `89223e2`; final code/verification checkpoint `7286fe7` (pushed);
   documentation checkpoint follows.
 - `npm run check`: PASS; plan validation PASS; native scope 71/71 pass.
-- Full browser suite: **54/54 journeys pass**.
+- Full browser suite: **54/54 journeys pass at `89223e2`; 11 targeted journeys pass after the final
+  `7286fe7` changes.**
 - `npm run design:audit`: 220 business routes / 1,320 checks; 102 portal routes; 0 failures at
   1440/768/390 light/dark.
 
