@@ -160,7 +160,8 @@ retained as history; this section records the current implementation position. N
 claimed.
 
 Repository checkpoint at the start of this increment: `d5785c7`. Final implementation checkpoint:
-`4786c4e` (pushed; substantive closure commit `2fbaf37`).. Work remains on `opencode/design-theme-v1`; this documentation checkpoint
+`4786c4e` (pushed; substantive closure commit `2fbaf37`). Work remains on
+`opencode/design-theme-v1`; this documentation checkpoint
 follows.
 
 ### 8.1 Independently reproduced findings and correction position
@@ -276,6 +277,7 @@ Governing direction: the independent supervisor's second review of `f213087` / i
 - `npm run design:test`: **319 tests / 319 pass / 0 fail**.
 - Retained architecture regressions: 28 tests.
 - Command catalogue: 32 commands, including `payments.credit.allocate` and `inventory.revalue`.
+- Second-review implementation `89223e2`; verification/docs checkpoint `7286fe7` (pushed).
 - `npm run check`: PASS; plan validation PASS; native scope 71/71 pass.
 - Full browser suite: **54/54 journeys pass**.
 - `npm run design:audit`: 220 business routes / 1,320 checks; 102 portal routes; 0 failures at
