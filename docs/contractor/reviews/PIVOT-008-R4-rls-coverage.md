@@ -26,7 +26,7 @@ The new focused test asserts child and view diagnostics for direct login access,
 
 ## Evidence and limits
 
-Reviewer checked the exact R4 delta and verified that the worker's re-run commit `f9a9868` and delivery head have identical database and test files. The JavaScript and manifest check passed for 176 files. The isolated static contract test passed under Node 24.19.0 with existing workspace dependencies. The original review checkout lacked the local `pg` dependency.
+Reviewer checked the exact R4 delta. The SQL, database README and focused tests are within TOUCH. The other two changes are the contractor delivery and checkpoint records. The worker's rerun commit `f9a9868` and delivery head have identical database, test, script and workflow files. The JavaScript and manifest check passed for 176 files. The isolated static contract test passed under Node 24.19.0 in a temporary copy with existing workspace dependencies. The delivery checkout lacked the local `pg` dependency.
 
 Worker reports all three DONE WHEN commands passing, 7/7 focused tests and 122/122 dependent tests on disposable loopback PostgreSQL 18.6 and Node 24.19.0. PostgreSQL execution is worker evidence. The earlier timing-sensitive PIVOT-007 failure remains disclosed and its cause is unconfirmed. GitHub-hosted execution and branch protection remain unverified.
 
