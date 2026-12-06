@@ -11,7 +11,7 @@ Date: 06 December 2026. Round-end checkpoint. Not merged.
   `/home/esc/saven/wt-pivot-008`.
 - Prior implementations: R0 `2bb9dec`/`6ec3efa`; R1 `c6eb6ab`/`80978be`; R2
   `f003af7`/`a742bfc`; R3 `cd29914b7b89923ede3a1f85604ebf90f9cb0603`.
-- R4 implementation: `f720a7a2987533231ec65770223392cbb2646577`.
+- R4 implementation: `7781b0e0edd0b5ef2cf43c9a7a8c41c4eb007094`.
 - TOUCH: `db/postgres/99-ci-rls-coverage.sql`, `scripts/verify-pg-rls.mjs`,
   `scripts/check.mjs`, `.github/workflows/postgres-pivot.yml`,
   `tests/pivot-008-coverage.test.mjs`, `db/postgres/README.md`.
@@ -39,8 +39,10 @@ Date: 06 December 2026. Round-end checkpoint. Not merged.
 2. **Direct login authority fails closed.** A direct login grant on a tenant-reachable
    object outside `tenant_data`/`auth`/`operator` is
    `LOGIN_DIRECT_REACHABLE_PRIVILEGE` (relation and column), preserving the rule that
-   runtime authority must be assumed through `SET ROLE`. Covered-schema direct grants keep
-   `LOGIN_DIRECT_COVERED_PRIVILEGE`.
+   runtime authority must be assumed through `SET ROLE`. Relation coverage includes
+   `SELECT`/`INSERT`/`UPDATE`/`DELETE` plus `TRUNCATE`/`REFERENCES`/`TRIGGER`; column
+   coverage includes `SELECT`/`INSERT`/`UPDATE`/`REFERENCES`. Covered-schema direct grants
+   keep `LOGIN_DIRECT_COVERED_PRIVILEGE`.
 3. **Behavioral/CLI evidence.** Committed `public.p8_login_live` child, forced RLS, true
    permissive/restrictive policies, direct `SELECT` to the NOINHERIT customer login: the
    login reads as itself (`own 1 / foreign 1`), CLI exits nonzero with
@@ -72,7 +74,7 @@ created, reused or renumbered; the gate is read-only.
 
 ## Exact next step
 
-1. Codex re-reviews implementation `f720a7a` against the R3 review's associated-login
+1. Codex re-reviews implementation `7781b0e` against the R3 review's associated-login
    correction.
 2. Dispatcher relays any remaining findings; fixes stay on this branch.
 3. No merge without the human-approved dispatcher command.

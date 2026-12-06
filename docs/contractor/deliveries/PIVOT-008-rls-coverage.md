@@ -8,7 +8,7 @@ Date: 06 December 2026. Worker A. Status: R4 bounded associated-login correction
 - Reviews: `719034b` (R0), `3b23f41` (R1), `7dee232` (`docs/contractor/reviews/PIVOT-008-R2-rls-coverage.md`, R2), `e4736a5` (`docs/contractor/reviews/PIVOT-008-R3-rls-coverage.md`, R4 request)
 - Base: `testing-1` @ `fae227b`
 - Prior implementations: R0 `2bb9dec`/`6ec3efa`; R1 `c6eb6ab`/`80978be`; R2 `f003af7`/`a742bfc`; R3 `cd29914b7b89923ede3a1f85604ebf90f9cb0603`
-- R4 implementation: `f720a7a2987533231ec65770223392cbb2646577`
+- R4 implementation: `7781b0e0edd0b5ef2cf43c9a7a8c41c4eb007094`
 - Branch: `opencode/pivot-008-rls-coverage`; worktree `/home/esc/saven/wt-pivot-008`
 - Environment: Node `v24.19.0` (`/home/esc/saven/.tools/node-v24.19.0-linux-x64/bin`), PostgreSQL `18.6`, loopback cluster `127.0.0.1:55435`, `SAVEN_PIVOT_TEST_CLUSTER=1`, admin `esc`, `PGADMIN_DATABASE=postgres`
 - Working tree: only untracked `node_modules` (local symlink, not committed)
@@ -81,7 +81,9 @@ policy checks evaluate a direct login path. It does **not** treat the login as t
 role or grant it authority: a direct login grant on a tenant-reachable object outside the
 three application schemas is independently refused as
 `LOGIN_DIRECT_REACHABLE_PRIVILEGE`, with relation and column diagnostics, so runtime
-authority must still be assumed through `SET ROLE`. Direct grants on the three covered
+authority must still be assumed through `SET ROLE`. Relation coverage includes
+`SELECT`/`INSERT`/`UPDATE`/`DELETE` plus `TRUNCATE`/`REFERENCES`/`TRIGGER`; column coverage
+includes `SELECT`/`INSERT`/`UPDATE`/`REFERENCES`. Direct grants on the three covered
 schemas keep their existing `LOGIN_DIRECT_COVERED_PRIVILEGE` diagnostic.
 
 Committed test evidence (`PIVOT-008 associated login authority: direct reachable grants fail
@@ -89,8 +91,9 @@ closed while SET ROLE stays green`):
 
 - Catalog: direct `SELECT (code)` on a public child → `UNSAFE_PARTITION_PATH …:SELECT` and
   `LOGIN_DIRECT_REACHABLE_PRIVILEGE …code:SELECT`; direct `INSERT` → the write analogue;
-  direct `SELECT` on a public view whose owner is SUPERUSER/BYPASSRLS → `UNSAFE_VIEW_OWNER`
-  and the direct-login violation.
+  direct `TRUNCATE` → `LOGIN_DIRECT_REACHABLE_PRIVILEGE …:TRUNCATE`; direct `SELECT` on a
+  public view whose owner is SUPERUSER/BYPASSRLS → `UNSAFE_VIEW_OWNER` and the direct-login
+  violation.
 - Committed actual-CLI negative: `public.p8_login_live` inherits `tenant_data.accounts`,
   forced RLS, permissive/restrictive `USING/WITH CHECK true`, direct `SELECT` to the
   fixture's NOINHERIT customer login (not to `customer_app`). The login reads as itself
@@ -102,7 +105,7 @@ closed while SET ROLE stays green`):
   `own 2 / foreign 0` and the CLI exits 0. Existing runtime-role child, column, multi-level
   and security-invoker controls remain unchanged.
 
-## Gate evidence (commands after `f720a7a`)
+## Gate evidence (commands after `7781b0e`)
 
 ```text
 $ node -v
