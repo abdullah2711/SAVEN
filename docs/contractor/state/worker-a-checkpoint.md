@@ -11,7 +11,7 @@ Date: 06 December 2026. Round-end checkpoint. Not merged.
   `/home/esc/saven/wt-pivot-008`.
 - Prior implementations: R0 `2bb9dec`/`6ec3efa`; R1 `c6eb6ab`/`80978be`; R2
   `f003af7`/`a742bfc`; R3 `cd29914b7b89923ede3a1f85604ebf90f9cb0603`.
-- R4 implementation: `7781b0e0edd0b5ef2cf43c9a7a8c41c4eb007094`.
+- R4 implementation: `f720a7a2987533231ec65770223392cbb2646577` + `7781b0e0edd0b5ef2cf43c9a7a8c41c4eb007094`.
 - TOUCH: `db/postgres/99-ci-rls-coverage.sql`, `scripts/verify-pg-rls.mjs`,
   `scripts/check.mjs`, `.github/workflows/postgres-pivot.yml`,
   `tests/pivot-008-coverage.test.mjs`, `db/postgres/README.md`.

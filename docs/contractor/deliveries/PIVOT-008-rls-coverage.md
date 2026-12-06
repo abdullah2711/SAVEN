@@ -8,7 +8,7 @@ Date: 06 December 2026. Worker A. Status: R4 bounded associated-login correction
 - Reviews: `719034b` (R0), `3b23f41` (R1), `7dee232` (`docs/contractor/reviews/PIVOT-008-R2-rls-coverage.md`, R2), `e4736a5` (`docs/contractor/reviews/PIVOT-008-R3-rls-coverage.md`, R4 request)
 - Base: `testing-1` @ `fae227b`
 - Prior implementations: R0 `2bb9dec`/`6ec3efa`; R1 `c6eb6ab`/`80978be`; R2 `f003af7`/`a742bfc`; R3 `cd29914b7b89923ede3a1f85604ebf90f9cb0603`
-- R4 implementation: `7781b0e0edd0b5ef2cf43c9a7a8c41c4eb007094`
+- R4 implementation: `f720a7a2987533231ec65770223392cbb2646577` (endpoint profile) + `7781b0e0edd0b5ef2cf43c9a7a8c41c4eb007094` (destructive relation/column breadth)
 - Branch: `opencode/pivot-008-rls-coverage`; worktree `/home/esc/saven/wt-pivot-008`
 - Environment: Node `v24.19.0` (`/home/esc/saven/.tools/node-v24.19.0-linux-x64/bin`), PostgreSQL `18.6`, loopback cluster `127.0.0.1:55435`, `SAVEN_PIVOT_TEST_CLUSTER=1`, admin `esc`, `PGADMIN_DATABASE=postgres`
 - Working tree: only untracked `node_modules` (local symlink, not committed)
