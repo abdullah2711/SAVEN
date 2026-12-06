@@ -58,6 +58,9 @@ Date: 06 December 2026. Round-end checkpoint. Not merged.
 - `node scripts/check.mjs --postgres` → `PASS: PIVOT-008 RLS/privilege coverage found no violation in 55435; installed authority protocol accepted.`
 - `DONE_WHEN_EXIT=0`.
 - Regression `pivot-004/005/006/007` + `auth-006/007` → **122/122** pass under Node 24.19.0.
+- Re-verified independently on 06 December 2026 from pushed tree `f9a9868`: static check
+  pass, focused suite **7/7**, `--postgres` exit 0, regressions **122/122**; no remaining
+  correction identified against the R3 review's single bounded request.
 - Host default `node` is v22.23.5; the auth suites fail there on the Node 24 `argon2`
   crypto export. Gates were run with the Node 24.19.0 toolchain path above; this is an
   environment difference, not a contract change. Prior PIVOT-007 timing transient did not

@@ -143,6 +143,47 @@ The gates were run with `/home/esc/saven/.tools/node-v24.19.0-linux-x64/bin` fir
 Node 24 `argon2` crypto export. That is an environment-toolchain difference, not a change
 in this contract; the recorded gate and regression runs above are Node 24.19.0.
 
+### Independent re-verification (WORKER-A, 06 December 2026)
+
+The R3 review's single bounded correction was re-checked against the pushed tree at
+`f9a9868` (`f720a7a` + `7781b0e` implementation, with the two documentation commits).
+The three DONE WHEN commands were re-run from a clean working tree with only the untracked
+local `node_modules` symlink, `PATH` set to `/home/esc/saven/.tools/node-v24.19.0-linux-x64/bin`,
+`PGPORT=55435`, `PGHOST=127.0.0.1`, `PGUSER=esc`, `PGADMIN_DATABASE=postgres` and
+`SAVEN_PIVOT_TEST_CLUSTER=1`:
+
+```text
+$ node scripts/check.mjs
+PASS: 176 JavaScript files parsed; package manifest valid.
+
+$ node --test tests/pivot-008-coverage.test.mjs
+✔ ... (7 tests, including "PIVOT-008 associated login authority: direct reachable grants fail closed while SET ROLE stays green")
+ℹ tests 7
+ℹ pass 7
+ℹ fail 0
+
+$ node scripts/check.mjs --postgres
+PASS: 176 JavaScript files parsed; package manifest valid.
+PASS: PIVOT-008 RLS/privilege coverage found no violation in 55435; installed authority protocol accepted.
+$ echo $?
+0
+
+$ node --test tests/pivot-004-rls.test.mjs tests/pivot-005-immutability.test.mjs \
+      tests/pivot-006-audit.test.mjs tests/pivot-007-operator-access.test.mjs \
+      tests/auth-006-context.test.mjs tests/auth-007-access.test.mjs
+ℹ tests 122
+ℹ pass 122
+ℹ fail 0
+```
+
+No additional correction was required. The review's counterexample path is covered: the
+direct-login grant on a NOINHERIT associated login is visible to the endpoint profile, the
+login can observe a seeded foreign row as itself, the CLI refuses with
+`LOGIN_DIRECT_REACHABLE_PRIVILEGE` and `UNSAFE_PARTITION_PATH`, the rows are retained, and
+the no-direct-grant canonical `SET ROLE` control is green. The previously disclosed
+limits, including the PIVOT-007 timing transient and the excluded deployment-hardening
+surface, are unchanged and are not claimed as resolved by this re-run.
+
 ### Prior transient — exact evidence and hypothesis
 
 The R2 handoff disclosed one first-run failure in `tests/pivot-007-operator-access.test.mjs`:
