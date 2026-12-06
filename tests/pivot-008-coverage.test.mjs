@@ -870,6 +870,17 @@ test('PIVOT-008 associated login authority: direct reachable grants fail closed 
       rowsContain(writeRows, 'LOGIN_DIRECT_REACHABLE_PRIVILEGE', /public\.p8_login_write_child:INSERT/),
       kinds(writeRows),
     );
+
+    // Destructive relation privileges are not read/write policy operations but are still
+    // usable direct authority on a reachable child, so they fail closed as well.
+    const truncateRows = await probe(db, [
+      'CREATE TABLE public.p8_login_truncate_child () INHERITS (tenant_data.accounts)',
+      `GRANT TRUNCATE ON public.p8_login_truncate_child TO ${login}`,
+    ]);
+    assert.ok(
+      rowsContain(truncateRows, 'LOGIN_DIRECT_REACHABLE_PRIVILEGE', /public\.p8_login_truncate_child:TRUNCATE/),
+      kinds(truncateRows),
+    );
     assert.ok(
       rowsContain(writeRows, 'LOGIN_DIRECT_REACHABLE_PRIVILEGE', /public\.p8_login_write_child\.title:UPDATE/),
       kinds(writeRows),

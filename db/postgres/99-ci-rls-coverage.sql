@@ -503,7 +503,7 @@ reachable_login_relation_privileges AS (
   FROM runtime_logins rl
   JOIN reachable_relation_acls ra ON ra.grantee = rl.oid
   JOIN reachable_relation_details rd ON rd.oid = ra.rel_oid
-  WHERE ra.privilege IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+  WHERE ra.privilege IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER')
     AND NOT EXISTS (SELECT 1 FROM covered_relations cr WHERE cr.oid = ra.rel_oid)
 ),
 reachable_login_column_privileges AS (
@@ -511,7 +511,7 @@ reachable_login_column_privileges AS (
   FROM runtime_logins rl
   JOIN reachable_column_acls ca ON ca.grantee = rl.oid
   JOIN reachable_relation_details rd ON rd.oid = ca.rel_oid
-  WHERE ca.privilege IN ('SELECT', 'INSERT', 'UPDATE')
+  WHERE ca.privilege IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
     AND NOT EXISTS (SELECT 1 FROM covered_relations cr WHERE cr.oid = ca.rel_oid)
 ),
 endpoint_ancestors(oid, path) AS (
